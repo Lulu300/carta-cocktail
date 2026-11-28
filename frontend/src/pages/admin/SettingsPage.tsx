@@ -24,6 +24,7 @@ import {
 import Alert from '../../components/ui/Alert';
 import EmbedMenuSettings from '../../components/admin/EmbedMenuSettings';
 import ApiTokenSettings from '../../components/admin/ApiTokenSettings';
+import McpConnectionSettings from '../../components/admin/McpConnectionSettings';
 import CodeModeSettings from '../../components/admin/CodeModeSettings';
 
 const ICON_OPTIONS = [
@@ -453,6 +454,8 @@ export default function SettingsPage() {
       </form>
 
       <ApiTokenSettings />
+
+      <McpConnectionSettings />
 
       <CodeModeSettings initialEnabled={codeModeEnabled} />
 
