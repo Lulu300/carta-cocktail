@@ -98,7 +98,7 @@ function focusSiblingItem(menu: HTMLElement, step: 1 | -1) {
 }
 
 interface LanguageSelectorProps {
-  /** Below `sm`, the button shows the flag only, to leave the narrow header to the site name. */
+  /** Below `sm`, the button shows the flag alone, to leave the narrow header to the site name. */
   compact?: boolean;
 }
 
@@ -163,6 +163,7 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
           name="chevron-down"
           className={cx(
             'size-4 transition-transform motion-reduce:transition-none',
+            compact && 'max-sm:hidden',
             isOpen && 'rotate-180',
           )}
         />

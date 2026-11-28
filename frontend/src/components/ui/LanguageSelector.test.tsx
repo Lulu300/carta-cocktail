@@ -51,6 +51,9 @@ describe('LanguageSelector', () => {
 
     rerender(<LanguageSelector compact />);
     expect(screen.getByText('en')).toHaveClass('hidden', 'sm:inline');
+    // The chevron too: a phone header keeps the flag alone
+    const chevron = [...getLanguageButton().querySelectorAll('svg')].at(-1);
+    expect(chevron).toHaveClass('max-sm:hidden');
     expect(flagColors(getLanguageButton())).toContain(US_BLUE);
   });
 

@@ -47,7 +47,7 @@ export default function MultiSelectDropdown({
     <div ref={containerRef} onKeyDown={handleKeyDown} className={`relative ${className}`}>
       <button
         {...triggerProps}
-        className={cx(controlClasses, 'text-left text-sm flex items-center justify-between')}
+        className={cx(controlClasses, 'text-left flex items-center justify-between')}
       >
         {selected.length > 0 ? (
           <span className="text-fg">

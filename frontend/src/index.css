@@ -44,10 +44,14 @@
   --text-section--line-height: 1.2;
   --text-card: clamp(1.3125rem, 1.15rem + 0.5vw, 1.5rem); /* cocktail name in a card */
   --text-card--line-height: 1.15;
+  --text-lead: 1.0625rem; /* introduction under a title: menu description, home subtitle */
+  --text-lead--line-height: 1.55;
   --text-body: 1rem;
   --text-body--line-height: 1.6;
   --text-small: 0.875rem;
   --text-small--line-height: 1.5;
+  --text-meta: 0.8125rem; /* card details: short description, tags, ingredients */
+  --text-meta--line-height: 1.45;
   --text-eyebrow: 0.75rem; /* "Ingredients", counters: with the eyebrow utility */
   --text-eyebrow--line-height: 1.4;
   --text-eyebrow--letter-spacing: 0.14em;

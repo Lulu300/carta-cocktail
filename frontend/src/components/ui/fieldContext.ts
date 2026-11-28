@@ -39,10 +39,11 @@ export function useFieldControlProps(props: FieldControlProps): FieldControlProp
 /**
  * Base look of text inputs, selects and textareas: raised above the card that holds them,
  * with a 3:1 outline. The focus turns the border brass and adds a soft halo, a single line
- * instead of a border plus an offset ring.
+ * instead of a border plus an offset ring. 40 px high from sm, fields and dropdowns alike;
+ * 16 px text on a phone, where iOS zooms into a smaller field.
  */
 export const controlClasses = cx(
-  'w-full bg-surface-2 border border-line-strong rounded-control px-3 py-2 text-fg placeholder:text-fg-muted transition-colors',
+  'w-full min-h-10 bg-surface-2 border border-line-strong rounded-control px-3 py-2 text-base sm:text-sm text-fg placeholder:text-fg-muted transition-colors',
   'aria-invalid:border-danger disabled:opacity-50 disabled:cursor-not-allowed',
   fieldFocusClasses,
 );
