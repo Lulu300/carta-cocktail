@@ -14,11 +14,25 @@ This guide lists the actions required to upgrade an existing instance, version b
 
 Pre-releases (`vX.Y.Z-rc.N`) are not listed: they use the section of their target version `vX.Y.Z`. The detailed changes of each version are in its [GitHub Release](https://github.com/Lulu300/carta-cocktail/releases) and in [`docs/releases/`](docs/releases/).
 
-We recommend pinning the images to a version (`:1.21.1`, or `:1.21` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
+We recommend pinning the images to a version (`:1.22.0`, or `:1.22` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
 
 To restore a backup made by an older version, see [Restoring a backup from an older version](#restoring-a-backup-from-an-older-version), at the end of this guide.
 
 The commands below assume the default `docker-compose.prod.yml`, run from its folder. Adapt the file name and the service name `carta-cocktail-backend` if yours differ.
+
+## v1.22.0
+
+No required action, no migration. `docker-compose.prod.yml` has not changed since v1.19.0. Pin both images to `:1.22.0`, or `:1.22` to follow the 1.22.x patch releases (`:1.21` does not move to 1.22.0), then pull and restart. This release brings a new look, « Comptoir », a public menu that uses the whole screen and opens as a compact list on a phone, doses readable on any photo, and the MCP connection details in Settings. Release notes: [`docs/releases/v1.22.0.md`](docs/releases/v1.22.0.md).
+
+Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 section](#v1120) (and the sections before it), check that it works, then apply this one.
+
+**Testing a pre-release**: use `:1.22.0-rc.N` instead of `:1.22.0`.
+
+Worth checking after the upgrade:
+
+- **Cocktails without a section** now come at the end of the public menu, without a heading.
+- **A menu opened offline** keeps the old look until it is loaded once with the network.
+- **Rolling back to v1.21.x**: pin the images back to `:1.21`; the database needs no restore.
 
 ## v1.21.1
 
