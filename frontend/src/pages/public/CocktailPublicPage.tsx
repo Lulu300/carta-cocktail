@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { Fragment, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
@@ -7,22 +7,24 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePublicCocktail } from '../../queries/public';
 import type { PublicCocktail, PublicCocktailIngredient } from '../../types';
 import Button from '../../components/ui/Button';
+import { buttonClasses } from '../../components/ui/buttonClasses';
 import UnitConverter from '../../components/ui/UnitConverter';
 import ExportCocktailButton from '../../components/ui/ExportCocktailButton';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
+import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
 import { useScrollRestoration } from './useScrollRestoration';
 import { RECIPE_CONTAINER, RECIPE_TEXT_CONTAINER } from './publicLayout';
 
-// Displayed photo width: the whole card below lg, then the left column (5/12 of the card,
-// less its padding) of a container that stops at 72rem.
+// Displayed photo width: the whole column below lg, then the left column (5/12 of a
+// container that stops at 72rem, less its gap).
 const PHOTO_SIZES = '(min-width: 72rem) 26rem, (min-width: 64rem) 36vw, 92vw';
 
-const SECTION_TITLE_CLASSES =
-  'text-sm font-serif font-bold uppercase tracking-wider text-accent print:text-gray-800';
+// Small capitals in the muted color, followed by a brass rule (index.css)
+const SECTION_TITLE_CLASSES = 'eyebrow rule-after';
 
 function isModifiedClick(event: MouseEvent) {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
@@ -63,6 +65,7 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
   const location = useLocation();
   const { user } = useAuth();
   const cameFromMenu = (location.state as CocktailLinkState | null)?.fromMenu === true;
+  const tags = parseTags(cocktail.tags);
 
   // Coming from the menu, going back in history keeps the menu from the cache and
   // its scroll position. Opened directly (shared link, new tab), the link leads to the menu.
@@ -84,7 +87,7 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
       <Link
         to={menuPath}
         onClick={handleBack}
-        className="text-accent hover:text-accent-soft mb-6 inline-flex items-center gap-2 text-sm print:hidden"
+        className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors print:hidden"
       >
         <span aria-hidden="true">←</span> {t('public.back')}
       </Link>
@@ -95,115 +98,96 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
       */}
       <div
         className={cx(
-          'bg-surface border border-line rounded-xl print:border-gray-300 print:bg-white print:text-black print:rounded-none',
-          cocktail.imagePath && 'lg:grid lg:grid-cols-[5fr_7fr]',
+          cocktail.imagePath && 'lg:grid lg:grid-cols-[5fr_7fr] lg:gap-14 lg:items-start',
         )}
         id="recipe-card"
       >
         {cocktail.imagePath && (
-          <div className="lg:p-6 lg:pr-0">
-            <div className="aspect-video lg:aspect-[4/5] overflow-hidden rounded-t-xl lg:rounded-lg lg:sticky lg:top-[calc(var(--header-h)+1.5rem)]">
-              <UploadedPhoto
-                imagePath={cocktail.imagePath}
-                sizes={PHOTO_SIZES}
-                // The largest element of the page: fetched first, never lazily
-                fetchPriority="high"
-                alt={cocktail.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
+          <div className="photo-frame aspect-[4/3] lg:aspect-[4/5] overflow-hidden rounded-card shadow-card lg:sticky lg:top-[calc(var(--header-h)+1.5rem)]">
+            <UploadedPhoto
+              imagePath={cocktail.imagePath}
+              sizes={PHOTO_SIZES}
+              // The largest element of the page: fetched first, never lazily
+              fetchPriority="high"
+              alt={cocktail.name}
+              className="w-full h-full object-cover"
+            />
           </div>
         )}
 
-        <div className="p-5 sm:p-8 min-w-0">
-          <h1 className="text-3xl font-bold font-serif text-accent print:text-black mb-2">
-            {cocktail.name}
-          </h1>
-          {cocktail.description && (
-            <p className="text-fg-muted print:text-gray-600 text-lg mb-6 italic">
-              {cocktail.description}
-            </p>
-          )}
+        <article
+          className={cx('flex flex-col gap-7 min-w-0', cocktail.imagePath && 'pt-6 lg:pt-2')}
+        >
+          <div className="flex flex-col gap-3">
+            <h1 className="font-serif text-display font-semibold">{cocktail.name}</h1>
+            {cocktail.description && (
+              <p className="font-serif italic font-medium text-xl sm:text-2xl leading-snug text-fg-soft">
+                {cocktail.description}
+              </p>
+            )}
+            {tags.length > 0 && <p className="text-sm text-fg-muted">{tags.join(' · ')}</p>}
+          </div>
 
           {user && cocktail.notes && (
-            <div className="mb-6 rounded-xl border border-accent/20 bg-accent/5 p-4 print:border-gray-300 print:bg-gray-50">
-              <h2 className={`${SECTION_TITLE_CLASSES} mb-2`}>{t('cocktails.notes')}</h2>
-              <p className="text-sm leading-6 text-fg-soft print:text-black whitespace-pre-wrap">
-                {cocktail.notes}
-              </p>
+            <div className="rounded-card border border-line bg-surface p-4">
+              <h2 className="eyebrow mb-2">{t('cocktails.notes')}</h2>
+              <p className="text-sm leading-6 text-fg-soft whitespace-pre-wrap">{cocktail.notes}</p>
             </div>
           )}
 
           {cocktail.ingredients && cocktail.ingredients.length > 0 && (
-            <div className="mb-6">
-              <h2 className={`${SECTION_TITLE_CLASSES} mb-3`}>{t('public.ingredients')}</h2>
-              <ul className="space-y-2">
+            <section className="flex flex-col gap-3.5">
+              <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
+              {/* One column of quantities, aligned, in tabular figures. */}
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
                 {cocktail.ingredients.map((ing) => (
-                  <li
-                    key={ing.id}
-                    className="rounded-lg border border-transparent print:border-none"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        aria-hidden="true"
-                        className="w-1.5 h-1.5 bg-accent print:bg-gray-800 rounded-full flex-shrink-0"
-                      />
-                      <span className="text-fg-soft print:text-black">
-                        <UnitConverter
-                          quantity={ing.quantity}
-                          unit={ing.unit?.abbreviation || ''}
-                        />{' '}
-                        <span>{ingredientName(ing)}</span>
-                      </span>
-                    </div>
-
-                    {user && ing.preferredBottles && ing.preferredBottles.length > 0 && (
-                      <div className="ml-6 mt-2 flex flex-wrap gap-2">
-                        <span className="text-xs font-medium uppercase tracking-wider text-fg-muted print:text-gray-600">
-                          {t('cocktails.preferredBottles')}
+                  <Fragment key={ing.id}>
+                    <dt className="font-semibold tabular-nums">
+                      <UnitConverter quantity={ing.quantity} unit={ing.unit?.abbreviation || ''} />
+                    </dt>
+                    <dd className="text-fg-soft">
+                      {ingredientName(ing)}
+                      {user && ing.preferredBottles && ing.preferredBottles.length > 0 && (
+                        <span className="mt-1 block text-sm text-fg-muted">
+                          <span className="eyebrow">{t('cocktails.preferredBottles')}</span>{' '}
+                          {ing.preferredBottles
+                            .map((preferredBottle) => preferredBottle.bottle?.name || '')
+                            .join(' · ')}
                         </span>
-                        {ing.preferredBottles.map((preferredBottle) => (
-                          <span
-                            key={preferredBottle.id}
-                            className="rounded-full border border-accent/20 bg-accent/10 px-2.5 py-1 text-xs text-accent-pale print:border-gray-300 print:bg-gray-100 print:text-gray-800"
-                          >
-                            {preferredBottle.bottle?.name || ''}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </li>
+                      )}
+                    </dd>
+                  </Fragment>
                 ))}
-              </ul>
-            </div>
+              </dl>
+            </section>
           )}
 
-          <div className="border-t border-line print:border-gray-300 my-6" />
-
           {cocktail.instructions && cocktail.instructions.length > 0 && (
-            <div className="mb-6">
-              <h2 className={`${SECTION_TITLE_CLASSES} mb-3`}>{t('public.instructions')}</h2>
-              <ol className="space-y-3">
+            <section className="flex flex-col gap-3.5">
+              <h2 className={SECTION_TITLE_CLASSES}>{t('public.instructions')}</h2>
+              <ol className="flex flex-col gap-3.5">
                 {cocktail.instructions.map((inst) => (
-                  <li key={inst.id} className="flex gap-3">
-                    <span className="flex-shrink-0 w-6 h-6 bg-accent/10 print:bg-gray-100 text-accent print:text-gray-800 rounded-full flex items-center justify-center text-xs font-bold">
+                  <li key={inst.id} className="grid grid-cols-[1.75rem_1fr] gap-3 items-baseline">
+                    {/* Numbered in brass figures, without a pill; lining, as Cormorant's
+                        old-style 1 reads as a small capital I */}
+                    <span className="font-serif text-2xl font-semibold text-accent lining-nums">
                       {inst.stepNumber}
                     </span>
-                    <span className="text-fg-soft print:text-black pt-0.5">{inst.text}</span>
+                    <span className="text-fg-soft leading-relaxed">{inst.text}</span>
                   </li>
                 ))}
               </ol>
-            </div>
+            </section>
           )}
-        </div>
+        </article>
       </div>
 
       {/* Secondary actions: guests come to read the recipe, not to export it */}
-      <div className="flex justify-center gap-3 mt-6 print:hidden">
+      <div className="flex justify-center gap-3 mt-10 print:hidden">
         <ExportCocktailButton
           cocktailId={cocktail.id}
           isPublic
-          className="inline-flex items-center justify-center rounded-lg border border-accent/30 px-3 py-1.5 text-sm text-accent hover:bg-accent/10 transition-colors"
+          className={buttonClasses({ variant: 'secondary', size: 'sm' })}
         />
         <Button variant="secondary" size="sm" onClick={() => window.print()}>
           <span aria-hidden="true">🖨️</span> {t('public.print')}

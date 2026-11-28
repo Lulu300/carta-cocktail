@@ -63,6 +63,21 @@ describe('HomePage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /Chez Lulu/ })).toBeInTheDocument();
   });
 
+  it('draws the menus as cards of equal height, with the same hover as a cocktail card', async () => {
+    mockMenus([buildMenuSummary({ slug: 'summer', name: 'Summer' })]);
+
+    renderHome();
+
+    const card = await screen.findByRole('link', { name: /Summer/ });
+    expect(card).toHaveClass('rounded-card', 'shadow-card', 'hover:border-line-strong');
+    expect(card).not.toHaveClass('hover:border-accent/50');
+    expect(card.parentElement).toHaveClass('auto-rows-fr');
+    expect(screen.getByRole('heading', { level: 2, name: 'Summer' })).toHaveClass(
+      'font-serif',
+      'text-card',
+    );
+  });
+
   it('counts zero when the API sends no count', async () => {
     mockMenus([buildMenuSummary()]);
 

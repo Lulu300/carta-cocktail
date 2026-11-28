@@ -7,6 +7,9 @@ import ThemeToggle from '../ui/ThemeToggle';
 import SiteName from './SiteName';
 import SkipLink, { MAIN_CONTENT_ID } from './SkipLink';
 import { outsideFrameTarget } from '../../utils/frame';
+import { buttonClasses } from '../ui/buttonClasses';
+import { cx } from '../ui/classNames';
+import { PAGE_GUTTER } from '../../pages/public/publicLayout';
 
 /**
  * `--header-h` is the height of the sticky header: the menu toolbar sticks right
@@ -18,14 +21,19 @@ export default function PublicLayout() {
   const { siteSettings } = useSiteSettings();
 
   return (
-    <div className="[--header-h:4rem] min-h-screen flex flex-col bg-canvas text-fg">
+    <div className="[--header-h:3.5rem] sm:[--header-h:4rem] min-h-screen flex flex-col bg-canvas text-fg">
       <SkipLink />
-      <header className="h-[var(--header-h)] bg-surface/80 backdrop-blur-sm border-b border-line px-4 sm:px-6 sticky top-0 z-10">
+      <header
+        className={cx(
+          'h-[var(--header-h)] bg-surface border-b border-line sticky top-0 z-10',
+          PAGE_GUTTER,
+        )}
+      >
         <nav aria-label={t('nav.main')} className="h-full flex items-center justify-between gap-3">
           <Link
             to="/"
             // Two lines on a phone rather than a cut name: the header has room for them.
-            className="min-w-0 line-clamp-2 break-words text-lg leading-tight sm:text-xl font-bold text-accent font-serif hover:text-accent-soft transition-colors"
+            className="min-w-0 line-clamp-2 break-words font-serif text-[1.375rem] leading-tight sm:text-2xl font-semibold"
           >
             {siteSettings.siteIcon && (
               <span aria-hidden="true" className="mr-1">
@@ -41,7 +49,7 @@ export default function PublicLayout() {
               <Link
                 to="/admin"
                 target={outsideFrameTarget()}
-                className="text-sm text-accent hover:text-accent-soft px-3 py-1.5 rounded-lg border border-accent/30 hover:bg-accent/10 transition-colors"
+                className={buttonClasses({ variant: 'secondary', size: 'sm' })}
               >
                 {t('nav.dashboard')}
               </Link>
@@ -53,7 +61,12 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       {/* Guests come for the menu: the admin sign-in link stays discreet, down here. */}
-      <footer className="border-t border-line px-4 sm:px-6 py-6 flex items-center justify-between gap-3 text-sm text-fg-muted print:hidden">
+      <footer
+        className={cx(
+          'border-t border-line py-6 flex items-center justify-between gap-3 text-sm text-fg-muted print:hidden',
+          PAGE_GUTTER,
+        )}
+      >
         <span className="min-w-0 truncate">
           <SiteName />
         </span>

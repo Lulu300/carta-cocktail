@@ -15,17 +15,21 @@ interface SectionNavProps {
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
 
-// The chips fade out over the last rem of each edge, so a cut chip reads as "more to
-// scroll". The list overhangs the toolbar by that rem (-mx-4 px-4): chips that are not
-// scrolled sit past the fade, aligned with the search field.
+// On a phone the links fade out over the last rem of each edge, so a cut link reads as
+// "more to scroll". The list overhangs the toolbar by that rem (-mx-4 px-4): links that are
+// not scrolled sit past the fade, aligned with the search field. From sm, the list is
+// centered, as on a printed menu.
 const EDGE_FADE =
-  '-mx-4 px-4 [mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)]';
+  'max-sm:-mx-4 max-sm:px-4 max-sm:[mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] sm:mx-auto sm:w-max sm:max-w-full';
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** Horizontal list of the menu sections: a click scrolls to one, the active one follows the scroll. */
+/**
+ * Horizontal list of the menu sections: a click scrolls to one, the active one follows the
+ * scroll and is underlined in brass.
+ */
 export default function SectionNav({ items }: SectionNavProps) {
   const { t } = useTranslation();
   const [observedId, setObservedId] = useState(items[0]?.anchorId);
@@ -54,13 +58,13 @@ export default function SectionNav({ items }: SectionNavProps) {
     return () => observer.disconnect();
   }, [items]);
 
-  // Keep the active chip visible on a narrow screen. Scrolling the list itself
+  // Keep the active link visible on a narrow screen. Scrolling the list itself
   // (not scrollIntoView) leaves a running page scroll untouched.
   useEffect(() => {
     const list = listRef.current;
-    const chip = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!list || !chip) return;
-    list.scrollLeft = chip.offsetLeft - (list.clientWidth - chip.offsetWidth) / 2;
+    const link = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !link) return;
+    list.scrollLeft = link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2;
   }, [activeId]);
 
   const scrollToSection = (anchorId: string) => {
@@ -72,11 +76,12 @@ export default function SectionNav({ items }: SectionNavProps) {
   };
 
   return (
-    <nav aria-label={t('public.sectionNav')} className="mt-3">
+    <nav aria-label={t('public.sectionNav')} className="mt-3 border-b border-line">
+      {/* -mb-px: the brass line of the active link covers the rule of the nav */}
       <ul
         ref={listRef}
         className={cx(
-          'flex gap-2 overflow-x-auto pb-1 scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]',
+          'flex gap-5 sm:gap-7 -mb-px overflow-x-auto scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]',
           EDGE_FADE,
         )}
       >
@@ -89,11 +94,11 @@ export default function SectionNav({ items }: SectionNavProps) {
                 onClick={() => scrollToSection(item.anchorId)}
                 aria-current={isActive ? 'true' : undefined}
                 className={cx(
-                  'rounded-full border px-3 py-1.5 text-sm whitespace-nowrap transition-colors',
+                  'border-b-2 py-2.5 text-sm whitespace-nowrap transition-colors',
                   focusRingClasses,
                   isActive
-                    ? 'border-accent bg-accent text-on-accent font-semibold'
-                    : 'border-line-strong text-fg-muted hover:text-fg',
+                    ? 'border-accent text-fg font-semibold'
+                    : 'border-transparent text-fg-muted font-medium hover:text-fg',
                 )}
               >
                 {item.label}

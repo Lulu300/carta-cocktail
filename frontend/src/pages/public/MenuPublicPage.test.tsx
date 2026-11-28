@@ -344,6 +344,52 @@ describe('MenuPublicPage', () => {
       });
     });
 
+    it('shows the button of the other view only on a phone, the active one in the text colors', async () => {
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      const grid = await screen.findByRole('button', { name: 'Vue grille' });
+      expect(grid).toHaveAttribute('aria-pressed', 'true');
+      // Hidden under sm while pressed: the phone shows a single button that switches
+      expect(grid).toHaveClass('aria-pressed:max-sm:hidden', 'bg-surface', 'text-fg');
+      expect(grid).not.toHaveClass('bg-accent');
+    });
+
+    it('titles the menu in Cormorant under a small eyebrow, and each section between brass rules', async () => {
+      mockMenu(
+        cocktailMenu([buildPublicMenuCocktail({ id: 1, menuSectionId: 10 })], {
+          sections: [buildMenuSection({ id: 10, name: 'Classics' })],
+        }),
+      );
+      renderMenu('cocktails');
+
+      const title = await screen.findByRole('heading', { level: 1, name: 'Cocktails' });
+      expect(title).toHaveClass('font-serif', 'text-display', 'font-semibold');
+      expect(title).not.toHaveClass('text-accent');
+      expect(screen.getByText('La carte')).toHaveClass('eyebrow');
+      expect(screen.getByRole('heading', { level: 2, name: 'Classics' })).toHaveClass(
+        'rules-around',
+        'font-serif',
+        'text-section',
+      );
+    });
+
+    it('shows the result count at the end of the search field', async () => {
+      const user = userEvent.setup();
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      const search = await screen.findByRole('searchbox', {
+        name: 'Rechercher dans les recettes...',
+      });
+      await user.type(search, 'negroni');
+
+      const count = await screen.findByText('1 résultat');
+      expect(search.parentElement).toContainElement(count);
+      expect(count).not.toHaveClass('sr-only');
+      expect(count).toHaveClass('text-fg-muted', 'tabular-nums');
+    });
+
     it('matches all terms across tags, ingredients, and instructions, and announces the count', async () => {
       const user = userEvent.setup();
       mockMenu(mojitoMenu);

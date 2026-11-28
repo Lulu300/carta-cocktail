@@ -101,7 +101,7 @@ describe('PublicLayout', () => {
     render(<PublicLayout />);
 
     const siteLink = within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ });
-    expect(siteLink).toHaveClass('line-clamp-2', 'text-lg', 'sm:text-xl');
+    expect(siteLink).toHaveClass('line-clamp-2', 'font-serif', 'font-semibold');
     expect(siteLink).not.toHaveClass('truncate');
     // The language selector shrinks to its flag to leave the room to the name
     expect(screen.getByRole('button', { name: 'language' })).toHaveAttribute(

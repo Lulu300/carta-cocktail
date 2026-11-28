@@ -24,6 +24,7 @@
     "viewList": "List view"
   },
   "public": {
+    "menuEyebrow": "The menu",
     "menuNotFound": "Menu not found",
     "cocktailNotFound": "Cocktail not found",
     "unavailable": "Currently unavailable",
@@ -44,8 +45,6 @@
     "noResults": "No results for “{{query}}”",
     "sectionNav": "Menu sections",
     "viewMode": "Display",
-    "moreIngredients_one": "{{count}} more ingredient",
-    "moreIngredients_other": "{{count}} more ingredients",
     "showAllLocations_one": "Show {{count}} location",
     "showAllLocations_other": "Show all {{count}} locations",
     "originalUnit": "Original unit",

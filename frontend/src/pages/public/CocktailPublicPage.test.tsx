@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor } from '../../test/test-utils';
+import { render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import {
   buildBottle,
@@ -94,6 +94,55 @@ describe('CocktailPublicPage', () => {
     expect(await screen.findByRole('button', { name: '30 ml' })).toBeInTheDocument();
   });
 
+  describe('Comptoir style', () => {
+    beforeEach(() => mockUseAuth.mockReturnValue({ user: null }));
+
+    it('writes the description in the real italic of the title font, the tags as plain text', async () => {
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'Negroni' })).toHaveClass(
+        'font-serif',
+        'text-display',
+      );
+      expect(screen.getByText('Bitter and bright')).toHaveClass('font-serif', 'italic');
+      expect(screen.getByText('classic · bitter')).toHaveClass('text-fg-muted');
+    });
+
+    it('aligns the quantities in a column of tabular figures, next to the names', async () => {
+      render(<CocktailPublicPage />);
+
+      const quantity = await screen.findByRole('button', { name: '30 ml' });
+      const term = quantity.closest('dt');
+      expect(term).toHaveClass('font-semibold', 'tabular-nums');
+      expect(term?.parentElement).toHaveClass('grid', 'grid-cols-[max-content_1fr]');
+      expect(term?.nextElementSibling).toHaveTextContent('Vermouth');
+      // The quantity stays in the text color: only the chevron says it converts
+      expect(quantity.className).not.toMatch(/accent/);
+    });
+
+    it('numbers the steps in brass figures of the title font, without a pill', async () => {
+      render(<CocktailPublicPage />);
+
+      const step = (await screen.findByText('Stir with ice.')).closest('li');
+      const number = within(step!).getByText('1');
+      expect(number).toHaveClass('font-serif', 'text-accent', 'lining-nums');
+      expect(number.className).not.toMatch(/rounded|bg-/);
+    });
+
+    it('titles the recipe blocks with small capitals followed by a brass rule', async () => {
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ingredients' })).toHaveClass(
+        'eyebrow',
+        'rule-after',
+      );
+      expect(screen.getByRole('heading', { level: 2, name: 'Preparation' })).toHaveClass(
+        'eyebrow',
+        'rule-after',
+      );
+    });
+  });
+
   it('fetches the photo first, in the copy that fills the recipe card', async () => {
     mockUseAuth.mockReturnValue({ user: null });
 
@@ -118,7 +167,12 @@ describe('CocktailPublicPage', () => {
       const photo = await screen.findByRole('img', { name: 'Negroni' });
       const card = container.querySelector('#recipe-card');
       expect(card).toHaveClass('lg:grid', 'lg:grid-cols-[5fr_7fr]');
-      expect(photo.parentElement).toHaveClass('aspect-video', 'lg:aspect-[4/5]', 'lg:sticky');
+      expect(photo.parentElement).toHaveClass(
+        'aspect-[4/3]',
+        'lg:aspect-[4/5]',
+        'lg:sticky',
+        'photo-frame',
+      );
       expect(card?.parentElement).toHaveClass('max-w-[72rem]');
     });
 
