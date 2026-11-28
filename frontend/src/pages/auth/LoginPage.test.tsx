@@ -6,6 +6,9 @@ import userEvent from '@testing-library/user-event';
 import { axe } from '../../test/axe';
 import LoginPage from './LoginPage';
 import { ApiError } from '../../services/api';
+import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
+import { buildSiteSettings } from '../../test/factories';
+import { mockApiResponse } from '../../test/msw/utils';
 
 const mockLogin = vi.fn();
 const mockNavigate = vi.fn();
@@ -58,6 +61,26 @@ async function submitValidCredentials() {
 }
 
 describe('LoginPage', () => {
+  it("shows the bar's name and icon as the title, the app's name below it", async () => {
+    mockApiResponse('get', '/api/public/settings', buildSiteSettings({ siteName: 'Chez Lulu' }));
+    render(
+      <SiteSettingsProvider>
+        <LoginPage />
+      </SiteSettingsProvider>,
+    );
+
+    const title = await screen.findByRole('heading', { level: 1, name: 'Chez Lulu' });
+    expect(title).toHaveClass('font-serif', 'text-display', 'text-fg');
+    expect(title).toHaveTextContent('🍸');
+    expect(screen.getByText('Carta Cocktail')).toHaveClass('eyebrow');
+  });
+
+  it("falls back on the app's name until the site settings arrive", () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Carta Cocktail' })).toBeInTheDocument();
+  });
+
   it('should render login form', () => {
     render(<LoginPage />);
     expect(screen.getByText('Login')).toBeInTheDocument();

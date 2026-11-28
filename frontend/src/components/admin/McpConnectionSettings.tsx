@@ -15,7 +15,7 @@ export default function McpConnectionSettings() {
   const serverUrl = mcpServerUrl();
 
   return (
-    <section className="bg-surface border border-line rounded-xl p-6 mb-8">
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.mcp.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('settings.mcp.description')}</p>
 
@@ -47,7 +47,7 @@ export default function McpConnectionSettings() {
             href={MCP_GUIDE_URL}
             target="_blank"
             rel="noreferrer"
-            className="text-accent underline hover:text-accent-soft"
+            className="text-accent underline hover:text-accent-hover"
           >
             {t('settings.mcp.guideLink')}
           </a>

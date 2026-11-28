@@ -159,11 +159,13 @@ describe('BottlesPage', () => {
       expect(screen.getByRole('columnheader', { name: /Name/ })).not.toHaveClass('max-2xl:hidden');
     });
 
-    it('colors the fill level: success above 50 %, danger at 20 % or less', async () => {
+    it('colors the fill level: brass above 50 %, danger at 20 % or less, never green', async () => {
       await renderLoadedPage();
-      expect(document.querySelector('.bg-success')).not.toBeNull();
-      expect(document.querySelector('.bg-warning')).toBeNull();
-      expect(document.querySelector('.bg-danger')).not.toBeNull();
+      const fill = (tone: string) => document.querySelector(`.h-full.rounded-full.${tone}`);
+      expect(fill('bg-accent')).not.toBeNull();
+      expect(fill('bg-warning')).toBeNull();
+      expect(fill('bg-danger')).not.toBeNull();
+      expect(document.querySelector('.bg-success')).toBeNull();
     });
 
     it('never shows "no results" while the bottles are loading', () => {

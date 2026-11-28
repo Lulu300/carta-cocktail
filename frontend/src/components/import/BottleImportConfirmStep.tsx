@@ -30,12 +30,12 @@ export default function BottleImportConfirmStep({
     {
       label: t('bottles.importWizard.categoriesToCreate'),
       value: categoriesToCreate,
-      className: 'text-accent',
+      className: 'text-fg',
     },
     {
       label: t('bottles.importWizard.bottlesToImport'),
       value: countBottlesToCreate(preview, resolutions),
-      className: 'text-accent',
+      className: 'text-fg',
     },
     {
       label: t('bottles.importWizard.bottlesToSkip'),
@@ -46,7 +46,7 @@ export default function BottleImportConfirmStep({
 
   return (
     <div className="space-y-4">
-      <div className="bg-canvas border border-gray-700 rounded-lg p-4 space-y-3">
+      <div className="bg-surface-2 border border-line rounded-control p-4 space-y-3">
         <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
           {t('bottles.importWizard.confirmTitle')}
         </h3>

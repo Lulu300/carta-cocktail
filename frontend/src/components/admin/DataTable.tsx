@@ -95,7 +95,7 @@ export default function DataTable<T>({
   const announcedCount = isFiltered && !isLoading && !isError ? pagination.totalItems : null;
 
   const renderCells = (row: T) => (
-    <tr className="hover:bg-line/50">
+    <tr className="hover:bg-surface-2">
       {columns.map((column) => (
         <td
           key={column.key}
@@ -113,10 +113,10 @@ export default function DataTable<T>({
   );
 
   return (
-    <div className="bg-surface border border-line rounded-xl overflow-hidden">
+    <div className="bg-surface border border-line rounded-card overflow-hidden">
       <ScrollableTable>
         <table className="w-full">
-          <thead className="bg-canvas">
+          <thead className="bg-surface-2">
             <tr>
               {columns.map((column) =>
                 column.sortable ? (

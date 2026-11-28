@@ -30,6 +30,7 @@ import TranslationFields from '../../components/admin/TranslationFields';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 type AvailabilityFilter = 'all' | 'available' | 'unavailable';
 
@@ -143,7 +144,7 @@ export default function IngredientsPage() {
           </p>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
             {Array.from({ length: SKELETON_CARDS }, (_, index) => (
-              <Skeleton key={index} className="h-40 rounded-xl" />
+              <Skeleton key={index} className="h-40 rounded-card" />
             ))}
           </div>
         </>
@@ -160,9 +161,9 @@ export default function IngredientsPage() {
             <div
               key={ingredient.id}
               className={cx(
-                'relative bg-surface border rounded-xl p-4 transition-colors',
+                'relative bg-surface border rounded-card p-4 transition-colors',
                 ingredient.isAvailable
-                  ? 'border-line hover:border-accent/50'
+                  ? 'border-line hover:border-line-strong'
                   : 'border-danger/30 hover:border-danger/70',
               )}
             >
@@ -172,13 +173,13 @@ export default function IngredientsPage() {
                 role="switch"
                 aria-checked={ingredient.isAvailable}
                 onClick={() => toggleAvailability.mutate(ingredient)}
-                className="block w-full rounded-lg cursor-pointer"
+                className="block w-full rounded-control cursor-pointer"
               >
                 <span
                   aria-hidden="true"
                   className={cx(
                     'absolute top-2 right-2 w-3 h-3 rounded-full',
-                    ingredient.isAvailable ? 'bg-success' : 'bg-danger',
+                    ingredient.isAvailable ? 'bg-fg-muted' : 'bg-danger',
                   )}
                 />
                 <span
@@ -213,7 +214,7 @@ export default function IngredientsPage() {
             </div>
           ))}
         </div>
-        <div className="mt-4 bg-surface border border-line rounded-xl overflow-hidden">
+        <div className="mt-4 bg-surface border border-line rounded-card overflow-hidden">
           <Pagination
             page={pagination.page}
             totalPages={pagination.totalPages}
@@ -230,7 +231,7 @@ export default function IngredientsPage() {
   return (
     <PageContainer width="list">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold font-serif text-accent">{t('ingredients.title')}</h1>
+        <PageTitle>{t('ingredients.title')}</PageTitle>
         <div className="flex flex-wrap gap-3">
           <Button variant="secondary" size="sm" onClick={() => setAllAvailability.mutate(true)}>
             {t('ingredients.allAvailable')}
@@ -257,9 +258,9 @@ export default function IngredientsPage() {
               onClick={() => setFilter(status)}
               aria-pressed={filter === status}
               className={cx(
-                'px-3 py-1.5 rounded-lg text-sm transition-colors border',
+                'px-3 py-1.5 rounded-control text-sm transition-colors border',
                 filter === status
-                  ? 'bg-accent/10 text-accent border-accent/50'
+                  ? 'bg-surface-2 text-fg border-accent'
                   : 'text-fg-muted border-line-strong hover:border-fg-muted',
               )}
             >

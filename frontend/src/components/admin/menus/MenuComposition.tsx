@@ -37,7 +37,7 @@ export default function MenuComposition<T>({
               <h3
                 className={cx(
                   'text-sm font-semibold mb-2',
-                  group.section ? 'text-accent' : 'text-fg-muted',
+                  group.section ? 'text-fg' : 'text-fg-muted',
                 )}
               >
                 {group.section?.name ?? t('menus.sections.none')}

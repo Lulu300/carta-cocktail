@@ -184,6 +184,18 @@ describe('AdminLayout accessibility', () => {
     await waitForLayoutData();
   });
 
+  it('marks the current page with a brass bar on its left, not a tinted background', async () => {
+    renderLayout();
+    const nav = screen.getByRole('navigation', { name: 'Administration' });
+    const current = within(nav).getByRole('link', { name: 'Categories' });
+    const other = within(nav).getByRole('link', { name: 'Dashboard' });
+
+    expect(current).toHaveClass('border-l-3', 'border-accent', 'text-fg', 'font-semibold');
+    expect(current.className).not.toMatch(/bg-accent/);
+    expect(other).toHaveClass('border-l-3', 'border-transparent', 'text-fg-muted');
+    await waitForLayoutData();
+  });
+
   it('opens the mobile drawer from a named menu button, focusing its first link', async () => {
     const user = userEvent.setup();
     renderLayout();

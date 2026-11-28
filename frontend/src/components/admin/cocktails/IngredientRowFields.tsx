@@ -100,7 +100,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
   const categoryBottles = lists.bottles.filter((bottle) => bottle.categoryId === categoryId);
 
   return (
-    <li className="bg-canvas rounded-lg p-3 space-y-2">
+    <li className="bg-surface-2 rounded-control p-3 space-y-2">
       <div className="grid gap-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_5.5rem_5.5rem_auto] md:items-center">
         <Select
           aria-label={t('cocktails.sourceType')}

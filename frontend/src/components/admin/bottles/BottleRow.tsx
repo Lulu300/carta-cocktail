@@ -17,7 +17,7 @@ export interface BottleActions {
 }
 
 function remainingColor(percent: number): string {
-  if (percent > 50) return 'bg-success';
+  if (percent > 50) return 'bg-accent';
   if (percent > 20) return 'bg-warning';
   return 'bg-danger';
 }
@@ -64,7 +64,7 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
   const localize = useLocalizedName();
 
   return (
-    <tr className={cx('hover:bg-line/50', indented && 'bg-canvas/30')}>
+    <tr className={cx('hover:bg-surface-2', indented && 'bg-canvas/30')}>
       <td className={cx('py-3 font-medium', indented ? 'pl-10 pr-4' : 'px-4')}>
         {indented && (
           <span aria-hidden="true" className="text-fg-muted mr-2">
@@ -86,7 +86,7 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
         {bottle.alcoholPercentage ? t('units.abv', { value: bottle.alcoholPercentage }) : '-'}
       </td>
       <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'whitespace-nowrap')}>
-        <Badge tone={bottle.openedAt ? 'warning' : 'success'}>
+        <Badge tone={bottle.openedAt ? 'warning' : 'neutral'}>
           {bottle.openedAt ? t('bottles.opened') : t('bottles.unopened')}
         </Badge>
       </td>

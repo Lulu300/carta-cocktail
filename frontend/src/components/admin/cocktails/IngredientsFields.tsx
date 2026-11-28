@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { CocktailAvailability } from '../../../types';
+import { buttonClasses } from '../../ui/buttonClasses';
 import Card from '../../ui/Card';
 import AvailabilityWarnings from './AvailabilityWarnings';
 import IngredientRowFields from './IngredientRowFields';
@@ -34,14 +35,14 @@ export default function IngredientsFields({ lists, availability }: IngredientsFi
             type="button"
             aria-expanded={showNewIngredient}
             onClick={() => setShowNewIngredient(!showNewIngredient)}
-            className="text-xs text-fg-muted underline underline-offset-2 hover:text-accent rounded"
+            className="text-xs text-fg-muted underline underline-offset-2 hover:text-fg rounded-control"
           >
             {t('cocktails.newCatalogIngredient')}
           </button>
           <button
             type="button"
             onClick={() => append(newIngredientRow(lists.ingredients, lists.units))}
-            className="text-xs px-2 py-1 border rounded text-accent hover:text-accent-soft border-accent/30"
+            className={buttonClasses({ variant: 'secondary', size: 'sm' })}
           >
             + {t('cocktails.addIngredient')}
           </button>

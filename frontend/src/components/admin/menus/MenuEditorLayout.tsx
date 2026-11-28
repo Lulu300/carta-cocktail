@@ -12,6 +12,7 @@ import { isSystemMenu } from './isSystemMenu';
 import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
 import { updateMenu, useMenuMutation } from './useMenuMutation';
+import PageTitle from '../PageTitle';
 
 interface MenuEditorLayoutProps {
   menuId: number;
@@ -27,7 +28,7 @@ function BackToList() {
   return (
     <Link
       to="/admin/menus"
-      className={cx('text-sm text-fg-muted hover:text-fg rounded', focusRingClasses)}
+      className={cx('text-sm text-fg-muted hover:text-fg rounded-control', focusRingClasses)}
     >
       ← {t('menus.backToList')}
     </Link>
@@ -87,7 +88,7 @@ export default function MenuEditorLayout({
 
   return (
     <PageContainer width="form">
-      <h1 className="text-2xl font-bold font-serif text-accent mb-6">{title(menu)}</h1>
+      <PageTitle className="mb-6">{title(menu)}</PageTitle>
       <MenuInfoForm
         key={menu.id}
         menu={menu}

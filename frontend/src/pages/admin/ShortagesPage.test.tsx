@@ -32,7 +32,7 @@ function mockShortages(items = [vodka, gin]) {
 
 /** The card of a category, found by its heading. */
 function getCard(name: string): HTMLElement {
-  const card = screen.getByRole('heading', { name }).closest('div.rounded-xl');
+  const card = screen.getByRole('heading', { name }).closest('div.rounded-card');
   if (!(card instanceof HTMLElement)) throw new Error(`No card for ${name}`);
   return card;
 }

@@ -180,7 +180,7 @@ export default function ApiTokenSettings() {
   };
 
   return (
-    <section className="bg-surface border border-line rounded-xl p-6 mb-8">
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('settings.apiTokens.description')}</p>
 

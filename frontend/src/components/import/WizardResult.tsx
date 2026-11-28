@@ -21,7 +21,7 @@ const VARIANT_ICONS: Record<ResultVariant, string> = {
 const VARIANT_TITLE_CLASSES: Record<ResultVariant, string> = {
   success: 'text-success',
   error: 'text-danger',
-  summary: 'text-accent',
+  summary: 'text-fg',
 };
 
 /** Last screen of an import wizard: outcome, details and what to do next. */

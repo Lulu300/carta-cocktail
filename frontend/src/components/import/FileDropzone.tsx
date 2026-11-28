@@ -70,13 +70,13 @@ export default function FileDropzone({
         onDragOver={handleDragOver}
         onDragLeave={() => setIsDragOver(false)}
         className={cx(
-          'w-full border-2 border-dashed rounded-xl p-8 text-center transition-colors',
-          isDragOver ? 'border-accent' : 'border-gray-600 hover:border-accent/50',
+          'w-full border-2 border-dashed rounded-card p-8 text-center transition-colors',
+          isDragOver ? 'border-accent' : 'border-line-strong hover:border-fg-muted',
           focusRingClasses,
         )}
       >
         <span className="block text-fg-muted text-sm">{label}</span>
-        {fileName && <span className="block text-accent text-sm mt-3 font-mono">{fileName}</span>}
+        {fileName && <span className="block text-fg-soft text-sm mt-3 font-mono">{fileName}</span>}
       </button>
       <input
         ref={inputRef}

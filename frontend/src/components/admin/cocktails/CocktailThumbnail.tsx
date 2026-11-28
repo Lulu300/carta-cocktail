@@ -14,8 +14,8 @@ interface CocktailThumbnailProps {
 }
 
 const VARIANT_CLASSES: Record<ThumbnailVariant, string> = {
-  cover: 'aspect-video relative',
-  square: 'h-20 w-20 flex-shrink-0 overflow-hidden rounded-lg',
+  cover: 'aspect-[4/3]',
+  square: 'h-20 w-20 flex-shrink-0 overflow-hidden rounded-control',
 };
 
 // Width the photo takes on screen, for the browser to pick a copy. The cards sit in a
@@ -35,7 +35,8 @@ export default function CocktailThumbnail({
   return (
     <div
       className={cx(
-        'bg-canvas flex items-center justify-center',
+        // photo-frame (index.css): a thin inner frame that sets a light photo apart from the card
+        'photo-frame bg-surface-2 flex items-center justify-center',
         VARIANT_CLASSES[variant],
         className,
       )}

@@ -20,6 +20,18 @@ describe('CocktailThumbnail', () => {
     expect(photo).toHaveAttribute('loading', 'lazy');
   });
 
+  it('frames a 4:3 card cover, so that a light photo stands apart from the card', () => {
+    render(
+      <CocktailThumbnail cocktail={{ name: 'Mojito', imagePath: 'mojito.webp' }} variant="cover" />,
+    );
+
+    expect(screen.getByRole('img', { name: 'Mojito' }).parentElement).toHaveClass(
+      'aspect-[4/3]',
+      'photo-frame',
+      'bg-surface-2',
+    );
+  });
+
   it('sizes a card cover by the grid column it sits in', () => {
     render(
       <CocktailThumbnail cocktail={{ name: 'Mojito', imagePath: 'mojito.webp' }} variant="cover" />,

@@ -15,7 +15,7 @@ interface ImagePickerProps {
 const IMAGE_EXTENSIONS = '.jpg,.jpeg,.png,.webp';
 
 // 4:3, the shape of a photo on the cocktail cards.
-const PHOTO_CLASSES = 'w-32 aspect-[4/3] shrink-0 object-cover rounded-lg';
+const PHOTO_CLASSES = 'w-32 aspect-[4/3] shrink-0 object-cover rounded-control';
 
 export default function ImagePicker({ imagePath, onChange }: ImagePickerProps) {
   const { t } = useTranslation();
@@ -66,7 +66,7 @@ export default function ImagePicker({ imagePath, onChange }: ImagePickerProps) {
         </div>
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-400">
+        <p role="alert" className="mt-2 text-sm text-danger">
           {error}
         </p>
       )}

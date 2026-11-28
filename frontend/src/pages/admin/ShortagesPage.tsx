@@ -5,6 +5,7 @@ import { useShortages } from '../../queries/shortages';
 import { getBadgeClasses } from '../../utils/colors';
 import Alert from '../../components/ui/Alert';
 import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 export default function ShortagesPage() {
   const { t } = useTranslation();
@@ -27,7 +28,7 @@ export default function ShortagesPage() {
           <p className="text-lg">{t('common.error')}</p>
           <button
             onClick={() => refetch()}
-            className="border border-red-400/40 hover:bg-red-400/10 px-4 py-2 rounded-lg transition-colors"
+            className="border border-danger/40 hover:bg-danger/10 px-4 py-2 rounded-control transition-colors"
           >
             {t('common.retry')}
           </button>
@@ -52,12 +53,12 @@ export default function ShortagesPage() {
           return (
             <div
               key={item.category.id}
-              className="bg-surface border border-danger/30 rounded-xl p-6"
+              className="bg-surface border border-danger/30 rounded-card p-6"
             >
               <div className="flex items-center justify-between mb-3">
                 <h2 className="font-semibold text-lg">{localize(item.category)}</h2>
                 <span
-                  className={`px-2 py-1 rounded text-xs font-medium ${getBadgeClasses(item.category.categoryType?.color)}`}
+                  className={`px-2 py-1 rounded-full text-xs font-medium ${getBadgeClasses(item.category.categoryType?.color)}`}
                 >
                   {categoryTypeLabel(item.category.type, item.category.categoryType)}
                 </span>
@@ -91,7 +92,9 @@ export default function ShortagesPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-fg-muted">{t('shortages.threshold')}</span>
-                  <span className="text-accent">{item.category.minimumPercent}%</span>
+                  <span className="font-semibold tabular-nums text-fg">
+                    {item.category.minimumPercent}%
+                  </span>
                 </div>
               </div>
             </div>
@@ -103,7 +106,7 @@ export default function ShortagesPage() {
 
   return (
     <PageContainer width="list">
-      <h1 className="text-2xl font-bold font-serif text-accent mb-6">{t('shortages.title')}</h1>
+      <PageTitle className="mb-6">{t('shortages.title')}</PageTitle>
       {renderContent()}
     </PageContainer>
   );

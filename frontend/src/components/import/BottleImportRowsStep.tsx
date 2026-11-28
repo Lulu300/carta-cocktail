@@ -44,9 +44,9 @@ export default function BottleImportRowsStep({
             <div
               key={key}
               className={cx(
-                'border rounded-lg p-3 space-y-2',
-                isSkipped && 'border-gray-700 opacity-50',
-                !isSkipped && (needsCategory ? 'border-orange-500/40' : 'border-gray-700'),
+                'border rounded-control p-3 space-y-2',
+                isSkipped && 'border-line opacity-50',
+                !isSkipped && (needsCategory ? 'border-warning/40' : 'border-line'),
               )}
             >
               <div className="flex items-center gap-2">
@@ -55,12 +55,12 @@ export default function BottleImportRowsStep({
                   {t('units.ml', { value: entry.ref.capacityMl })}
                 </span>
                 {entry.ref.quantity > 1 && (
-                  <span className="bg-accent/20 text-accent text-xs font-bold px-2 py-0.5 rounded-full">
+                  <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
                     ×{entry.ref.quantity}
                   </span>
                 )}
                 {entry.potentialDuplicates.length > 0 && !isSkipped && (
-                  <span className="bg-orange-500/10 text-orange-400 text-xs px-2 py-0.5 rounded">
+                  <span className="bg-warning/10 text-warning text-xs px-2 py-0.5 rounded-full">
                     {t('bottles.importWizard.duplicateFlag', {
                       count: entry.potentialDuplicates.length,
                     })}
@@ -101,10 +101,10 @@ export default function BottleImportRowsStep({
                     )
                   }
                   className={cx(
-                    'text-xs px-3 py-1.5 rounded-lg transition-colors border',
+                    'text-xs px-3 py-1.5 rounded-control transition-colors border',
                     isSkipped
-                      ? 'bg-gray-400/10 text-gray-300 border-gray-500'
-                      : 'text-fg-muted border-gray-700 hover:border-gray-500',
+                      ? 'bg-surface-2 text-fg-soft border-line-strong'
+                      : 'text-fg-muted border-line hover:border-line-strong',
                   )}
                 >
                   {isSkipped ? t('bottles.importWizard.unskip') : t('bottles.importWizard.skip')}
@@ -112,9 +112,7 @@ export default function BottleImportRowsStep({
               </div>
 
               {needsCategory && !isSkipped && (
-                <p className="text-xs text-orange-400">
-                  {t('bottles.importWizard.categoryRequired')}
-                </p>
+                <p className="text-xs text-warning">{t('bottles.importWizard.categoryRequired')}</p>
               )}
             </div>
           );

@@ -22,6 +22,7 @@ import CategoryFormModal from '../../components/admin/categories/CategoryFormMod
 import CategoryTypesManager from '../../components/admin/categories/CategoryTypesManager';
 import { toCategoryForm, type CategoryInput } from '../../components/admin/categories/categoryForm';
 import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 export default function CategoriesPage() {
   const { t } = useTranslation();
@@ -87,7 +88,7 @@ export default function CategoriesPage() {
       render: (category) => (
         <span
           className={cx(
-            'px-2 py-1 rounded text-xs font-medium',
+            'px-2 py-1 rounded-full text-xs font-medium',
             getBadgeClasses(category.categoryType?.color),
           )}
         >
@@ -139,7 +140,7 @@ export default function CategoriesPage() {
     <PageContainer width="list">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold font-serif text-accent">{t('categories.title')}</h1>
+          <PageTitle>{t('categories.title')}</PageTitle>
           <Button
             variant="ghost"
             size="sm"

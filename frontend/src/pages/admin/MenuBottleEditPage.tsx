@@ -167,7 +167,7 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
             </Button>
           )}
         </div>
-        <p className="mb-4 p-3 bg-info/10 border border-info/30 rounded-lg text-sm text-info">
+        <p className="mb-4 p-3 bg-info/10 border border-info/30 rounded-control text-sm text-info">
           {t(texts.hint)}
         </p>
         {groups.length === 0 ? (
