@@ -11,7 +11,7 @@ depends_on: []
 touches: [frontend/src/components/ui/, frontend/src/components/admin/, frontend/src/components/layout/AdminLayout.tsx, frontend/src/pages/admin/, frontend/src/pages/public/PublicCocktailItem.tsx, frontend/src/utils/servings.ts, frontend/src/i18n/, frontend/src/index.css, frontend/src/test/fileInput.ts, frontend/AGENTS.md, e2e/tests/catalog.spec.ts, e2e/tests/admin-phone-width.spec.ts]
 sources: []
 branch: fix/E-63-dose-badge-admin
-pr: TBD
+pr: 321
 ---
 
 ## Contexte
