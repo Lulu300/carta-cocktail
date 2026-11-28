@@ -5,14 +5,17 @@ import type { Bottle } from '../../../types';
 import { formatPrice } from '../../../utils/formatPrice';
 import { cx } from '../../ui/classNames';
 import ScrollableTable from '../../ui/ScrollableTable';
+import {
+  NUMERIC_CELL_CLASSES,
+  TABLE_CELL_CLASSES,
+  TABLE_HEADER_CLASSES,
+} from '../../ui/tableClasses';
 import { BottleRowActions, type BottleActions } from './BottleRow';
 
 interface BottleHistoryTableProps extends BottleActions {
   /** The empty bottles. */
   bottles: Bottle[];
 }
-
-const HEADER_CLASSES = 'px-6 py-3 text-sm text-fg-muted font-medium';
 
 /** Collapsed list of the empty bottles, kept for their history. */
 export default function BottleHistoryTable({ bottles, onEdit, onDelete }: BottleHistoryTableProps) {
@@ -52,27 +55,33 @@ export default function BottleHistoryTable({ bottles, onEdit, onDelete }: Bottle
             <table className="w-full">
               <thead className="bg-canvas">
                 <tr>
-                  <th className={cx(HEADER_CLASSES, 'text-left')}>{t('bottles.name')}</th>
-                  <th className={cx(HEADER_CLASSES, 'text-left')}>{t('bottles.category')}</th>
-                  <th className={cx(HEADER_CLASSES, 'text-left')}>{t('bottles.capacityMl')}</th>
-                  <th className={cx(HEADER_CLASSES, 'text-left')}>{t('bottles.purchasePrice')}</th>
-                  <th className={cx(HEADER_CLASSES, 'text-right')}>{t('common.actions')}</th>
+                  <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>{t('bottles.name')}</th>
+                  <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>{t('bottles.category')}</th>
+                  <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>
+                    {t('bottles.capacityMl')}
+                  </th>
+                  <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>
+                    {t('bottles.purchasePrice')}
+                  </th>
+                  <th className={cx(TABLE_HEADER_CLASSES, 'text-right')}>{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-fg-muted">
                 {bottles.map((bottle) => (
                   <tr key={bottle.id} className="hover:bg-line/50">
-                    <td className="px-6 py-4 font-medium">{bottle.name}</td>
-                    <td className="px-6 py-4">
+                    <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>{bottle.name}</td>
+                    <td className={TABLE_CELL_CLASSES}>
                       {bottle.category ? localize(bottle.category) : ''}
                     </td>
-                    <td className="px-6 py-4">{t('units.ml', { value: bottle.capacityMl })}</td>
-                    <td className="px-6 py-4">
+                    <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
+                      {t('units.ml', { value: bottle.capacityMl })}
+                    </td>
+                    <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
                       {bottle.purchasePrice
                         ? formatPrice(bottle.purchasePrice, i18n.language)
                         : '-'}
                     </td>
-                    <td className="px-6 py-4 text-right">
+                    <td className={cx(TABLE_CELL_CLASSES, 'text-right')}>
                       <BottleRowActions bottle={bottle} onEdit={onEdit} onDelete={onDelete} />
                     </td>
                   </tr>

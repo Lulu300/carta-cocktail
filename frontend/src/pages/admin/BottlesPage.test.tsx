@@ -134,6 +134,31 @@ describe('BottlesPage', () => {
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
     });
 
+    it('keeps each number and its unit on one line, digits aligned', async () => {
+      await renderLoadedPage();
+      for (const value of ['700 ml', '€25.00', '40% vol.']) {
+        expect(screen.getAllByText(value)[0]).toHaveClass(
+          'px-4',
+          'py-3',
+          'whitespace-nowrap',
+          'tabular-nums',
+        );
+      }
+      expect(screen.getByRole('columnheader', { name: /Alcohol/ })).toHaveClass(
+        'whitespace-nowrap',
+      );
+    });
+
+    it('drops the opening and price columns below 96rem, header and cells alike', async () => {
+      await renderLoadedPage();
+      for (const header of [/Opened On/, /Purchase Price/]) {
+        expect(screen.getByRole('columnheader', { name: header })).toHaveClass('max-2xl:hidden');
+      }
+      expect(screen.getAllByText('€25.00')[0]).toHaveClass('max-2xl:hidden');
+      expect(screen.getByText('Opened').closest('td')).toHaveClass('max-2xl:hidden');
+      expect(screen.getByRole('columnheader', { name: /Name/ })).not.toHaveClass('max-2xl:hidden');
+    });
+
     it('colors the fill level: success above 50 %, danger at 20 % or less', async () => {
       await renderLoadedPage();
       expect(document.querySelector('.bg-success')).not.toBeNull();

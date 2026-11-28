@@ -23,6 +23,7 @@ import {
 } from '../../utils/signInAfterRestore';
 import Alert from '../../components/ui/Alert';
 import EmbedMenuSettings from '../../components/admin/EmbedMenuSettings';
+import PageContainer from '../../components/admin/PageContainer';
 import ApiTokenSettings from '../../components/admin/ApiTokenSettings';
 import McpConnectionSettings from '../../components/admin/McpConnectionSettings';
 import CodeModeSettings from '../../components/admin/CodeModeSettings';
@@ -334,7 +335,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl">
+    <PageContainer width="form">
       <h1 className="text-2xl font-bold font-serif text-accent mb-8">{t('settings.title')}</h1>
 
       {/* Site Settings */}
@@ -532,6 +533,6 @@ export default function SettingsPage() {
         {restoreResult && <RestoreReport result={restoreResult} />}
         {backupError && <p className="mt-4 text-sm text-red-400">{backupError}</p>}
       </div>
-    </div>
+    </PageContainer>
   );
 }

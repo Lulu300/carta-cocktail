@@ -7,6 +7,7 @@ import { useShortages } from '../../queries/shortages';
 import UpdateAvailableBanner from '../admin/UpdateAvailableBanner';
 import UpgradeNoticeBanner from '../admin/UpgradeNoticeBanner';
 import { cx } from '../ui/classNames';
+import Icon from '../ui/Icon';
 import LanguageSelector from '../ui/LanguageSelector';
 import { useDisclosure } from '../ui/useDisclosure';
 import AppVersion from './AppVersion';
@@ -154,22 +155,29 @@ export default function AdminLayout() {
           </button>
 
           <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+            {/* Under sm the header only has room for icons: the texts stay for screen readers. */}
             {shortageCount > 0 && (
               <Link
                 to="/admin/shortages"
-                className="flex items-center gap-2 bg-danger/10 text-danger px-3 py-1.5 rounded-lg text-sm hover:bg-danger/20 transition-colors"
+                className="flex items-center gap-2 min-h-11 bg-danger/10 text-danger px-3 py-1.5 rounded-lg text-sm hover:bg-danger/20 transition-colors"
               >
                 <span aria-hidden="true">⚠️</span>
-                <span>{t('dashboard.shortageAlert', { count: shortageCount })}</span>
+                <span aria-hidden="true" className="sm:hidden tabular-nums">
+                  {shortageCount}
+                </span>
+                <span className="max-sm:sr-only">
+                  {t('dashboard.shortageAlert', { count: shortageCount })}
+                </span>
               </Link>
             )}
             <LanguageSelector />
             <button
               type="button"
               onClick={handleLogout}
-              className="text-sm text-fg-muted hover:text-fg px-3 py-1.5 rounded-lg hover:bg-line transition-colors"
+              className="inline-flex items-center justify-center min-w-11 min-h-11 text-sm text-fg-muted hover:text-fg px-3 py-1.5 rounded-lg hover:bg-line transition-colors"
             >
-              {t('nav.logout')}
+              <Icon name="logout" className="sm:hidden" />
+              <span className="max-sm:sr-only">{t('nav.logout')}</span>
             </button>
           </div>
         </header>

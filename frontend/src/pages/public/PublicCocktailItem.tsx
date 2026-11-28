@@ -7,6 +7,8 @@ import type {
   PublicCocktailIngredient,
   PublicMenuCocktail,
 } from '../../types';
+import Badge from '../../components/ui/Badge';
+import ServingsBadge from '../../components/ui/ServingsBadge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
 import { parseTags } from '../../utils/parseTags';
@@ -51,6 +53,10 @@ function PublicCocktailItem({
   const tags = parseTags(cocktail.tags);
   const hiddenIngredientCount = ingredients.length - MAX_VISIBLE_INGREDIENTS;
   const linkState: CocktailLinkState = { fromMenu: true };
+  // Shown to a signed-in admin only.
+  const servings = showAvailability && availability ? availability.maxServings : null;
+  // The 88 px thumbnail of a row is too small for the "unavailable" pill: it goes next to the name.
+  const unavailableByName = isUnavailable && isList;
 
   const ingredientName = (ingredient: PublicCocktailIngredient) =>
     ingredient.bottle?.name ||
@@ -65,8 +71,9 @@ function PublicCocktailItem({
       className={cx(
         'group bg-surface border border-line rounded-xl overflow-hidden transition-all duration-300 motion-reduce:transition-none',
         isList && 'flex items-center gap-3 p-3',
+        // Only the photo fades out: the name stays readable for a guest who looks for it.
         isUnavailable
-          ? 'opacity-50 grayscale cursor-default'
+          ? 'cursor-default'
           : 'hover:border-accent/50 hover:shadow-lg hover:shadow-accent/5',
       )}
       onClick={(event) => isUnavailable && event.preventDefault()}
@@ -77,7 +84,7 @@ function PublicCocktailItem({
       <div
         className={cx(
           isList ? 'size-22 shrink-0 rounded-lg' : 'aspect-[4/3]',
-          'bg-canvas flex items-center justify-center overflow-hidden',
+          'relative bg-canvas flex items-center justify-center overflow-hidden',
         )}
       >
         {/* Decorative: the cocktail's name in the heading already names the link. */}
@@ -87,42 +94,45 @@ function PublicCocktailItem({
             sizes={isList ? LIST_PHOTO_SIZES : GRID_PHOTO_SIZES}
             loading="lazy"
             alt=""
-            className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none"
+            className={cx(
+              'w-full h-full object-cover',
+              isUnavailable
+                ? 'grayscale'
+                : 'motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none',
+            )}
           />
         ) : (
-          <span aria-hidden="true" className={isList ? 'text-3xl' : 'text-5xl'}>
+          <span
+            aria-hidden="true"
+            className={cx(isList ? 'text-3xl' : 'text-5xl', isUnavailable && 'grayscale')}
+          >
             🍸
           </span>
+        )}
+        {isUnavailable && !isList && (
+          <Badge tone="danger" onMedia className="absolute top-2 right-2 max-w-[calc(100%-1rem)]">
+            {t('public.unavailable')}
+          </Badge>
         )}
       </div>
 
       <div className={isList ? 'flex-1 min-w-0' : 'p-5'}>
-        <div className="flex items-start justify-between gap-3 mb-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 mb-2">
           <h2
-            className={`${isList ? 'text-lg' : 'text-xl'} font-serif font-bold text-fg group-hover:text-accent transition-colors`}
+            className={cx(
+              isList ? 'text-lg' : 'text-xl',
+              'font-serif font-bold transition-colors',
+              isUnavailable ? 'text-fg-muted' : 'text-fg group-hover:text-accent',
+            )}
           >
             {cocktail.name}
           </h2>
-          <div className="flex items-center gap-2 shrink-0">
-            {showAvailability && availability && (
-              <span
-                className={`text-xs px-2 py-1 rounded font-medium ${
-                  availability.maxServings === 0
-                    ? 'bg-danger-bg/20 text-danger'
-                    : availability.maxServings < 3
-                      ? 'bg-warning-bg/20 text-warning'
-                      : 'bg-success-bg/20 text-success'
-                }`}
-              >
-                {t('public.servings', { count: availability.maxServings })}
-              </span>
-            )}
-            {isUnavailable && (
-              <span className="text-xs text-danger bg-danger-bg/10 px-2 py-1 rounded">
-                {t('public.unavailable')}
-              </span>
-            )}
-          </div>
+          {(servings !== null || unavailableByName) && (
+            <div className="flex shrink-0 items-center gap-2">
+              {servings !== null && <ServingsBadge maxServings={servings} />}
+              {unavailableByName && <Badge tone="danger">{t('public.unavailable')}</Badge>}
+            </div>
+          )}
         </div>
 
         {cocktail.description && (

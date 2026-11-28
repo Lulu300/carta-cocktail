@@ -40,7 +40,7 @@ export default function CocktailCard({
         )}
         {availability && !availabilityLoading && (
           <div className="absolute top-2 right-2">
-            <AvailabilityBadge availability={availability} loading={availabilityLoading} />
+            <AvailabilityBadge availability={availability} loading={availabilityLoading} onMedia />
           </div>
         )}
       </CocktailThumbnail>

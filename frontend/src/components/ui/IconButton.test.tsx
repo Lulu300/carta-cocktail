@@ -11,7 +11,7 @@ describe('IconButton', () => {
     const button = screen.getByRole('button', { name: 'Edit Mojito' });
     expect(button).toHaveAttribute('title', 'Edit Mojito');
     expect(button).toHaveAttribute('type', 'button');
-    expect(button.className).toContain('min-w-10 min-h-10');
+    expect(button).toHaveClass('min-w-11', 'min-h-11');
     await user.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });

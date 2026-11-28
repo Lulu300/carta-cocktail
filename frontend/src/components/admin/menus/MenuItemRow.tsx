@@ -51,7 +51,7 @@ export default function MenuItemRow({
   return (
     <li
       className={cx(
-        'flex items-center gap-3 p-3 rounded-lg border border-line-strong bg-canvas',
+        'flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-lg border border-line-strong bg-canvas',
         isHidden && 'opacity-50',
       )}
     >
@@ -63,38 +63,42 @@ export default function MenuItemRow({
         disableDown={disabled || move.disableDown}
       />
       <div className="flex-1 min-w-0">{children}</div>
-      {sections.length > 0 && (
-        <SectionSelect
-          value={sectionId}
-          sections={sections}
-          onChange={onSectionChange}
-          label={label}
-          disabled={disabled}
-        />
-      )}
-      {details}
-      <button
-        type="button"
-        onClick={onToggleHidden}
-        disabled={disabled}
-        aria-label={t(isHidden ? 'menus.showItem' : 'menus.hideItem', { name: label })}
-        className={cx(
-          'text-xs px-2 py-1 rounded disabled:opacity-50',
-          isHidden ? 'bg-line text-fg-muted' : 'bg-success/10 text-success',
-          focusRingClasses,
+      {/* On a phone the settings go to a second line, under the name, so the row never overflows. */}
+      <div className="flex items-center gap-3 max-sm:w-full">
+        {sections.length > 0 && (
+          <SectionSelect
+            value={sectionId}
+            sections={sections}
+            onChange={onSectionChange}
+            label={label}
+            disabled={disabled}
+            className="min-w-0 max-sm:flex-1"
+          />
         )}
-      >
-        {isHidden ? t('menus.hidden') : t('menus.visible')}
-      </button>
-      {onRemove && (
-        <IconButton
-          icon="close"
-          variant="danger"
-          label={t('menus.removeItem', { name: label })}
-          onClick={onRemove}
+        {details}
+        <button
+          type="button"
+          onClick={onToggleHidden}
           disabled={disabled}
-        />
-      )}
+          aria-label={t(isHidden ? 'menus.showItem' : 'menus.hideItem', { name: label })}
+          className={cx(
+            'text-xs px-2 py-1 rounded disabled:opacity-50',
+            isHidden ? 'bg-line text-fg-muted' : 'bg-success/10 text-success',
+            focusRingClasses,
+          )}
+        >
+          {isHidden ? t('menus.hidden') : t('menus.visible')}
+        </button>
+        {onRemove && (
+          <IconButton
+            icon="close"
+            variant="danger"
+            label={t('menus.removeItem', { name: label })}
+            onClick={onRemove}
+            disabled={disabled}
+          />
+        )}
+      </div>
     </li>
   );
 }

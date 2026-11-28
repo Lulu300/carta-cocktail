@@ -58,6 +58,21 @@ describe('MenuSectionsManager', () => {
     ).toBeInTheDocument();
   });
 
+  it('moves the actions of a section under its name on a phone', () => {
+    renderManager();
+
+    const row = rowOf(starters.name);
+    const actions = within(row).getByRole('button', {
+      name: `Rename ${starters.name}`,
+    }).parentElement;
+    expect(row).toHaveClass('flex-wrap');
+    expect(actions).toHaveClass('max-sm:w-full');
+    expect(actions).toContainElement(
+      within(row).getByRole('button', { name: `Delete ${starters.name}` }),
+    );
+    expect(screen.getByText(starters.name)).toHaveClass('min-w-0', 'break-words');
+  });
+
   it('creates a section from the modal', async () => {
     const user = userEvent.setup();
     const created = captureRequest('post', '/api/menu-sections/menu/:menuId/sections');

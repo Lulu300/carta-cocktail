@@ -34,6 +34,7 @@ import { useEntityForm } from '../../components/admin/useEntityForm';
 import { menuEditorPath } from '../../components/admin/menus/bottleMenuType';
 import { isSystemMenu } from '../../components/admin/menus/isSystemMenu';
 import { toSlug } from '../../components/admin/menus/menuSlug';
+import PageContainer from '../../components/admin/PageContainer';
 
 interface MenuForm {
   name: string;
@@ -198,7 +199,7 @@ export default function MenusPage() {
   ];
 
   return (
-    <div>
+    <PageContainer width="list">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold font-serif text-accent">{t('menus.title')}</h1>
         <Button onClick={() => menuForm.open()}>{t('menus.add')}</Button>
@@ -269,6 +270,6 @@ export default function MenusPage() {
           </div>
         </form>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

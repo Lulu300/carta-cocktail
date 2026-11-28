@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
+import i18n from '../../../i18n';
+import { getFileInput } from '../../../test/fileInput';
 import ImagePicker from './ImagePicker';
 
 const pngFile = (name: string) => new File(['img'], name, { type: 'image/png' });
@@ -36,10 +38,45 @@ describe('ImagePicker', () => {
     expect(container.querySelector('img')).toBeNull();
 
     const file = pngFile('a.png');
-    await user.upload(screen.getByLabelText('Image'), file);
+    await user.upload(getFileInput(), file);
 
     expect(onChange).toHaveBeenCalledWith(file);
     expect(container.querySelector('img')).toHaveAttribute('src', 'blob:preview-1');
+  });
+
+  it('picks the photo with a translated button, not the browser file field', async () => {
+    await i18n.changeLanguage('fr');
+    render(<ImagePicker imagePath={null} onChange={vi.fn()} />);
+
+    expect(
+      screen.getByRole('button', { name: 'Choisir une photo, ou la déposer ici' }),
+    ).toBeInTheDocument();
+    expect(getFileInput()).toHaveClass('hidden');
+  });
+
+  it('shows the name of the picked file on the button', async () => {
+    const user = userEvent.setup();
+    render(<ImagePicker imagePath={null} onChange={vi.fn()} />);
+
+    await user.upload(getFileInput(), pngFile('mojito.png'));
+
+    expect(screen.getByRole('button', { name: /Choose a photo/ })).toHaveTextContent('mojito.png');
+  });
+
+  it('refuses a file that is not a JPEG, PNG or WebP photo', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const onChange = vi.fn();
+    render(<ImagePicker imagePath={null} onChange={onChange} />);
+
+    await user.upload(getFileInput(), new File(['gif'], 'mojito.gif', { type: 'image/gif' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a JPEG, PNG or WebP photo');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the photo in the 4:3 shape of the cocktail cards', () => {
+    const { container } = render(<ImagePicker imagePath="mojito.jpg" onChange={vi.fn()} />);
+    expect(container.querySelector('img')).toHaveClass('aspect-[4/3]');
   });
 
   describe('photo size', () => {
@@ -62,7 +99,7 @@ describe('ImagePicker', () => {
       render(<ImagePicker imagePath={null} onChange={onChange} />);
 
       const file = photoOfSize(size);
-      await user.upload(screen.getByLabelText('Image'), file);
+      await user.upload(getFileInput(), file);
 
       expect(onChange).toHaveBeenCalledWith(file);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -72,7 +109,7 @@ describe('ImagePicker', () => {
       const user = userEvent.setup();
       const onChange = vi.fn();
       const { container } = render(<ImagePicker imagePath={null} onChange={onChange} />);
-      const input = screen.getByLabelText('Image');
+      const input = getFileInput();
       await user.upload(input, pngFile('small.png'));
 
       await user.upload(input, photoOfSize(BACKEND_LIMIT + 1));
@@ -85,7 +122,7 @@ describe('ImagePicker', () => {
     it('forgets the refusal when a smaller photo is chosen next', async () => {
       const user = userEvent.setup();
       render(<ImagePicker imagePath={null} onChange={vi.fn()} />);
-      const input = screen.getByLabelText('Image');
+      const input = getFileInput();
       await user.upload(input, photoOfSize(BACKEND_LIMIT + 1));
 
       await user.upload(input, pngFile('small.png'));
@@ -97,7 +134,7 @@ describe('ImagePicker', () => {
   it('revokes the previous preview when another file is picked, and the last one on unmount', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<ImagePicker imagePath={null} onChange={vi.fn()} />);
-    const input = screen.getByLabelText('Image');
+    const input = getFileInput();
 
     await user.upload(input, pngFile('a.png'));
     await user.upload(input, pngFile('b.png'));

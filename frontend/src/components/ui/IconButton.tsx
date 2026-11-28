@@ -32,8 +32,8 @@ export default function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        // 40x40 px minimum hit area, even though the icon is 20 px.
-        'inline-flex items-center justify-center min-w-10 min-h-10 rounded-lg transition-colors',
+        // 44x44 px minimum hit area for a finger on a tablet, even though the icon is 20 px.
+        'inline-flex items-center justify-center min-w-11 min-h-11 rounded-lg transition-colors',
         'disabled:opacity-50 disabled:cursor-not-allowed',
         focusRingClasses,
         VARIANT_CLASSES[variant],

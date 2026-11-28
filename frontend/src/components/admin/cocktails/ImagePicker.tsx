@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type ChangeEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import UploadedPhoto from '../../ui/UploadedPhoto';
 import { exceedsUploadLimit, MAX_IMAGE_BYTES } from '../../../utils/uploadLimits';
 import Card from '../../ui/Card';
+import FileDropzone from '../../import/FileDropzone';
 
 interface ImagePickerProps {
   /** The stored image, shown until another file is picked. */
@@ -10,13 +11,17 @@ interface ImagePickerProps {
   onChange: (file: File) => void;
 }
 
-const PHOTO_CLASSES = 'w-24 h-24 object-cover rounded-lg';
+/** The extensions of IMAGE_MIME_TYPES in backend/src/services/cocktail/cocktailImage.ts. */
+const IMAGE_EXTENSIONS = '.jpg,.jpeg,.png,.webp';
+
+// 4:3, the shape of a photo on the cocktail cards.
+const PHOTO_CLASSES = 'w-32 aspect-[4/3] shrink-0 object-cover rounded-lg';
 
 export default function ImagePicker({ imagePath, onChange }: ImagePickerProps) {
   const { t } = useTranslation();
-  const inputId = useId();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [tooLarge, setTooLarge] = useState(false);
+  const [fileName, setFileName] = useState<string>();
+  const [error, setError] = useState<string | null>(null);
 
   // A preview URL keeps its file in memory until revoked: the cleanup frees the
   // previous one when another file is picked, and the last one on unmount.
@@ -27,44 +32,42 @@ export default function ImagePicker({ imagePath, onChange }: ImagePickerProps) {
     [previewUrl],
   );
 
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const refused = exceedsUploadLimit(file, MAX_IMAGE_BYTES);
-    setTooLarge(refused);
-    if (refused) {
-      // The input would keep showing the refused file while the previous photo stays in use
-      event.target.value = '';
+  // A refused file leaves the photo picked before in use, and its name on the button.
+  const handleFile = (file: File) => {
+    if (exceedsUploadLimit(file, MAX_IMAGE_BYTES)) {
+      setError(t('common.requestTooLarge'));
       return;
     }
+    setError(null);
+    setFileName(file.name);
     setPreviewUrl(URL.createObjectURL(file));
     onChange(file);
   };
 
   return (
     <Card>
-      <label htmlFor={inputId} className="block text-sm text-fg-muted mb-2">
-        {t('cocktails.image')}
-      </label>
+      <h2 className="text-sm text-fg-muted font-medium mb-2">{t('cocktails.image')}</h2>
       <div className="flex items-center gap-4">
         {previewUrl ? (
           <img src={previewUrl} alt="" className={PHOTO_CLASSES} />
         ) : (
           imagePath && (
-            <UploadedPhoto imagePath={imagePath} sizes="6rem" alt="" className={PHOTO_CLASSES} />
+            <UploadedPhoto imagePath={imagePath} sizes="8rem" alt="" className={PHOTO_CLASSES} />
           )
         )}
-        <input
-          id={inputId}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={handleChange}
-          className="text-sm text-fg-muted file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-accent file:text-on-accent hover:file:bg-accent-hover"
-        />
+        <div className="flex-1 min-w-0">
+          <FileDropzone
+            accept={IMAGE_EXTENSIONS}
+            onFile={handleFile}
+            onReject={() => setError(t('cocktails.imageTypeRejected'))}
+            label={t('cocktails.chooseImage')}
+            fileName={fileName}
+          />
+        </div>
       </div>
-      {tooLarge && (
+      {error && (
         <p role="alert" className="mt-2 text-sm text-red-400">
-          {t('common.requestTooLarge')}
+          {error}
         </p>
       )}
     </Card>
