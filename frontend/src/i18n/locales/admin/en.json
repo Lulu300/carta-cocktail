@@ -490,6 +490,7 @@
       "createdTitle": "Token \"{{name}}\" created",
       "shownOnce": "Copy it now and keep it somewhere safe: it will not be shown again.",
       "tokenLabel": "New token",
+      "claudeCodeCommand": "To use it in Claude Code, run this command, which already has the token:",
       "copy": "Copy the token",
       "copied": "Token copied",
       "copyFailed": "The token could not be copied: select it in the field and copy it",
@@ -504,6 +505,22 @@
       "revokeTitle": "Revoke the token",
       "confirmRevoke": "Scripts and MCP clients that use \"{{name}}\" will be refused from now on. This cannot be undone.",
       "revoked": "Token revoked"
+    },
+    "mcp": {
+      "title": "MCP server: connection",
+      "description": "AI agents (Claude Code, Claude Desktop…) connect to the MCP server with an API token created above.",
+      "addressLabel": "Server address",
+      "copyAddress": "Copy the address",
+      "addressCopied": "Address copied",
+      "addressCopyFailed": "The address could not be copied: select it in the field and copy it",
+      "noPortNeeded": "The server answers at the same address and on the same port as this site, so there is no port to expose. A reverse proxy only has to forward /api/ and the Authorization header, which its default configuration does.",
+      "commandIntro": "To add it to Claude Code, replace <token> with one of your API tokens:",
+      "commandLabel": "Claude Code command",
+      "copyCommand": "Copy the command",
+      "commandCopied": "Command copied",
+      "commandCopyFailed": "The command could not be copied: select it in the field and copy it",
+      "otherClients": "For Claude Desktop and the other clients, see",
+      "guideLink": "the MCP server guide"
     },
     "codeMode": {
       "title": "MCP server: Code Mode",
