@@ -29,6 +29,7 @@ import LoadError from '../../components/admin/LoadError';
 import TranslationFields from '../../components/admin/TranslationFields';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
+import PageContainer from '../../components/admin/PageContainer';
 
 type AvailabilityFilter = 'all' | 'available' | 'unavailable';
 
@@ -227,7 +228,7 @@ export default function IngredientsPage() {
   };
 
   return (
-    <div>
+    <PageContainer width="list">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-2xl font-bold font-serif text-accent">{t('ingredients.title')}</h1>
         <div className="flex flex-wrap gap-3">
@@ -303,6 +304,6 @@ export default function IngredientsPage() {
           </div>
         </form>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

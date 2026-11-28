@@ -62,7 +62,7 @@ frontend/
 │   │   └── public/             # HomePage, MenuPublicPage, CocktailPublicPage and their parts
 │   │                           # (sections, search bar, skeletons, error state, useMenuFilter, useScrollRestoration)
 │   ├── components/
-│   │   ├── admin/              # Shared admin parts: DataTable, TranslationFields, DeletionImpactList,
+│   │   ├── admin/              # Shared admin parts: DataTable, PageContainer, TranslationFields, DeletionImpactList,
 │   │   │   │                   # LoadError, useConfirmDelete, useEntityForm, useForcedDelete,
 │   │   │   │                   # sections of the settings page (EmbedMenuSettings, ApiTokenSettings, McpConnectionSettings, CodeModeSettings)
 │   │   │   ├── bottles/        # Bottle form modal, rows, history, export menu, filters
@@ -74,7 +74,8 @@ frontend/
 │   │   └── ui/                 # Design system: Button, Field, Input, Select, Modal, ConfirmDialog, Toaster,
 │   │                           # Pagination, SearchInput, SortableHeader, DateInput, LanguageSelector, IconButton,
 │   │                           # CopyButton (clipboard and toast, hidden without the clipboard API),
-│   │                       # UploadedPhoto (cocktail photo: srcset, falls back to the photo itself)…
+│   │                       # UploadedPhoto (cocktail photo: srcset, falls back to the photo itself),
+│   │                       # Badge (onMedia: the pill laid over a photo), ServingsBadge…
 │   ├── contexts/
 │   │   ├── AuthContext.tsx         # Login/logout, token management, auth state
 │   │   ├── ConfirmContext.tsx      # Confirmation dialog opened from any component
@@ -95,7 +96,7 @@ frontend/
 │   │   ├── importWizard.ts       # The import wizards' own view and editing state (not an API response)
 │   │   └── index.ts              # Import point of every API type: re-exports generated.ts and importWizard.ts only
 │   ├── utils/                  # Pure helpers: colors, dates, localization, translations, unitConverter,
-│   │                           # cocktailSearch, uploads (photo URLs and srcset), chunkReload, bottleGrouping…
+│   │                           # cocktailSearch, uploads (photo URLs and srcset), chunkReload, bottleGrouping, servings…
 │   ├── test/                   # Test setup, MSW fake backend (msw/), factories, providers, axe
 │   └── i18n/
 │       ├── index.ts              # i18next + browser language detector, public messages
@@ -241,4 +242,7 @@ Safari and iOS 16.0+, Chrome and Edge 107+, Firefox 104+ (`build.target` in `vit
 - Cards: rounded-xl with subtle borders
 - All text via i18n keys, never hardcoded strings: `npm run lint` rejects literal JSX text (`i18next/no-literal-string`; symbols, digits and emojis are allowed)
 - Responsive layout with sidebar navigation on admin
+- Never a tinted `/10` or `/20` tone (`bg-success/10 text-success`, the default `Badge` tones) over a photo: the picture shows through and colored text falls to 1.3:1 on a light or saturated image. A badge laid over a photo is `<Badge onMedia>`: an opaque `bg-canvas/90` pill with `text-fg` and a `ring`, whose tone is a 6 px dot. Servings badges go through `ServingsBadge` (`utils/servings.ts`: one rule for the public menu and the admin, warning at 3 servings or fewer, `∞` from 999)
+- Admin page widths: every page is a `PageContainer` (`components/admin/`), `width="form"` (48rem) for a form page, `width="list"` (whole width) for a list or a table. Both start at the left edge, so the title never moves from one page to the next. Admin table cells use the classes of `components/ui/tableClasses.ts` (`px-4 py-3`, numbers on one line in tabular figures, `secondary` columns dropped below 96rem)
+- Touch targets: an icon button is an `IconButton`, at least 44×44 px. On a phone (under `sm`), a row of actions goes to a second line rather than overflowing the 375 px screen; header labels may shrink to an icon with the text kept in `max-sm:sr-only`
 - Accessibility: `index.css` draws the keyboard focus on every element (`:focus-visible`), never remove it with `outline-none`. Form fields go through `Field`/`Input` or get an `aria-label`; icon-only buttons through `IconButton`. Dropdowns use `useDisclosure` (Escape, click outside, `aria-expanded`), autocompletes `useComboboxKeyboard` with `ComboboxListbox`. Informative text uses `text-fg-muted` or lighter, never `text-gray-500`/`600`; transitions get `motion-reduce:transition-none` and scale effects `motion-safe:`

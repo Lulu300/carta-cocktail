@@ -10,6 +10,7 @@ interface SectionSelectProps {
   /** Name of the item, for the accessible name. */
   label: string;
   disabled?: boolean;
+  className?: string;
 }
 
 /** Picks the section of a menu item. */
@@ -19,6 +20,7 @@ export default function SectionSelect({
   onChange,
   label,
   disabled,
+  className,
 }: SectionSelectProps) {
   const { t } = useTranslation();
 
@@ -31,6 +33,7 @@ export default function SectionSelect({
       className={cx(
         'text-xs bg-surface border border-line-strong rounded px-2 py-1 text-fg disabled:opacity-50',
         focusRingClasses,
+        className,
       )}
     >
       <option value="">{t('menus.sections.none')}</option>

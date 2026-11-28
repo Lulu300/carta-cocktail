@@ -5,6 +5,8 @@ type BadgeTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info
 
 interface BadgeProps extends ComponentPropsWithRef<'span'> {
   tone?: BadgeTone;
+  /** Laid over a photo: an opaque pill whose tone is a dot, readable on any picture. */
+  onMedia?: boolean;
 }
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
@@ -16,15 +18,44 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   info: 'bg-info/10 text-info',
 };
 
-export default function Badge({ tone = 'neutral', className, ...rest }: BadgeProps) {
+const DOT_CLASSES: Record<BadgeTone, string> = {
+  neutral: 'bg-fg-muted',
+  accent: 'bg-accent',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
+// The tinted tones let the photo show through: their colored text fell to 1.3:1 on a
+// light or saturated picture. Over a photo the background is opaque and the text neutral;
+// the ring keeps the pill apart from a picture of the same shade.
+const ON_MEDIA_CLASSES =
+  'gap-1.5 bg-canvas/90 backdrop-blur-sm text-fg font-semibold tabular-nums ring-1 ring-black/30 shadow-sm';
+
+export default function Badge({
+  tone = 'neutral',
+  onMedia = false,
+  className,
+  children,
+  ...rest
+}: BadgeProps) {
   return (
     <span
       className={cx(
-        'inline-flex items-center px-2 py-1 rounded text-xs font-medium',
-        TONE_CLASSES[tone],
+        'inline-flex items-center px-2 py-1 rounded text-xs',
+        onMedia ? ON_MEDIA_CLASSES : cx('font-medium', TONE_CLASSES[tone]),
         className,
       )}
       {...rest}
-    />
+    >
+      {onMedia && (
+        <span
+          aria-hidden="true"
+          className={cx('size-1.5 shrink-0 rounded-full', DOT_CLASSES[tone])}
+        />
+      )}
+      {children}
+    </span>
   );
 }

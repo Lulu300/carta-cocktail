@@ -4,6 +4,7 @@ import { useCategoryTypeName } from '../../hooks/useCategoryTypeName';
 import { useShortages } from '../../queries/shortages';
 import { getBadgeClasses } from '../../utils/colors';
 import Alert from '../../components/ui/Alert';
+import PageContainer from '../../components/admin/PageContainer';
 
 export default function ShortagesPage() {
   const { t } = useTranslation();
@@ -101,9 +102,9 @@ export default function ShortagesPage() {
   };
 
   return (
-    <div>
+    <PageContainer width="list">
       <h1 className="text-2xl font-bold font-serif text-accent mb-6">{t('shortages.title')}</h1>
       {renderContent()}
-    </div>
+    </PageContainer>
   );
 }

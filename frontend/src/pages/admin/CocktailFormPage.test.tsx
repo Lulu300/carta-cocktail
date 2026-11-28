@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, Route, Routes } from 'react-router-dom';
 import { act, createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import { getFileInput } from '../../test/fileInput';
 import { server } from '../../test/msw/server';
 import {
   buildBottle,
@@ -23,6 +24,7 @@ import {
   mockValidationError,
 } from '../../test/msw/utils';
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
+import i18n from '../../i18n';
 import '../../i18n/admin';
 import type { Cocktail, CocktailInput } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
@@ -93,7 +95,7 @@ function ingredientRows() {
 }
 
 async function addIngredientRow(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Add Ingredient' }));
+  await user.click(screen.getByRole('button', { name: '+ Add a line' }));
   const row = ingredientRows().at(-1);
   if (!row) throw new Error('No ingredient row');
   return row;
@@ -362,7 +364,7 @@ describe('CocktailFormPage, creation', () => {
     const lastUpload = captureRequest('post', '/api/cocktails/:id/image');
     const image = new File(['img'], 'mojito.png', { type: 'image/png' });
     await user.type(await renderNewForm(), 'Mojito');
-    await user.upload(screen.getByLabelText('Image'), image);
+    await user.upload(getFileInput(), image);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Upload failed')).toBeInTheDocument();
@@ -393,7 +395,7 @@ describe('CocktailFormPage, creation', () => {
     const created = captureRecipe('post');
     await renderNewForm();
     const ingredientsReloaded = captureRequest('get', '/api/ingredients');
-    await user.click(screen.getByRole('button', { name: '+ Add Ingredient' }));
+    await user.click(screen.getByRole('button', { name: 'New ingredient…' }));
     // The cocktail's own name field is named "Name" too: the ingredient field opens after it
     expect(screen.getAllByRole('textbox', { name: 'Name' })).toHaveLength(2);
     await user.type(screen.getAllByRole('textbox', { name: 'Name' }).at(-1)!, ' Lime {Enter}');
@@ -405,11 +407,23 @@ describe('CocktailFormPage, creation', () => {
     expect(created.count()).toBe(0);
   });
 
+  it('tells a recipe line apart from a new catalog ingredient, in French too', async () => {
+    await i18n.changeLanguage('fr');
+    renderAt('/admin/cocktails/new');
+
+    expect(await screen.findByRole('button', { name: '+ Ajouter une ligne' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nouvel ingrédient…' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.queryByRole('button', { name: /Ajouter un ingrédient/ })).not.toBeInTheDocument();
+  });
+
   it('ignores a blank ingredient name', async () => {
     const user = userEvent.setup();
     const createdIngredient = captureRequest('post', '/api/ingredients');
     await renderNewForm();
-    await user.click(screen.getByRole('button', { name: '+ Add Ingredient' }));
+    await user.click(screen.getByRole('button', { name: 'New ingredient…' }));
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     expect(createdIngredient.count()).toBe(0);

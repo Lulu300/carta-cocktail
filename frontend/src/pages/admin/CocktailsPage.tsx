@@ -23,6 +23,7 @@ import { useSelection } from '../../components/admin/cocktails/useSelection';
 import { useCocktails, useCocktailsAvailability, useDeleteCocktail } from '../../queries/cocktails';
 import { useInvalidateQueries } from '../../queries/invalidate';
 import { qk } from '../../queries/keys';
+import PageContainer from '../../components/admin/PageContainer';
 
 // An import may create units, categories, bottles and ingredients, which the other
 // admin pages and the sidebar shortage badge read from the query cache.
@@ -136,7 +137,7 @@ export default function CocktailsPage() {
   };
 
   return (
-    <div>
+    <PageContainer width="list">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-2xl font-bold font-serif text-accent">{t('cocktails.title')}</h1>
         <div className="flex flex-wrap gap-2 items-center">
@@ -208,6 +209,6 @@ export default function CocktailsPage() {
       {renderCocktails()}
 
       {showImport && <ImportCocktailWizard onClose={handleImportClose} />}
-    </div>
+    </PageContainer>
   );
 }

@@ -59,7 +59,7 @@ export default function MenuSectionsManager({
           {sections.map((section, index) => (
             <li
               key={section.id}
-              className="flex items-center gap-3 p-3 rounded-lg border border-line-strong bg-canvas"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-lg border border-line-strong bg-canvas"
             >
               <ReorderButtons
                 label={section.name}
@@ -115,18 +115,21 @@ function SectionName({ section, mutations, onDelete }: SectionNameProps) {
   if (draft === null) {
     return (
       <>
-        <span className="flex-1 font-medium">{section.name}</span>
-        <IconButton
-          icon="edit"
-          label={t('menus.sections.rename', { name: section.name })}
-          onClick={() => setDraft(section.name)}
-        />
-        <IconButton
-          icon="delete"
-          variant="danger"
-          label={t('menus.sections.delete', { name: section.name })}
-          onClick={onDelete}
-        />
+        <span className="flex-1 min-w-0 break-words font-medium">{section.name}</span>
+        {/* On a phone the actions go to a second line, so the name keeps room. */}
+        <div className="flex shrink-0 max-sm:w-full max-sm:justify-end">
+          <IconButton
+            icon="edit"
+            label={t('menus.sections.rename', { name: section.name })}
+            onClick={() => setDraft(section.name)}
+          />
+          <IconButton
+            icon="delete"
+            variant="danger"
+            label={t('menus.sections.delete', { name: section.name })}
+            onClick={onDelete}
+          />
+        </div>
       </>
     );
   }

@@ -34,12 +34,13 @@ test('the admin creates a category, a bottle and a cocktail that uses it, with a
 
   await page.goto('/admin/cocktails/new');
   await page.getByRole('textbox', { name: /^Name/ }).first().fill(cocktailName);
-  await page.getByRole('button', { name: 'Add Ingredient', exact: true }).click();
+  await page.getByRole('button', { name: '+ Add a line' }).click();
   await page.getByLabel('Source').selectOption({ label: 'Specific Bottle' });
   await selectOptionContaining(page.getByLabel('Specific Bottle'), bottleName);
   await page.getByLabel('Qty').fill('50');
   await page.getByLabel('Unit').selectOption({ index: 1 });
-  await page.getByLabel('Image').setInputFiles({
+  // The photo button opens a hidden file input
+  await page.locator('input[type="file"]').setInputFiles({
     name: 'daiquiri.png',
     mimeType: 'image/png',
     buffer: PHOTO_PNG,

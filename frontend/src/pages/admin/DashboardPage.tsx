@@ -7,6 +7,7 @@ import { useCategories } from '../../queries/categories';
 import { useCocktails } from '../../queries/cocktails';
 import { useMenus } from '../../queries/menus';
 import { useShortages } from '../../queries/shortages';
+import PageContainer from '../../components/admin/PageContainer';
 
 /** Count shown on a stat card: never a misleading 0 while loading or after a failed request. */
 function StatCount({ query }: { query: UseQueryResult<unknown[], Error> }) {
@@ -64,7 +65,7 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div>
+    <PageContainer width="list">
       <h1 className="text-2xl font-bold font-serif text-accent mb-6">{t('dashboard.title')}</h1>
 
       {shortageCount > 0 && (
@@ -92,6 +93,6 @@ export default function DashboardPage() {
           </Link>
         ))}
       </div>
-    </div>
+    </PageContainer>
   );
 }

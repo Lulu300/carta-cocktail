@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
+  buildAvailability,
   buildCocktailIngredient,
   buildIngredient,
   buildPublicMenuCocktail,
@@ -71,27 +72,83 @@ describe('PublicCocktailItem', () => {
     expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
-  it('greys out a cocktail switched on but out of stock and does not open it', async () => {
+  it('greys out the photo of a cocktail switched on but out of stock and does not open it', async () => {
     const user = userEvent.setup();
     renderItem(
-      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: false, imagePath: 'mojito.jpg' },
+      }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
-    expect(link).toHaveClass('grayscale');
-    expect(screen.getByText('Currently unavailable')).toBeInTheDocument();
+    expect(link.querySelector('img')).toHaveClass('grayscale');
 
     await user.click(link);
     expect(screen.queryByText(/cocktail page/)).not.toBeInTheDocument();
   });
 
-  it('keeps an available cocktail in color', () => {
+  it('keeps the text of an unavailable cocktail at full opacity, muted', () => {
     renderItem(
-      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: true } }),
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: false, description: 'Rum, lime and mint' },
+      }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
+    expect(link).not.toHaveClass('opacity-50');
     expect(link).not.toHaveClass('grayscale');
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass('text-fg-muted');
+    expect(screen.getByText('Rum, lime and mint')).toHaveClass('text-fg-muted');
+  });
+
+  it('says that a cocktail is unavailable in an opaque pill over its photo', () => {
+    renderItem(
+      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
+    );
+
+    expect(screen.getByText('Currently unavailable')).toHaveClass(
+      'absolute',
+      'bg-canvas/90',
+      'text-fg',
+    );
+  });
+
+  it.each([
+    [3, '3 servings', 'text-warning'],
+    [999, '∞ servings', 'text-success'],
+    [0, '0 servings', 'text-danger'],
+  ])(
+    'shows %i servings to a signed-in admin by the shared rule',
+    (maxServings, text, toneClass) => {
+      render(
+        <MemoryRouter>
+          <PublicCocktailItem
+            menuCocktail={buildPublicMenuCocktail({ id: 1 })}
+            menuSlug="summer"
+            viewMode="grid"
+            showAvailability
+            availability={buildAvailability({ cocktailId: 1, maxServings })}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByText(text)).toHaveClass(toneClass);
+    },
+  );
+
+  it('keeps an available cocktail in color', () => {
+    renderItem(
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: true, imagePath: 'mojito.jpg' },
+      }),
+    );
+
+    const link = screen.getByRole('link', { name: /Mojito/ });
+    expect(link.querySelector('img')).not.toHaveClass('grayscale');
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass('text-fg');
     expect(link).not.toHaveAttribute('aria-disabled');
     expect(link).not.toHaveAttribute('tabindex');
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();

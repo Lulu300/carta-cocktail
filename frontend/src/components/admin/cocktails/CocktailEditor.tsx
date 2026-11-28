@@ -10,6 +10,7 @@ import {
   useUpdateCocktail,
   useUploadCocktailImage,
 } from '../../../queries/cocktails';
+import PageContainer from '../PageContainer';
 import Button from '../../ui/Button';
 import Card from '../../ui/Card';
 import Field from '../../ui/Field';
@@ -111,7 +112,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   };
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <PageContainer width="form">
       <h1 className="text-2xl font-bold font-serif text-accent mb-6">
         {cocktail ? t('cocktails.edit') : t('cocktails.add')}
       </h1>
@@ -160,6 +161,6 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
           </div>
         </form>
       </FormProvider>
-    </div>
+    </PageContainer>
   );
 }
