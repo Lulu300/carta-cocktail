@@ -45,6 +45,15 @@ describe('LanguageSelector', () => {
     expect(getLanguageButton()).toHaveAccessibleName('Change language en');
   });
 
+  it('keeps the code visible from sm only when compact, the flag always', () => {
+    const { rerender } = render(<LanguageSelector />);
+    expect(screen.getByText('en')).not.toHaveClass('hidden');
+
+    rerender(<LanguageSelector compact />);
+    expect(screen.getByText('en')).toHaveClass('hidden', 'sm:inline');
+    expect(flagColors(getLanguageButton())).toContain(US_BLUE);
+  });
+
   it('should open dropdown on click', async () => {
     const user = userEvent.setup();
     render(<LanguageSelector />);

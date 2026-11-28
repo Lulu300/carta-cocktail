@@ -19,7 +19,10 @@ function CocktailPageProbe() {
   return <p>cocktail page, state: {JSON.stringify(location.state)}</p>;
 }
 
-function renderItem(item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Mojito' } })) {
+function renderItem(
+  item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Mojito' } }),
+  viewMode: 'grid' | 'list' = 'grid',
+) {
   return render(
     <MemoryRouter initialEntries={['/menu/summer']}>
       <Routes>
@@ -29,7 +32,7 @@ function renderItem(item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'M
             <PublicCocktailItem
               menuCocktail={item}
               menuSlug="summer"
-              viewMode="grid"
+              viewMode={viewMode}
               showAvailability={false}
             />
           }
@@ -124,9 +127,56 @@ describe('PublicCocktailItem', () => {
       'srcset',
       '/uploads/mojito-480.webp 480w, /uploads/mojito-960.webp 960w, /uploads/mojito.webp 1600w',
     );
-    expect(photo).toHaveAttribute('sizes', expect.stringContaining('calc(100vw - 2rem)'));
+    expect(photo).toHaveAttribute(
+      'sizes',
+      '(min-width: 88rem) 19.25rem, (min-width: 83rem) 22vw, (min-width: 61.5rem) 30vw, (min-width: 40.25rem) 45vw, 92vw',
+    );
     expect(photo).toHaveAttribute('loading', 'lazy');
     expect(photo).toHaveAttribute('decoding', 'async');
+  });
+
+  it('shows a 4:3 photo in a card', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { imagePath: 'mojito.webp' } }));
+    const photo = screen.getByRole('link', { name: /Mojito/ }).querySelector('img');
+
+    expect(photo?.parentElement).toHaveClass('aspect-[4/3]');
+  });
+
+  describe('list view', () => {
+    const negroni = buildPublicMenuCocktail({
+      id: 1,
+      cocktail: {
+        name: 'Negroni',
+        imagePath: 'negroni.webp',
+        tags: 'bitter,classic',
+        ingredients: ['Gin', 'Campari', 'Vermouth', 'Orange', 'Ice'].map((name, index) =>
+          ingredient(index + 1, name),
+        ),
+      },
+    });
+
+    it('lists every ingredient on one cut line, without tags', () => {
+      renderItem(negroni, 'list');
+
+      const line = screen.getByText('Gin · Campari · Vermouth · Orange · Ice');
+      expect(line).toHaveClass('truncate');
+      expect(screen.queryByText('+1')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^#/)).not.toBeInTheDocument();
+    });
+
+    it('shows the photo as an 88 px square thumbnail', () => {
+      renderItem(negroni, 'list');
+      const photo = screen.getByRole('link', { name: /Negroni/ }).querySelector('img');
+
+      expect(photo).toHaveAttribute('sizes', '5.5rem');
+      expect(photo?.parentElement).toHaveClass('size-22');
+    });
+
+    it('has no ingredient line for a cocktail without ingredients', () => {
+      renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { ingredients: [] } }), 'list');
+
+      expect(screen.getByRole('link', { name: /Mojito/ }).querySelector('.truncate')).toBeNull();
+    });
   });
 
   it('hides the placeholder emoji from screen readers', () => {

@@ -240,5 +240,5 @@ Safari and iOS 16.0+, Chrome and Edge 107+, Firefox 104+ (`build.target` in `vit
 - Accent colors: amber/yellow for primary actions
 - Cards: rounded-xl with subtle borders
 - All text via i18n keys, never hardcoded strings: `npm run lint` rejects literal JSX text (`i18next/no-literal-string`; symbols, digits and emojis are allowed)
-- Responsive layout with sidebar navigation on admin
+- Responsive layout with sidebar navigation on admin. Public pages take their widths and card grids from `pages/public/publicLayout.ts` (88rem container with a fluid gutter, `auto-fill` grid of 18rem columns, 72rem cocktail page); the menu's grid or list view comes from `utils/menuViewMode.ts` (rows below `sm`, unless the guest picked a view)
 - Accessibility: `index.css` draws the keyboard focus on every element (`:focus-visible`), never remove it with `outline-none`. Form fields go through `Field`/`Input` or get an `aria-label`; icon-only buttons through `IconButton`. Dropdowns use `useDisclosure` (Escape, click outside, `aria-expanded`), autocompletes `useComboboxKeyboard` with `ComboboxListbox`. Informative text uses `text-fg-muted` or lighter, never `text-gray-500`/`600`; transitions get `motion-reduce:transition-none` and scale effects `motion-safe:`

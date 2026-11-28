@@ -15,6 +15,12 @@ interface SectionNavProps {
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
 
+// The chips fade out over the last rem of each edge, so a cut chip reads as "more to
+// scroll". The list overhangs the toolbar by that rem (-mx-4 px-4): chips that are not
+// scrolled sit past the fade, aligned with the search field.
+const EDGE_FADE =
+  '-mx-4 px-4 [mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)]';
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -69,7 +75,10 @@ export default function SectionNav({ items }: SectionNavProps) {
     <nav aria-label={t('public.sectionNav')} className="mt-3">
       <ul
         ref={listRef}
-        className="flex gap-2 overflow-x-auto pb-1 scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]"
+        className={cx(
+          'flex gap-2 overflow-x-auto pb-1 scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]',
+          EDGE_FADE,
+        )}
       >
         {items.map((item) => {
           const isActive = item.anchorId === activeId;
