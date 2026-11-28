@@ -22,7 +22,7 @@ The commands below assume the default `docker-compose.prod.yml`, run from its fo
 
 ## v1.21.1
 
-No required action, no migration. `docker-compose.prod.yml` has not changed since v1.19.0. With `:1.21`, a `pull` and a restart are enough; otherwise pin both images to `:1.21.1`. This patch release updates a frontend dependency and changes how the backend mounts its API routes, with no change of behavior. Release notes: [`docs/releases/v1.21.1.md`](docs/releases/v1.21.1.md).
+No required action, no migration. `docker-compose.prod.yml` has not changed since v1.19.0. With `:1.21`, a `pull` and a restart are enough; otherwise pin both images to `:1.21.1`. This patch release brings patch updates of frontend dependencies and changes how the backend mounts its API routes, with no change of behavior. Release notes: [`docs/releases/v1.21.1.md`](docs/releases/v1.21.1.md).
 
 **Testing a pre-release**: use `:1.21.1-rc.N` instead of `:1.21.1`.
 
