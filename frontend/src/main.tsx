@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import '@fontsource-variable/inter';
-import '@fontsource-variable/playfair-display';
+import '@fontsource-variable/cormorant-garamond';
+// The real italic of the cocktail description: without it, the browser slants the roman.
+import '@fontsource-variable/cormorant-garamond/wght-italic.css';
 import './index.css';
 import './i18n';
 import App from './App';

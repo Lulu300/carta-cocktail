@@ -4,6 +4,7 @@ import { menus as menusApi, menuBottles as menuBottlesApi } from '../../services
 import type { MenuDetail } from '../../types';
 import { isBottleMenu, type BottleMenuType } from '../../utils/menuType';
 import { useConfirm } from '../../contexts/ConfirmContext';
+import Alert from '../../components/ui/Alert';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import BottleGroupLabel from '../../components/admin/menus/BottleGroupLabel';
@@ -167,9 +168,10 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
             </Button>
           )}
         </div>
-        <p className="mb-4 p-3 bg-info/10 border border-info/30 rounded-lg text-sm text-info">
+        {/* A standing hint, not news: a note rather than a status the reader would hear */}
+        <Alert tone="info" role="note" className="mb-4">
           {t(texts.hint)}
-        </p>
+        </Alert>
         {groups.length === 0 ? (
           <p className="text-center py-8 text-fg-muted">{t(texts.empty)}</p>
         ) : (

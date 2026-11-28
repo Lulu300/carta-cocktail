@@ -4,14 +4,14 @@
     rendered with headless Chrome: see "Progressive web app" in frontend/AGENTS.md.
     No width or height: the drawing fills the window it is rendered in.
   -->
-  <rect width="100" height="100" fill="#0f0f1a" />
+  <rect width="100" height="100" fill="#15110e" />
   <g id="glass" transform="translate(0 1.5)">
-    <path d="M36 14 L60 37" stroke="#e5e7eb" stroke-width="2" stroke-linecap="round" />
-    <path d="M18 24 H82 L50 58 Z" fill="#fbbf24" />
-    <rect x="18" y="22.5" width="64" height="3" rx="1.5" fill="#fde68a" />
+    <path d="M36 14 L60 37" stroke="#f2e8d8" stroke-width="2" stroke-linecap="round" />
+    <path d="M18 24 H82 L50 58 Z" fill="#d4a955" />
+    <rect x="18" y="22.5" width="64" height="3" rx="1.5" fill="#e2bc70" />
     <circle cx="58" cy="36" r="6" fill="#65a30d" />
     <circle cx="56" cy="34.5" r="2" fill="#dc2626" />
-    <rect x="48" y="57" width="4" height="22" fill="#e5e7eb" />
-    <rect x="34" y="78" width="32" height="5" rx="2.5" fill="#e5e7eb" />
+    <rect x="48" y="57" width="4" height="22" fill="#f2e8d8" />
+    <rect x="34" y="78" width="32" height="5" rx="2.5" fill="#f2e8d8" />
   </g>
 </svg>

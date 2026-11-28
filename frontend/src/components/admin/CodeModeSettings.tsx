@@ -49,7 +49,7 @@ export default function CodeModeSettings({ initialEnabled }: CodeModeSettingsPro
   };
 
   return (
-    <section className="bg-surface border border-line rounded-xl p-6 mb-8">
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.codeMode.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('settings.codeMode.description')}</p>
 
@@ -65,9 +65,9 @@ export default function CodeModeSettings({ initialEnabled }: CodeModeSettingsPro
         className="mt-4"
       />
 
-      {message && <p className="mt-4 text-sm text-green-400">{message}</p>}
+      {message && <p className="mt-4 text-sm text-success">{message}</p>}
       {error && (
-        <p role="alert" className="mt-4 text-sm text-red-400">
+        <p role="alert" className="mt-4 text-sm text-danger">
           {error}
         </p>
       )}

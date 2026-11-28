@@ -9,6 +9,14 @@ describe('TagList', () => {
     expect(screen.getByText('mint')).toBeInTheDocument();
   });
 
+  it('writes the tags as one line of muted text, separated by middle dots', () => {
+    const { container } = render(<TagList tags="sour, citrus" />);
+
+    expect(container.firstChild).toHaveTextContent('sour · citrus');
+    expect(container.firstChild).toHaveClass('text-fg-muted');
+    expect(container.innerHTML).not.toMatch(/accent|rounded/);
+  });
+
   it('renders nothing without tags', () => {
     const { container } = render(<TagList tags=" , " />);
     expect(container).toBeEmptyDOMElement();

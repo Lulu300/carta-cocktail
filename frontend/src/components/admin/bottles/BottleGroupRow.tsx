@@ -39,12 +39,12 @@ export default function BottleGroupRow({
         The whole row toggles on click. The button gives it a keyboard target and a
         state for screen readers; its clicks (Enter, Space included) bubble up to the row.
       */}
-      <tr className="hover:bg-line/50 cursor-pointer" onClick={() => onToggle(group.key)}>
+      <tr className="hover:bg-surface-2 cursor-pointer" onClick={() => onToggle(group.key)}>
         <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>
           <button
             type="button"
             aria-expanded={expanded}
-            className="flex items-center gap-2 rounded text-left"
+            className="flex items-center gap-2 rounded-control text-left"
           >
             <svg
               aria-hidden="true"
@@ -59,7 +59,7 @@ export default function BottleGroupRow({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
             {group.name}
-            <span className="bg-accent/20 text-accent text-xs font-bold px-2 py-0.5 rounded-full">
+            <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{group.bottles.length}
             </span>
           </button>

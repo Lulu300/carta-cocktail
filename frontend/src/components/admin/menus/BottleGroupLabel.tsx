@@ -19,7 +19,7 @@ export default function BottleGroupLabel({ bottle, count, isEmpty }: BottleGroup
     <>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{bottle.name}</span>
-        {count > 1 && <Badge tone="accent">{t('menus.bottles.count', { count })}</Badge>}
+        {count > 1 && <Badge>{t('menus.bottles.count', { count })}</Badge>}
         {isEmpty && <Badge tone="warning">{t('menus.bottles.empty')}</Badge>}
       </div>
       {bottle.category && <div className="text-xs text-fg-muted">{localize(bottle.category)}</div>}

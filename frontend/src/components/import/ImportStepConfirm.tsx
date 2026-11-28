@@ -108,7 +108,7 @@ function SummarySection({
         {lines.map((line) => (
           <li
             key={line.key}
-            className={`flex items-center gap-2 text-sm rounded px-3 py-1.5 border ${className}`}
+            className={`flex items-center gap-2 text-sm rounded-control px-3 py-1.5 border ${className}`}
           >
             <span aria-hidden="true">{marker}</span>
             <span className="text-xs text-fg-muted w-20">{line.type}</span>
@@ -142,8 +142,8 @@ export default function ImportStepConfirm({
 
   return (
     <div className="space-y-6">
-      <div className="bg-canvas border border-gray-700 rounded-xl p-5">
-        <p className="text-xl font-bold font-serif text-accent">{preview.cocktail.name}</p>
+      <div className="bg-surface-2 border border-line rounded-card p-5">
+        <p className="font-serif text-2xl font-semibold text-fg">{preview.cocktail.name}</p>
         {preview.cocktail.description && (
           <p className="text-sm text-fg-muted mt-1 italic">{preview.cocktail.description}</p>
         )}
@@ -153,19 +153,19 @@ export default function ImportStepConfirm({
         title={t('cocktails.importWizard.entitiesToCreate')}
         lines={summary.created}
         marker="+"
-        className="text-green-400 bg-green-500/5 border-green-500/10"
+        className="text-success bg-success/5 border-success/20"
       />
       <SummarySection
         title={t('cocktails.importWizard.entitiesMapped')}
         lines={summary.mapped}
         marker="~"
-        className="text-blue-400 bg-blue-500/5 border-blue-500/10"
+        className="text-info bg-info/5 border-info/20"
       />
       <SummarySection
         title={t('cocktails.importWizard.skip')}
         lines={summary.skipped}
         marker="-"
-        className="text-fg-muted bg-gray-500/5 border-gray-500/10"
+        className="text-fg-muted bg-surface-2 border-line"
       />
 
       <div className="flex justify-between">

@@ -23,7 +23,7 @@ export default function CocktailActions({ cocktail, onDelete, className }: Cockt
         aria-label={t('common.edit')}
         title={t('common.edit')}
         className={cx(
-          'inline-flex items-center justify-center min-w-11 min-h-11 rounded-lg text-accent hover:text-accent-soft hover:bg-accent/10 transition-colors',
+          'inline-flex items-center justify-center min-w-11 min-h-11 rounded-control text-fg-soft hover:text-fg hover:bg-surface-2 transition-colors',
           focusRingClasses,
         )}
       >

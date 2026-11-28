@@ -1,5 +1,6 @@
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { buttonClasses } from '../../ui/buttonClasses';
 import Card from '../../ui/Card';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
@@ -18,7 +19,7 @@ export default function InstructionsFields() {
         <button
           type="button"
           onClick={() => append({ text: '' })}
-          className="text-xs text-accent hover:text-accent-soft px-2 py-1 border border-accent/30 rounded"
+          className={buttonClasses({ variant: 'secondary', size: 'sm' })}
         >
           {t('cocktails.addInstruction')}
         </button>

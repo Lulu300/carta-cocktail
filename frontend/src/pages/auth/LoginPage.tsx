@@ -3,6 +3,7 @@ import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { ApiError } from '../../services/api';
 import Button from '../../components/ui/Button';
 import Field from '../../components/ui/Field';
@@ -46,6 +47,7 @@ function getLoginErrorMessage(error: unknown, t: TFunction): string {
 export default function LoginPage() {
   const { t } = useTranslation();
   const { login } = useAuth();
+  const { siteSettings } = useSiteSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -71,16 +73,24 @@ export default function LoginPage() {
     <main className="min-h-screen bg-canvas text-fg flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <UpdateAvailableBanner className="mb-6" />
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-accent font-serif mb-2">{t('app.name')}</h1>
-          <p className="text-fg-muted">{t('auth.welcome')}</p>
+        {/* The bar's own name, as on its menu and in the sidebar; the app's name below it. */}
+        <div className="flex flex-col items-center gap-2 text-center mb-8">
+          <h1 className="font-serif text-display font-semibold text-fg">
+            {siteSettings.siteIcon && (
+              <span aria-hidden="true" className="mr-2">
+                {siteSettings.siteIcon}
+              </span>
+            )}
+            {siteSettings.siteName || t('app.name')}
+          </h1>
+          {siteSettings.siteName && <p className="eyebrow">{t('app.name')}</p>}
         </div>
 
         <form
           onSubmit={handleSubmit}
-          className="bg-surface rounded-xl border border-line p-8 space-y-6"
+          className="bg-surface rounded-card border border-line shadow-card p-8 space-y-6"
         >
-          <h2 className="text-xl font-semibold text-center">{t('auth.login')}</h2>
+          <h2 className="font-serif text-2xl font-semibold text-center">{t('auth.login')}</h2>
 
           {isSignInAfterRestore(location.search) && (
             <Alert tone="info" size="md">

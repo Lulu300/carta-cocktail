@@ -50,10 +50,10 @@ export default function BottleHistoryTable({ bottles, onEdit, onDelete }: Bottle
         </span>
       </button>
       {isOpen && (
-        <div className="bg-surface border border-line rounded-xl overflow-hidden opacity-60">
+        <div className="bg-surface border border-line rounded-card overflow-hidden opacity-60">
           <ScrollableTable>
             <table className="w-full">
-              <thead className="bg-canvas">
+              <thead className="bg-surface-2">
                 <tr>
                   <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>{t('bottles.name')}</th>
                   <th className={cx(TABLE_HEADER_CLASSES, 'text-left')}>{t('bottles.category')}</th>
@@ -68,7 +68,7 @@ export default function BottleHistoryTable({ bottles, onEdit, onDelete }: Bottle
               </thead>
               <tbody className="divide-y divide-line text-fg-muted">
                 {bottles.map((bottle) => (
-                  <tr key={bottle.id} className="hover:bg-line/50">
+                  <tr key={bottle.id} className="hover:bg-surface-2">
                     <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>{bottle.name}</td>
                     <td className={TABLE_CELL_CLASSES}>
                       {bottle.category ? localize(bottle.category) : ''}

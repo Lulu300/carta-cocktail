@@ -20,6 +20,33 @@ describe('CocktailThumbnail', () => {
     expect(photo).toHaveAttribute('loading', 'lazy');
   });
 
+  it('frames a 4:3 card cover, so that a light photo stands apart from the card', () => {
+    render(
+      <CocktailThumbnail cocktail={{ name: 'Mojito', imagePath: 'mojito.webp' }} variant="cover" />,
+    );
+
+    expect(screen.getByRole('img', { name: 'Mojito' }).parentElement).toHaveClass(
+      'aspect-[4/3]',
+      'photo-frame',
+      'bg-surface-2',
+    );
+  });
+
+  it('keeps a portrait photo inside the 4:3 cover, cropped rather than stretching the card', () => {
+    render(
+      <CocktailThumbnail
+        cocktail={{ name: 'Highball', imagePath: 'highball-portrait.webp' }}
+        variant="cover"
+      />,
+    );
+    const photo = screen.getByRole('img', { name: 'Highball' });
+    // jsdom lays nothing out: the box holds its ratio by clipping, the photo fills it by
+    // cropping (the stack measured 230x287.5 px for a portrait photo without overflow-hidden)
+
+    expect(photo.parentElement).toHaveClass('aspect-[4/3]', 'overflow-hidden');
+    expect(photo).toHaveClass('w-full', 'h-full', 'object-cover');
+  });
+
   it('sizes a card cover by the grid column it sits in', () => {
     render(
       <CocktailThumbnail cocktail={{ name: 'Mojito', imagePath: 'mojito.webp' }} variant="cover" />,

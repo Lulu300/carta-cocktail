@@ -11,7 +11,7 @@ interface BackHomeLinkProps {
 export default function BackHomeLink({ to = '/', label }: BackHomeLinkProps) {
   const { t } = useTranslation();
   return (
-    <Link to={to} className="text-accent hover:text-accent-soft underline underline-offset-4">
+    <Link to={to} className="text-accent hover:text-accent-hover underline underline-offset-4">
       {label ?? t('public.backHome')}
     </Link>
   );

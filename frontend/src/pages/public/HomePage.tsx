@@ -25,7 +25,7 @@ export default function HomePage() {
     if (menus) {
       if (menus.length === 0) return <EmptyState icon="🍸" title={t('home.noMenus')} />;
       return (
-        <div className={CARD_GRID}>
+        <div className={cx(CARD_GRID, 'auto-rows-fr')}>
           {menus.map((menu) => (
             <MenuCard key={menu.id} menu={menu} />
           ))}
@@ -47,12 +47,12 @@ export default function HomePage() {
 
   return (
     <div className={cx(PAGE_CONTAINER, 'py-12')}>
-      <div className="text-center mb-12">
-        <h1 className="text-4xl font-bold font-serif text-accent mb-3">
+      <div className="flex flex-col items-center gap-3 text-center mb-12">
+        <h1 className="font-serif text-display font-semibold">
           {siteSettings.siteIcon && <span className="mr-2">{siteSettings.siteIcon}</span>}
           <SiteName />
         </h1>
-        <p className="text-fg-muted text-lg">{t('home.subtitle')}</p>
+        <p className="rules-around text-fg-soft sm:text-lead">{t('home.subtitle')}</p>
       </div>
       {renderMenus()}
     </div>
@@ -68,20 +68,14 @@ function MenuCard({ menu }: { menu: MenuSummary }) {
   return (
     <Link
       to={`/menu/${menu.slug}`}
-      className="group bg-surface border border-line rounded-xl p-6 hover:border-accent/50 transition-all motion-reduce:transition-none hover:shadow-lg hover:shadow-accent/5"
+      // Same hover as a cocktail card: a stronger border and a lift of 2 px.
+      className="group flex flex-col gap-2 bg-surface border border-line rounded-card shadow-card p-6 transition duration-200 motion-reduce:transition-none hover:border-line-strong motion-safe:hover:-translate-y-0.5"
     >
-      <h2 className="text-xl font-bold font-serif text-fg-strong group-hover:text-accent transition-colors mb-2">
-        {menu.name}
-      </h2>
-      {menu.description && (
-        <p className="text-fg-muted text-sm mb-4 line-clamp-2">{menu.description}</p>
-      )}
-      <div className="flex items-center justify-between text-xs text-fg-muted">
-        <span>{countLabel}</span>
-        <span
-          aria-hidden="true"
-          className="text-accent motion-safe:group-hover:translate-x-1 transition-transform motion-reduce:transition-none"
-        >
+      <h2 className="font-serif text-card font-semibold">{menu.name}</h2>
+      {menu.description && <p className="text-fg-muted text-sm line-clamp-2">{menu.description}</p>}
+      <div className="mt-auto pt-2 flex items-center justify-between">
+        <span className="eyebrow">{countLabel}</span>
+        <span aria-hidden="true" className="text-accent">
           &rarr;
         </span>
       </div>
@@ -93,7 +87,10 @@ function HomeSkeleton() {
   return (
     <PublicLoading className={CARD_GRID}>
       {PLACEHOLDER_CARDS.map((card) => (
-        <div key={card} className="bg-surface border border-line rounded-xl p-6 space-y-3">
+        <div
+          key={card}
+          className="bg-surface border border-line rounded-card shadow-card p-6 space-y-3"
+        >
           <Skeleton className="h-7 w-1/2" />
           <Skeleton className="h-4 w-3/4" />
           <Skeleton className="h-3 w-1/4" />

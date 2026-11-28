@@ -89,13 +89,16 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
 
   return (
     <div className={cx(PAGE_CONTAINER, 'py-8')}>
-      <div className="text-center mb-6">
-        <h1 className="text-4xl font-bold font-serif text-accent mb-3">{menu.name}</h1>
-        {menu.description && <p className="text-fg-muted text-lg">{menu.description}</p>}
+      <div className="flex flex-col items-center gap-2.5 text-center mb-6">
+        <p className="eyebrow max-sm:hidden">{t('public.menuEyebrow')}</p>
+        <h1 className="font-serif text-display font-semibold">{menu.name}</h1>
+        {menu.description && (
+          <p className="max-w-[38rem] text-sm sm:text-lead text-fg-soft">{menu.description}</p>
+        )}
       </div>
 
       <div className="sticky top-[var(--header-h)] z-[5] -mx-(--page-gutter) px-(--page-gutter) py-3 mb-6 bg-canvas/95 backdrop-blur-sm print:hidden">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div className="flex-1 min-w-0">
             <MenuSearchBar
               value={searchQuery}
@@ -103,6 +106,7 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
               placeholder={t(
                 bottleMenu ? 'public.bottleSearchPlaceholder' : 'public.cocktailSearchPlaceholder',
               )}
+              resultCount={isSearching ? t('common.resultCount', { count: resultCount }) : ''}
             />
           </div>
           {!bottleMenu && <ViewModeToggle value={viewMode} onChange={pickViewMode} />}
@@ -110,18 +114,10 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
         {navItems.length >= 2 && <SectionNav items={navItems} />}
       </div>
 
-      {/*
-        Not LiveResultCount: this page is in the initial load, whose gzip budget
-        (140 kB, ci.yml) the component and its delay would exceed. Same region, no delay.
-      */}
-      <p className="sr-only" aria-live="polite">
-        {isSearching ? t('common.resultCount', { count: resultCount }) : ''}
-      </p>
-
       {resultCount === 0 ? (
         renderNoResults()
       ) : (
-        <div className={bottleMenu ? 'space-y-8' : 'space-y-10'}>
+        <div className={bottleMenu ? 'space-y-8' : 'space-y-12'}>
           {bottleBlocks.map((block) => (
             <SectionBlock
               key={block.anchorId}
@@ -177,10 +173,10 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
           {locationsGroup?.locations.map((location) => (
             <li
               key={location.name}
-              className="flex items-center justify-between px-3 py-2 bg-canvas rounded-lg"
+              className="flex items-center justify-between px-3 py-2 bg-surface-2 rounded-control"
             >
               <span className="text-fg-soft">{location.name}</span>
-              <span className="text-accent font-medium">{location.count}</span>
+              <span className="font-semibold tabular-nums">{location.count}</span>
             </li>
           ))}
         </ul>
@@ -194,7 +190,10 @@ const VIEW_MODES: { value: MenuViewMode; labelKey: string; icon: IconName }[] = 
   { value: 'list', labelKey: 'cocktails.viewList', icon: 'view-list' },
 ];
 
-/** Two icon buttons next to the search: the labels name them for screen readers and on hover. */
+/**
+ * Two icon buttons next to the search: the labels name them for screen readers and on hover.
+ * On a phone, only the button of the other view shows: one tap switches.
+ */
 function ViewModeToggle({
   value,
   onChange,
@@ -208,7 +207,7 @@ function ViewModeToggle({
     <div
       role="group"
       aria-label={t('public.viewMode')}
-      className="inline-flex shrink-0 rounded-lg border border-line-strong bg-surface p-1"
+      className="inline-flex shrink-0 gap-1 rounded-control border border-line bg-surface-2 p-1"
     >
       {VIEW_MODES.map((mode) => (
         <button
@@ -219,11 +218,9 @@ function ViewModeToggle({
           aria-label={t(mode.labelKey)}
           title={t(mode.labelKey)}
           className={cx(
-            'inline-flex items-center justify-center size-10 rounded-md transition-colors',
+            'inline-flex items-center justify-center size-10 rounded-md transition-colors aria-pressed:max-sm:hidden',
             focusRingClasses,
-            value === mode.value
-              ? 'bg-accent text-on-accent'
-              : 'text-fg-muted hover:text-fg-strong',
+            value === mode.value ? 'bg-surface text-fg' : 'text-fg-muted hover:text-fg',
           )}
         >
           <Icon name={mode.icon} />

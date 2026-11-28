@@ -52,7 +52,7 @@ export default function ImportStepResolve({
     if (entities.length === 0) return null;
     return (
       <section key={type}>
-        <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider mb-2">
+        <h3 className="eyebrow mb-2">
           {t(`cocktails.importWizard.${type}`)} ({entities.length})
         </h3>
         <div className="space-y-2">

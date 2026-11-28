@@ -44,9 +44,7 @@ export default function BottleImportCategoryStep({
 
   return (
     <section>
-      <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider mb-2">
-        {t('bottles.importWizard.categoriesTitle')}
-      </h3>
+      <h3 className="eyebrow mb-2">{t('bottles.importWizard.categoriesTitle')}</h3>
       <div className="space-y-2">
         {categories.map((entry) => {
           const key = resolutionKey('categories', entry.ref);
@@ -65,7 +63,7 @@ export default function BottleImportCategoryStep({
                 )
               : {};
           return (
-            <div key={key} className="border border-gray-700 rounded-lg p-3 space-y-2">
+            <div key={key} className="border border-line rounded-control p-3 space-y-2">
               <div className="flex items-center gap-2">
                 <MatchDot status={entry.status} />
                 <span className="flex-1 text-sm font-medium">{entry.ref.name}</span>

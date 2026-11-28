@@ -89,7 +89,7 @@ async function renderNewForm() {
 }
 
 function ingredientRows() {
-  const section = screen.getByRole('heading', { name: 'Ingredients' }).closest('div.rounded-xl');
+  const section = screen.getByRole('heading', { name: 'Ingredients' }).closest('div.rounded-card');
   if (!(section instanceof HTMLElement)) throw new Error('No ingredients section');
   return within(section).queryAllByRole('listitem');
 }

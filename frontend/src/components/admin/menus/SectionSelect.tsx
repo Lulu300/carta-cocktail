@@ -31,7 +31,7 @@ export default function SectionSelect({
       disabled={disabled}
       aria-label={t('menus.sections.select', { name: label })}
       className={cx(
-        'text-xs bg-surface border border-line-strong rounded px-2 py-1 text-fg disabled:opacity-50',
+        'text-xs bg-surface-2 border border-line-strong rounded-control px-2 py-1 text-fg disabled:opacity-50',
         focusRingClasses,
         className,
       )}

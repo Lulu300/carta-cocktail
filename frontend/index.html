@@ -9,7 +9,7 @@
     />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f0f1a" />
+    <meta name="theme-color" content="#15110e" />
     <meta name="color-scheme" content="dark" />
     <!-- Sets the light theme of a guest who chose it before the first paint (a file: the CSP forbids inline scripts) -->
     <script src="/theme-init.js"></script>
@@ -19,12 +19,12 @@
       /* Shown until React mounts: the page in the guest's theme, with a small spinner, instead of a flash */
       body {
         margin: 0;
-        background: #0f0f1a;
-        color: #f3f4f6;
+        background: #15110e;
+        color: #f2e8d8;
       }
       :root[data-theme='light'] body {
-        background: #faf7f2;
-        color: #111827;
+        background: #f6efe3;
+        color: #2a2018;
       }
       @keyframes boot-spin {
         to {
@@ -42,13 +42,13 @@
         width: 2rem;
         height: 2rem;
         border-radius: 50%;
-        border: 3px solid #2a2a3e;
-        border-top-color: #fbbf24;
+        border: 3px solid #3a3028;
+        border-top-color: #d4a955;
         animation: boot-spin 0.8s linear infinite;
       }
       :root[data-theme='light'] .boot::after {
-        border-color: #e5e7eb;
-        border-top-color: #92400e;
+        border-color: #e2d5c0;
+        border-top-color: #855f1c;
       }
       @media (prefers-reduced-motion: reduce) {
         .boot::after {

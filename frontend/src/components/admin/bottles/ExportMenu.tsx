@@ -13,7 +13,7 @@ export interface BottleExportFilters {
 }
 
 const MENU_ITEM_CLASSES =
-  'block w-full text-left px-4 py-2 text-sm text-fg hover:bg-accent/10 hover:text-accent';
+  'block w-full text-left px-4 py-2 text-sm text-fg-soft hover:bg-surface-2 hover:text-fg';
 
 /** "Export" button with its JSON / CSV choices, applied to the bottles the filters show. */
 export default function ExportMenu({ filters }: { filters: BottleExportFilters }) {
@@ -38,7 +38,7 @@ export default function ExportMenu({ filters }: { filters: BottleExportFilters }
       {isOpen && (
         <div
           id={panelId}
-          className="absolute right-0 mt-1 bg-surface border border-line-strong rounded-lg shadow-lg z-20 min-w-36"
+          className="absolute right-0 mt-1 bg-surface border border-line-strong rounded-control shadow-lg z-20 min-w-36"
         >
           <button type="button" onClick={() => handleExport('json')} className={MENU_ITEM_CLASSES}>
             {t('bottles.exportJson')}

@@ -84,7 +84,7 @@ export default function UpgradeNoticeBanner() {
           href={UPGRADING_GUIDE_URL}
           target="_blank"
           rel="noreferrer"
-          className="text-sm text-accent underline hover:text-accent-soft"
+          className="text-sm text-accent underline hover:text-accent-hover"
         >
           {t('upgradeNotice.guideLink')}
         </a>

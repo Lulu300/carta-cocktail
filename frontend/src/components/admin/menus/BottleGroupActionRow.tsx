@@ -27,7 +27,7 @@ export default function BottleGroupActionRow({
   onAction,
 }: BottleGroupActionRowProps) {
   return (
-    <li className="flex items-center gap-3 p-3 rounded-lg border border-line-strong bg-canvas">
+    <li className="flex items-center gap-3 p-3 rounded-control border border-line bg-surface-2">
       <div className="flex-1 min-w-0">
         <BottleGroupLabel bottle={bottle} count={count} isEmpty={isEmpty} />
         {note && <p className="mt-1 text-xs text-warning">{note}</p>}

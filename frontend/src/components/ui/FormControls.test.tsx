@@ -17,7 +17,10 @@ describe('Input, Select and Textarea', () => {
       </>,
     );
     const input = screen.getByRole('textbox', { name: 'Name' });
-    expect(input.className).toContain('bg-canvas');
+    // Raised above the card, with a 3:1 outline
+    expect(input).toHaveClass('bg-surface-2', 'border-line-strong', 'focus-visible:border-accent');
+    // 40 px from sm, as the dropdowns; 16 px text on a phone, where iOS zooms smaller fields
+    expect(input).toHaveClass('min-h-10', 'text-base', 'sm:text-sm');
     expect(input.className).toContain('uppercase');
     expect(input).not.toHaveAttribute('id');
     expect(screen.getByRole('combobox', { name: 'Type' }).className).toContain(

@@ -12,7 +12,9 @@
  *   - one of these chunks contains the text "JSZip" (safety net);
  *   - the total gzip size of the first load exceeds the budget;
  *   - the precache misses index.html, the web manifest or a chunk of the first
- *     load: the menu would not open offline.
+ *     load: the menu would not open offline;
+ *   - the precache misses a Latin font of the stylesheets of index.html (normal
+ *     or italic): offline, the menu would show in a fallback font.
  *
  * Which source modules ended up in a chunk is read from its source map. The
  * Vite manifest is not enough: it lists chunks, not modules, so a page imported
@@ -54,6 +56,9 @@ const FORBIDDEN_TEXT = 'JSZip';
 const SERVICE_WORKER = 'sw.js';
 // Without them in the precache, an offline visit has no page to start from.
 const REQUIRED_IN_PRECACHE = ['index.html', 'manifest.webmanifest', 'theme-init.js'];
+
+// The Latin subset of a font (not latin-ext), the one English and French need.
+const LATIN_FONT = /url\(\/?(assets\/[\w.-]+-latin-(?!ext-)[\w-]+\.woff2)\)/g;
 
 // Rolldown's CJS interop helpers: generated code only, emitted without a source map.
 const GENERATED_CHUNK = /^assets\/rolldown-runtime-[\w-]+\.js$/;
@@ -113,6 +118,21 @@ function initialChunks(distDir) {
     ...entries.map((url) => ({ path: url.replace(/^\//, ''), role: 'entry' })),
     ...preloads.map((url) => ({ path: url.replace(/^\//, ''), role: 'preload' })),
   ];
+}
+
+/**
+ * Latin font files the stylesheets of index.html load, as dist-relative paths. Their names
+ * depend on the font (variable or static, normal or italic): the precache patterns of
+ * vite.config.ts must follow them.
+ */
+function latinFonts(distDir) {
+  const html = readFileSync(join(distDir, 'index.html'), 'utf-8');
+  const stylesheets = findTags(html, 'link').filter((link) => link.rel === 'stylesheet' && link.href);
+  return stylesheets.flatMap((link) => {
+    const cssPath = join(distDir, link.href.replace(/^\//, ''));
+    if (!existsSync(cssPath)) throw new Error(`Stylesheet not found: ${cssPath}`);
+    return [...readFileSync(cssPath, 'utf-8').matchAll(LATIN_FONT)].map(([, path]) => path);
+  });
 }
 
 /**
@@ -210,6 +230,11 @@ function findPrecacheViolations(distDir, initialChunks, precache) {
   const violations = [...REQUIRED_IN_PRECACHE, ...initialPaths]
     .filter((path) => !precached.has(path))
     .map((path) => `${SERVICE_WORKER} does not precache ${path}: the menu would not open offline.`);
+  for (const font of new Set(latinFonts(distDir))) {
+    if (!precached.has(font)) {
+      violations.push(`${SERVICE_WORKER} does not precache ${font}: offline, the menu would use a fallback font (globPatterns in frontend/vite.config.ts).`);
+    }
+  }
   // Only the built chunks: the files of public/ (theme-init.js) have no source map to read.
   const otherChunks = precache
     .filter((path) => path.startsWith('assets/') && path.endsWith('.js') && !initialPaths.includes(path))
@@ -235,7 +260,7 @@ function main() {
     fail(violations.join('\n'));
   }
   console.log(`Initial load ${formatKb(totalGzipBytes)} gzip is within the ${budgetKb} kB budget.`);
-  console.log(`The ${SERVICE_WORKER} precache (${precache.length} files) holds the initial load and no admin code.`);
+  console.log(`The ${SERVICE_WORKER} precache (${precache.length} files) holds the initial load, its Latin fonts and no admin code.`);
 }
 
 try {

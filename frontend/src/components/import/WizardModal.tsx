@@ -26,7 +26,7 @@ function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: n
             aria-hidden="true"
             className={cx(
               'w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold',
-              index <= currentStep ? 'bg-accent text-on-accent' : 'bg-gray-700 text-fg-muted',
+              index <= currentStep ? 'bg-accent text-on-accent' : 'bg-line text-fg-muted',
             )}
           >
             {index + 1}
@@ -35,7 +35,7 @@ function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: n
           {index < steps.length - 1 && (
             <span
               aria-hidden="true"
-              className={cx('w-12 h-0.5', index < currentStep ? 'bg-accent' : 'bg-gray-700')}
+              className={cx('w-12 h-0.5', index < currentStep ? 'bg-accent' : 'bg-line')}
             />
           )}
         </li>

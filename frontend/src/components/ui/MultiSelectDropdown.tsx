@@ -47,7 +47,7 @@ export default function MultiSelectDropdown({
     <div ref={containerRef} onKeyDown={handleKeyDown} className={`relative ${className}`}>
       <button
         {...triggerProps}
-        className={cx(controlClasses, 'text-left text-sm flex items-center justify-between')}
+        className={cx(controlClasses, 'text-left flex items-center justify-between')}
       >
         {selected.length > 0 ? (
           <span className="text-fg">
@@ -74,14 +74,14 @@ export default function MultiSelectDropdown({
             return (
               <span
                 key={val}
-                className="inline-flex items-center gap-1 bg-accent/10 text-accent text-xs pl-2 rounded-full"
+                className="inline-flex items-center gap-1 bg-surface-2 text-fg-soft text-xs pl-2 rounded-full"
               >
                 {label}
                 <button
                   type="button"
                   onClick={() => toggle(val)}
                   aria-label={t('common.removeItem', { name: label })}
-                  className="p-1.5 rounded-full hover:text-accent-soft"
+                  className="p-1.5 rounded-full hover:text-fg"
                 >
                   <Icon name="close" className="size-3" />
                 </button>
@@ -96,7 +96,7 @@ export default function MultiSelectDropdown({
           id={panelId}
           role="group"
           aria-label={placeholder}
-          className="absolute z-30 mt-1 w-full bg-surface border border-line-strong rounded-lg shadow-lg max-h-72 overflow-hidden"
+          className="absolute z-30 mt-1 w-full bg-surface border border-line-strong rounded-control shadow-lg max-h-72 overflow-hidden"
         >
           <div className="p-2 border-b border-line-strong">
             <input
@@ -105,7 +105,7 @@ export default function MultiSelectDropdown({
               onChange={(e) => setFilterText(e.target.value)}
               aria-label={t('common.filterOptions')}
               placeholder={t('common.search')}
-              className="w-full bg-canvas border border-line-strong rounded px-3 py-1.5 text-sm text-fg placeholder:text-fg-muted"
+              className="w-full bg-surface-2 border border-line-strong rounded-control px-3 py-1.5 text-sm text-fg placeholder:text-fg-muted"
               autoFocus
             />
           </div>
@@ -113,7 +113,7 @@ export default function MultiSelectDropdown({
             {visibleOptions.map((opt) => (
               <label
                 key={opt.value}
-                className="flex items-center gap-2 px-3 py-2 hover:bg-line/50 cursor-pointer text-sm"
+                className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2 cursor-pointer text-sm"
               >
                 <input
                   type="checkbox"

@@ -51,7 +51,7 @@ export default function MenuItemRow({
   return (
     <li
       className={cx(
-        'flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-lg border border-line-strong bg-canvas',
+        'flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-control border border-line bg-surface-2',
         isHidden && 'opacity-50',
       )}
     >
@@ -82,8 +82,8 @@ export default function MenuItemRow({
           disabled={disabled}
           aria-label={t(isHidden ? 'menus.showItem' : 'menus.hideItem', { name: label })}
           className={cx(
-            'text-xs px-2 py-1 rounded disabled:opacity-50',
-            isHidden ? 'bg-line text-fg-muted' : 'bg-success/10 text-success',
+            'text-xs px-2.5 py-1 rounded-full disabled:opacity-50',
+            isHidden ? 'border border-line text-fg-muted' : 'bg-surface-2 text-fg',
             focusRingClasses,
           )}
         >

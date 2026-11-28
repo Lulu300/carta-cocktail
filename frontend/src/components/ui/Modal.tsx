@@ -161,7 +161,7 @@ export default function Modal({
       onClick={handleClick}
       className={cx(
         'm-auto w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto p-0',
-        'bg-surface text-fg border border-line rounded-xl backdrop:bg-black/60',
+        'bg-surface text-fg border border-line rounded-card backdrop:bg-black/60',
         SIZE_CLASSES[size],
         className,
       )}

@@ -45,7 +45,7 @@ function renderItem(
 }
 
 describe('PublicCocktailItem', () => {
-  it('shows four ingredients and sums up the others', () => {
+  it('writes the ingredients on one line of text, cut with an ellipsis, instead of pills', () => {
     const names = ['Rum', 'Lime', 'Mint', 'Sugar', 'Soda', 'Ice'];
     renderItem(
       buildPublicMenuCocktail({
@@ -54,16 +54,30 @@ describe('PublicCocktailItem', () => {
       }),
     );
 
-    expect(screen.getByText('Sugar')).toBeInTheDocument();
-    expect(screen.queryByText('Soda')).not.toBeInTheDocument();
-    expect(screen.getByText('2 more ingredients')).toHaveClass('sr-only');
-    expect(screen.getByText('+2')).toHaveAttribute('aria-hidden', 'true');
+    const line = screen.getByText('Rum · Lime · Mint · Sugar · Soda · Ice');
+    expect(line).toHaveClass('truncate', 'text-fg-soft');
+    expect(line.className).not.toMatch(/\bbg-|rounded/);
   });
 
-  it('shows one badge per tag and none for a blank entry', () => {
-    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { tags: 'rum, ,mint' } }));
+  it('leaves the tags to the recipe: a card stays name, description and ingredients', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { tags: 'smoky,zesty' } }));
 
-    expect(screen.getAllByText(/^#/).map((badge) => badge.textContent)).toEqual(['#rum', '#mint']);
+    expect(screen.queryByText(/smoky|zesty/)).not.toBeInTheDocument();
+  });
+
+  it('draws a card in the Comptoir style: framed photo, Cormorant name, one hover effect', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { imagePath: 'mojito.webp' } }));
+    const link = screen.getByRole('link', { name: /Mojito/ });
+
+    expect(link).toHaveClass('bg-surface', 'border-line', 'rounded-card', 'shadow-card');
+    expect(link).toHaveClass('hover:border-line-strong', 'motion-safe:hover:-translate-y-0.5');
+    expect(link.querySelector('img')?.parentElement).toHaveClass('photo-frame');
+    expect(link.querySelector('img')?.className).not.toMatch(/scale/);
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass(
+      'font-serif',
+      'text-card',
+      'font-semibold',
+    );
   });
 
   it('tells the cocktail page that the guest comes from the menu', async () => {
@@ -111,11 +125,10 @@ describe('PublicCocktailItem', () => {
       buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
     );
 
-    expect(screen.getByText('Currently unavailable')).toHaveClass(
-      'absolute',
-      'bg-canvas/90',
-      'text-fg',
-    );
+    const pill = screen.getByText('Currently unavailable');
+    expect(pill).toHaveClass('on-media', 'bg-canvas/90', 'text-fg');
+    // At the top left of the photo, as on the mock-ups
+    expect(pill.parentElement).toHaveClass('absolute', 'top-3', 'left-3');
   });
 
   it('puts the unavailable pill next to the name in a row, where the thumbnail is too small', () => {
@@ -127,10 +140,11 @@ describe('PublicCocktailItem', () => {
       'list',
     );
 
-    const pill = screen.getByText('Currently unavailable');
-    expect(pill).not.toHaveClass('absolute');
-    expect(pill).toHaveClass('bg-danger/10');
-    expect(pill.parentElement?.parentElement).toContainElement(
+    const badge = screen.getByText('Currently unavailable');
+    expect(badge).not.toHaveClass('on-media');
+    expect(badge).toHaveClass('text-fg-soft');
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass('bg-danger');
+    expect(badge.parentElement?.parentElement).toContainElement(
       screen.getByRole('heading', { name: 'Mojito' }),
     );
     expect(screen.getByRole('link', { name: /Mojito/ }).querySelector('img')).toHaveClass(
@@ -138,10 +152,37 @@ describe('PublicCocktailItem', () => {
     );
   });
 
+  it('lets the badges of a row wrap under the name instead of squeezing it or leaving the card', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { name: 'Le Grand Voyageur du Bout du Monde', available: false },
+          })}
+          menuSlug="summer"
+          viewMode="list"
+          showAvailability
+          availability={buildAvailability({ cocktailId: 1, maxServings: 999 })}
+        />
+      </MemoryRouter>,
+    );
+
+    const badges = screen.getByText('∞ servings').parentElement;
+    expect(badges).toContainElement(screen.getByText('Currently unavailable'));
+    expect(badges).toHaveClass('flex-wrap');
+    expect(badges).not.toHaveClass('shrink-0');
+    const nameRow = badges?.parentElement;
+    expect(nameRow).toContainElement(
+      screen.getByRole('heading', { name: 'Le Grand Voyageur du Bout du Monde' }),
+    );
+    expect(nameRow).toHaveClass('flex-wrap');
+  });
+
   it.each([
-    [3, '3 servings', 'text-warning'],
-    [999, '∞ servings', 'text-success'],
-    [0, '0 servings', 'text-danger'],
+    [3, '3 servings', 'bg-warning'],
+    [999, '∞ servings', 'bg-success'],
+    [0, '0 servings', 'bg-danger'],
   ])(
     'shows %i servings to a signed-in admin by the shared rule',
     (maxServings, text, toneClass) => {
@@ -157,7 +198,10 @@ describe('PublicCocktailItem', () => {
         </MemoryRouter>,
       );
 
-      expect(screen.getByText(text)).toHaveClass(toneClass);
+      // An opaque pill on the photo, whose tone is the dot
+      const pill = screen.getByText(text);
+      expect(pill).toHaveClass('on-media');
+      expect(pill.querySelector('[aria-hidden="true"]')).toHaveClass(toneClass);
     },
   );
 
@@ -206,7 +250,7 @@ describe('PublicCocktailItem', () => {
     );
     expect(photo).toHaveAttribute(
       'sizes',
-      '(min-width: 88rem) 19.25rem, (min-width: 83rem) 22vw, (min-width: 61.5rem) 30vw, (min-width: 40.25rem) 45vw, 92vw',
+      '(min-width: 88rem) 19.25rem, (min-width: 76.625rem) 23vw, (min-width: 56.25rem) 30vw, (min-width: 37rem) 45vw, 92vw',
     );
     expect(photo).toHaveAttribute('loading', 'lazy');
     expect(photo).toHaveAttribute('decoding', 'async');

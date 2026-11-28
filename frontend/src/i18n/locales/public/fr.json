@@ -24,6 +24,7 @@
     "viewList": "Vue liste"
   },
   "public": {
+    "menuEyebrow": "La carte",
     "menuNotFound": "Carte introuvable",
     "cocktailNotFound": "Cocktail introuvable",
     "unavailable": "Actuellement indisponible",
@@ -44,8 +45,6 @@
     "noResults": "Aucun résultat pour « {{query}} »",
     "sectionNav": "Sections de la carte",
     "viewMode": "Affichage",
-    "moreIngredients_one": "{{count}} autre ingrédient",
-    "moreIngredients_other": "{{count}} autres ingrédients",
     "showAllLocations_one": "Voir {{count}} emplacement",
     "showAllLocations_other": "Voir les {{count}} emplacements",
     "originalUnit": "Unité originale",

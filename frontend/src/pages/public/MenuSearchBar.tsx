@@ -2,14 +2,23 @@ import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClearButton from '../../components/ui/ClearButton';
 import Icon from '../../components/ui/Icon';
+import { cx } from '../../components/ui/classNames';
+import { controlClasses } from '../../components/ui/fieldContext';
 
 interface MenuSearchBarProps {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  /** "4 results" while a search runs, empty otherwise: shown at the right end of the field. */
+  resultCount: string;
 }
 
-export default function MenuSearchBar({ value, onChange, placeholder }: MenuSearchBarProps) {
+export default function MenuSearchBar({
+  value,
+  onChange,
+  placeholder,
+  resultCount,
+}: MenuSearchBarProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -23,12 +32,29 @@ export default function MenuSearchBar({ value, onChange, placeholder }: MenuSear
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="w-full bg-surface border border-line-strong rounded-lg pl-10 pr-10 py-3 text-fg placeholder:text-fg-muted focus:border-accent transition-colors [&::-webkit-search-cancel-button]:hidden"
+        className={cx(
+          controlClasses,
+          // Taller than an admin field: the search leads the menu
+          'h-12 pl-10 [&::-webkit-search-cancel-button]:hidden',
+          // Room for the count and the clear button while a search runs
+          value ? 'pr-32' : 'pr-4',
+        )}
       />
       <Icon
         name="search"
         className="absolute left-3 top-1/2 -translate-y-1/2 size-5 text-fg-muted"
       />
+      {/*
+        Not LiveResultCount: this page is in the initial load, whose gzip budget (140 kB,
+        ci.yml) the component and its delay would exceed. Same region, no delay. Always
+        rendered, so that a screen reader announces its first change.
+      */}
+      <p
+        aria-live="polite"
+        className="absolute right-11 top-1/2 -translate-y-1/2 text-sm text-fg-muted tabular-nums pointer-events-none"
+      >
+        {resultCount}
+      </p>
       {value && (
         <ClearButton
           label={t('common.clearSearch')}

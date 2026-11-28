@@ -23,8 +23,7 @@
     "loginButton": "Sign In",
     "loginError": "Invalid email or password",
     "backupRestored": "Backup restored. Sign in with the email and password that were in use when the backup was made.",
-    "loggedOutEverywhere": "Signed out of every device. Sign in again to continue.",
-    "welcome": "Welcome to Carta Cocktail"
+    "loggedOutEverywhere": "Signed out of every device. Sign in again to continue."
   },
   "dashboard": {
     "title": "Dashboard",

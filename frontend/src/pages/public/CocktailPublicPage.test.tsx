@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor } from '../../test/test-utils';
+import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import {
   buildBottle,
   buildCategory,
   buildPublicCocktail,
   buildCocktailIngredient,
+  buildMenuSection,
+  buildPublicMenu,
+  buildPublicMenuCocktail,
   buildSiteSettings,
   buildUnit,
 } from '../../test/factories';
@@ -17,6 +20,7 @@ import {
   mockApiResponse,
 } from '../../test/msw/utils';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
+import { qk } from '../../queries/keys';
 import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
@@ -94,6 +98,87 @@ describe('CocktailPublicPage', () => {
     expect(await screen.findByRole('button', { name: '30 ml' })).toBeInTheDocument();
   });
 
+  describe('Comptoir style', () => {
+    beforeEach(() => mockUseAuth.mockReturnValue({ user: null }));
+
+    it('writes the description in the real italic of the title font, the tags as plain text', async () => {
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'Negroni' })).toHaveClass(
+        'font-serif',
+        'text-display',
+      );
+      expect(screen.getByText('Bitter and bright')).toHaveClass('font-serif', 'italic');
+      expect(screen.getByText('classic · bitter')).toHaveClass('text-fg-muted');
+    });
+
+    it('aligns the quantities in a column of tabular figures, next to the names', async () => {
+      render(<CocktailPublicPage />);
+
+      const quantity = await screen.findByRole('button', { name: '30 ml' });
+      const term = quantity.closest('dt');
+      expect(term).toHaveClass('font-semibold', 'tabular-nums');
+      expect(term?.parentElement).toHaveClass('grid', 'grid-cols-[max-content_1fr]');
+      expect(term?.nextElementSibling).toHaveTextContent('Vermouth');
+      // The quantity stays in the text color: only the chevron says it converts
+      expect(quantity.className).not.toMatch(/accent/);
+    });
+
+    it('numbers the steps in brass figures of the title font, without a pill', async () => {
+      render(<CocktailPublicPage />);
+
+      const step = (await screen.findByText('Stir with ice.')).closest('li');
+      const number = within(step!).getByText('1');
+      expect(number).toHaveClass('font-serif', 'text-accent', 'lining-nums');
+      expect(number.className).not.toMatch(/rounded|bg-/);
+    });
+
+    it('names the menu and the section of the cocktail when the menu is in the cache, without a request', async () => {
+      const queryClient = createTestQueryClient();
+      // No handler for the menu route: a request for it would fail the test
+      queryClient.setQueryData(
+        qk.publicMenu('summer-menu', 'guest'),
+        buildPublicMenu({
+          name: 'Winter menu',
+          slug: 'summer-menu',
+          sections: [buildMenuSection({ id: 10, name: 'The classics' })],
+          cocktails: [buildPublicMenuCocktail({ id: 1, cocktailId: 42, menuSectionId: 10 })],
+        }),
+      );
+
+      render(<CocktailPublicPage />, { queryClient });
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(screen.getByText('The classics')).toHaveClass('eyebrow');
+      const back = screen.getByRole('link', { name: 'Back to menu, Winter menu' });
+      expect(back).toHaveTextContent('Winter menu');
+    });
+
+    it('keeps the generic back link and no eyebrow on a direct visit', async () => {
+      render(<CocktailPublicPage />);
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(screen.getByRole('link', { name: 'Back to menu' })).toBeInTheDocument();
+      // The title opens the recipe: no section above it
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Negroni' }).previousElementSibling,
+      ).toBeNull();
+    });
+
+    it('titles the recipe blocks with small capitals followed by a brass rule', async () => {
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByRole('heading', { level: 2, name: 'Ingredients' })).toHaveClass(
+        'eyebrow',
+        'rule-after',
+      );
+      expect(screen.getByRole('heading', { level: 2, name: 'Preparation' })).toHaveClass(
+        'eyebrow',
+        'rule-after',
+      );
+    });
+  });
+
   it('fetches the photo first, in the copy that fills the recipe card', async () => {
     mockUseAuth.mockReturnValue({ user: null });
 
@@ -118,7 +203,12 @@ describe('CocktailPublicPage', () => {
       const photo = await screen.findByRole('img', { name: 'Negroni' });
       const card = container.querySelector('#recipe-card');
       expect(card).toHaveClass('lg:grid', 'lg:grid-cols-[5fr_7fr]');
-      expect(photo.parentElement).toHaveClass('aspect-video', 'lg:aspect-[4/5]', 'lg:sticky');
+      expect(photo.parentElement).toHaveClass(
+        'aspect-[4/3]',
+        'lg:aspect-[4/5]',
+        'lg:sticky',
+        'photo-frame',
+      );
       expect(card?.parentElement).toHaveClass('max-w-[72rem]');
     });
 

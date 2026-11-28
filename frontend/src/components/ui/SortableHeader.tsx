@@ -27,7 +27,7 @@ export default function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className="flex items-center gap-1 rounded font-medium hover:text-accent transition-colors"
+        className="flex items-center gap-1 rounded-control font-medium hover:text-fg transition-colors"
       >
         <span>{label}</span>
         {/* Decorative: aria-sort on the header tells the order to screen readers. */}

@@ -25,7 +25,7 @@ interface WarningBoxProps {
 function WarningBox({ tone, title, names, more }: WarningBoxProps) {
   if (names.length === 0) return null;
   return (
-    <div className={cx('mb-2 p-2 border rounded text-xs', TONE_CLASSES[tone])}>
+    <div className={cx('mb-2 p-2 border rounded-control text-xs', TONE_CLASSES[tone])}>
       <div className="font-medium mb-1">{title}</div>
       {names.slice(0, MAX_LISTED).map((name, index) => (
         <div key={index} className="opacity-80 truncate">

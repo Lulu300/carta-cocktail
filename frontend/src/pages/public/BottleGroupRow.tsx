@@ -22,9 +22,9 @@ export default function BottleGroupRow({
     <div className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-medium text-fg-strong">{group.name}</h3>
+          <h3 className="text-lg font-medium">{group.name}</h3>
           {showInventory && group.count > 1 && (
-            <span className="bg-accent/20 text-accent text-xs font-bold px-2 py-0.5 rounded-full">
+            <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{group.count}
             </span>
           )}
@@ -46,7 +46,7 @@ export default function BottleGroupRow({
           {group.locations.slice(0, MAX_VISIBLE_LOCATIONS).map((location) => (
             <span
               key={location.name}
-              className="bg-line-strong/50 text-fg-muted text-xs px-2 py-0.5 rounded"
+              className="bg-surface-2 text-fg-muted text-xs px-2 py-0.5 rounded-full"
             >
               {location.name}
               {group.count > 1 && ` (${location.count})`}
@@ -57,7 +57,7 @@ export default function BottleGroupRow({
               type="button"
               onClick={() => onShowLocations(group)}
               aria-label={t('public.showAllLocations', { count: group.locations.length })}
-              className="text-accent hover:text-accent-soft text-xs px-1"
+              className="text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1"
             >
               +{hiddenLocationCount}
             </button>

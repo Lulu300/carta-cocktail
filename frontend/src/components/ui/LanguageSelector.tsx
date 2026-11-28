@@ -98,7 +98,7 @@ function focusSiblingItem(menu: HTMLElement, step: 1 | -1) {
 }
 
 interface LanguageSelectorProps {
-  /** Below `sm`, the button shows the flag only, to leave the narrow header to the site name. */
+  /** Below `sm`, the button shows the flag alone, to leave the narrow header to the site name. */
   compact?: boolean;
 }
 
@@ -151,7 +151,7 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
       <button
         {...triggerProps}
         aria-haspopup="menu"
-        className="flex items-center gap-2 text-fg-muted hover:text-fg px-3 py-1.5 rounded-lg hover:bg-line transition-colors"
+        className="flex items-center gap-2 min-h-11 text-fg-muted hover:text-fg px-3 rounded-control border border-line hover:bg-surface-2 transition-colors"
       >
         {/* Hidden text rather than aria-label: the name keeps the visible code (WCAG 2.5.3, label in name). */}
         <span className="sr-only">{t('nav.changeLanguage')}</span>{' '}
@@ -163,6 +163,7 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
           name="chevron-down"
           className={cx(
             'size-4 transition-transform motion-reduce:transition-none',
+            compact && 'max-sm:hidden',
             isOpen && 'rotate-180',
           )}
         />
@@ -175,7 +176,7 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
           role="menu"
           aria-label={t('nav.language')}
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 mt-2 w-48 bg-surface border border-line-strong rounded-lg shadow-lg overflow-hidden z-50"
+          className="absolute right-0 mt-2 w-48 bg-surface border border-line-strong rounded-control shadow-lg overflow-hidden z-50"
         >
           {languages.map((lang) => {
             const isCurrent = lang.code === currentLanguage.code;
@@ -190,8 +191,8 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
                 className={cx(
                   'w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors',
                   isCurrent
-                    ? 'bg-accent/10 text-accent'
-                    : 'text-fg-muted hover:bg-line hover:text-fg',
+                    ? 'bg-surface-2 text-fg font-medium'
+                    : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
                 )}
               >
                 {flagComponents[lang.code]?.({ className: 'w-5 h-4 rounded-sm' })}

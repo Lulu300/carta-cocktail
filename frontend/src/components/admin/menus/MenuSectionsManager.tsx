@@ -59,7 +59,7 @@ export default function MenuSectionsManager({
           {sections.map((section, index) => (
             <li
               key={section.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-lg border border-line-strong bg-canvas"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-control border border-line bg-surface-2"
             >
               <ReorderButtons
                 label={section.name}

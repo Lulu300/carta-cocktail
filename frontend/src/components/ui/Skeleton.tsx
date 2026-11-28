@@ -9,7 +9,10 @@ export default function Skeleton({
   return (
     <div
       aria-hidden="true"
-      className={cx('rounded-lg bg-line animate-pulse motion-reduce:animate-none', className)}
+      className={cx(
+        'rounded-control bg-surface-2 animate-pulse motion-reduce:animate-none',
+        className,
+      )}
       {...rest}
     />
   );

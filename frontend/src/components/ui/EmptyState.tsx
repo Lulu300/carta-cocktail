@@ -28,12 +28,16 @@ export default function EmptyState({
       className={cx('flex flex-col items-center gap-3 px-4 py-12 text-center', className)}
       {...rest}
     >
+      {/* The emblem of a printed menu: the icon between two brass rules. */}
       {icon && (
-        <div aria-hidden="true" className="text-4xl text-fg-muted">
+        <div aria-hidden="true" className="rules-around text-4xl text-fg-muted">
           {icon}
         </div>
       )}
-      <p {...titleProps} className={cx('text-lg font-semibold text-fg', titleProps?.className)}>
+      <p
+        {...titleProps}
+        className={cx('font-serif text-section font-semibold text-fg', titleProps?.className)}
+      >
         {title}
       </p>
       {description && <p className="max-w-md text-sm text-fg-muted">{description}</p>}

@@ -35,6 +35,7 @@ import { menuEditorPath } from '../../components/admin/menus/bottleMenuType';
 import { isSystemMenu } from '../../components/admin/menus/isSystemMenu';
 import { toSlug } from '../../components/admin/menus/menuSlug';
 import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 interface MenuForm {
   name: string;
@@ -115,7 +116,7 @@ export default function MenusPage() {
             href={`/menu/${menu.slug}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-fg hover:text-accent transition-colors"
+            className="text-fg underline-offset-4 hover:underline"
             title={menu.isPublic ? t('menus.publicUrl') : t('menus.edit')}
           >
             {menu.name}
@@ -133,7 +134,7 @@ export default function MenusPage() {
       render: (menu) => (
         <span
           className={cx(
-            'px-2 py-0.5 rounded text-xs font-medium',
+            'px-2 py-0.5 rounded-full text-xs font-medium',
             getBadgeClasses(TYPE_BADGES[menu.type].color),
           )}
         >
@@ -154,7 +155,7 @@ export default function MenusPage() {
       sortable: true,
       render: (menu) =>
         menu.isPublic ? (
-          <Badge tone="success">{t('common.yes')}</Badge>
+          <Badge tone="accent">{t('common.yes')}</Badge>
         ) : (
           <Badge>{t('common.no')}</Badge>
         ),
@@ -179,7 +180,7 @@ export default function MenusPage() {
             aria-label={t('common.edit')}
             title={t('common.edit')}
             className={cx(
-              'inline-flex items-center justify-center min-w-10 min-h-10 rounded-lg text-accent hover:bg-accent/10',
+              'inline-flex items-center justify-center min-w-11 min-h-11 rounded-control text-fg-soft hover:text-fg hover:bg-surface-2',
               focusRingClasses,
             )}
           >
@@ -201,7 +202,7 @@ export default function MenusPage() {
   return (
     <PageContainer width="list">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold font-serif text-accent">{t('menus.title')}</h1>
+        <PageTitle>{t('menus.title')}</PageTitle>
         <Button onClick={() => menuForm.open()}>{t('menus.add')}</Button>
       </div>
       <SearchInput

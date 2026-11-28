@@ -47,7 +47,7 @@ export default function CocktailForm({ id }: CocktailFormProps) {
         action={
           <Link
             to="/admin/cocktails"
-            className="text-accent hover:text-accent-soft underline underline-offset-4"
+            className="text-accent hover:text-accent-hover underline underline-offset-4"
           >
             {t('cocktails.backToList')}
           </Link>

@@ -32,6 +32,7 @@ import {
 import type { RecipeLists } from './recipeLists';
 import { useCocktailFormKey, type CocktailFormLocationState } from './useCocktailFormKey';
 import { useErrorText } from './useErrorText';
+import PageTitle from '../PageTitle';
 
 const LIST_PATH = '/admin/cocktails';
 
@@ -113,9 +114,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   return (
     <PageContainer width="form">
-      <h1 className="text-2xl font-bold font-serif text-accent mb-6">
-        {cocktail ? t('cocktails.edit') : t('cocktails.add')}
-      </h1>
+      <PageTitle className="mb-6">{cocktail ? t('cocktails.edit') : t('cocktails.add')}</PageTitle>
 
       <FormProvider {...form}>
         {/* The schema validates, with messages placed on each field and row. */}
@@ -133,7 +132,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
             <Field label={t('cocktails.tags')}>
               <Input placeholder={t('cocktails.tagsPlaceholder')} {...register('tags')} />
             </Field>
-            <TagList tags={tags} className="gap-1.5" />
+            <TagList tags={tags} />
             <Controller
               control={control}
               name="isAvailable"

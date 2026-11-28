@@ -24,6 +24,7 @@ import TranslationFields from '../../components/admin/TranslationFields';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 interface UnitForm {
   name: string;
@@ -159,7 +160,7 @@ export default function UnitsPage() {
   return (
     <PageContainer width="list">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold font-serif text-accent">{t('units.title')}</h1>
+        <PageTitle>{t('units.title')}</PageTitle>
         <Button onClick={() => unitForm.open()}>{t('units.add')}</Button>
       </div>
       <SearchInput

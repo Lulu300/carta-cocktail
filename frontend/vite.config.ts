@@ -14,7 +14,8 @@ const BROWSER_TARGETS = ['chrome107', 'edge107', 'firefox104', 'safari16'];
 // Loaded after the page (src/main.tsx), so not part of the first load. The precache keeps it,
 // with the workbox-window chunk it imports, so that an offline visit registers too.
 const REGISTRATION_MODULE = /[\\/]src[\\/]pwa[\\/]registerServiceWorker\.ts$/;
-const THEME_COLOR = '#0f0f1a';
+// The canvas color of the dark theme (src/index.css).
+const THEME_COLOR = '#15110e';
 const THIRTY_DAYS_IN_SECONDS = 30 * 24 * 60 * 60;
 
 /**
@@ -92,13 +93,15 @@ export default defineConfig({
         // worker activates without waiting for every tab to close, and controls open pages.
         skipWaiting: true,
         clientsClaim: true,
-        // The Latin fonts cover English and French; other subsets fall back offline.
+        // The Latin fonts cover English and French; other subsets fall back offline. Only
+        // Cormorant has an italic (the cocktail description).
         // theme-init.js is a blocking script of index.html: without it offline, the light theme would flash.
         globPatterns: [
           'index.html',
           'theme-init.js',
           'assets/*.{js,css}',
           'assets/*-latin-wght-normal-*.woff2',
+          'assets/cormorant-garamond-latin-wght-italic-*.woff2',
         ],
         manifestTransforms: [
           async (entries) => ({

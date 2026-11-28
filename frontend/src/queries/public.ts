@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, publicApi } from '../services/api';
 import type { PublicCocktail, PublicMenu, MenuSummary } from '../types';
@@ -56,6 +56,16 @@ export function usePublicMenu(slug: string): UseQueryResult<PublicMenu, Error> {
     staleTime: staleTimeFor(viewer),
     ...OFFLINE_FIRST,
   });
+}
+
+/**
+ * The menu as the cache already holds it, without a request: undefined on a direct visit.
+ * The cocktail page reads the menu's name and the cocktail's section from it.
+ */
+export function useCachedPublicMenu(slug: string | undefined): PublicMenu | undefined {
+  const viewer = usePublicViewer();
+  const queryClient = useQueryClient();
+  return slug ? queryClient.getQueryData<PublicMenu>(qk.publicMenu(slug, viewer)) : undefined;
 }
 
 export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail, Error> {

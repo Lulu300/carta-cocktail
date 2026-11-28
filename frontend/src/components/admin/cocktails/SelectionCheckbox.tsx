@@ -23,7 +23,7 @@ export default function SelectionCheckbox({
       onChange={onToggle}
       onClick={(event) => event.stopPropagation()}
       className={cx(
-        'size-5 rounded bg-canvas border-line-strong accent-accent cursor-pointer',
+        'size-5 rounded-sm bg-surface-2 border-line-strong accent-accent cursor-pointer',
         className,
       )}
     />
