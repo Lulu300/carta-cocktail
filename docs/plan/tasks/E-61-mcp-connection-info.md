@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [F-15, F-16]
 touches: [frontend/src/components/admin/McpConnectionSettings.tsx, frontend/src/components/admin/ClaudeCodeCommand.tsx, frontend/src/components/admin/ApiTokenSettings.tsx, frontend/src/pages/admin/SettingsPage.tsx, frontend/src/utils/mcpConnection.ts, frontend/src/i18n/locales/admin/, docs/operations.md]
 sources: []
 branch: feature/E-61-mcp-connection-info
-pr: ""
+pr: 319
 ---
 
 ## Contexte
