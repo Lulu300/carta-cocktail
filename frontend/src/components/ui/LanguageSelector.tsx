@@ -97,7 +97,12 @@ function focusSiblingItem(menu: HTMLElement, step: 1 | -1) {
   items[(index + step + items.length) % items.length]?.focus();
 }
 
-export default function LanguageSelector() {
+interface LanguageSelectorProps {
+  /** Below `sm`, the button shows the flag only, to leave the narrow header to the site name. */
+  compact?: boolean;
+}
+
+export default function LanguageSelector({ compact = false }: LanguageSelectorProps) {
   const { t, i18n } = useTranslation();
   const {
     isOpen,
@@ -151,7 +156,7 @@ export default function LanguageSelector() {
         {/* Hidden text rather than aria-label: the name keeps the visible code (WCAG 2.5.3, label in name). */}
         <span className="sr-only">{t('nav.changeLanguage')}</span>{' '}
         {flagComponents[currentLanguage.code]?.({ className: 'w-5 h-4 rounded-sm' })}
-        <span className="text-sm uppercase">
+        <span className={cx('text-sm uppercase', compact && 'hidden sm:inline')}>
           {buttonLabels[currentLanguage.code] ?? currentLanguage.code}
         </span>
         <Icon

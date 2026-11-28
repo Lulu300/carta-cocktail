@@ -106,6 +106,31 @@ describe('useMenuFilter on a bottle menu', () => {
   });
 });
 
+describe('useMenuFilter on a bottle menu with sections', () => {
+  it('puts the bottles out of every section last, untitled', () => {
+    const menu = buildPublicMenu({
+      type: 'APEROS',
+      bottles: [
+        buildPublicMenuBottle({ id: 1, bottle: { id: 1, name: 'Suze', category: amer } }),
+        buildPublicMenuBottle({
+          id: 2,
+          menuSectionId: 10,
+          bottle: { id: 2, name: 'Lillet', category: amer },
+        }),
+      ],
+      sections: [buildMenuSection({ id: 10, name: 'Wines' })],
+    });
+
+    const { bottleBlocks } = filter(menu);
+
+    expect(bottleBlocks.map((block) => [block.kind, block.title])).toEqual([
+      ['section', 'Wines'],
+      ['unsectioned', ''],
+    ]);
+    expect(bottleBlocks[1]!.items.map((row) => row.name)).toEqual(['Suze']);
+  });
+});
+
 describe('useMenuFilter on a cocktail menu', () => {
   it('shows a menu without sections as one untitled list', () => {
     const menu = cocktailMenu([
@@ -120,7 +145,7 @@ describe('useMenuFilter on a cocktail menu', () => {
     expect(cocktailBlocks[0]!.items).toHaveLength(2);
   });
 
-  it('lists unsectioned cocktails first, then each section, and drops empty sections', () => {
+  it('lists each section in order, then the unsectioned cocktails untitled, and drops empty sections', () => {
     const menu = cocktailMenu(
       [
         buildPublicMenuCocktail({ id: 1, menuSectionId: 20 }),
@@ -139,9 +164,24 @@ describe('useMenuFilter on a cocktail menu', () => {
     const { cocktailBlocks } = filter(menu);
 
     expect(cocktailBlocks.map((block) => [block.kind, block.title, block.anchorId])).toEqual([
-      ['unsectioned', 'Without a section', 'section-unsectioned'],
       ['section', 'Classics', 'section-10'],
       ['section', 'Signatures', 'section-20'],
+      ['unsectioned', '', 'section-unsectioned'],
+    ]);
+    expect(cocktailBlocks[2]!.items.map((item) => item.cocktail.name)).toEqual(['Negroni']);
+  });
+
+  it('keeps the unsectioned cocktails last when a search leaves them only', () => {
+    const menu = cocktailMenu(
+      [
+        buildPublicMenuCocktail({ id: 1, menuSectionId: 10 }),
+        buildPublicMenuCocktail({ id: 2, cocktail: { name: 'Negroni' } }),
+      ],
+      { sections: [buildMenuSection({ id: 10, name: 'Classics' })] },
+    );
+
+    expect(filter(menu, 'negroni').cocktailBlocks).toMatchObject([
+      { kind: 'unsectioned', title: '' },
     ]);
   });
 

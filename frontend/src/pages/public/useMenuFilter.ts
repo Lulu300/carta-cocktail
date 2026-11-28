@@ -1,6 +1,4 @@
 import { useDeferredValue, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import type { MenuSection, PublicMenu, PublicMenuBottle, PublicMenuCocktail } from '../../types';
 import {
@@ -15,7 +13,7 @@ type MenuItem = PublicMenuCocktail | PublicMenuBottle;
 
 /**
  * - `section`: a section defined by the admin;
- * - `unsectioned`: items left out of every section;
+ * - `unsectioned`: items left out of every section, shown last and untitled;
  * - `category`: default grouping of a bottle menu without sections;
  * - `all`: a cocktail menu without sections, shown as one untitled list.
  */
@@ -55,25 +53,28 @@ interface IndexedMenu {
   searchTexts: Map<number, string>;
 }
 
-/** Items without a section come first, then each section in the admin's order. */
+/**
+ * Each section in the admin's order, then the items left out of every section.
+ * "Without a section" is the admin's word: a guest would read it as the first chapter
+ * of the menu, so these items close the menu, untitled and out of the section navigation.
+ */
 function splitBySection<Item extends MenuItem>(
   items: Item[],
   sections: MenuSection[],
-  unsectionedTitle: string,
 ): MenuBlock<Item>[] {
   return [
-    {
-      anchorId: 'section-unsectioned',
-      title: unsectionedTitle,
-      kind: 'unsectioned',
-      items: items.filter((item) => !item.menuSectionId),
-    },
     ...sections.map((section): MenuBlock<Item> => ({
       anchorId: `section-${section.id}`,
       title: section.name,
       kind: 'section',
       items: items.filter((item) => item.menuSectionId === section.id),
     })),
+    {
+      anchorId: 'section-unsectioned',
+      title: '',
+      kind: 'unsectioned',
+      items: items.filter((item) => !item.menuSectionId),
+    },
   ];
 }
 
@@ -105,7 +106,7 @@ function splitByCategory(
   return [...blocks.values()];
 }
 
-function indexMenu(menu: PublicMenu, localize: LocalizeName, t: TFunction): IndexedMenu {
+function indexMenu(menu: PublicMenu, localize: LocalizeName): IndexedMenu {
   const { sections } = menu;
   const searchTexts = new Map<number, string>();
 
@@ -113,9 +114,7 @@ function indexMenu(menu: PublicMenu, localize: LocalizeName, t: TFunction): Inde
     const bottles = menu.bottles.filter((item) => !item.isHidden);
     bottles.forEach((item) => searchTexts.set(item.id, getBottleSearchText(item.bottle, localize)));
     const bottleBlocks =
-      sections.length > 0
-        ? splitBySection(bottles, sections, t('public.withoutSection'))
-        : splitByCategory(bottles, localize);
+      sections.length > 0 ? splitBySection(bottles, sections) : splitByCategory(bottles, localize);
     return { cocktailBlocks: [], bottleBlocks, searchTexts };
   }
 
@@ -125,7 +124,7 @@ function indexMenu(menu: PublicMenu, localize: LocalizeName, t: TFunction): Inde
   );
   const cocktailBlocks =
     sections.length > 0
-      ? splitBySection(cocktails, sections, t('public.withoutSection'))
+      ? splitBySection(cocktails, sections)
       : [{ anchorId: 'section-all', title: '', kind: 'all' as const, items: cocktails }];
   return { cocktailBlocks, bottleBlocks: [], searchTexts };
 }
@@ -197,10 +196,9 @@ function filterMenu(indexed: IndexedMenu, query: string): MenuFilterResult {
  * query so the input stays responsive on a slow phone.
  */
 export function useMenuFilter(menu: PublicMenu, query: string): MenuFilterResult {
-  const { t } = useTranslation();
   const localize = useLocalizedName();
   const deferredQuery = useDeferredValue(query);
 
-  const indexed = useMemo(() => indexMenu(menu, localize, t), [menu, localize, t]);
+  const indexed = useMemo(() => indexMenu(menu, localize), [menu, localize]);
   return useMemo(() => filterMenu(indexed, deferredQuery), [indexed, deferredQuery]);
 }

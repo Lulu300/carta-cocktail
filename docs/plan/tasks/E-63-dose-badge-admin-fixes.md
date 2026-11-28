@@ -36,7 +36,7 @@ E-62 traite en parallèle la mise en page de la carte publique. Dans `PublicCock
 
 1. Une variante `onMedia` de `components/ui/Badge.tsx` : pastille opaque `bg-canvas/90 backdrop-blur-sm`, texte `text-fg` 600 en chiffres tabulaires, `ring-1 ring-black/30`, et un point de 6 px de la couleur d'état. L'utiliser pour le badge de doses de `CocktailCard.tsx`, via `AvailabilityBadge`.
 2. Un utilitaire pur `utils/servings.ts` (ton et texte, avertissement à 3 doses ou moins, `∞` à partir de 999) et un composant `ServingsBadge`, partagés par `AvailabilityBadge` et la carte publique ; une seule clé `public.servings`.
-3. Carte publique : un cocktail indisponible garde son texte à pleine opacité en `fg-muted`, seule la photo est désaturée, « Actuellement indisponible » est une pastille `onMedia` sur la photo.
+3. Carte publique : un cocktail indisponible garde son texte à pleine opacité en `fg-muted`, seule la photo est désaturée, « Actuellement indisponible » est une pastille `onMedia` sur la photo de la grille. En vue liste, la vignette de 88 px (E-62) est trop petite pour la pastille : elle passe à côté du nom, avec le ton habituel.
 4. Admin :
    - en-tête compact sous `sm` (pastille « ⚠ 8 », déconnexion en icône, textes gardés en `sr-only`) ; lignes de l'éditeur de carte et des sections sur deux lignes sur téléphone ;
    - `IconButton` à 44×44 px ; réordonner et exporter passent par `IconButton` ;
@@ -66,7 +66,7 @@ E-62 traite en parallèle la mise en page de la carte publique. Dans `PublicCock
 - `Badge.test.tsx` : la variante `onMedia` a un fond opaque (`bg-canvas/90`, aucun ton à 10 %), un point d'état, aucun point hors photo.
 - `servings.test.ts` : seuils 0, 1, 3, 4 et 999, `∞` à partir de 999.
 - `AvailabilityBadge.test.tsx` : textes, règle partagée à 3 et 4 doses, variante `onMedia`.
-- `PublicCocktailItem.test.tsx` : photo désaturée, texte pleine opacité en `fg-muted`, pastille « indisponible » sur la photo, doses d'un admin connecté (3, 999, 0).
+- `PublicCocktailItem.test.tsx` : photo désaturée, texte pleine opacité en `fg-muted`, pastille « indisponible » sur la photo en grille et à côté du nom en liste, doses d'un admin connecté (3, 999, 0).
 - `AdminLayout.test.tsx` : pastille des pénuries et déconnexion compactes sur téléphone, cible de 44 px.
 - `MenuItemRow.test.tsx`, `MenuSectionsManager.test.tsx` : boutons de 44 px, réglages et actions sur une seconde ligne sur téléphone.
 - `ExportCocktailButton.test.tsx`, `IconButton.test.tsx` : cibles de 44 px.
@@ -78,7 +78,7 @@ E-62 traite en parallèle la mise en page de la carte publique. Dans `PublicCock
 
 - La pastille `onMedia` est écrite avec les jetons `canvas` et `fg` : sombre dans l'admin et dans le thème sombre public, claire (fond crème, texte sombre) dans le thème clair public. Le contraste reste élevé dans les deux cas ; E-64 décidera s'il la veut identique dans les deux thèmes.
 - `IconButton` passe de 40 à 44 px partout, `ThemeToggle` de la carte publique compris.
-- Le premier chargement public passe de 138,65 à 139,09 kB gzip (`Badge`, `ServingsBadge`, `servings.ts` et deux tracés d'icône), sous le budget de 140 kB. La marge restante est de 0,9 kB : à surveiller avec E-62 et E-64.
+- Le premier chargement public passe de 139,27 kB (`develop` avec E-62) à 139,70 kB gzip (`Badge`, `ServingsBadge`, `servings.ts` et deux tracés d'icône), sous le budget de 140 kB. Il ne reste que 0,3 kB de marge : E-64 devra la regagner ou revoir le budget.
 - Les jetons `danger-bg`, `warning-bg` et `success-bg` (`index.css`) ne servaient qu'à l'ancien badge public : retirés.
 - Les pages de formulaire sont désormais alignées à gauche (elles étaient centrées) : c'est ce qui garde le titre à la même place que sur les listes.
 
@@ -86,4 +86,5 @@ E-62 traite en parallèle la mise en page de la carte publique. Dans `PublicCock
 
 - 2026-11-28 : plainte de l'humain : le badge de doses des cartes cocktail de l'admin est illisible sur les photos claires. L'audit graphique du même jour le mesure (1.28:1 à 2.46:1) et relève les autres défauts de l'admin indépendants de la direction artistique. Tâche créée, faite en parallèle de E-62.
 - 2026-11-28 : faite. `Badge onMedia`, `ServingsBadge` et `utils/servings.ts` ; carte publique indisponible ; en-tête et éditeur de carte sans débordement à 375 px ; `IconButton` à 44 px ; `FileDropzone` pour la photo ; `PageContainer` ; `tableClasses.ts`. Vérifié sur une pile compose (`carta-e-63`) avec les données de l'audit : aucun débordement à 375 px sur six pages admin, boutons de 44×44 px, titres à la même abscisse à 1920 px, tableau des bouteilles entier à 1280 px.
+- 2026-11-28 : `origin/develop` mergée après E-62 (#320). Gardé sa mise en page (grille 4:3, liste compacte à vignette de 88 px) ; la pastille « indisponible » ne tient pas sur la vignette de la liste (environ 170 px pour 88) : en vue liste, elle passe à côté du nom. Budget : 139,70 kB contre 139,27 kB sur `develop`.
 - Notes de version : correction visible, `breaking: false`, aucune action requise. Le badge de doses des cocktails de l'admin se lit sur toutes les photos ; la carte publique et l'admin suivent la même règle de doses (« ∞ » pour un cocktail illimité) ; un cocktail indisponible garde un nom lisible ; l'admin tient sur un téléphone, avec des boutons plus grands, un bouton traduit pour la photo et des libellés distincts pour les ingrédients.

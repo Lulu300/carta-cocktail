@@ -16,7 +16,11 @@ vi.mock('../../contexts/SiteSettingsContext', () => ({
 }));
 
 vi.mock('../ui/LanguageSelector', () => ({
-  default: () => <button type="button">language</button>,
+  default: ({ compact }: { compact?: boolean }) => (
+    <button type="button" data-compact={compact}>
+      language
+    </button>
+  ),
 }));
 
 describe('PublicLayout', () => {
@@ -91,6 +95,19 @@ describe('PublicLayout', () => {
       name: 'Main navigation',
     });
     expect(within(nav).getByRole('link', { name: /Chez Lulu/ })).toBeInTheDocument();
+  });
+
+  it('wraps a long site name on two lines on a phone instead of cutting it', () => {
+    render(<PublicLayout />);
+
+    const siteLink = within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ });
+    expect(siteLink).toHaveClass('line-clamp-2', 'text-lg', 'sm:text-xl');
+    expect(siteLink).not.toHaveClass('truncate');
+    // The language selector shrinks to its flag to leave the room to the name
+    expect(screen.getByRole('button', { name: 'language' })).toHaveAttribute(
+      'data-compact',
+      'true',
+    );
   });
 
   it('hides the site icon from screen readers', () => {
