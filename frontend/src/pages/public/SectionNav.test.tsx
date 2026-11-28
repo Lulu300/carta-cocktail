@@ -26,7 +26,7 @@ function renderWithSections(navItems = items) {
   );
 }
 
-function chip(label: string) {
+function link(label: string) {
   return screen.getByRole('button', { name: label });
 }
 
@@ -56,19 +56,38 @@ describe('SectionNav', () => {
       'Signatures',
       'Mocktails',
     ]);
-    expect(chip('Classics')).toHaveAttribute('aria-current', 'true');
-    expect(chip('Signatures')).not.toHaveAttribute('aria-current');
+    expect(link('Classics')).toHaveAttribute('aria-current', 'true');
+    expect(link('Signatures')).not.toHaveAttribute('aria-current');
+  });
+
+  it('fades the links out at both edges on a phone, so a cut link shows the list scrolls', () => {
+    renderWithSections();
+
+    const list = screen.getByRole('list');
+    expect(list.className).toContain('max-sm:[mask-image:linear-gradient(to_right,transparent');
+    expect(list).toHaveClass('overflow-x-auto', 'max-sm:-mx-4', 'max-sm:px-4');
+  });
+
+  it('underlines the active section in brass, the others in the muted text color', () => {
+    renderWithSections();
+
+    expect(link('Classics')).toHaveClass('border-accent', 'text-fg', 'font-semibold');
+    expect(link('Classics')).not.toHaveClass('bg-accent');
+    // Inside the link: the scrolling list would clip an outer ring to a vertical line
+    expect(link('Classics')).toHaveClass('focus-visible:outline-offset-[-2px]');
+    expect(link('Classics')).not.toHaveClass('focus-visible:outline-offset-2');
+    expect(link('Signatures')).toHaveClass('border-transparent', 'text-fg-muted');
   });
 
   it('scrolls to the section on click and marks it active', async () => {
     const user = userEvent.setup();
     renderWithSections();
 
-    await user.click(chip('Mocktails'));
+    await user.click(link('Mocktails'));
 
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
     expect(scrollIntoView.mock.contexts[0]).toBe(section('section-3'));
-    expect(chip('Mocktails')).toHaveAttribute('aria-current', 'true');
+    expect(link('Mocktails')).toHaveAttribute('aria-current', 'true');
   });
 
   it('jumps without animation when the user prefers reduced motion', async () => {
@@ -76,7 +95,7 @@ describe('SectionNav', () => {
     const user = userEvent.setup();
     renderWithSections();
 
-    await user.click(chip('Signatures'));
+    await user.click(link('Signatures'));
 
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
@@ -98,8 +117,8 @@ describe('SectionNav', () => {
       ]),
     );
 
-    expect(chip('Signatures')).toHaveAttribute('aria-current', 'true');
-    expect(chip('Classics')).not.toHaveAttribute('aria-current');
+    expect(link('Signatures')).toHaveAttribute('aria-current', 'true');
+    expect(link('Classics')).not.toHaveAttribute('aria-current');
   });
 
   it('keeps the active section when nothing crosses the band', () => {
@@ -111,17 +130,17 @@ describe('SectionNav', () => {
       ]),
     );
 
-    expect(chip('Classics')).toHaveAttribute('aria-current', 'true');
+    expect(link('Classics')).toHaveAttribute('aria-current', 'true');
   });
 
   it('falls back to the first section left when a search removes the active one', async () => {
     const user = userEvent.setup();
     const { rerender } = renderWithSections();
-    await user.click(chip('Mocktails'));
+    await user.click(link('Mocktails'));
 
     rerender(<SectionNav items={items.slice(0, 2)} />);
 
-    expect(chip('Classics')).toHaveAttribute('aria-current', 'true');
+    expect(link('Classics')).toHaveAttribute('aria-current', 'true');
   });
 
   it('stops observing when unmounted', () => {

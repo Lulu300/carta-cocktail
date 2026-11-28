@@ -23,8 +23,7 @@
     "loginButton": "Se connecter",
     "loginError": "Email ou mot de passe invalide",
     "backupRestored": "Sauvegarde restaurée. Connectez-vous avec l'email et le mot de passe en vigueur à la date de la sauvegarde.",
-    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer.",
-    "welcome": "Bienvenue sur Carta Cocktail"
+    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer."
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -242,9 +241,12 @@
     "available": "Disponible",
     "unavailable": "Indisponible",
     "image": "Image",
+    "chooseImage": "Choisir une photo, ou la déposer ici",
+    "imageTypeRejected": "Choisissez une photo JPEG, PNG ou WebP",
     "ingredients": "Ingrédients",
     "instructions": "Instructions",
-    "addIngredient": "Ajouter un ingrédient",
+    "addIngredient": "Ajouter une ligne",
+    "newCatalogIngredient": "Nouvel ingrédient…",
     "addInstruction": "Ajouter une étape",
     "sourceType": "Source",
     "specificBottle": "Bouteille spécifique",
@@ -327,8 +329,6 @@
       "mapsTo": "correspond à"
     },
     "search": "Rechercher un cocktail",
-    "doses_one": "{{servings}} dose",
-    "doses_other": "{{servings}} doses",
     "lowStock": "Stock faible",
     "lowStockItem_one": "{{name}} : plus que {{count}} dose",
     "lowStockItem_other": "{{name}} : plus que {{count}} doses",
@@ -490,6 +490,7 @@
       "createdTitle": "Jeton « {{name}} » créé",
       "shownOnce": "Copiez-le maintenant et gardez-le en lieu sûr : il ne sera plus affiché.",
       "tokenLabel": "Nouveau jeton",
+      "claudeCodeCommand": "Pour l'utiliser dans Claude Code, lancez cette commande, qui contient déjà le jeton :",
       "copy": "Copier le jeton",
       "copied": "Jeton copié",
       "copyFailed": "Le jeton n'a pas pu être copié : sélectionnez-le dans le champ et copiez-le",
@@ -504,6 +505,22 @@
       "revokeTitle": "Révoquer le jeton",
       "confirmRevoke": "Les scripts et clients MCP qui utilisent « {{name}} » seront refusés à partir de maintenant. Cette action est définitive.",
       "revoked": "Jeton révoqué"
+    },
+    "mcp": {
+      "title": "Serveur MCP : connexion",
+      "description": "Les agents IA (Claude Code, Claude Desktop…) se connectent au serveur MCP avec un jeton d'API créé ci-dessus.",
+      "addressLabel": "Adresse du serveur",
+      "copyAddress": "Copier l'adresse",
+      "addressCopied": "Adresse copiée",
+      "addressCopyFailed": "L'adresse n'a pas pu être copiée : sélectionnez-la dans le champ et copiez-la",
+      "noPortNeeded": "Le serveur répond à la même adresse et sur le même port que ce site : aucun port à exposer. Un reverse proxy doit seulement transmettre /api/ et l'en-tête Authorization, ce que fait sa configuration par défaut.",
+      "commandIntro": "Pour l'ajouter à Claude Code, remplacez <token> par l'un de vos jetons d'API :",
+      "commandLabel": "Commande Claude Code",
+      "copyCommand": "Copier la commande",
+      "commandCopied": "Commande copiée",
+      "commandCopyFailed": "La commande n'a pas pu être copiée : sélectionnez-la dans le champ et copiez-la",
+      "otherClients": "Pour Claude Desktop et les autres clients, voir",
+      "guideLink": "le guide du serveur MCP"
     },
     "codeMode": {
       "title": "Serveur MCP : Code Mode",

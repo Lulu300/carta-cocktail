@@ -59,7 +59,7 @@ function CocktailChoices({
             type="button"
             onClick={() => onAdd(cocktail)}
             className={cx(
-              'w-full text-left px-4 py-3 rounded-lg bg-canvas hover:bg-line flex items-center justify-between',
+              'w-full text-left px-4 py-3 rounded-control bg-surface-2 hover:bg-line flex items-center justify-between',
               focusRingClasses,
             )}
           >

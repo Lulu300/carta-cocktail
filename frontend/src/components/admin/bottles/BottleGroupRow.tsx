@@ -2,6 +2,11 @@ import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { BottleGroup } from '../../../utils/bottleGrouping';
 import { cx } from '../../ui/classNames';
+import {
+  NUMERIC_CELL_CLASSES,
+  SECONDARY_COLUMN_CLASSES,
+  TABLE_CELL_CLASSES,
+} from '../../ui/tableClasses';
 import BottleRow, { RemainingBar, type BottleActions } from './BottleRow';
 
 interface BottleGroupRowProps extends BottleActions {
@@ -34,12 +39,12 @@ export default function BottleGroupRow({
         The whole row toggles on click. The button gives it a keyboard target and a
         state for screen readers; its clicks (Enter, Space included) bubble up to the row.
       */}
-      <tr className="hover:bg-line/50 cursor-pointer" onClick={() => onToggle(group.key)}>
-        <td className="px-6 py-4 font-medium">
+      <tr className="hover:bg-surface-2 cursor-pointer" onClick={() => onToggle(group.key)}>
+        <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>
           <button
             type="button"
             aria-expanded={expanded}
-            className="flex items-center gap-2 rounded text-left"
+            className="flex items-center gap-2 rounded-control text-left"
           >
             <svg
               aria-hidden="true"
@@ -54,24 +59,26 @@ export default function BottleGroupRow({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
             {group.name}
-            <span className="bg-accent/20 text-accent text-xs font-bold px-2 py-0.5 rounded-full">
+            <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{group.bottles.length}
             </span>
           </button>
         </td>
-        <td className="px-6 py-4 text-fg-muted">
+        <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
           {group.category ? localize(group.category) : ''}
         </td>
-        <td className="px-6 py-4">{t('units.ml', { value: group.capacityMl })}</td>
-        <td className="px-6 py-4 text-fg-muted">
+        <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
+          {t('units.ml', { value: group.capacityMl })}
+        </td>
+        <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
           <RemainingBar percent={average} label={`~${average}%`} />
         </td>
-        <td className="px-6 py-4 text-fg-muted">
+        <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES, 'text-fg-muted')}>
           {group.alcoholPercentage ? t('units.abv', { value: group.alcoholPercentage }) : '-'}
         </td>
-        <td className="px-6 py-4 text-fg-muted">-</td>
-        <td className="px-6 py-4 text-fg-muted">-</td>
-        <td className="px-6 py-4"></td>
+        <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'text-fg-muted')}>-</td>
+        <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'text-fg-muted')}>-</td>
+        <td className={TABLE_CELL_CLASSES}></td>
       </tr>
       {expanded &&
         group.bottles.map((bottle) => (

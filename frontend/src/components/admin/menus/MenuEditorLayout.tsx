@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { menus as menusApi } from '../../../services/api';
 import type { MenuDetail } from '../../../types';
 import { useMenu } from '../../../queries/menus';
+import PageContainer from '../PageContainer';
 import Button from '../../ui/Button';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
@@ -11,6 +12,7 @@ import { isSystemMenu } from './isSystemMenu';
 import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
 import { updateMenu, useMenuMutation } from './useMenuMutation';
+import PageTitle from '../PageTitle';
 
 interface MenuEditorLayoutProps {
   menuId: number;
@@ -26,7 +28,7 @@ function BackToList() {
   return (
     <Link
       to="/admin/menus"
-      className={cx('text-sm text-fg-muted hover:text-fg rounded', focusRingClasses)}
+      className={cx('text-sm text-fg-muted hover:text-fg rounded-control', focusRingClasses)}
     >
       ← {t('menus.backToList')}
     </Link>
@@ -85,8 +87,8 @@ export default function MenuEditorLayout({
   const menu = menuQuery.data;
 
   return (
-    <div className="max-w-3xl mx-auto">
-      <h1 className="text-2xl font-bold font-serif text-accent mb-6">{title(menu)}</h1>
+    <PageContainer width="form">
+      <PageTitle className="mb-6">{title(menu)}</PageTitle>
       <MenuInfoForm
         key={menu.id}
         menu={menu}
@@ -99,6 +101,6 @@ export default function MenuEditorLayout({
       <div className="mt-6">
         <BackToList />
       </div>
-    </div>
+    </PageContainer>
   );
 }

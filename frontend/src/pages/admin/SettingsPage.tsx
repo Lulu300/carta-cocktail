@@ -23,8 +23,11 @@ import {
 } from '../../utils/signInAfterRestore';
 import Alert from '../../components/ui/Alert';
 import EmbedMenuSettings from '../../components/admin/EmbedMenuSettings';
+import PageContainer from '../../components/admin/PageContainer';
 import ApiTokenSettings from '../../components/admin/ApiTokenSettings';
+import McpConnectionSettings from '../../components/admin/McpConnectionSettings';
 import CodeModeSettings from '../../components/admin/CodeModeSettings';
+import PageTitle from '../../components/admin/PageTitle';
 
 const ICON_OPTIONS = [
   '',
@@ -333,11 +336,14 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-2xl font-bold font-serif text-accent mb-8">{t('settings.title')}</h1>
+    <PageContainer width="form">
+      <PageTitle className="mb-8">{t('settings.title')}</PageTitle>
 
       {/* Site Settings */}
-      <form onSubmit={handleSiteSave} className="bg-surface border border-line rounded-xl p-6 mb-8">
+      <form
+        onSubmit={handleSiteSave}
+        className="bg-surface border border-line rounded-card p-6 mb-8"
+      >
         <h2 className="text-lg font-semibold text-fg mb-4">{t('settings.siteConfig')}</h2>
 
         <div className="space-y-4">
@@ -356,10 +362,10 @@ export default function SettingsPage() {
                   aria-pressed={siteIcon === icon}
                   aria-label={icon || t('settings.noIcon')}
                   className={cx(
-                    'w-10 h-10 rounded-lg border-2 flex items-center justify-center text-xl transition-colors',
+                    'w-10 h-10 rounded-control border-2 flex items-center justify-center text-xl transition-colors',
                     siteIcon === icon
-                      ? 'border-accent bg-accent/10'
-                      : 'border-line-strong hover:border-fg-muted bg-canvas',
+                      ? 'border-accent bg-surface-2'
+                      : 'border-line-strong hover:border-fg-muted bg-surface',
                   )}
                 >
                   {icon || (
@@ -376,8 +382,8 @@ export default function SettingsPage() {
           </fieldset>
         </div>
 
-        {siteMessage && <p className="mt-4 text-sm text-green-400">{siteMessage}</p>}
-        {siteError && <p className="mt-4 text-sm text-red-400">{siteError}</p>}
+        {siteMessage && <p className="mt-4 text-sm text-success">{siteMessage}</p>}
+        {siteError && <p className="mt-4 text-sm text-danger">{siteError}</p>}
 
         <Button type="submit" className="mt-6">
           {t('common.save')}
@@ -389,7 +395,7 @@ export default function SettingsPage() {
       {/* Profile Settings */}
       <form
         onSubmit={handleProfileSave}
-        className="bg-surface border border-line rounded-xl p-6 mb-8"
+        className="bg-surface border border-line rounded-card p-6 mb-8"
       >
         <h2 className="text-lg font-semibold text-fg mb-4">{t('settings.profileConfig')}</h2>
 
@@ -437,8 +443,8 @@ export default function SettingsPage() {
           </Field>
         </div>
 
-        {profileMessage && <p className="mt-4 text-sm text-green-400">{profileMessage}</p>}
-        {profileError && <p className="mt-4 text-sm text-red-400">{profileError}</p>}
+        {profileMessage && <p className="mt-4 text-sm text-success">{profileMessage}</p>}
+        {profileError && <p className="mt-4 text-sm text-danger">{profileError}</p>}
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Button type="submit">{t('common.save')}</Button>
@@ -454,10 +460,12 @@ export default function SettingsPage() {
 
       <ApiTokenSettings />
 
+      <McpConnectionSettings />
+
       <CodeModeSettings initialEnabled={codeModeEnabled} />
 
       {/* Backup & Restore */}
-      <div className="bg-surface border border-line rounded-xl p-6">
+      <div className="bg-surface border border-line rounded-card p-6">
         <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.backup.title')}</h2>
         <p className="text-sm text-fg-muted mb-6">{t('settings.backup.description')}</p>
 
@@ -512,7 +520,7 @@ export default function SettingsPage() {
             </div>
 
             {backupFileTooLarge && (
-              <p role="alert" className="text-sm text-red-400">
+              <p role="alert" className="text-sm text-danger">
                 {t('common.requestTooLarge')}
               </p>
             )}
@@ -525,10 +533,10 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {backupMessage && <p className="mt-4 text-sm text-green-400">{backupMessage}</p>}
+        {backupMessage && <p className="mt-4 text-sm text-success">{backupMessage}</p>}
         {restoreResult && <RestoreReport result={restoreResult} />}
-        {backupError && <p className="mt-4 text-sm text-red-400">{backupError}</p>}
+        {backupError && <p className="mt-4 text-sm text-danger">{backupError}</p>}
       </div>
-    </div>
+    </PageContainer>
   );
 }

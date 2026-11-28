@@ -27,7 +27,7 @@ export default function TranslationFields({
   const placeholderText = placeholder || '...';
 
   return (
-    <div className="border border-line-strong rounded-lg p-3 space-y-2">
+    <div className="border border-line-strong rounded-control p-3 space-y-2">
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}

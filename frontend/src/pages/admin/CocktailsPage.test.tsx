@@ -157,8 +157,10 @@ describe('CocktailsPage', () => {
       expect(screen.getByText('Mojito')).toBeInTheDocument();
     });
 
-    // Mojito: 5 doses (green badge)
-    expect(screen.getByText('5 servings')).toBeInTheDocument();
+    // Mojito: 5 doses, an opaque pill at the top left of the photo (the mock-ups' place)
+    const servings = screen.getByText('5 servings');
+    expect(servings).toHaveClass('on-media');
+    expect(servings.parentElement).toHaveClass('absolute', 'top-2.5', 'left-2.5');
 
     // Negroni: unavailable (red badge)
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
@@ -253,7 +255,7 @@ describe('CocktailsPage', () => {
     await user.click(screen.getByText('Batch export'));
 
     // Select Negroni while it is visible, then filter it out
-    const negroniCard = screen.getByText('Negroni').closest('div.rounded-xl');
+    const negroniCard = screen.getByText('Negroni').closest('div.rounded-card');
     if (!(negroniCard instanceof HTMLElement)) throw new Error('No card for Negroni');
     await user.click(negroniCard);
 

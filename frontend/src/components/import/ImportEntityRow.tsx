@@ -170,12 +170,12 @@ export default function ImportEntityRow({
     (isAmbiguous ? '' : (entity.existingMatch?.id ?? options[0]?.id ?? ''));
 
   return (
-    <div className="border border-gray-700 rounded-lg overflow-hidden">
+    <div className="border border-line rounded-control overflow-hidden">
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
-        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-800/30"
+        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
       >
         <MatchDot status={entity.status} />
         <span className="flex-1 text-sm font-medium">{referenceLabel(type, entity.ref)}</span>
@@ -195,7 +195,7 @@ export default function ImportEntityRow({
       </button>
 
       {expanded && (
-        <div className="px-4 pb-4 pt-3 border-t border-gray-700/50 space-y-3">
+        <div className="px-4 pb-4 pt-3 border-t border-line space-y-3">
           {isAmbiguous && <AmbiguousMatches matches={entity.ambiguousMatches ?? []} />}
           <div className="flex gap-2">
             <ChoiceButton

@@ -6,6 +6,11 @@ import Pagination from '../ui/Pagination';
 import ScrollableTable from '../ui/ScrollableTable';
 import Skeleton from '../ui/Skeleton';
 import SortableHeader from '../ui/SortableHeader';
+import {
+  SECONDARY_COLUMN_CLASSES,
+  TABLE_CELL_CLASSES,
+  TABLE_HEADER_CLASSES,
+} from '../ui/tableClasses';
 import LoadError from './LoadError';
 
 export interface Column<T> {
@@ -16,6 +21,8 @@ export interface Column<T> {
   align?: 'left' | 'right';
   /** Extra classes of the cells, e.g. to mute a secondary column. */
   className?: string;
+  /** Hidden on narrower screens (SECONDARY_COLUMN_CLASSES); a `renderRow` hides its own cells. */
+  secondary?: boolean;
   /** Content of the cell; unused when the table renders its rows with `renderRow`. */
   render?: (row: T) => ReactNode;
 }
@@ -65,6 +72,10 @@ function alignClass(align: Column<unknown>['align']) {
   return align === 'right' ? 'text-right' : 'text-left';
 }
 
+function visibilityClass({ secondary }: { secondary?: boolean }) {
+  return secondary ? SECONDARY_COLUMN_CLASSES : undefined;
+}
+
 /** Sortable, paginated admin table that never shows its empty label before the data is there. */
 export default function DataTable<T>({
   columns,
@@ -84,11 +95,16 @@ export default function DataTable<T>({
   const announcedCount = isFiltered && !isLoading && !isError ? pagination.totalItems : null;
 
   const renderCells = (row: T) => (
-    <tr className="hover:bg-line/50">
+    <tr className="hover:bg-surface-2">
       {columns.map((column) => (
         <td
           key={column.key}
-          className={cx('px-6 py-4', alignClass(column.align), column.className)}
+          className={cx(
+            TABLE_CELL_CLASSES,
+            alignClass(column.align),
+            visibilityClass(column),
+            column.className,
+          )}
         >
           {column.render?.(row)}
         </td>
@@ -97,10 +113,10 @@ export default function DataTable<T>({
   );
 
   return (
-    <div className="bg-surface border border-line rounded-xl overflow-hidden">
+    <div className="bg-surface border border-line rounded-card overflow-hidden">
       <ScrollableTable>
         <table className="w-full">
-          <thead className="bg-canvas">
+          <thead className="bg-surface-2">
             <tr>
               {columns.map((column) =>
                 column.sortable ? (
@@ -111,13 +127,15 @@ export default function DataTable<T>({
                     currentSortKey={sort.sortKey}
                     sortDirection={sort.sortDirection}
                     onSort={sort.toggleSort}
+                    className={visibilityClass(column)}
                   />
                 ) : (
                   <th
                     key={column.key}
                     className={cx(
-                      'px-6 py-3 text-sm text-fg-muted font-medium',
+                      TABLE_HEADER_CLASSES,
                       alignClass(column.align),
+                      visibilityClass(column),
                     )}
                   >
                     {column.header}
@@ -131,7 +149,10 @@ export default function DataTable<T>({
               ? Array.from({ length: SKELETON_ROWS }, (_, index) => (
                   <tr key={index}>
                     {columns.map((column) => (
-                      <td key={column.key} className="px-6 py-4">
+                      <td
+                        key={column.key}
+                        className={cx(TABLE_CELL_CLASSES, visibilityClass(column))}
+                      >
                         <Skeleton className="h-4" />
                       </td>
                     ))}

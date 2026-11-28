@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { CocktailAvailability } from '../../../types';
+import { buttonClasses } from '../../ui/buttonClasses';
 import Card from '../../ui/Card';
 import AvailabilityWarnings from './AvailabilityWarnings';
 import IngredientRowFields from './IngredientRowFields';
 import NewIngredientField from './NewIngredientField';
 import { newIngredientRow, type CocktailFormValues } from './cocktailFormSchema';
 import type { RecipeLists } from './recipeLists';
-
-const SMALL_BUTTON_CLASSES = 'text-xs px-2 py-1 border rounded';
 
 interface IngredientsFieldsProps {
   lists: RecipeLists;
@@ -27,21 +26,25 @@ export default function IngredientsFields({ lists, availability }: IngredientsFi
     <Card>
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-sm text-fg-muted font-medium">{t('cocktails.ingredients')}</h2>
-        <div className="flex gap-2">
+        {/*
+          Two different actions: a line of the recipe, the main one, and an ingredient added
+          to the catalog, a secondary link so that the two are never mistaken.
+        */}
+        <div className="flex items-center gap-3">
           <button
             type="button"
             aria-expanded={showNewIngredient}
             onClick={() => setShowNewIngredient(!showNewIngredient)}
-            className={`${SMALL_BUTTON_CLASSES} text-fg-muted hover:text-accent border-line-strong`}
+            className="text-xs text-fg-muted underline underline-offset-2 hover:text-fg rounded-control"
           >
-            + {t('ingredients.add')}
+            {t('cocktails.newCatalogIngredient')}
           </button>
           <button
             type="button"
             onClick={() => append(newIngredientRow(lists.ingredients, lists.units))}
-            className={`${SMALL_BUTTON_CLASSES} text-accent hover:text-accent-soft border-accent/30`}
+            className={buttonClasses({ variant: 'secondary', size: 'sm' })}
           >
-            {t('cocktails.addIngredient')}
+            + {t('cocktails.addIngredient')}
           </button>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { useShortages } from '../../queries/shortages';
 import UpdateAvailableBanner from '../admin/UpdateAvailableBanner';
 import UpgradeNoticeBanner from '../admin/UpgradeNoticeBanner';
 import { cx } from '../ui/classNames';
+import Icon from '../ui/Icon';
 import LanguageSelector from '../ui/LanguageSelector';
 import { useDisclosure } from '../ui/useDisclosure';
 import AppVersion from './AppVersion';
@@ -75,8 +76,12 @@ export default function AdminLayout() {
             : '-translate-x-full max-lg:invisible [transition:translate_200ms,visibility_0s_200ms]',
         )}
       >
-        <div className="p-6 border-b border-line">
-          <Link to="/admin" className="text-xl font-bold text-accent font-serif">
+        <div className="px-6 py-5 border-b border-line">
+          <Link
+            to="/admin"
+            // Two lines rather than a cut name: a long site name fits the 16 rem sidebar.
+            className="line-clamp-2 break-words font-serif text-[1.375rem] leading-tight font-semibold text-fg"
+          >
             {siteSettings.siteIcon && (
               <span aria-hidden="true" className="mr-1">
                 {siteSettings.siteIcon}
@@ -85,7 +90,7 @@ export default function AdminLayout() {
             <SiteName />
           </Link>
         </div>
-        <nav aria-label={t('nav.admin')} className="p-4 space-y-1">
+        <nav aria-label={t('nav.admin')} className="flex flex-col py-4">
           {navItems.map((item) => {
             const isActive =
               item.path === '/admin'
@@ -97,14 +102,17 @@ export default function AdminLayout() {
                 to={item.path}
                 onClick={closeSidebar}
                 aria-current={isActive ? 'page' : undefined}
+                // The active page is marked by a 3 px brass bar, not by a tinted background.
                 className={cx(
-                  'flex items-center gap-3 px-4 py-2.5 rounded-lg transition-colors',
+                  'flex items-center gap-3 min-h-11 pl-[1.3125rem] pr-6 border-l-3 text-sm transition-colors',
                   isActive
-                    ? 'bg-accent/10 text-accent'
-                    : 'text-fg-muted hover:bg-line hover:text-fg',
+                    ? 'border-accent text-fg font-semibold'
+                    : 'border-transparent text-fg-muted font-medium hover:bg-surface-2 hover:text-fg',
                 )}
               >
-                <span aria-hidden="true">{item.icon}</span>
+                <span aria-hidden="true" className="grayscale-[.3]">
+                  {item.icon}
+                </span>
                 <span>{t(`nav.${item.key}`)}</span>
                 {item.key === 'shortages' && shortageCount > 0 && (
                   <span className="ml-auto bg-danger text-canvas text-xs font-bold px-2 py-0.5 rounded-full">
@@ -135,7 +143,7 @@ export default function AdminLayout() {
           <button
             {...menuButtonProps}
             aria-label={t('nav.menu')}
-            className="lg:hidden p-2 -m-2 rounded-lg text-fg-muted hover:text-fg"
+            className="lg:hidden p-2 -m-2 rounded-control text-fg-muted hover:text-fg"
           >
             <svg
               aria-hidden="true"
@@ -154,22 +162,29 @@ export default function AdminLayout() {
           </button>
 
           <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+            {/* Under sm the header only has room for icons: the texts stay for screen readers. */}
             {shortageCount > 0 && (
               <Link
                 to="/admin/shortages"
-                className="flex items-center gap-2 bg-danger/10 text-danger px-3 py-1.5 rounded-lg text-sm hover:bg-danger/20 transition-colors"
+                className="flex items-center gap-2 min-h-11 bg-danger/10 text-danger px-3 py-1.5 rounded-control text-sm hover:bg-danger/20 transition-colors"
               >
                 <span aria-hidden="true">⚠️</span>
-                <span>{t('dashboard.shortageAlert', { count: shortageCount })}</span>
+                <span aria-hidden="true" className="sm:hidden tabular-nums">
+                  {shortageCount}
+                </span>
+                <span className="max-sm:sr-only">
+                  {t('dashboard.shortageAlert', { count: shortageCount })}
+                </span>
               </Link>
             )}
             <LanguageSelector />
             <button
               type="button"
               onClick={handleLogout}
-              className="text-sm text-fg-muted hover:text-fg px-3 py-1.5 rounded-lg hover:bg-line transition-colors"
+              className="inline-flex items-center justify-center min-w-11 min-h-11 text-sm text-fg-muted hover:text-fg px-3 py-1.5 rounded-control hover:bg-surface-2 transition-colors"
             >
-              {t('nav.logout')}
+              <Icon name="logout" className="sm:hidden" />
+              <span className="max-sm:sr-only">{t('nav.logout')}</span>
             </button>
           </div>
         </header>

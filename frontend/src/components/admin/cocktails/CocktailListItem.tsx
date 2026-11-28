@@ -22,7 +22,10 @@ export default function CocktailListItem({
       className={cx(
         'p-4 transition-colors border-t border-line first:border-t-0',
         selectionMode &&
-          (isSelected ? 'bg-accent/10 cursor-pointer' : 'hover:bg-white/2 cursor-pointer'),
+          // A selected row is marked by a brass bar, like the current page of the sidebar.
+          (isSelected
+            ? 'bg-surface-2 shadow-[inset_3px_0_0_var(--color-accent)] cursor-pointer'
+            : 'hover:bg-surface-2 cursor-pointer'),
       )}
       onClick={selectionMode ? () => onToggle(cocktail.id) : undefined}
     >

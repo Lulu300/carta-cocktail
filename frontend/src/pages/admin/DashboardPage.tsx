@@ -7,6 +7,8 @@ import { useCategories } from '../../queries/categories';
 import { useCocktails } from '../../queries/cocktails';
 import { useMenus } from '../../queries/menus';
 import { useShortages } from '../../queries/shortages';
+import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 /** Count shown on a stat card: never a misleading 0 while loading or after a failed request. */
 function StatCount({ query }: { query: UseQueryResult<unknown[], Error> }) {
@@ -25,7 +27,7 @@ function StatCount({ query }: { query: UseQueryResult<unknown[], Error> }) {
         <div aria-hidden="true" className="text-3xl font-bold text-fg-muted">
           –
         </div>
-        <div className="text-xs text-red-400">{t('common.error')}</div>
+        <div className="text-xs text-danger">{t('common.error')}</div>
       </>
     );
   }
@@ -64,13 +66,13 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold font-serif text-accent mb-6">{t('dashboard.title')}</h1>
+    <PageContainer width="list">
+      <PageTitle className="mb-6">{t('dashboard.title')}</PageTitle>
 
       {shortageCount > 0 && (
         <Link
           to="/admin/shortages"
-          className="block mb-6 bg-danger/10 border border-danger/30 text-danger px-6 py-4 rounded-xl hover:bg-danger/20 transition-colors"
+          className="block mb-6 bg-danger/10 border border-danger/30 text-danger px-6 py-4 rounded-card hover:bg-danger/20 transition-colors"
         >
           <span aria-hidden="true">⚠️</span>{' '}
           {t('dashboard.shortageAlert', { count: shortageCount })}
@@ -82,7 +84,7 @@ export default function DashboardPage() {
           <Link
             key={card.path}
             to={card.path}
-            className="bg-surface border border-line rounded-xl p-6 hover:border-accent/30 transition-colors"
+            className="bg-surface border border-line rounded-card p-6 hover:border-line-strong transition-colors"
           >
             <div aria-hidden="true" className="text-3xl mb-2">
               {card.icon}
@@ -92,6 +94,6 @@ export default function DashboardPage() {
           </Link>
         ))}
       </div>
-    </div>
+    </PageContainer>
   );
 }

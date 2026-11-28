@@ -15,7 +15,7 @@ interface SectionBlockProps {
 // scrolls a block to the top of the screen.
 const SCROLL_MARGIN = 'scroll-mt-[calc(var(--header-h)+8rem)]';
 
-const CARD_CLASSES = 'bg-surface border border-line rounded-xl overflow-hidden';
+const CARD_CLASSES = 'bg-surface border border-line rounded-card overflow-hidden shadow-card';
 
 /** A titled block of the public menu, target of the section navigation. */
 export default function SectionBlock({
@@ -31,8 +31,8 @@ export default function SectionBlock({
   if (kind === 'category') {
     return (
       <section id={anchorId} className={cx(SCROLL_MARGIN, CARD_CLASSES)}>
-        <div className="bg-canvas px-4 sm:px-6 py-3 border-b border-line">
-          <h2 className="text-lg font-serif font-bold text-accent">{title}</h2>
+        <div className="bg-surface-2 px-4 sm:px-6 py-3 border-b border-line">
+          <h2 className="font-serif text-2xl font-semibold">{title}</h2>
         </div>
         {content}
       </section>
@@ -40,16 +40,18 @@ export default function SectionBlock({
   }
 
   return (
-    <section id={anchorId} className={SCROLL_MARGIN}>
+    <section
+      id={anchorId}
+      className={cx(
+        SCROLL_MARGIN,
+        // Untitled, the items out of every section would read as the end of the last
+        // section: a rule sets them apart, unless they are all the search left.
+        kind === 'unsectioned' && 'border-t border-line pt-12 first:border-t-0 first:pt-0',
+      )}
+    >
+      {/* Between two brass rules, drawn by the rules-around utility (index.css) */}
       {title && (
-        <h2
-          className={cx(
-            'text-2xl font-serif font-bold mb-4',
-            kind === 'unsectioned' ? 'text-fg-muted' : 'text-accent',
-          )}
-        >
-          {title}
-        </h2>
+        <h2 className="rules-around font-serif text-section font-medium mb-5 sm:mb-6">{title}</h2>
       )}
       {rowsInCard ? <div className={CARD_CLASSES}>{content}</div> : content}
     </section>

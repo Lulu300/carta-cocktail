@@ -1,4 +1,5 @@
 import { cx } from './classNames';
+import { TABLE_HEADER_CLASSES } from './tableClasses';
 
 interface SortableHeaderProps {
   label: string;
@@ -22,14 +23,11 @@ export default function SortableHeader({
   const ariaSort = isActive ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined;
 
   return (
-    <th
-      aria-sort={ariaSort}
-      className={cx('text-left px-6 py-3 text-sm text-fg-muted font-medium', className)}
-    >
+    <th aria-sort={ariaSort} className={cx('text-left', TABLE_HEADER_CLASSES, className)}>
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className="flex items-center gap-1 rounded font-medium hover:text-accent transition-colors"
+        className="flex items-center gap-1 rounded-control font-medium hover:text-fg transition-colors"
       >
         <span>{label}</span>
         {/* Decorative: aria-sort on the header tells the order to screen readers. */}

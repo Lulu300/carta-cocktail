@@ -61,7 +61,7 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
   };
 
   return (
-    <form onSubmit={handleSave} className="bg-surface border border-line rounded-xl p-6 mb-8">
+    <form onSubmit={handleSave} className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.embed.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('settings.embed.description')}</p>
 
@@ -78,9 +78,9 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
           />
         </Field>
 
-        {message && <p className="text-sm text-green-400">{message}</p>}
+        {message && <p className="text-sm text-success">{message}</p>}
         {error && (
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}

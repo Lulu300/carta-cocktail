@@ -22,7 +22,7 @@ export default function Card({
   return (
     <Component
       className={cx(
-        'bg-surface border border-line rounded-xl',
+        'bg-surface border border-line rounded-card',
         PADDING_CLASSES[padding],
         className,
       )}

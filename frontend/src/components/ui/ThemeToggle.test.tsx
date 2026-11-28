@@ -8,7 +8,7 @@ import ThemeToggle from './ThemeToggle';
 
 function renderToggle() {
   // The <meta> that index.html has
-  document.head.innerHTML = '<meta name="theme-color" content="#0f0f1a" />';
+  document.head.innerHTML = '<meta name="theme-color" content="#15110e" />';
   return render(<ThemeToggle />);
 }
 
@@ -30,7 +30,7 @@ describe('ThemeToggle', () => {
       'false',
     );
     expect(document.documentElement.dataset.theme).toBeUndefined();
-    expect(themeColor()).toBe('#0f0f1a');
+    expect(themeColor()).toBe('#15110e');
   });
 
   it('switches to the light theme, stores it and moves theme-color, then back', async () => {
@@ -43,14 +43,14 @@ describe('ThemeToggle', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
-    expect(themeColor()).toBe('#faf7f2');
+    expect(themeColor()).toBe('#f6efe3');
 
     await user.click(button);
 
     expect(button).toHaveAttribute('aria-pressed', 'false');
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
-    expect(themeColor()).toBe('#0f0f1a');
+    expect(themeColor()).toBe('#15110e');
   });
 
   it('starts light when the guest chose it on an earlier visit', () => {
@@ -71,7 +71,7 @@ describe('ThemeToggle', () => {
     unmount();
 
     expect(document.documentElement.dataset.theme).toBeUndefined();
-    expect(themeColor()).toBe('#0f0f1a');
+    expect(themeColor()).toBe('#15110e');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
   });
 

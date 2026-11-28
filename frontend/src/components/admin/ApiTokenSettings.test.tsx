@@ -136,6 +136,26 @@ describe('ApiTokenSettings', () => {
     expect(within(tokenList()).getByText('…New1')).toBeInTheDocument();
   });
 
+  it('offers the Claude Code command with the new token already in it, and drops it with the token', async () => {
+    const user = userEvent.setup();
+    mockTokenStore([]);
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    renderSection();
+    await screen.findByText('No API token yet.');
+
+    await user.type(screen.getByLabelText(/Token name/), 'Claude Code');
+    await user.click(screen.getByRole('button', { name: 'Create token' }));
+
+    const command = `claude mcp add --transport http carta ${window.location.origin}/api/mcp --header "Authorization: Bearer ${NEW_TOKEN}"`;
+    expect(await screen.findByLabelText('Claude Code command')).toHaveValue(command);
+    await user.click(screen.getByRole('button', { name: 'Copy the command' }));
+    expect(writeText).toHaveBeenCalledWith(command);
+    expect(toast.success).toHaveBeenCalledWith('Command copied');
+
+    await user.click(screen.getByRole('button', { name: 'I have copied it' }));
+    expect(screen.queryByLabelText('Claude Code command')).not.toBeInTheDocument();
+  });
+
   it('creates a read-only token for 90 days unless the admin picks otherwise', async () => {
     const user = userEvent.setup();
     const created = captureRequest('post', '/api/api-tokens');

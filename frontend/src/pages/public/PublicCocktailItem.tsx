@@ -7,18 +7,17 @@ import type {
   PublicCocktailIngredient,
   PublicMenuCocktail,
 } from '../../types';
+import Badge from '../../components/ui/Badge';
+import ServingsBadge from '../../components/ui/ServingsBadge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
-import { parseTags } from '../../utils/parseTags';
 
-// Beyond four ingredients a card becomes a wall of pills: the rest is summed up as "+N".
-const MAX_VISIBLE_INGREDIENTS = 4;
-
-// Displayed photo widths: the menu is max-w-4xl (56rem) with px-4, the grid has two
-// columns from md (48rem) with gap-6, the list thumbnail is w-28, then sm:w-36.
+// Displayed photo widths in CARD_GRID (publicLayout.ts): one column (92vw), two from 37rem
+// (45vw), three from 56.25rem (30vw), four from 76.625rem (23vw), then 19.25rem once the
+// container stops at 88rem. The list thumbnail is a 5.5rem (88 px) square.
 const GRID_PHOTO_SIZES =
-  '(min-width: 56rem) 26.25rem, (min-width: 48rem) calc(50vw - 1.75rem), calc(100vw - 2rem)';
-const LIST_PHOTO_SIZES = '(min-width: 40rem) 9rem, 7rem';
+  '(min-width: 88rem) 19.25rem, (min-width: 76.625rem) 23vw, (min-width: 56.25rem) 30vw, (min-width: 37rem) 45vw, 92vw';
+const LIST_PHOTO_SIZES = '5.5rem';
 
 /** Lets the cocktail page go back in history instead of loading the menu again. */
 export interface CocktailLinkState {
@@ -46,26 +45,45 @@ function PublicCocktailItem({
   // `available` combines the admin's manual switch and the stock (computed by the server)
   const isUnavailable = cocktail.available === false;
   const isList = viewMode === 'list';
-  const ingredients = cocktail.ingredients ?? [];
-  const tags = parseTags(cocktail.tags);
-  const hiddenIngredientCount = ingredients.length - MAX_VISIBLE_INGREDIENTS;
   const linkState: CocktailLinkState = { fromMenu: true };
+  // Shown to a signed-in admin only.
+  const servings = showAvailability && availability ? availability.maxServings : null;
+  const hasBadges = servings !== null || isUnavailable;
+  // Pills on the photo of a card. The 88 px thumbnail of a row is too small for them: there
+  // they go next to the name, as a dot and a text.
+  const badges = (
+    <>
+      {servings !== null && (
+        <ServingsBadge maxServings={servings} onMedia={!isList} bare={isList} />
+      )}
+      {isUnavailable && (
+        <Badge tone="danger" onMedia={!isList} bare={isList}>
+          {t('public.unavailable')}
+        </Badge>
+      )}
+    </>
+  );
 
   const ingredientName = (ingredient: PublicCocktailIngredient) =>
     ingredient.bottle?.name ||
     (ingredient.category ? localize(ingredient.category) : null) ||
     (ingredient.ingredient ? localize(ingredient.ingredient) : null);
+  const ingredientLine = (cocktail.ingredients ?? [])
+    .map(ingredientName)
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Link
       to={`/menu/${menuSlug}/cocktail/${cocktail.id}`}
       state={linkState}
       className={cx(
-        'group bg-surface border border-line rounded-xl overflow-hidden transition-all duration-300 motion-reduce:transition-none',
-        isList && 'flex min-h-28',
+        'group bg-surface border border-line rounded-card overflow-hidden shadow-card transition duration-200 motion-reduce:transition-none',
+        isList ? 'flex items-center gap-3 p-2.5' : 'flex flex-col',
+        // One hover effect: a stronger border and a lift of 2 px.
         isUnavailable
-          ? 'opacity-50 grayscale cursor-default'
-          : 'hover:border-accent/50 hover:shadow-lg hover:shadow-accent/5',
+          ? 'cursor-default'
+          : 'hover:border-line-strong motion-safe:hover:-translate-y-0.5',
       )}
       onClick={(event) => isUnavailable && event.preventDefault()}
       // An unavailable cocktail does not open: out of the tab order, announced as disabled.
@@ -74,8 +92,8 @@ function PublicCocktailItem({
     >
       <div
         className={cx(
-          isList ? 'w-28 sm:w-36 shrink-0' : 'aspect-video',
-          'bg-canvas flex items-center justify-center overflow-hidden',
+          isList ? 'size-22 shrink-0 rounded-control' : 'aspect-[4/3]',
+          'photo-frame bg-surface-2 flex items-center justify-center overflow-hidden',
         )}
       >
         {/* Decorative: the cocktail's name in the heading already names the link. */}
@@ -85,82 +103,49 @@ function PublicCocktailItem({
             sizes={isList ? LIST_PHOTO_SIZES : GRID_PHOTO_SIZES}
             loading="lazy"
             alt=""
-            className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none"
+            // Only the photo fades out: the name stays readable for a guest who looks for it.
+            className={cx('w-full h-full object-cover', isUnavailable && 'grayscale')}
           />
         ) : (
-          <span aria-hidden="true" className={isList ? 'text-3xl' : 'text-5xl'}>
+          <span
+            aria-hidden="true"
+            className={cx(isList ? 'text-3xl' : 'text-5xl', isUnavailable && 'grayscale')}
+          >
             🍸
           </span>
         )}
+        {!isList && hasBadges && (
+          <div className="absolute top-3 left-3 right-3 flex flex-wrap gap-1.5">{badges}</div>
+        )}
       </div>
 
-      <div className={isList ? 'p-4 flex-1 min-w-0' : 'p-5'}>
-        <div className="flex items-start justify-between gap-3 mb-2">
+      <div className={cx('flex flex-col min-w-0', isList ? 'flex-1 gap-0.5' : 'gap-1.5 p-4')}>
+        {/* The badges go under the name when both do not fit: a long name keeps its width */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <h2
-            className={`${isList ? 'text-lg' : 'text-xl'} font-serif font-bold text-fg group-hover:text-accent transition-colors`}
+            className={cx(
+              'font-serif text-card font-semibold',
+              isUnavailable ? 'text-fg-muted' : 'text-fg',
+            )}
           >
             {cocktail.name}
           </h2>
-          <div className="flex items-center gap-2 shrink-0">
-            {showAvailability && availability && (
-              <span
-                className={`text-xs px-2 py-1 rounded font-medium ${
-                  availability.maxServings === 0
-                    ? 'bg-danger-bg/20 text-danger'
-                    : availability.maxServings < 3
-                      ? 'bg-warning-bg/20 text-warning'
-                      : 'bg-success-bg/20 text-success'
-                }`}
-              >
-                {t('public.servings', { count: availability.maxServings })}
-              </span>
-            )}
-            {isUnavailable && (
-              <span className="text-xs text-danger bg-danger-bg/10 px-2 py-1 rounded">
-                {t('public.unavailable')}
-              </span>
-            )}
-          </div>
+          {isList && hasBadges && <div className="flex flex-wrap gap-x-2 gap-y-0.5">{badges}</div>}
         </div>
 
         {cocktail.description && (
-          <p className={`text-fg-muted text-sm ${isList ? 'line-clamp-1' : 'line-clamp-2'}`}>
+          <p
+            className={cx('text-fg-muted', isList ? 'text-meta truncate' : 'text-sm line-clamp-2')}
+          >
             {cocktail.description}
           </p>
         )}
 
-        {tags.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {tags.map((tag, index) => (
-              <span
-                key={index}
-                className="text-xs bg-accent/10 text-accent px-2 py-0.5 rounded border border-accent/20"
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {ingredients.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {ingredients.slice(0, MAX_VISIBLE_INGREDIENTS).map((ingredient) => (
-              <span
-                key={ingredient.id}
-                className="text-xs bg-canvas text-fg-muted px-2 py-1 rounded"
-              >
-                {ingredientName(ingredient)}
-              </span>
-            ))}
-            {hiddenIngredientCount > 0 && (
-              <span className="text-xs text-fg-muted px-2 py-1">
-                <span aria-hidden="true">+{hiddenIngredientCount}</span>
-                <span className="sr-only">
-                  {t('public.moreIngredients', { count: hiddenIngredientCount })}
-                </span>
-              </span>
-            )}
-          </div>
+        {/* One line of text, cut with an ellipsis: the recipe lists them all. */}
+        {ingredientLine && (
+          <p className={cx('text-fg-soft truncate', isList ? 'text-xs' : 'mt-1 text-meta')}>
+            {ingredientLine}
+          </p>
         )}
       </div>
     </Link>

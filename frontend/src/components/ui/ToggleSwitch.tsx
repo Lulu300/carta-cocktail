@@ -37,13 +37,13 @@ export default function ToggleSwitch({
         aria-hidden="true"
         className={cx(
           'flex items-center w-12 h-6 rounded-full transition-colors',
-          checked ? 'bg-success' : 'bg-gray-600',
+          checked ? 'bg-accent' : 'bg-line-strong',
         )}
       >
         <span
           className={cx(
-            'size-5 bg-white rounded-full transition-transform motion-reduce:transition-none',
-            checked ? 'translate-x-6' : 'translate-x-0.5',
+            'size-5 rounded-full transition-transform motion-reduce:transition-none',
+            checked ? 'translate-x-6 bg-on-accent' : 'translate-x-0.5 bg-fg',
           )}
         />
       </span>

@@ -17,7 +17,7 @@ export default function ViewModeToggle({ value, onChange }: ViewModeToggleProps)
   const { t } = useTranslation();
 
   return (
-    <div className="inline-flex rounded-lg border border-line-strong bg-surface p-1 self-start">
+    <div className="inline-flex gap-1 rounded-control border border-line bg-surface-2 p-1 self-start">
       {VIEW_MODES.map(({ mode, labelKey }) => (
         <button
           key={mode}
@@ -26,9 +26,8 @@ export default function ViewModeToggle({ value, onChange }: ViewModeToggleProps)
           aria-pressed={value === mode}
           className={cx(
             'rounded-md px-3 py-1.5 text-sm transition-colors',
-            value === mode
-              ? 'bg-accent text-on-accent font-semibold'
-              : 'text-fg-muted hover:text-fg',
+            // The brass stays for the primary action: the active view is a raised surface.
+            value === mode ? 'bg-surface text-fg font-semibold' : 'text-fg-muted hover:text-fg',
           )}
         >
           {t(labelKey)}

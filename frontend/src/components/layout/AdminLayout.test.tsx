@@ -93,6 +93,14 @@ describe('AdminLayout shortages badge', () => {
     expect(screen.getByText('2 shortages detected')).toBeInTheDocument();
   });
 
+  it('shrinks the header alert to its count on a phone, its text kept for screen readers', async () => {
+    renderLayout();
+
+    const alert = await screen.findByRole('link', { name: '2 shortages detected' });
+    expect(within(alert).getByText('2 shortages detected')).toHaveClass('max-sm:sr-only');
+    expect(within(alert).getByText('2')).toHaveClass('sm:hidden');
+  });
+
   it('shows no badge when there is no shortage', async () => {
     mockApiResponse('get', '/api/shortages', []);
     renderLayout();
@@ -132,6 +140,16 @@ describe('AdminLayout logout', () => {
     expect(await screen.findByText('login page')).toBeInTheDocument();
     expect(localStorage.getItem('token')).toBeNull();
   });
+
+  it('is an icon on a phone, still named for screen readers, with a 44 px target', async () => {
+    renderLayout();
+    await waitForLayoutData();
+
+    const button = screen.getByRole('button', { name: 'Logout' });
+    expect(within(button).getByText('Logout')).toHaveClass('max-sm:sr-only');
+    expect(button.querySelector('svg')).toHaveClass('sm:hidden');
+    expect(button).toHaveClass('min-w-11', 'min-h-11');
+  });
 });
 
 describe('AdminLayout accessibility', () => {
@@ -163,6 +181,18 @@ describe('AdminLayout accessibility', () => {
       'aria-current',
     );
     expect(within(nav).getByText('🏷️')).toHaveAttribute('aria-hidden', 'true');
+    await waitForLayoutData();
+  });
+
+  it('marks the current page with a brass bar on its left, not a tinted background', async () => {
+    renderLayout();
+    const nav = screen.getByRole('navigation', { name: 'Administration' });
+    const current = within(nav).getByRole('link', { name: 'Categories' });
+    const other = within(nav).getByRole('link', { name: 'Dashboard' });
+
+    expect(current).toHaveClass('border-l-3', 'border-accent', 'text-fg', 'font-semibold');
+    expect(current.className).not.toMatch(/bg-accent/);
+    expect(other).toHaveClass('border-l-3', 'border-transparent', 'text-fg-muted');
     await waitForLayoutData();
   });
 

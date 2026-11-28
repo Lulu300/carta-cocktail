@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { cocktails as cocktailsApi, publicApi } from '../../services/api';
+import IconButton from './IconButton';
 import { toast } from './ToastStore';
 import { downloadBlob } from '../../utils/downloadBlob';
 
@@ -32,12 +33,13 @@ export default function ExportCocktailButton({
     }
   };
 
+  // Without a style of its own, the button is an icon among the other row actions.
+  if (!className) {
+    return <IconButton icon="download" label={t('cocktails.export')} onClick={handleExport} />;
+  }
+
   return (
-    <button
-      onClick={handleExport}
-      title={t('cocktails.export')}
-      className={className || 'text-gray-400 hover:text-amber-400 text-sm transition-colors'}
-    >
+    <button onClick={handleExport} title={t('cocktails.export')} className={className}>
       <svg className="w-4 h-4 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path
           strokeLinecap="round"

@@ -16,7 +16,11 @@ vi.mock('../../contexts/SiteSettingsContext', () => ({
 }));
 
 vi.mock('../ui/LanguageSelector', () => ({
-  default: () => <button type="button">language</button>,
+  default: ({ compact }: { compact?: boolean }) => (
+    <button type="button" data-compact={compact}>
+      language
+    </button>
+  ),
 }));
 
 describe('PublicLayout', () => {
@@ -47,6 +51,22 @@ describe('PublicLayout', () => {
       within(screen.getByRole('banner')).getByRole('link', { name: 'Dashboard' }),
     ).toHaveAttribute('href', '/admin');
     expect(screen.queryByRole('link', { name: 'Login' })).not.toBeInTheDocument();
+  });
+
+  it('shrinks the dashboard link to an icon on a phone, so the site name stays whole', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@carta.local' } });
+
+    render(<PublicLayout />);
+
+    const dashboard = within(screen.getByRole('banner')).getByRole('link', { name: 'Dashboard' });
+    expect(within(dashboard).getByText('Dashboard')).toHaveClass('max-sm:sr-only');
+    expect(dashboard.querySelector('svg')).toHaveClass('sm:hidden');
+    expect(dashboard).toHaveClass('max-sm:min-w-11', 'max-sm:min-h-11');
+    // A smaller name on a phone, next to the extra button
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ })).toHaveClass(
+      'text-lg',
+      'sm:text-2xl',
+    );
   });
 
   it('lets the router open the sign-in in a top-level window', () => {
@@ -91,6 +111,19 @@ describe('PublicLayout', () => {
       name: 'Main navigation',
     });
     expect(within(nav).getByRole('link', { name: /Chez Lulu/ })).toBeInTheDocument();
+  });
+
+  it('wraps a long site name on two lines on a phone instead of cutting it', () => {
+    render(<PublicLayout />);
+
+    const siteLink = within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ });
+    expect(siteLink).toHaveClass('line-clamp-2', 'font-serif', 'font-semibold');
+    expect(siteLink).not.toHaveClass('truncate');
+    // The language selector shrinks to its flag to leave the room to the name
+    expect(screen.getByRole('button', { name: 'language' })).toHaveAttribute(
+      'data-compact',
+      'true',
+    );
   });
 
   it('hides the site icon from screen readers', () => {

@@ -28,6 +28,8 @@ import {
   useBottleFilters,
   type ListedBottle,
 } from '../../components/admin/bottles/useBottleFilters';
+import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 // Stock levels feed the shortages and the cocktail availability; the apéritif and
 // digestif flags fill the system menus; categories count their bottles.
@@ -109,15 +111,20 @@ export default function BottlesPage() {
     { key: 'capacityMl', header: t('bottles.capacityMl'), sortable: true },
     { key: 'remainingPercent', header: t('bottles.remainingPercent'), sortable: true },
     { key: 'alcoholPercentage', header: t('bottles.alcoholPercentage'), sortable: true },
-    { key: 'openedAt', header: t('bottles.openedAt'), sortable: true },
-    { key: 'purchasePrice', header: t('bottles.purchasePrice'), sortable: true },
+    { key: 'openedAt', header: t('bottles.openedAt'), sortable: true, secondary: true },
+    {
+      key: 'purchasePrice',
+      header: t('bottles.purchasePrice'),
+      sortable: true,
+      secondary: true,
+    },
     { key: 'actions', header: t('common.actions'), align: 'right' },
   ];
 
   return (
-    <div>
+    <PageContainer width="list">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <h1 className="text-2xl font-bold font-serif text-accent">{t('bottles.title')}</h1>
+        <PageTitle>{t('bottles.title')}</PageTitle>
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
             {t('bottles.import')}
@@ -159,7 +166,7 @@ export default function BottlesPage() {
         />
       </div>
 
-      <h2 className="text-sm font-semibold text-fg-muted uppercase tracking-wider mb-3">
+      <h2 className="eyebrow mb-3">
         {t('bottles.activeTitle')} ({filters.activeBottles.length})
       </h2>
       <DataTable
@@ -189,6 +196,6 @@ export default function BottlesPage() {
           onImported={() => invalidateQueries(IMPORT_KEYS)}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

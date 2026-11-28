@@ -5,6 +5,11 @@ import { formatPrice } from '../../../utils/formatPrice';
 import Badge from '../../ui/Badge';
 import IconButton from '../../ui/IconButton';
 import { cx } from '../../ui/classNames';
+import {
+  NUMERIC_CELL_CLASSES,
+  SECONDARY_COLUMN_CLASSES,
+  TABLE_CELL_CLASSES,
+} from '../../ui/tableClasses';
 
 export interface BottleActions {
   onEdit: (bottle: Bottle) => void;
@@ -12,7 +17,7 @@ export interface BottleActions {
 }
 
 function remainingColor(percent: number): string {
-  if (percent > 50) return 'bg-success';
+  if (percent > 50) return 'bg-accent';
   if (percent > 20) return 'bg-warning';
   return 'bg-danger';
 }
@@ -20,14 +25,14 @@ function remainingColor(percent: number): string {
 /** Fill level of a bottle (or the average of a group), colored by how full it is. */
 export function RemainingBar({ percent, label }: { percent: number; label: string }) {
   return (
-    <div className="flex items-center gap-2">
-      <div className="w-24 h-2 bg-line-strong rounded-full overflow-hidden">
+    <div className="flex items-center gap-2 whitespace-nowrap">
+      <div className="w-24 h-2 shrink-0 bg-line-strong rounded-full overflow-hidden">
         <div
           className={cx('h-full rounded-full', remainingColor(percent))}
           style={{ width: `${percent}%` }}
         />
       </div>
-      <span className="text-sm">{label}</span>
+      <span className="text-sm tabular-nums">{label}</span>
     </div>
   );
 }
@@ -59,8 +64,8 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
   const localize = useLocalizedName();
 
   return (
-    <tr className={cx('hover:bg-line/50', indented && 'bg-canvas/30')}>
-      <td className={cx('py-4 font-medium', indented ? 'px-12' : 'px-6')}>
+    <tr className={cx('hover:bg-surface-2', indented && 'bg-canvas/30')}>
+      <td className={cx('py-3 font-medium', indented ? 'pl-10 pr-4' : 'px-4')}>
         {indented && (
           <span aria-hidden="true" className="text-fg-muted mr-2">
             └
@@ -68,25 +73,34 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
         )}
         {bottle.name}
       </td>
-      <td className="px-6 py-4 text-fg-muted">
+      <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
         {bottle.category ? localize(bottle.category) : ''}
       </td>
-      <td className="px-6 py-4">{t('units.ml', { value: bottle.capacityMl })}</td>
-      <td className="px-6 py-4">
+      <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
+        {t('units.ml', { value: bottle.capacityMl })}
+      </td>
+      <td className={TABLE_CELL_CLASSES}>
         <RemainingBar percent={bottle.remainingPercent} label={`${bottle.remainingPercent}%`} />
       </td>
-      <td className="px-6 py-4 text-fg-muted">
+      <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES, 'text-fg-muted')}>
         {bottle.alcoholPercentage ? t('units.abv', { value: bottle.alcoholPercentage }) : '-'}
       </td>
-      <td className="px-6 py-4">
-        <Badge tone={bottle.openedAt ? 'warning' : 'success'}>
+      <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'whitespace-nowrap')}>
+        <Badge tone={bottle.openedAt ? 'warning' : 'neutral'}>
           {bottle.openedAt ? t('bottles.opened') : t('bottles.unopened')}
         </Badge>
       </td>
-      <td className="px-6 py-4 text-fg-muted">
+      <td
+        className={cx(
+          TABLE_CELL_CLASSES,
+          NUMERIC_CELL_CLASSES,
+          SECONDARY_COLUMN_CLASSES,
+          'text-fg-muted',
+        )}
+      >
         {bottle.purchasePrice ? formatPrice(bottle.purchasePrice, i18n.language) : '-'}
       </td>
-      <td className="px-6 py-4 text-right">
+      <td className={cx(TABLE_CELL_CLASSES, 'text-right')}>
         <BottleRowActions bottle={bottle} onEdit={onEdit} onDelete={onDelete} />
       </td>
     </tr>

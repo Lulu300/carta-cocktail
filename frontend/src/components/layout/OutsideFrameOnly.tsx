@@ -25,7 +25,7 @@ export default function OutsideFrameOnly({ children }: { children: ReactNode }) 
           <a
             href={`${pathname}${search}`}
             target="_top"
-            className="text-accent underline underline-offset-2 hover:text-accent-soft"
+            className="text-accent underline underline-offset-2 hover:text-accent-hover"
           >
             {t('frame.openOutside')}
           </a>

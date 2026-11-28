@@ -113,14 +113,14 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
       {error && <Alert tone="danger">{error}</Alert>}
 
       {isBatch && (
-        <div className="bg-canvas border border-gray-700 rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
+        <div className="bg-surface-2 border border-line rounded-card p-5 space-y-3">
+          <h3 className="eyebrow">
             {t('cocktails.importWizard.batchPreview', { count: recipes.length })}
           </h3>
           <ul className="space-y-1.5">
             {recipes.map((r, i) => (
-              <li key={i} className="text-sm text-gray-300 flex items-center gap-2">
-                <span className="text-accent font-mono text-xs w-5 text-right">#{i + 1}</span>
+              <li key={i} className="text-sm text-fg-soft flex items-center gap-2">
+                <span className="text-fg-muted font-mono text-xs w-5 text-right">#{i + 1}</span>
                 <span className="font-serif">{r.cocktail.name}</span>
                 <span className="text-fg-muted text-xs">
                   (
@@ -136,12 +136,10 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
       )}
 
       {recipe && (
-        <div className="bg-canvas border border-gray-700 rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
-            {t('cocktails.importWizard.preview')}
-          </h3>
+        <div className="bg-surface-2 border border-line rounded-card p-5 space-y-3">
+          <h3 className="eyebrow">{t('cocktails.importWizard.preview')}</h3>
           <div>
-            <p className="text-xl font-bold font-serif text-accent">{recipe.cocktail.name}</p>
+            <p className="font-serif text-2xl font-semibold text-fg">{recipe.cocktail.name}</p>
             {recipe.cocktail.description && (
               <p className="text-sm text-fg-muted mt-1 italic">{recipe.cocktail.description}</p>
             )}
@@ -161,7 +159,10 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
           {recipe.cocktail.tags && recipe.cocktail.tags.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {recipe.cocktail.tags.map((tag, i) => (
-                <span key={i} className="bg-accent/10 text-accent text-xs px-2 py-0.5 rounded-full">
+                <span
+                  key={i}
+                  className="bg-surface-2 text-fg-soft text-xs px-2 py-0.5 rounded-full"
+                >
                   {tag}
                 </span>
               ))}

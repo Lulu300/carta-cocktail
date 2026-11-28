@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import LoadError from '../../components/admin/LoadError';
 import { useOpenApiDocument } from '../../queries/system';
+import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 // The viewer weighs far more than the rest of the admin: it loads with this page only
 const ApiReference = lazy(() => import('../../components/admin/ApiReference'));
@@ -33,8 +35,8 @@ export default function ApiDocsPage() {
   };
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold font-serif text-accent mb-4">{t('apiDocs.title')}</h1>
+    <PageContainer width="list">
+      <PageTitle className="mb-4">{t('apiDocs.title')}</PageTitle>
       <div className="space-y-2 text-fg-muted mb-8 max-w-3xl">
         <p>{t('apiDocs.intro')}</p>
         <p>
@@ -45,6 +47,6 @@ export default function ApiDocsPage() {
         </p>
       </div>
       {renderContent()}
-    </div>
+    </PageContainer>
   );
 }

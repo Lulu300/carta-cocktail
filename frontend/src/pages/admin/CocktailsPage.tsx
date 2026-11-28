@@ -7,6 +7,7 @@ import type { Cocktail } from '../../types';
 import ImportCocktailWizard from '../../components/import/ImportCocktailWizard';
 import { exportCocktailsAsZip } from '../../services/exportZip';
 import Button from '../../components/ui/Button';
+import { buttonClasses } from '../../components/ui/buttonClasses';
 import Icon from '../../components/ui/Icon';
 import LiveResultCount from '../../components/ui/LiveResultCount';
 import MultiSelectDropdown from '../../components/ui/MultiSelectDropdown';
@@ -23,6 +24,8 @@ import { useSelection } from '../../components/admin/cocktails/useSelection';
 import { useCocktails, useCocktailsAvailability, useDeleteCocktail } from '../../queries/cocktails';
 import { useInvalidateQueries } from '../../queries/invalidate';
 import { qk } from '../../queries/keys';
+import PageContainer from '../../components/admin/PageContainer';
+import PageTitle from '../../components/admin/PageTitle';
 
 // An import may create units, categories, bottles and ingredients, which the other
 // admin pages and the sidebar shortage badge read from the query cache.
@@ -105,7 +108,7 @@ export default function CocktailsPage() {
           className={
             viewMode === 'grid'
               ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4'
-              : 'bg-surface border border-line rounded-xl overflow-hidden'
+              : 'bg-surface border border-line rounded-card overflow-hidden'
           }
         >
           {pagination.paginatedItems.map((cocktail) => (
@@ -121,7 +124,7 @@ export default function CocktailsPage() {
             />
           ))}
         </div>
-        <div className="mt-4 bg-surface border border-line rounded-xl overflow-hidden">
+        <div className="mt-4 bg-surface border border-line rounded-card overflow-hidden">
           <Pagination
             page={pagination.page}
             totalPages={pagination.totalPages}
@@ -136,9 +139,9 @@ export default function CocktailsPage() {
   };
 
   return (
-    <div>
+    <PageContainer width="list">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold font-serif text-accent">{t('cocktails.title')}</h1>
+        <PageTitle>{t('cocktails.title')}</PageTitle>
         <div className="flex flex-wrap gap-2 items-center">
           {selectionMode ? (
             <>
@@ -147,7 +150,7 @@ export default function CocktailsPage() {
                   type="checkbox"
                   checked={allFilteredSelected}
                   onChange={(event) => selection.setAll(filteredIds, event.target.checked)}
-                  className="size-4 rounded bg-canvas border-line-strong accent-accent"
+                  className="size-4 rounded-sm bg-surface-2 border-line-strong accent-accent"
                 />
                 {t('cocktails.selectAll')}
               </label>
@@ -171,10 +174,7 @@ export default function CocktailsPage() {
               <Button variant="secondary" onClick={() => setShowImport(true)}>
                 {t('cocktails.import')}
               </Button>
-              <Link
-                to="/admin/cocktails/new"
-                className="bg-accent hover:bg-accent-hover text-on-accent font-semibold px-4 py-2 rounded-lg transition-colors"
-              >
+              <Link to="/admin/cocktails/new" className={buttonClasses({})}>
                 {t('cocktails.add')}
               </Link>
             </>
@@ -208,6 +208,6 @@ export default function CocktailsPage() {
       {renderCocktails()}
 
       {showImport && <ImportCocktailWizard onClose={handleImportClose} />}
-    </div>
+    </PageContainer>
   );
 }

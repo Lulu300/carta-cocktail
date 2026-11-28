@@ -20,8 +20,8 @@ export default function CocktailCard({
   return (
     <div
       className={cx(
-        'bg-surface border rounded-xl overflow-hidden transition-colors',
-        !selectionMode && 'border-line hover:border-accent/30',
+        'flex flex-col bg-surface border rounded-card overflow-hidden transition-colors',
+        !selectionMode && 'border-line hover:border-line-strong',
         selectionMode &&
           (isSelected
             ? 'border-accent ring-1 ring-accent/30'
@@ -35,30 +35,30 @@ export default function CocktailCard({
             name={cocktail.name}
             checked={isSelected}
             onToggle={() => onToggle(cocktail.id)}
-            className="absolute top-2 left-2 z-10"
+            className="absolute top-2.5 right-2.5 z-10"
           />
         )}
         {availability && !availabilityLoading && (
-          <div className="absolute top-2 right-2">
-            <AvailabilityBadge availability={availability} loading={availabilityLoading} />
+          <div className="absolute top-2.5 left-2.5">
+            <AvailabilityBadge availability={availability} loading={availabilityLoading} onMedia />
           </div>
         )}
       </CocktailThumbnail>
-      <div className="p-4">
-        <h2 className="font-semibold mb-2">{cocktail.name}</h2>
+      <div className="flex flex-col gap-1.5 px-4 pt-3.5 pb-2">
+        <h2 className="text-base font-semibold">{cocktail.name}</h2>
         {cocktail.description && (
-          <p className="text-sm text-fg-muted line-clamp-2 mb-2">{cocktail.description}</p>
+          <p className="text-meta text-fg-muted line-clamp-2">{cocktail.description}</p>
         )}
-        <TagList tags={cocktail.tags} className="mb-2" />
+        <TagList tags={cocktail.tags} />
         <AvailabilityWarnings availability={availability} loading={availabilityLoading} />
-        {!selectionMode && (
-          <CocktailActions
-            cocktail={cocktail}
-            onDelete={onDelete}
-            className="justify-center pt-2 border-t border-line"
-          />
-        )}
       </div>
+      {!selectionMode && (
+        <CocktailActions
+          cocktail={cocktail}
+          onDelete={onDelete}
+          className="mt-auto justify-end px-2 pt-1 pb-2 border-t border-line"
+        />
+      )}
     </div>
   );
 }

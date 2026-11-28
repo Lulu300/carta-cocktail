@@ -62,9 +62,9 @@ frontend/
 │   │   └── public/             # HomePage, MenuPublicPage, CocktailPublicPage and their parts
 │   │                           # (sections, search bar, skeletons, error state, useMenuFilter, useScrollRestoration)
 │   ├── components/
-│   │   ├── admin/              # Shared admin parts: DataTable, TranslationFields, DeletionImpactList,
+│   │   ├── admin/              # Shared admin parts: DataTable, PageContainer, TranslationFields, DeletionImpactList,
 │   │   │   │                   # LoadError, useConfirmDelete, useEntityForm, useForcedDelete,
-│   │   │   │                   # sections of the settings page (EmbedMenuSettings, ApiTokenSettings, CodeModeSettings)
+│   │   │   │                   # sections of the settings page (EmbedMenuSettings, ApiTokenSettings, McpConnectionSettings, CodeModeSettings)
 │   │   │   ├── bottles/        # Bottle form modal, rows, history, export menu, filters
 │   │   │   ├── categories/     # Category form modal, category types manager
 │   │   │   ├── cocktails/      # Cocktail editor (react-hook-form + zod), list items, filters, selection
@@ -74,7 +74,8 @@ frontend/
 │   │   └── ui/                 # Design system: Button, Field, Input, Select, Modal, ConfirmDialog, Toaster,
 │   │                           # Pagination, SearchInput, SortableHeader, DateInput, LanguageSelector, IconButton,
 │   │                           # CopyButton (clipboard and toast, hidden without the clipboard API),
-│   │                       # UploadedPhoto (cocktail photo: srcset, falls back to the photo itself)…
+│   │                       # UploadedPhoto (cocktail photo: srcset, falls back to the photo itself),
+│   │                       # Badge (onMedia: the pill laid over a photo), ServingsBadge…
 │   ├── contexts/
 │   │   ├── AuthContext.tsx         # Login/logout, token management, auth state
 │   │   ├── ConfirmContext.tsx      # Confirmation dialog opened from any component
@@ -95,7 +96,7 @@ frontend/
 │   │   ├── importWizard.ts       # The import wizards' own view and editing state (not an API response)
 │   │   └── index.ts              # Import point of every API type: re-exports generated.ts and importWizard.ts only
 │   ├── utils/                  # Pure helpers: colors, dates, localization, translations, unitConverter,
-│   │                           # cocktailSearch, uploads (photo URLs and srcset), chunkReload, bottleGrouping…
+│   │                           # cocktailSearch, uploads (photo URLs and srcset), chunkReload, bottleGrouping, servings…
 │   ├── test/                   # Test setup, MSW fake backend (msw/), factories, providers, axe
 │   └── i18n/
 │       ├── index.ts              # i18next + browser language detector, public messages
@@ -184,7 +185,7 @@ Dates follow the app's language (`i18n.language`), never the browser's: a date f
 
 ### TailwindCSS v4
 
-Uses `@import "tailwindcss"` syntax (not `@tailwind` directives). Dark theme with `bg-[#0f0f1a]` as base background. Custom theme values via `@theme { }` block.
+Uses `@import "tailwindcss"` syntax (not `@tailwind` directives). The design tokens of the "Comptoir" art direction (E-64) are in the `@theme { }` block of `index.css`: colors, the two radii, the fluid type scale. The light theme redefines the same variables under `:root[data-theme='light']`. Patterns shared by several components are `@utility` blocks of the same file (`shadow-card`, `eyebrow`, `rules-around`, `rule-after`, `photo-frame`): their CSS stays out of the JavaScript of the first load.
 
 ### Supported browsers
 
@@ -194,7 +195,7 @@ Safari and iOS 16.0+, Chrome and Edge 107+, Firefox 104+ (`build.target` in `vit
 
 `vite-plugin-pwa` (`vite.config.ts`) writes `dist/manifest.webmanifest` and a Workbox service worker, `dist/sw.js`, in `autoUpdate` mode: a new deployment's worker takes over at once, in every tab. `src/pwa/registerServiceWorker.ts` then reloads a public page, but never an admin or login page (`ADMIN_PAGES`, `src/pwa/adminPages.ts`), where a form may be in progress: there `UpdateAvailableBanner` (`components/admin/`, rendered by `AdminLayout` and `LoginPage`) offers a Reload button, through the small store of `src/pwa/updateAvailable.ts`. `main.tsx` imports that module after the `load` event, so the first load of the public menu carries none of it, and only in production (`npm run dev` has no service worker).
 
-- **Precache**: the public shell only, listed by the `publicShell` plugin of `vite.config.ts` from the chunk graph (the entry chunk and its static imports, the registration chunk, the Latin fonts, the icons). Chunks reached through `import()` (login, admin, jszip) stay out. `bundle-budget.mjs` fails the CI if the precache holds admin code or misses a chunk of the first load.
+- **Precache**: the public shell only, listed by the `publicShell` plugin of `vite.config.ts` from the chunk graph (the entry chunk and its static imports, the registration chunk, the Latin fonts, the icons). Chunks reached through `import()` (login, admin, jszip) stay out. The fonts come from `globPatterns`: the variable Latin files, plus the Cormorant italic, which has a pattern of its own; a new font or style needs its pattern. `bundle-budget.mjs` fails the CI if the precache holds admin code, misses a chunk of the first load or misses a Latin font of the stylesheet.
 - **Runtime caches**: `NetworkFirst` (3 s) on `/api/public/` requests other than page loads (the link preview pages of `/api/public/share/` stay out), `CacheFirst` (200 entries, 30 days) on `/uploads/`, nothing else. A request with an `Authorization` header (the admin) is never cached nor answered from the cache. The first visit loads the menu before the worker exists: `registerServiceWorker.ts` requests those URLs again once the worker controls the page. Its list of cached paths repeats the one of `vite.config.ts`, whose matchers are copied into `sw.js` and cannot import it.
 - **Navigation**: offline, any page but `/admin`, `/login` (`ADMIN_PAGES`, also imported by `vite.config.ts`), `/api/` and `/uploads/` gets the precached `index.html`.
 - **Iframes**: `public/sw-frame-navigations.js`, imported by `sw.js` before the Workbox routes, sends every navigation of a frame to the network. The precached `index.html` carries the headers of `/index.html` (`frame-ancestors 'none'`): served in a frame, it would block an embedded menu (F-10).
@@ -236,9 +237,13 @@ Safari and iOS 16.0+, Chrome and Edge 107+, Firefox 104+ (`build.target` in `vit
 
 ## Styling Conventions
 
-- Dark theme: backgrounds `#0f0f1a`, `#1a1a2e`, `#2a2a3e`
-- Accent colors: amber/yellow for primary actions
-- Cards: rounded-xl with subtle borders
+- Art direction "Comptoir" (E-64): walnut, brass and cream. Colors only through the tokens of `index.css`, never a Tailwind palette color (`text-green-400`, `bg-gray-600`, `bg-white`): `canvas` (page), `surface` (cards, header, sidebar), `surface-2` (fields, chips, hover), `line` (decorative separators), `line-strong` (outlines of fields and controls, 3:1), `fg`, `fg-soft` (recipe text), `fg-muted` (secondary text), `accent`, `on-accent` and the four states. `src/theme.test.ts` checks the contrast of every pair in both themes: a new pair or a changed value goes through it. The palette's own exceptions: the user-picked colors of category types (`utils/colors.ts`) and the scrims of modals and drawers (`bg-black/50`)
+- The accent is rare: the brass marks the primary action, the active item (section, sidebar entry, switch, selected choice), the focus and the decorative rules, nothing else. Titles are in `fg`, eyebrows in `eyebrow` (small capitals in `fg-muted`), tags and ingredient lists in plain text joined by " · ", quantities in `fg` 600 with tabular figures. Secondary buttons have a `line-strong` border and `fg` text, ghost buttons `fg-muted` text; a link that looks like a button takes `buttonClasses()` (`components/ui/buttonClasses.ts`). No green for an "on" or "positive" state: a switch is brass when on, a neutral state (a sealed bottle) is `fg-muted`
+- Typography: titles in Cormorant Garamond (`font-serif`), at 500 or 600 and never under 20 px (its strokes are thin); everything else in Inter (`font-sans`). Sizes from the fluid scale: `text-display` (menu, home and cocktail titles), `text-title` (admin page titles, `PageTitle`), `text-section`, `text-card`, `text-lead`, `text-body`, `text-small`, `text-meta` (card details), `text-eyebrow`; no arbitrary size (`text-[0.8125rem]`)
+- Shapes: two radii, `rounded-card` (14 px: cards, modals, photos) and `rounded-control` (10 px: buttons, fields), plus `rounded-full` for pills. Cards: `bg-surface border-line shadow-card`; their hover is one effect, `hover:border-line-strong` and a 2 px lift under `motion-safe:`. Fields: `bg-surface-2 border-line-strong`, focus by a brass border and a halo (`fieldFocusClasses`). A photo gets the inner frame of `photo-frame` on its wrapper, which sets a light picture apart from a light card
 - All text via i18n keys, never hardcoded strings: `npm run lint` rejects literal JSX text (`i18next/no-literal-string`; symbols, digits and emojis are allowed)
-- Responsive layout with sidebar navigation on admin
+- Responsive layout with sidebar navigation on admin. Public pages take their widths and card grids from `pages/public/publicLayout.ts` (88rem container with a fluid gutter, `auto-fill` grid of 16.5rem columns: four at 1280 px, 72rem cocktail page); the menu's grid or list view comes from `utils/menuViewMode.ts` (rows below `sm`, unless the guest picked a view)
+- Never a tinted `/10` or `/20` tone (`bg-success/10 text-success`, the default `Badge` tones) over a photo: the picture shows through and colored text falls to 1.3:1 on a light or saturated image. A badge laid over a photo is `<Badge onMedia>`: an opaque `bg-canvas/90` pill with `text-fg` and a `ring`, whose tone is a 6 px dot; it keeps the dark colors in the light theme (`on-media` in `index.css`), since it sits on the picture, not on the page. In a compact row, where a pill would be too loud, a badge is `<Badge bare>`: the dot and the text. Servings badges go through `ServingsBadge` (`utils/servings.ts`: one rule for the public menu and the admin, warning at 3 servings or fewer, `∞` from 999)
+- Admin page widths: every page is a `PageContainer` (`components/admin/`), `width="form"` (48rem) for a form page, `width="list"` (whole width) for a list or a table. Both start at the left edge, so the title never moves from one page to the next. Admin table cells use the classes of `components/ui/tableClasses.ts` (`px-4 py-3`, numbers on one line in tabular figures, `secondary` columns dropped below 96rem)
+- Touch targets: an icon button is an `IconButton`, at least 44×44 px. On a phone (under `sm`), a row of actions goes to a second line rather than overflowing the 375 px screen; header labels may shrink to an icon with the text kept in `max-sm:sr-only`
 - Accessibility: `index.css` draws the keyboard focus on every element (`:focus-visible`), never remove it with `outline-none`. Form fields go through `Field`/`Input` or get an `aria-label`; icon-only buttons through `IconButton`. Dropdowns use `useDisclosure` (Escape, click outside, `aria-expanded`), autocompletes `useComboboxKeyboard` with `ComboboxListbox`. Informative text uses `text-fg-muted` or lighter, never `text-gray-500`/`600`; transitions get `motion-reduce:transition-none` and scale effects `motion-safe:`

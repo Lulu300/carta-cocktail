@@ -199,7 +199,7 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
           {/* Above the scrolled list, so that it stays in sight */}
           {blockingWarning}
           <div className="space-y-6 max-h-[60vh] overflow-y-auto pr-1">
-            <div className="bg-canvas border border-gray-700 rounded-lg p-3 text-sm flex gap-6 text-fg-muted">
+            <div className="bg-surface-2 border border-line rounded-control p-3 text-sm flex gap-6 text-fg-muted">
               <span>
                 {t('bottles.importWizard.summaryCategories', { count: preview.categories.length })}
               </span>
@@ -244,7 +244,7 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
           actions={closeButton}
         >
           {result.duplicatesCreated > 0 && (
-            <p className="text-sm text-orange-400">
+            <p className="text-sm text-warning">
               {t('bottles.importWizard.duplicatesCreatedRecap', {
                 count: result.duplicatesCreated,
               })}

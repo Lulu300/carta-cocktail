@@ -8,3 +8,7 @@ export function cx(...classes: ClassValue[]): string {
 /** Keyboard focus ring shared by every interactive primitive. */
 export const focusRingClasses =
   'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2';
+
+/** Focus of a text field: a brass border and a 3 px halo against it. */
+export const fieldFocusClasses =
+  'focus-visible:border-accent focus-visible:outline-3 focus-visible:outline-accent/25 focus-visible:outline-offset-0';

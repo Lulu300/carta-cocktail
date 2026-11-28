@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
-import { cx, focusRingClasses } from '../ui/classNames';
+import { buttonClasses } from '../ui/buttonClasses';
+import { cx } from '../ui/classNames';
 import WizardResult from './WizardResult';
 import {
   canGoBack,
@@ -12,10 +13,7 @@ import {
   type ImportResult,
 } from './importCocktailReducer';
 
-const editLinkClasses = cx(
-  'inline-flex items-center rounded-lg bg-accent hover:bg-accent-hover text-on-accent font-semibold px-4 py-2 transition-colors',
-  focusRingClasses,
-);
+const editLinkClasses = buttonClasses({});
 
 export function BatchProgress({ state }: { state: CocktailImportState }) {
   const { t } = useTranslation();
@@ -34,7 +32,7 @@ export function BatchProgress({ state }: { state: CocktailImportState }) {
           {Object.keys(state.results).length}/{total}
         </span>
       </div>
-      <div className="w-full h-1.5 bg-gray-700 rounded-full overflow-hidden">
+      <div className="w-full h-1.5 bg-line rounded-full overflow-hidden">
         <div
           className="h-full bg-accent transition-all duration-300 motion-reduce:transition-none"
           style={{ width: `${(state.currentIndex / total) * 100}%` }}
@@ -161,8 +159,8 @@ export function ImportBatchSummary({
           <li
             key={index}
             className={cx(
-              'flex items-center gap-2 text-sm px-3 py-2 rounded',
-              result.success ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400',
+              'flex items-center gap-2 text-sm px-3 py-2 rounded-control',
+              result.success ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger',
             )}
           >
             <span aria-hidden="true">{result.success ? '✓' : '✗'}</span>

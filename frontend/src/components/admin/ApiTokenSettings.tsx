@@ -20,6 +20,8 @@ import CopyButton from '../ui/CopyButton';
 import Field from '../ui/Field';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
+import { buildClaudeCodeCommand, mcpServerUrl } from '../../utils/mcpConnection';
+import ClaudeCodeCommand from './ClaudeCodeCommand';
 import LoadError from './LoadError';
 
 type Lifetime = (typeof API_TOKEN_LIFETIME_DAYS)[number];
@@ -71,6 +73,8 @@ function CreatedTokenPanel({ token, onDone }: { token: CreatedApiToken; onDone: 
           {t('settings.apiTokens.done')}
         </Button>
       </div>
+      <p>{t('settings.apiTokens.claudeCodeCommand')}</p>
+      <ClaudeCodeCommand command={buildClaudeCodeCommand(mcpServerUrl(), token.token)} />
     </Alert>
   );
 }
@@ -176,7 +180,7 @@ export default function ApiTokenSettings() {
   };
 
   return (
-    <section className="bg-surface border border-line rounded-xl p-6 mb-8">
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('settings.apiTokens.description')}</p>
 

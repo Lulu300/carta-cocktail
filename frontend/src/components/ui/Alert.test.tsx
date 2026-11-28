@@ -36,6 +36,6 @@ describe('Alert', () => {
         Done
       </Alert>,
     );
-    expect(screen.getByRole('note')).toHaveClass('rounded-xl', 'px-6', 'py-8', 'text-lg');
+    expect(screen.getByRole('note')).toHaveClass('rounded-card', 'px-6', 'py-8', 'text-lg');
   });
 });

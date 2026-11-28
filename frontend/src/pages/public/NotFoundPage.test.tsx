@@ -22,7 +22,11 @@ describe('NotFoundPage', () => {
     // The title comes after the site settings: waiting for it leaves no update pending
     await waitFor(() => expect(document.title).toBe('Page not found · Chez Lulu'));
     expect(screen.getByRole('alert')).toHaveTextContent('Page not found');
-    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    const back = screen.getByRole('link', { name: 'Back to home' });
+    expect(back).toHaveAttribute('href', '/');
+    // A secondary button, under the emblem of the empty states (an icon between brass rules)
+    expect(back).toHaveClass('border-line-strong', 'rounded-control');
+    expect(screen.getByRole('alert')).toHaveClass('font-serif');
     expect(await axe(container)).toHaveNoViolations();
   });
 });

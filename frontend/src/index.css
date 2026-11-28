@@ -1,68 +1,183 @@
 @import 'tailwindcss';
 
 /*
- * Design tokens. Plain @theme (not inline) so the light theme can redefine these
- * variables under :root[data-theme='light'] (below). Each color token generates the
- * matching utilities (bg-*, text-*, border-*…).
+ * Design tokens of the "Comptoir" art direction (E-64): walnut, brass and cream. Plain
+ * @theme (not inline) so the light theme can redefine these variables under
+ * :root[data-theme='light'] (below). Each color token generates the matching utilities
+ * (bg-*, text-*, border-*…), each --text-* a font size, each --radius-* a rounded-*.
+ * src/theme.test.ts checks the contrast of every text and outline pair, in both themes.
+ *
+ * The accent is rare: the primary action, the active section, the focus and the
+ * decorative rules. Titles are in fg, eyebrows in fg-muted.
  */
 @theme {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Playfair Display Variable', ui-serif, Georgia, serif;
+  /* Titles only: its thin strokes need 20 px and a weight of 500 or more. */
+  --font-serif: 'Cormorant Garamond Variable', ui-serif, Georgia, serif;
 
-  --color-canvas: #0f0f1a; /* page background: bg-canvas */
-  --color-surface: #1a1a2e; /* cards, modals, header: bg-surface */
-  --color-line: var(--color-gray-800); /* card borders: border-line */
-  --color-line-strong: var(--color-gray-700); /* field borders: border-line-strong */
-  --color-fg: var(--color-gray-100); /* main text: text-fg */
-  --color-fg-muted: var(--color-gray-400); /* secondary text: text-fg-muted */
-  --color-fg-soft: var(--color-gray-300); /* recipe text, between fg and fg-muted: text-fg-soft */
-  --color-fg-strong: #fff; /* titles on hover and in cards: text-fg-strong */
-  --color-accent: var(--color-amber-400); /* bg-accent, text-accent, border-accent */
-  --color-accent-hover: var(--color-amber-500);
-  --color-accent-soft: var(--color-amber-300); /* hover state of amber links */
-  --color-accent-pale: var(--color-amber-200); /* text on a tinted accent chip */
-  --color-on-accent: #0f0f1a; /* text on an amber background: text-on-accent */
-  --color-danger: var(--color-red-400);
-  --color-success: var(--color-green-400);
-  --color-warning: var(--color-yellow-400);
-  --color-info: var(--color-blue-400);
-  /* Base of the tinted badges (bg-danger-bg/20 behind text-danger): the same in both themes */
-  --color-danger-bg: var(--color-red-500);
-  --color-warning-bg: var(--color-yellow-500);
-  --color-success-bg: var(--color-green-500);
+  --color-canvas: #15110e; /* page background: bg-canvas */
+  --color-surface: #201a15; /* cards, modals, header, sidebar: bg-surface */
+  --color-surface-2: #2b231c; /* raised surface: fields, chips, hover: bg-surface-2 */
+  --color-line: #3a3028; /* decorative separators and card borders: border-line */
+  --color-line-strong: #7e6b58; /* outlines of fields and controls, 3:1 at least: border-line-strong */
+  --color-fg: #f2e8d8; /* main text and titles: text-fg */
+  --color-fg-soft: #dccfbb; /* recipe text, between fg and fg-muted: text-fg-soft */
+  --color-fg-muted: #b3a38d; /* secondary text and eyebrows: text-fg-muted */
+  --color-accent: #d4a955; /* brass: bg-accent, text-accent, border-accent */
+  --color-accent-hover: #e2bc70;
+  --color-on-accent: #1a140f; /* text on a brass background: text-on-accent */
+  --color-danger: #f08a7a;
+  --color-success: #8fcb8a;
+  --color-warning: #e8b95a;
+  --color-info: #8db4d9;
+
+  /* Two radii, plus rounded-full for pills: rounded-card, rounded-control. */
+  --radius-card: 14px;
+  --radius-control: 10px;
+
+  /* Fluid type scale: the titles grow with the screen. */
+  --text-display: clamp(2.25rem, 1.6rem + 2.6vw, 3.75rem); /* menu, home and cocktail titles */
+  --text-display--line-height: 1.05;
+  --text-title: clamp(1.75rem, 1.4rem + 1.5vw, 2.75rem); /* admin page titles */
+  --text-title--line-height: 1.1;
+  --text-section: clamp(1.375rem, 1.15rem + 1vw, 2rem); /* section titles of a menu */
+  --text-section--line-height: 1.2;
+  --text-card: clamp(1.3125rem, 1.15rem + 0.5vw, 1.5rem); /* cocktail name in a card */
+  --text-card--line-height: 1.15;
+  --text-lead: 1.0625rem; /* introduction under a title: menu description, home subtitle */
+  --text-lead--line-height: 1.55;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+  --text-meta: 0.8125rem; /* card details: short description, tags, ingredients */
+  --text-meta--line-height: 1.45;
+  --text-eyebrow: 0.75rem; /* "Ingredients", counters: with the eyebrow utility */
+  --text-eyebrow--line-height: 1.4;
+  --text-eyebrow--letter-spacing: 0.14em;
 }
 
 /*
- * The light theme of the public menu, set on <html> by public/theme-init.js and PublicLayout
- * (src/utils/theme.ts). The admin side never gets it. The accent is amber-800: the dark
- * theme's amber-400 fails a 4.5:1 contrast on white, and amber-700 fails it as text on the
- * tinted accent chips (4.4:1). Native controls (select, checkbox, scrollbars) follow
- * color-scheme. The status colors are 800 shades: as text on their own 20% tint (the
- * availability badges of a signed-in admin), the 700 shades stay under 4.5:1.
+ * --shadow-card stays out of @theme: Tailwind would copy its value into the utility, and
+ * the light theme could not redefine it. The shadow-card utility below reads it.
  */
 :root {
   color-scheme: dark;
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.03), 0 8px 24px -12px rgb(0 0 0 / 0.6);
 }
 
+/*
+ * The light theme of the public menu, cream paper and dark brass, set on <html> by
+ * public/theme-init.js and PublicLayout (src/utils/theme.ts). The admin side never gets
+ * it. Native controls (select, checkbox, scrollbars) follow color-scheme.
+ */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-canvas: #faf7f2;
-  --color-surface: #fff;
-  --color-line: var(--color-gray-200);
-  --color-line-strong: var(--color-gray-300);
-  --color-fg: var(--color-gray-900);
-  --color-fg-muted: var(--color-gray-600);
-  --color-fg-soft: var(--color-gray-700);
-  --color-fg-strong: var(--color-gray-950);
-  --color-accent: var(--color-amber-800);
-  --color-accent-hover: var(--color-amber-900);
-  --color-accent-soft: var(--color-amber-900);
-  --color-accent-pale: var(--color-amber-900);
-  --color-on-accent: #fff;
-  --color-danger: var(--color-red-700);
-  --color-success: var(--color-green-800);
-  --color-warning: var(--color-yellow-800);
-  --color-info: var(--color-blue-700);
+  --color-canvas: #f6efe3;
+  --color-surface: #fffcf6;
+  --color-surface-2: #efe5d4;
+  --color-line: #e2d5c0;
+  --color-line-strong: #9a8670;
+  --color-fg: #2a2018;
+  --color-fg-soft: #43362a;
+  --color-fg-muted: #6a5948;
+  --color-accent: #855f1c;
+  --color-accent-hover: #6e4e15;
+  --color-on-accent: #fffcf6;
+  --color-danger: #a3322a;
+  --color-success: #2f6b35;
+  --color-warning: #8a5a00;
+  --color-info: #2d5d8a;
+  --shadow-card: 0 1px 2px rgb(42 32 24 / 0.08), 0 8px 20px -10px rgb(42 32 24 / 0.12);
+}
+
+/*
+ * A pill laid over a photo (Badge onMedia) sits on a picture, not on the page: it keeps
+ * the dark values of @theme in both themes. src/theme.test.ts checks they stay equal.
+ */
+:root[data-theme='light'] .on-media {
+  --color-canvas: #15110e;
+  --color-fg: #f2e8d8;
+  --color-danger: #f08a7a;
+  --color-success: #8fcb8a;
+  --color-warning: #e8b95a;
+  --color-info: #8db4d9;
+  --color-accent: #d4a955;
+  --color-fg-muted: #b3a38d;
+}
+
+/* Cards: the depth the canvas/surface gap alone does not give. */
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+/* Small capitals over a block: "Ingredients", "The menu". */
+@utility eyebrow {
+  font-size: var(--text-eyebrow);
+  line-height: var(--text-eyebrow--line-height);
+  letter-spacing: var(--text-eyebrow--letter-spacing);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+
+/* A title between two short brass rules, like a printed menu. */
+@utility rules-around {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+
+  &::before,
+  &::after {
+    content: '';
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1px;
+    background: var(--color-accent);
+    opacity: 0.6;
+  }
+
+  @media (min-width: 40rem) {
+    gap: 1rem;
+
+    &::before,
+    &::after {
+      width: 2rem;
+    }
+  }
+}
+
+/* An eyebrow followed by a brass rule up to the end of the line. */
+@utility rule-after {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+
+  &::after {
+    content: '';
+    flex-grow: 1;
+    height: 1px;
+    background: var(--color-accent);
+    opacity: 0.45;
+  }
+}
+
+/*
+ * A thin inner frame over a photo: it sets a light picture apart from a light card. On a
+ * wrapper (an inset shadow on the img itself would be drawn under the picture).
+ */
+@utility photo-frame {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
+    pointer-events: none;
+  }
 }
 
 /*
@@ -108,6 +223,13 @@
     break-inside: avoid;
   }
 
+  /* The theme colors of the recipe (cream text, brass figures) would print pale on paper. */
+  #recipe-card * {
+    color: black !important;
+    box-shadow: none !important;
+  }
+
+  #recipe-card .photo-frame,
   #recipe-card img {
     max-height: 4cm;
     object-fit: cover;

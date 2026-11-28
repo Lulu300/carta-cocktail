@@ -31,8 +31,25 @@ describe('AvailabilityBadge', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it('warns when only a few servings are left', () => {
-    render(<AvailabilityBadge availability={availability({ maxServings: 3 })} loading={false} />);
-    expect(screen.getByText('3 servings').className).toContain('text-warning');
+  it.each([
+    [3, '3 servings', 'text-warning'],
+    [4, '4 servings', 'text-success'],
+  ])('colors %i servings by the shared rule', (maxServings, text, toneClass) => {
+    render(<AvailabilityBadge availability={availability({ maxServings })} loading={false} />);
+    expect(screen.getByText(text)).toHaveClass(toneClass);
+  });
+
+  it.each([
+    ['the servings', availability({ maxServings: 2 }), false, '2 servings'],
+    [
+      'an unavailable cocktail',
+      availability({ isAvailable: false, maxServings: 0 }),
+      false,
+      'Unavailable',
+    ],
+    ['the loading state', availability({}), true, '...'],
+  ])('shows %s as an opaque pill over a photo', (_case, value, loading, text) => {
+    render(<AvailabilityBadge availability={value} loading={loading} onMedia />);
+    expect(screen.getByText(text)).toHaveClass('bg-canvas/90', 'text-fg');
   });
 });

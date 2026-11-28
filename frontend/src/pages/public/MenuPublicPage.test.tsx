@@ -25,6 +25,7 @@ import {
 import type { PublicMenu, PublicMenuBottle, PublicMenuCocktail } from '../../types';
 import { axe } from '../../test/axe';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
+import { VIEW_MODE_STORAGE_KEY } from '../../utils/menuViewMode';
 import MenuPublicPage from './MenuPublicPage';
 
 vi.mock('../../contexts/AuthContext', () => ({
@@ -98,6 +99,11 @@ function signIn(isAdmin: boolean) {
     sessionError: null,
     retrySession: vi.fn(),
   });
+}
+
+/** The next width check answers "narrower than sm", as on a phone. */
+function onPhone() {
+  vi.mocked(window.matchMedia).mockReturnValueOnce({ matches: true } as MediaQueryList);
 }
 
 function renderMenu(slug: string) {
@@ -272,16 +278,116 @@ describe('MenuPublicPage', () => {
   });
 
   describe('cocktail menus', () => {
-    it('switches between grid and list views', async () => {
+    describe('grid and list views', () => {
+      it('shows photo cards by default on a screen from sm on', async () => {
+        mockMenu(mojitoMenu);
+        renderMenu('cocktails');
+
+        expect(await screen.findByTestId('public-cocktails-grid-view')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Vue grille' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      });
+
+      it('shows compact rows by default on a phone', async () => {
+        onPhone();
+        mockMenu(mojitoMenu);
+        renderMenu('cocktails');
+
+        expect(await screen.findByTestId('public-cocktails-list-view')).toBeInTheDocument();
+        expect(screen.queryByTestId('public-cocktails-grid-view')).not.toBeInTheDocument();
+        expect(window.matchMedia).toHaveBeenCalledWith('not all and (min-width: 40rem)');
+      });
+
+      it('keeps the view the guest picked before, whatever the width', async () => {
+        // A wide screen, which would show cards
+        localStorage.setItem(VIEW_MODE_STORAGE_KEY, 'list');
+        mockMenu(mojitoMenu);
+        renderMenu('cocktails');
+
+        expect(await screen.findByTestId('public-cocktails-list-view')).toBeInTheDocument();
+      });
+
+      it('switches between grid and list views and remembers the choice', async () => {
+        const user = userEvent.setup();
+        mockMenu(mojitoMenu);
+        renderMenu('cocktails');
+
+        expect(await screen.findByTestId('public-cocktails-grid-view')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Vue liste' }));
+
+        expect(screen.getByTestId('public-cocktails-list-view')).toBeInTheDocument();
+        expect(screen.queryByTestId('public-cocktails-grid-view')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Vue liste' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+        expect(localStorage.getItem(VIEW_MODE_STORAGE_KEY)).toBe('list');
+      });
+
+      it('puts the view toggle next to the search, in the sticky toolbar', async () => {
+        mockMenu(mojitoMenu);
+        renderMenu('cocktails');
+
+        const search = await screen.findByRole('searchbox', {
+          name: 'Rechercher dans les recettes...',
+        });
+        const toolbar = search.closest('.sticky');
+        const toggle = screen.getByRole('group', { name: 'Affichage' });
+        expect(toolbar).toContainElement(toggle);
+        expect(
+          within(toggle)
+            .getAllByRole('button')
+            .map((button) => button.title),
+        ).toEqual(['Vue grille', 'Vue liste']);
+      });
+    });
+
+    it('shows the button of the other view only on a phone, the active one in the text colors', async () => {
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      const grid = await screen.findByRole('button', { name: 'Vue grille' });
+      expect(grid).toHaveAttribute('aria-pressed', 'true');
+      // Hidden under sm while pressed: the phone shows a single button that switches
+      expect(grid).toHaveClass('aria-pressed:max-sm:hidden', 'bg-surface', 'text-fg');
+      expect(grid).not.toHaveClass('bg-accent');
+    });
+
+    it('titles the menu in Cormorant under a small eyebrow, and each section between brass rules', async () => {
+      mockMenu(
+        cocktailMenu([buildPublicMenuCocktail({ id: 1, menuSectionId: 10 })], {
+          sections: [buildMenuSection({ id: 10, name: 'Classics' })],
+        }),
+      );
+      renderMenu('cocktails');
+
+      const title = await screen.findByRole('heading', { level: 1, name: 'Cocktails' });
+      expect(title).toHaveClass('font-serif', 'text-display', 'font-semibold');
+      expect(title).not.toHaveClass('text-accent');
+      expect(screen.getByText('La carte')).toHaveClass('eyebrow');
+      expect(screen.getByRole('heading', { level: 2, name: 'Classics' })).toHaveClass(
+        'rules-around',
+        'font-serif',
+        'text-section',
+      );
+    });
+
+    it('shows the result count at the end of the search field', async () => {
       const user = userEvent.setup();
       mockMenu(mojitoMenu);
       renderMenu('cocktails');
 
-      expect(await screen.findByTestId('public-cocktails-grid-view')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Vue liste' }));
+      const search = await screen.findByRole('searchbox', {
+        name: 'Rechercher dans les recettes...',
+      });
+      await user.type(search, 'negroni');
 
-      expect(screen.getByTestId('public-cocktails-list-view')).toBeInTheDocument();
-      expect(screen.queryByTestId('public-cocktails-grid-view')).not.toBeInTheDocument();
+      const count = await screen.findByText('1 résultat');
+      expect(search.parentElement).toContainElement(count);
+      expect(count).not.toHaveClass('sr-only');
+      expect(count).toHaveClass('text-fg-muted', 'tabular-nums');
     });
 
     it('matches all terms across tags, ingredients, and instructions, and announces the count', async () => {
@@ -365,6 +471,39 @@ describe('MenuPublicPage', () => {
           .map((chip) => chip.textContent),
       ).toEqual(['Classics', 'Signatures', 'Mocktails']);
       expect(document.getElementById('section-20')).toHaveTextContent('Negroni');
+    });
+
+    it('puts the cocktails out of every section last, untitled and out of the navigation', async () => {
+      mockMenu(
+        cocktailMenu(
+          [
+            buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Daiquiri' } }),
+            buildPublicMenuCocktail({ id: 2, cocktail: { name: 'Negroni' }, menuSectionId: 10 }),
+            buildPublicMenuCocktail({ id: 3, cocktail: { name: 'Spritz' }, menuSectionId: 20 }),
+          ],
+          {
+            sections: [
+              buildMenuSection({ id: 10, name: 'Classics' }),
+              buildMenuSection({ id: 20, name: 'Signatures' }),
+            ],
+          },
+        ),
+      );
+      renderMenu('cocktails');
+
+      const nav = await screen.findByRole('navigation', { name: 'Sections de la carte' });
+      expect(
+        within(nav)
+          .getAllByRole('button')
+          .map((chip) => chip.textContent),
+      ).toEqual(['Classics', 'Signatures']);
+      expect(
+        screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+      ).toEqual(['Classics', 'Negroni', 'Signatures', 'Spritz', 'Daiquiri']);
+      expect(screen.queryByText('Sans section')).not.toBeInTheDocument();
+      const unsectioned = document.getElementById('section-unsectioned');
+      expect(unsectioned).toHaveTextContent('Daiquiri');
+      expect(unsectioned?.parentElement?.lastElementChild).toBe(unsectioned);
     });
 
     it('has no section navigation with a single section', async () => {

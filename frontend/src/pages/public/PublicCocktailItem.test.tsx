@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
+  buildAvailability,
   buildCocktailIngredient,
   buildIngredient,
   buildPublicMenuCocktail,
@@ -19,7 +20,10 @@ function CocktailPageProbe() {
   return <p>cocktail page, state: {JSON.stringify(location.state)}</p>;
 }
 
-function renderItem(item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Mojito' } })) {
+function renderItem(
+  item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Mojito' } }),
+  viewMode: 'grid' | 'list' = 'grid',
+) {
   return render(
     <MemoryRouter initialEntries={['/menu/summer']}>
       <Routes>
@@ -29,7 +33,7 @@ function renderItem(item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'M
             <PublicCocktailItem
               menuCocktail={item}
               menuSlug="summer"
-              viewMode="grid"
+              viewMode={viewMode}
               showAvailability={false}
             />
           }
@@ -41,7 +45,7 @@ function renderItem(item = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'M
 }
 
 describe('PublicCocktailItem', () => {
-  it('shows four ingredients and sums up the others', () => {
+  it('writes the ingredients on one line of text, cut with an ellipsis, instead of pills', () => {
     const names = ['Rum', 'Lime', 'Mint', 'Sugar', 'Soda', 'Ice'];
     renderItem(
       buildPublicMenuCocktail({
@@ -50,16 +54,30 @@ describe('PublicCocktailItem', () => {
       }),
     );
 
-    expect(screen.getByText('Sugar')).toBeInTheDocument();
-    expect(screen.queryByText('Soda')).not.toBeInTheDocument();
-    expect(screen.getByText('2 more ingredients')).toHaveClass('sr-only');
-    expect(screen.getByText('+2')).toHaveAttribute('aria-hidden', 'true');
+    const line = screen.getByText('Rum · Lime · Mint · Sugar · Soda · Ice');
+    expect(line).toHaveClass('truncate', 'text-fg-soft');
+    expect(line.className).not.toMatch(/\bbg-|rounded/);
   });
 
-  it('shows one badge per tag and none for a blank entry', () => {
-    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { tags: 'rum, ,mint' } }));
+  it('leaves the tags to the recipe: a card stays name, description and ingredients', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { tags: 'smoky,zesty' } }));
 
-    expect(screen.getAllByText(/^#/).map((badge) => badge.textContent)).toEqual(['#rum', '#mint']);
+    expect(screen.queryByText(/smoky|zesty/)).not.toBeInTheDocument();
+  });
+
+  it('draws a card in the Comptoir style: framed photo, Cormorant name, one hover effect', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { imagePath: 'mojito.webp' } }));
+    const link = screen.getByRole('link', { name: /Mojito/ });
+
+    expect(link).toHaveClass('bg-surface', 'border-line', 'rounded-card', 'shadow-card');
+    expect(link).toHaveClass('hover:border-line-strong', 'motion-safe:hover:-translate-y-0.5');
+    expect(link.querySelector('img')?.parentElement).toHaveClass('photo-frame');
+    expect(link.querySelector('img')?.className).not.toMatch(/scale/);
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass(
+      'font-serif',
+      'text-card',
+      'font-semibold',
+    );
   });
 
   it('tells the cocktail page that the guest comes from the menu', async () => {
@@ -71,27 +89,133 @@ describe('PublicCocktailItem', () => {
     expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
-  it('greys out a cocktail switched on but out of stock and does not open it', async () => {
+  it('greys out the photo of a cocktail switched on but out of stock and does not open it', async () => {
     const user = userEvent.setup();
     renderItem(
-      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: false, imagePath: 'mojito.jpg' },
+      }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
-    expect(link).toHaveClass('grayscale');
-    expect(screen.getByText('Currently unavailable')).toBeInTheDocument();
+    expect(link.querySelector('img')).toHaveClass('grayscale');
 
     await user.click(link);
     expect(screen.queryByText(/cocktail page/)).not.toBeInTheDocument();
   });
 
-  it('keeps an available cocktail in color', () => {
+  it('keeps the text of an unavailable cocktail at full opacity, muted', () => {
     renderItem(
-      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: true } }),
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: false, description: 'Rum, lime and mint' },
+      }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
+    expect(link).not.toHaveClass('opacity-50');
     expect(link).not.toHaveClass('grayscale');
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass('text-fg-muted');
+    expect(screen.getByText('Rum, lime and mint')).toHaveClass('text-fg-muted');
+  });
+
+  it('says that a cocktail is unavailable in an opaque pill over its photo', () => {
+    renderItem(
+      buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
+    );
+
+    const pill = screen.getByText('Currently unavailable');
+    expect(pill).toHaveClass('on-media', 'bg-canvas/90', 'text-fg');
+    // At the top left of the photo, as on the mock-ups
+    expect(pill.parentElement).toHaveClass('absolute', 'top-3', 'left-3');
+  });
+
+  it('puts the unavailable pill next to the name in a row, where the thumbnail is too small', () => {
+    renderItem(
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: false, imagePath: 'mojito.jpg' },
+      }),
+      'list',
+    );
+
+    const badge = screen.getByText('Currently unavailable');
+    expect(badge).not.toHaveClass('on-media');
+    expect(badge).toHaveClass('text-fg-soft');
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass('bg-danger');
+    expect(badge.parentElement?.parentElement).toContainElement(
+      screen.getByRole('heading', { name: 'Mojito' }),
+    );
+    expect(screen.getByRole('link', { name: /Mojito/ }).querySelector('img')).toHaveClass(
+      'grayscale',
+    );
+  });
+
+  it('lets the badges of a row wrap under the name instead of squeezing it or leaving the card', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { name: 'Le Grand Voyageur du Bout du Monde', available: false },
+          })}
+          menuSlug="summer"
+          viewMode="list"
+          showAvailability
+          availability={buildAvailability({ cocktailId: 1, maxServings: 999 })}
+        />
+      </MemoryRouter>,
+    );
+
+    const badges = screen.getByText('∞ servings').parentElement;
+    expect(badges).toContainElement(screen.getByText('Currently unavailable'));
+    expect(badges).toHaveClass('flex-wrap');
+    expect(badges).not.toHaveClass('shrink-0');
+    const nameRow = badges?.parentElement;
+    expect(nameRow).toContainElement(
+      screen.getByRole('heading', { name: 'Le Grand Voyageur du Bout du Monde' }),
+    );
+    expect(nameRow).toHaveClass('flex-wrap');
+  });
+
+  it.each([
+    [3, '3 servings', 'bg-warning'],
+    [999, '∞ servings', 'bg-success'],
+    [0, '0 servings', 'bg-danger'],
+  ])(
+    'shows %i servings to a signed-in admin by the shared rule',
+    (maxServings, text, toneClass) => {
+      render(
+        <MemoryRouter>
+          <PublicCocktailItem
+            menuCocktail={buildPublicMenuCocktail({ id: 1 })}
+            menuSlug="summer"
+            viewMode="grid"
+            showAvailability
+            availability={buildAvailability({ cocktailId: 1, maxServings })}
+          />
+        </MemoryRouter>,
+      );
+
+      // An opaque pill on the photo, whose tone is the dot
+      const pill = screen.getByText(text);
+      expect(pill).toHaveClass('on-media');
+      expect(pill.querySelector('[aria-hidden="true"]')).toHaveClass(toneClass);
+    },
+  );
+
+  it('keeps an available cocktail in color', () => {
+    renderItem(
+      buildPublicMenuCocktail({
+        id: 1,
+        cocktail: { isAvailable: true, available: true, imagePath: 'mojito.jpg' },
+      }),
+    );
+
+    const link = screen.getByRole('link', { name: /Mojito/ });
+    expect(link.querySelector('img')).not.toHaveClass('grayscale');
+    expect(screen.getByRole('heading', { name: 'Mojito' })).toHaveClass('text-fg');
     expect(link).not.toHaveAttribute('aria-disabled');
     expect(link).not.toHaveAttribute('tabindex');
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
@@ -124,9 +248,56 @@ describe('PublicCocktailItem', () => {
       'srcset',
       '/uploads/mojito-480.webp 480w, /uploads/mojito-960.webp 960w, /uploads/mojito.webp 1600w',
     );
-    expect(photo).toHaveAttribute('sizes', expect.stringContaining('calc(100vw - 2rem)'));
+    expect(photo).toHaveAttribute(
+      'sizes',
+      '(min-width: 88rem) 19.25rem, (min-width: 76.625rem) 23vw, (min-width: 56.25rem) 30vw, (min-width: 37rem) 45vw, 92vw',
+    );
     expect(photo).toHaveAttribute('loading', 'lazy');
     expect(photo).toHaveAttribute('decoding', 'async');
+  });
+
+  it('shows a 4:3 photo in a card', () => {
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { imagePath: 'mojito.webp' } }));
+    const photo = screen.getByRole('link', { name: /Mojito/ }).querySelector('img');
+
+    expect(photo?.parentElement).toHaveClass('aspect-[4/3]');
+  });
+
+  describe('list view', () => {
+    const negroni = buildPublicMenuCocktail({
+      id: 1,
+      cocktail: {
+        name: 'Negroni',
+        imagePath: 'negroni.webp',
+        tags: 'bitter,classic',
+        ingredients: ['Gin', 'Campari', 'Vermouth', 'Orange', 'Ice'].map((name, index) =>
+          ingredient(index + 1, name),
+        ),
+      },
+    });
+
+    it('lists every ingredient on one cut line, without tags', () => {
+      renderItem(negroni, 'list');
+
+      const line = screen.getByText('Gin · Campari · Vermouth · Orange · Ice');
+      expect(line).toHaveClass('truncate');
+      expect(screen.queryByText('+1')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^#/)).not.toBeInTheDocument();
+    });
+
+    it('shows the photo as an 88 px square thumbnail', () => {
+      renderItem(negroni, 'list');
+      const photo = screen.getByRole('link', { name: /Negroni/ }).querySelector('img');
+
+      expect(photo).toHaveAttribute('sizes', '5.5rem');
+      expect(photo?.parentElement).toHaveClass('size-22');
+    });
+
+    it('has no ingredient line for a cocktail without ingredients', () => {
+      renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { ingredients: [] } }), 'list');
+
+      expect(screen.getByRole('link', { name: /Mojito/ }).querySelector('.truncate')).toBeNull();
+    });
   });
 
   it('hides the placeholder emoji from screen readers', () => {

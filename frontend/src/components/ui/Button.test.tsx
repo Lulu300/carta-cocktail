@@ -2,14 +2,38 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
 import Button from './Button';
+import { buttonClasses } from './buttonClasses';
 
 describe('Button', () => {
   it('defaults to type="button" with the primary medium style', () => {
     render(<Button>Save</Button>);
     const button = screen.getByRole('button', { name: 'Save' });
     expect(button).toHaveAttribute('type', 'button');
-    expect(button.className).toContain('bg-accent');
-    expect(button.className).toContain('px-4 py-2');
+    expect(button).toHaveClass(
+      'bg-accent',
+      'text-on-accent',
+      'rounded-control',
+      'px-4',
+      'min-h-11',
+    );
+  });
+
+  it('keeps the brass for the primary action: secondary and ghost use the text colors', () => {
+    render(
+      <>
+        <Button variant="secondary">Import</Button>
+        <Button variant="ghost">Export</Button>
+      </>,
+    );
+    const secondary = screen.getByRole('button', { name: 'Import' });
+    const ghost = screen.getByRole('button', { name: 'Export' });
+
+    expect(secondary).toHaveClass('border-line-strong', 'text-fg');
+    expect(ghost).toHaveClass('text-fg-muted');
+    for (const button of [secondary, ghost]) {
+      // The focus ring is the only brass left
+      expect(button.className.replace('focus-visible:outline-accent', '')).not.toMatch(/accent/);
+    }
   });
 
   it('keeps an explicit type', () => {
@@ -24,9 +48,7 @@ describe('Button', () => {
       </Button>,
     );
     const button = screen.getByRole('button', { name: 'Delete' });
-    expect(button.className).toContain('text-danger');
-    expect(button.className).toContain('px-3 py-1.5');
-    expect(button.className).toContain('w-full');
+    expect(button).toHaveClass('text-danger', 'px-3', 'min-h-9', 'w-full');
   });
 
   it('disables the button and shows a spinner while loading', async () => {
@@ -49,5 +71,11 @@ describe('Button', () => {
     render(<Button>Save</Button>);
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
     expect(screen.getByRole('button')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('gives a link the look of a button', () => {
+    expect(
+      buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-2' }).split(' '),
+    ).toEqual(expect.arrayContaining(['border-line-strong', 'min-h-9', 'mt-2']));
   });
 });

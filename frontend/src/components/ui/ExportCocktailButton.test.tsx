@@ -86,6 +86,11 @@ describe('ExportCocktailButton', () => {
     await waitFor(() => expect(downloads).toEqual(['cocktail-pina-colada.json']));
   });
 
+  it('is a named icon button with a 44 px target by default', () => {
+    render(<ExportCocktailButton cocktailId={1} />);
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveClass('min-w-11', 'min-h-11');
+  });
+
   it('uses the custom className when provided', () => {
     render(<ExportCocktailButton cocktailId={1} className="custom-class" />);
     expect(screen.getByTitle('Export')).toHaveClass('custom-class');

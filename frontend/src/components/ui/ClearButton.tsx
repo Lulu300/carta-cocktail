@@ -26,7 +26,7 @@ export default function ClearButton({ label, onClick, fieldRef, className }: Cle
       title={label}
       className={cx(
         // 32 px hit area around the 16 px cross, above the 24 px minimum of WCAG 2.5.8.
-        'absolute top-1/2 -translate-y-1/2 p-2 rounded-md text-fg-muted hover:text-fg transition-colors',
+        'absolute top-1/2 -translate-y-1/2 p-2 rounded-control text-fg-muted hover:text-fg transition-colors',
         className,
       )}
     >

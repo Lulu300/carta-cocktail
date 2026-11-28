@@ -69,7 +69,7 @@ export default function CategoryFilterInput({
         aria-label={label}
         placeholder={placeholder}
         // The important flag (!) beats the field's default border colour.
-        className={cx('text-sm pr-10', selectedId !== null && 'border-accent/50!')}
+        className={cx('text-sm pr-10', selectedId !== null && 'border-accent!')}
       />
       {value && (
         <ClearButton

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { cx, focusRingClasses } from '../../ui/classNames';
+import IconButton from '../../ui/IconButton';
 
 interface ReorderButtonsProps {
   onUp: () => void;
@@ -10,12 +10,7 @@ interface ReorderButtonsProps {
   label: string;
 }
 
-const BUTTON_CLASSES = cx(
-  'px-1 text-xs leading-none text-fg-muted hover:text-fg rounded disabled:opacity-30 disabled:cursor-not-allowed',
-  focusRingClasses,
-);
-
-/** ▲ / ▼ buttons that move an item one place up or down. */
+/** Up and down buttons that move an item one place, side by side so that each is a full-size target. */
 export default function ReorderButtons({
   onUp,
   onDown,
@@ -24,31 +19,23 @@ export default function ReorderButtons({
   label,
 }: ReorderButtonsProps) {
   const { t } = useTranslation();
-  const upLabel = t('menus.moveUp', { name: label });
-  const downLabel = t('menus.moveDown', { name: label });
 
   return (
-    <div className="flex flex-col gap-1">
-      <button
-        type="button"
+    <div className="flex shrink-0">
+      <IconButton
+        icon="chevron-up"
+        variant="neutral"
+        label={t('menus.moveUp', { name: label })}
         onClick={onUp}
         disabled={disableUp}
-        aria-label={upLabel}
-        title={upLabel}
-        className={BUTTON_CLASSES}
-      >
-        ▲
-      </button>
-      <button
-        type="button"
+      />
+      <IconButton
+        icon="chevron-down"
+        variant="neutral"
+        label={t('menus.moveDown', { name: label })}
         onClick={onDown}
         disabled={disableDown}
-        aria-label={downLabel}
-        title={downLabel}
-        className={BUTTON_CLASSES}
-      >
-        ▼
-      </button>
+      />
     </div>
   );
 }
