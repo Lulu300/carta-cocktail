@@ -19,10 +19,10 @@ const TONE_CLASSES: Record<AlertTone, string> = {
 
 // Radius, padding and text size. A banner fills a whole panel: the caller sets its text size.
 const SIZE_CLASSES: Record<AlertSize, string> = {
-  xs: 'space-y-2 rounded-lg p-3 text-xs',
-  sm: 'space-y-2 rounded-lg p-3 text-sm',
-  md: 'space-y-2 rounded-lg px-4 py-3 text-sm',
-  banner: 'space-y-4 rounded-xl px-6 py-8 text-center',
+  xs: 'space-y-2 rounded-control p-3 text-xs',
+  sm: 'space-y-2 rounded-control p-3 text-sm',
+  md: 'space-y-2 rounded-control px-4 py-3 text-sm',
+  banner: 'space-y-4 rounded-card px-6 py-8 text-center',
 };
 
 /**

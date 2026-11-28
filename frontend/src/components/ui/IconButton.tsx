@@ -12,9 +12,9 @@ interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'childre
 }
 
 const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
-  default: 'text-accent hover:text-accent-soft hover:bg-accent/10',
+  default: 'text-fg-soft hover:text-fg hover:bg-surface-2',
   // Low-emphasis actions such as closing a modal.
-  neutral: 'text-fg-muted hover:text-fg hover:bg-line',
+  neutral: 'text-fg-muted hover:text-fg hover:bg-surface-2',
   danger: 'text-danger hover:bg-danger/10',
 };
 
@@ -33,7 +33,7 @@ export default function IconButton({
       title={label}
       className={cx(
         // 44x44 px minimum hit area for a finger on a tablet, even though the icon is 20 px.
-        'inline-flex items-center justify-center min-w-11 min-h-11 rounded-lg transition-colors',
+        'inline-flex items-center justify-center min-w-11 min-h-11 rounded-control transition-colors',
         'disabled:opacity-50 disabled:cursor-not-allowed',
         focusRingClasses,
         VARIANT_CLASSES[variant],

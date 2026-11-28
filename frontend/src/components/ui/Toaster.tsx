@@ -78,7 +78,7 @@ function ToastItem({ item }: { item: Toast }) {
       onFocus={handleFocus}
       onBlur={handleBlur}
       className={cx(
-        'pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-xl py-2 pr-2 pl-4 shadow-lg',
+        'pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-card py-2 pr-2 pl-4 shadow-lg',
         'bg-surface text-fg border border-line border-l-4',
         TONE_CLASSES[item.tone],
       )}

@@ -11,6 +11,16 @@ describe('ToggleSwitch', () => {
     expect(screen.getByRole('switch', { name: 'Public' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('marks the on state with the brass accent, not green', () => {
+    const { rerender } = render(<ToggleSwitch checked onChange={vi.fn()} label="Public" />);
+    const track = () => screen.getByRole('switch').querySelector('[aria-hidden="true"]');
+    expect(track()).toHaveClass('bg-accent');
+    expect(track()?.className).not.toMatch(/success|green/);
+
+    rerender(<ToggleSwitch checked={false} onChange={vi.fn()} label="Public" />);
+    expect(track()).toHaveClass('bg-line-strong');
+  });
+
   it('calls onChange with the inverted value on click', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();

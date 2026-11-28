@@ -37,7 +37,7 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
   if (!currentUnit || !canConvert) {
     // Non-convertible units or units not loaded yet
     return (
-      <span className="font-medium">
+      <span>
         {format(quantity)} {unitAbbr}
       </span>
     );
@@ -64,15 +64,16 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
     <div className="relative inline-block" ref={containerRef} onKeyDown={handleKeyDown}>
       <button
         {...triggerProps}
-        className="font-medium inline-flex items-center gap-1 transition-colors text-accent hover:text-accent-soft cursor-pointer print:text-black"
+        className="inline-flex items-center gap-1 font-semibold tabular-nums cursor-pointer hover:text-fg-soft transition-colors"
       >
         <span>
           {format(selectedQuantity)} {displayUnit.abbreviation}
         </span>
         <Icon
           name="chevron-down"
+          // The chevron alone tells the quantity converts: muted, as the quantities stay in fg.
           className={cx(
-            'size-3 transition-transform motion-reduce:transition-none print:hidden',
+            'size-3 text-fg-muted transition-transform motion-reduce:transition-none print:hidden',
             isOpen && 'rotate-180',
           )}
         />
@@ -81,10 +82,10 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
       {isOpen && (
         <div
           id={panelId}
-          className="absolute left-0 top-full mt-1 w-48 bg-surface border border-line-strong rounded-lg shadow-lg overflow-hidden z-50"
+          className="absolute left-0 top-full mt-1 w-48 bg-surface border border-line-strong rounded-control shadow-lg overflow-hidden z-50 font-normal"
         >
           {/* Original value */}
-          <div className="px-3 py-2 bg-line/50 border-b border-line-strong">
+          <div className="px-3 py-2 bg-surface-2 border-b border-line">
             <div className="text-xs text-fg-muted mb-1">{t('public.originalUnit')}</div>
             <button
               type="button"
@@ -92,7 +93,7 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
               aria-pressed={!isChanged}
               className={cx(
                 'w-full text-left text-sm',
-                isChanged ? 'text-fg hover:text-accent' : 'text-accent font-medium',
+                isChanged ? 'text-fg-soft hover:text-fg' : 'text-fg font-semibold',
               )}
             >
               {format(quantity)} {currentUnit.abbreviation}
@@ -117,7 +118,9 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
                   aria-pressed={isSelected}
                   className={cx(
                     'w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between',
-                    isSelected ? 'bg-accent/10 text-accent' : 'text-fg hover:bg-line',
+                    isSelected
+                      ? 'bg-surface-2 text-fg font-semibold'
+                      : 'text-fg-soft hover:bg-surface-2',
                   )}
                 >
                   <span>

@@ -17,7 +17,8 @@ describe('Input, Select and Textarea', () => {
       </>,
     );
     const input = screen.getByRole('textbox', { name: 'Name' });
-    expect(input.className).toContain('bg-canvas');
+    // Raised above the card, with a 3:1 outline
+    expect(input).toHaveClass('bg-surface-2', 'border-line-strong', 'focus-visible:border-accent');
     expect(input.className).toContain('uppercase');
     expect(input).not.toHaveAttribute('id');
     expect(screen.getByRole('combobox', { name: 'Type' }).className).toContain(

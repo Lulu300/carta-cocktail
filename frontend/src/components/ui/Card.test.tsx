@@ -7,7 +7,7 @@ describe('Card', () => {
     render(<Card data-testid="card">Content</Card>);
     const card = screen.getByTestId('card');
     expect(card.tagName).toBe('DIV');
-    expect(card).toHaveClass('bg-surface', 'border-line', 'rounded-xl', 'p-6');
+    expect(card).toHaveClass('bg-surface', 'border-line', 'rounded-card', 'p-6');
   });
 
   it('renders as a section without padding', () => {

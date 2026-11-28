@@ -6,7 +6,7 @@
     var isAdminSide = /^\/(admin|login)(\/|$)/.test(location.pathname);
     if (isAdminSide || localStorage.getItem('theme') !== 'light') return;
     document.documentElement.dataset.theme = 'light';
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#faf7f2');
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f6efe3');
   } catch (error) {
     // Site data blocked: the page stays dark.
   }

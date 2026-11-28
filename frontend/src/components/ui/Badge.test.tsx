@@ -13,7 +13,7 @@ function backgroundOpacities(element: HTMLElement): number[] {
 describe('Badge', () => {
   it('uses the neutral tone by default', () => {
     render(<Badge>Draft</Badge>);
-    expect(screen.getByText('Draft')).toHaveClass('bg-line', 'text-fg-muted');
+    expect(screen.getByText('Draft')).toHaveClass('bg-surface-2', 'text-fg-muted', 'rounded-full');
   });
 
   it('applies the requested tone', () => {
@@ -31,6 +31,8 @@ describe('Badge', () => {
       const badge = screen.getByText('12 servings');
 
       expect(badge).toHaveClass('bg-canvas/90', 'text-fg', 'ring-1');
+      // Keeps the dark colors of the pill in the light theme (index.css)
+      expect(badge).toHaveClass('on-media');
       expect(badge).not.toHaveClass('bg-success/10');
       expect(badge).not.toHaveClass('text-success');
       expect(backgroundOpacities(badge)).toEqual([90]);
@@ -50,6 +52,22 @@ describe('Badge', () => {
     it('draws no dot off a photo', () => {
       render(<Badge tone="warning">2 servings</Badge>);
       expect(screen.getByText('2 servings').querySelector('[aria-hidden="true"]')).toBeNull();
+    });
+  });
+
+  describe('bare', () => {
+    it('shows the tone as a dot next to the text, without a pill', () => {
+      render(
+        <Badge tone="warning" bare>
+          2 servings
+        </Badge>,
+      );
+      const badge = screen.getByText('2 servings');
+
+      expect(badge).toHaveClass('text-fg-soft', 'tabular-nums');
+      expect(backgroundOpacities(badge)).toEqual([]);
+      expect(badge.className).not.toMatch(/\bbg-/);
+      expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass('bg-warning');
     });
   });
 });

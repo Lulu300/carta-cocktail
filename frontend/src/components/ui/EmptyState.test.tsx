@@ -19,7 +19,10 @@ describe('EmptyState', () => {
         action={<button type="button">Create</button>}
       />,
     );
+    // The emblem of a printed menu: the icon between two brass rules
     expect(screen.getByText('🍸')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('🍸')).toHaveClass('rules-around');
+    expect(screen.getByText('No cocktails')).toHaveClass('font-serif', 'text-section');
     expect(screen.getByText('Create your first cocktail')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument();
   });
@@ -36,7 +39,7 @@ describe('EmptyState', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(/^Failed$/);
     expect(alert).toHaveAttribute('tabindex', '-1');
-    expect(alert).toHaveClass('text-lg');
+    expect(alert).toHaveClass('font-serif', 'text-section');
   });
 
   it('puts the other attributes on the container', () => {

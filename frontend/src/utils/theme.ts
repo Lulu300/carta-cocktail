@@ -14,8 +14,8 @@ export const THEME_STORAGE_KEY = 'theme';
 
 /** The `theme-color` of the browser bar for each theme (the canvas color of index.css). */
 const THEME_COLORS: Record<Theme, string> = {
-  dark: '#0f0f1a',
-  light: '#faf7f2',
+  dark: '#15110e',
+  light: '#f6efe3',
 };
 
 export function readStoredTheme(): Theme {

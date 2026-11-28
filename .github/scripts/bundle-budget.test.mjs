@@ -41,7 +41,21 @@ describe('bundle-budget.mjs CLI', () => {
     writeFileSync(join(distDir, 'index.html'), html);
   }
 
-  const PRECACHED_FILES = ['index.html', 'manifest.webmanifest', 'theme-init.js', 'assets/index-abc.js', 'assets/vendor-react-def.js'];
+  const LATIN_FONTS = ['assets/inter-latin-wght-normal-a1.woff2', 'assets/cormorant-garamond-latin-wght-italic-b2.woff2'];
+  const PRECACHED_FILES = [
+    'index.html',
+    'manifest.webmanifest',
+    'theme-init.js',
+    'assets/index-abc.js',
+    'assets/vendor-react-def.js',
+    ...LATIN_FONTS,
+  ];
+
+  /** The stylesheet of index.html: the Latin fonts, and a latin-ext one the precache leaves out. */
+  function writeStylesheet(fonts = [...LATIN_FONTS, 'assets/inter-latin-ext-wght-normal-c3.woff2']) {
+    const faces = fonts.map((font) => `@font-face{font-family:x;src:url(/${font}) format("woff2-variations")}`);
+    writeFileSync(join(distDir, 'assets', 'index-ghi.css'), faces.join(''));
+  }
 
   /** sw.js as vite-plugin-pwa writes it (minified Workbox), precaching these dist-relative paths. */
   function writeServiceWorker(urls = PRECACHED_FILES) {
@@ -69,6 +83,7 @@ describe('bundle-budget.mjs CLI', () => {
       content: 'var JSZip = function () {};\n',
       sources: ['../../node_modules/jszip/dist/jszip.min.js'],
     });
+    writeStylesheet();
   }
 
   function runCli(args) {
@@ -94,7 +109,7 @@ describe('bundle-budget.mjs CLI', () => {
     assert.match(run.stdout, /assets\/vendor-react-def\.js \(preload\)/);
     assert.match(run.stdout, /Budget\s+100\.00 kB/);
     assert.match(run.stdout, /within the 100 kB budget/);
-    assert.match(run.stdout, /The sw\.js precache \(6 files\) holds the initial load and no admin code/);
+    assert.match(run.stdout, /The sw\.js precache \(8 files\) holds the initial load, its Latin fonts and no admin code/);
     // Lazy chunks and stylesheets are not part of the initial load.
     assert.doesNotMatch(run.stdout, /DashboardPage|jszip|registerServiceWorker|\.css/);
   });
@@ -321,6 +336,30 @@ describe('bundle-budget.mjs CLI', () => {
     assert.match(run.stderr, /sw\.js does not precache theme-init\.js/);
     assert.match(run.stderr, /sw\.js does not precache assets\/vendor-react-def\.js/);
     assert.doesNotMatch(run.stderr, /does not precache assets\/index-abc\.js/);
+  });
+
+  it('fails when the precache misses a Latin font of the stylesheet, italic included', () => {
+    writeCompliantBuild();
+    writeServiceWorker(PRECACHED_FILES.filter((file) => !file.includes('italic')));
+
+    const run = runCli([distDir, '100']);
+
+    assert.equal(run.status, 1);
+    assert.match(
+      run.stderr,
+      /sw\.js does not precache assets\/cormorant-garamond-latin-wght-italic-b2\.woff2: offline, the menu would use a fallback font/,
+    );
+    assert.doesNotMatch(run.stderr, /latin-ext/);
+  });
+
+  it('fails when a stylesheet of index.html is missing', () => {
+    writeCompliantBuild();
+    rmSync(join(distDir, 'assets', 'index-ghi.css'));
+
+    const run = runCli([distDir, '100']);
+
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /Stylesheet not found: .*index-ghi\.css/);
   });
 
   it('fails when the build has no service worker', () => {

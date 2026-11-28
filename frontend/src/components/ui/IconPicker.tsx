@@ -99,7 +99,7 @@ export default function IconPicker({ value, onChange }: IconPickerProps) {
       <div
         role="group"
         aria-label={t('iconPicker.suggestions')}
-        className="grid grid-cols-10 gap-2 max-h-64 overflow-y-auto p-2 bg-canvas/50 rounded-lg"
+        className="grid grid-cols-10 gap-2 max-h-64 overflow-y-auto p-2 bg-surface-2 rounded-control"
       >
         {commonEmojis.map((emoji) => {
           const isSelected = value === emoji;
@@ -114,10 +114,10 @@ export default function IconPicker({ value, onChange }: IconPickerProps) {
               aria-label={label}
               title={label}
               className={cx(
-                'text-2xl p-2 rounded-lg border transition-colors',
+                'text-2xl p-2 rounded-control border transition-colors',
                 isSelected
-                  ? 'border-accent bg-accent/10 shadow-lg shadow-accent/20'
-                  : 'border-line-strong bg-surface hover:border-accent/50 hover:bg-accent/5',
+                  ? 'border-accent bg-surface-2'
+                  : 'border-line-strong bg-surface hover:border-fg-muted hover:bg-surface-2',
               )}
             >
               {emoji}
@@ -142,7 +142,7 @@ export default function IconPicker({ value, onChange }: IconPickerProps) {
       </div>
 
       {value && (
-        <div className="flex items-center justify-between p-3 bg-canvas border border-line-strong rounded-lg">
+        <div className="flex items-center justify-between p-3 bg-surface-2 border border-line rounded-control">
           <div className="flex items-center gap-3">
             <span className="text-3xl">{value}</span>
             <span className="text-sm text-fg-muted">{t('iconPicker.selected')}</span>

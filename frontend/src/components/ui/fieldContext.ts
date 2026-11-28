@@ -1,5 +1,5 @@
 import { createContext, useContext, type AriaAttributes } from 'react';
-import { cx, focusRingClasses } from './classNames';
+import { cx, fieldFocusClasses } from './classNames';
 
 interface FieldContextValue {
   id: string;
@@ -36,9 +36,13 @@ export function useFieldControlProps(props: FieldControlProps): FieldControlProp
   };
 }
 
-/** Base look of text inputs, selects and textareas. */
+/**
+ * Base look of text inputs, selects and textareas: raised above the card that holds them,
+ * with a 3:1 outline. The focus turns the border brass and adds a soft halo, a single line
+ * instead of a border plus an offset ring.
+ */
 export const controlClasses = cx(
-  'w-full bg-canvas border border-line-strong rounded-lg px-4 py-2 text-fg placeholder:text-fg-muted transition-colors',
+  'w-full bg-surface-2 border border-line-strong rounded-control px-3 py-2 text-fg placeholder:text-fg-muted transition-colors',
   'aria-invalid:border-danger disabled:opacity-50 disabled:cursor-not-allowed',
-  focusRingClasses,
+  fieldFocusClasses,
 );

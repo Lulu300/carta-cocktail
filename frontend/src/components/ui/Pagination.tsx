@@ -14,10 +14,10 @@ interface PaginationProps {
 
 // 40x40 px minimum hit area, like IconButton.
 const PAGE_BUTTON_BASE =
-  'inline-flex items-center justify-center min-w-10 min-h-10 px-2 text-sm rounded-lg transition-colors';
+  'inline-flex items-center justify-center min-w-10 min-h-10 px-2 text-sm rounded-control transition-colors';
 const PAGE_BUTTON_CLASSES = cx(
   PAGE_BUTTON_BASE,
-  'text-fg-muted hover:text-fg hover:bg-line disabled:opacity-30 disabled:cursor-not-allowed',
+  'text-fg-muted hover:text-fg hover:bg-surface-2 disabled:opacity-30 disabled:cursor-not-allowed',
 );
 const CURRENT_PAGE_CLASSES = cx(PAGE_BUTTON_BASE, 'bg-accent text-on-accent font-semibold');
 
@@ -49,7 +49,7 @@ export default function Pagination({
           id={pageSizeId}
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          className="bg-canvas border border-line-strong rounded px-2 py-1 text-fg text-sm"
+          className="bg-surface-2 border border-line-strong rounded-control px-2 py-1 text-fg text-sm"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>

@@ -24,7 +24,7 @@ export default function ComboboxListbox<T>({
     <ul
       {...combobox.listboxProps}
       className={cx(
-        'absolute z-30 mt-1 w-full overflow-y-auto py-1 bg-surface border border-line-strong rounded-lg shadow-lg',
+        'absolute z-30 mt-1 w-full overflow-y-auto py-1 bg-surface border border-line-strong rounded-control shadow-lg',
         className,
       )}
     >
@@ -36,8 +36,8 @@ export default function ComboboxListbox<T>({
           aria-selected={index === combobox.activeIndex}
           onClick={() => onSelect(option)}
           className={cx(
-            'px-3 py-2 text-sm cursor-pointer transition-colors hover:bg-line hover:text-fg',
-            index === combobox.activeIndex ? 'bg-line text-fg' : 'text-fg-muted',
+            'px-3 py-2 text-sm cursor-pointer transition-colors hover:bg-surface-2 hover:text-fg',
+            index === combobox.activeIndex ? 'bg-surface-2 text-fg' : 'text-fg-muted',
           )}
         >
           {getLabel(option)}
