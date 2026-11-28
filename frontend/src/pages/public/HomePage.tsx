@@ -6,10 +6,12 @@ import { usePublicMenus } from '../../queries/public';
 import type { MenuSummary } from '../../types';
 import EmptyState from '../../components/ui/EmptyState';
 import Skeleton from '../../components/ui/Skeleton';
+import { cx } from '../../components/ui/classNames';
 import PublicErrorState from './PublicErrorState';
 import PublicLoading from './PublicLoading';
 import { isBottleMenu } from '../../utils/menuType';
 import { useScrollRestoration } from './useScrollRestoration';
+import { CARD_GRID, PAGE_CONTAINER } from './publicLayout';
 
 const PLACEHOLDER_CARDS = [1, 2, 3, 4];
 
@@ -23,7 +25,7 @@ export default function HomePage() {
     if (menus) {
       if (menus.length === 0) return <EmptyState icon="🍸" title={t('home.noMenus')} />;
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div className={CARD_GRID}>
           {menus.map((menu) => (
             <MenuCard key={menu.id} menu={menu} />
           ))}
@@ -44,7 +46,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-12">
+    <div className={cx(PAGE_CONTAINER, 'py-12')}>
       <div className="text-center mb-12">
         <h1 className="text-4xl font-bold font-serif text-accent mb-3">
           {siteSettings.siteIcon && <span className="mr-2">{siteSettings.siteIcon}</span>}
@@ -89,7 +91,7 @@ function MenuCard({ menu }: { menu: MenuSummary }) {
 
 function HomeSkeleton() {
   return (
-    <PublicLoading className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+    <PublicLoading className={CARD_GRID}>
       {PLACEHOLDER_CARDS.map((card) => (
         <div key={card} className="bg-surface border border-line rounded-xl p-6 space-y-3">
           <Skeleton className="h-7 w-1/2" />

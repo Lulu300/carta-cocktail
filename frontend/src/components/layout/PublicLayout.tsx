@@ -24,7 +24,8 @@ export default function PublicLayout() {
         <nav aria-label={t('nav.main')} className="h-full flex items-center justify-between gap-3">
           <Link
             to="/"
-            className="min-w-0 truncate text-xl font-bold text-accent font-serif hover:text-accent-soft transition-colors"
+            // Two lines on a phone rather than a cut name: the header has room for them.
+            className="min-w-0 line-clamp-2 break-words text-lg leading-tight sm:text-xl font-bold text-accent font-serif hover:text-accent-soft transition-colors"
           >
             {siteSettings.siteIcon && (
               <span aria-hidden="true" className="mr-1">
@@ -35,7 +36,7 @@ export default function PublicLayout() {
           </Link>
           <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <ThemeToggle />
-            <LanguageSelector />
+            <LanguageSelector compact />
             {user && (
               <Link
                 to="/admin"

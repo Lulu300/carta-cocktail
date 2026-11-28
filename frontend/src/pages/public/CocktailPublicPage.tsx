@@ -10,10 +10,16 @@ import Button from '../../components/ui/Button';
 import UnitConverter from '../../components/ui/UnitConverter';
 import ExportCocktailButton from '../../components/ui/ExportCocktailButton';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
+import { cx } from '../../components/ui/classNames';
 import CocktailSkeleton from './CocktailSkeleton';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
 import { useScrollRestoration } from './useScrollRestoration';
+import { RECIPE_CONTAINER, RECIPE_TEXT_CONTAINER } from './publicLayout';
+
+// Displayed photo width: the whole card below lg, then the left column (5/12 of the card,
+// less its padding) of a container that stops at 72rem.
+const PHOTO_SIZES = '(min-width: 72rem) 26rem, (min-width: 64rem) 36vw, 92vw';
 
 const SECTION_TITLE_CLASSES =
   'text-sm font-serif font-bold uppercase tracking-wider text-accent print:text-gray-800';
@@ -74,7 +80,7 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <div className={cx(cocktail.imagePath ? RECIPE_CONTAINER : RECIPE_TEXT_CONTAINER, 'py-8')}>
       <Link
         to={menuPath}
         onClick={handleBack}
@@ -83,26 +89,33 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
         <span aria-hidden="true">←</span> {t('public.back')}
       </Link>
 
-      {/* Recipe card - printable */}
+      {/*
+        Recipe card - printable. From lg, the photo stands on the left and stays in view
+        while the recipe scrolls; a printed page is narrower than lg, so it keeps one column.
+      */}
       <div
-        className="bg-surface border border-line rounded-xl print:border-gray-300 print:bg-white print:text-black print:rounded-none"
+        className={cx(
+          'bg-surface border border-line rounded-xl print:border-gray-300 print:bg-white print:text-black print:rounded-none',
+          cocktail.imagePath && 'lg:grid lg:grid-cols-[5fr_7fr]',
+        )}
         id="recipe-card"
       >
         {cocktail.imagePath && (
-          <div className="aspect-video overflow-hidden rounded-t-xl">
-            <UploadedPhoto
-              imagePath={cocktail.imagePath}
-              // max-w-2xl (42rem) with px-4: the card is at most 40rem wide
-              sizes="(min-width: 42rem) 40rem, calc(100vw - 2rem)"
-              // The largest element of the page: fetched first, never lazily
-              fetchPriority="high"
-              alt={cocktail.name}
-              className="w-full h-full object-cover"
-            />
+          <div className="lg:p-6 lg:pr-0">
+            <div className="aspect-video lg:aspect-[4/5] overflow-hidden rounded-t-xl lg:rounded-lg lg:sticky lg:top-[calc(var(--header-h)+1.5rem)]">
+              <UploadedPhoto
+                imagePath={cocktail.imagePath}
+                sizes={PHOTO_SIZES}
+                // The largest element of the page: fetched first, never lazily
+                fetchPriority="high"
+                alt={cocktail.name}
+                className="w-full h-full object-cover"
+              />
+            </div>
           </div>
         )}
 
-        <div className="p-5 sm:p-8">
+        <div className="p-5 sm:p-8 min-w-0">
           <h1 className="text-3xl font-bold font-serif text-accent print:text-black mb-2">
             {cocktail.name}
           </h1>

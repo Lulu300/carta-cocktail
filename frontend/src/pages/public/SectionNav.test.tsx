@@ -60,6 +60,14 @@ describe('SectionNav', () => {
     expect(chip('Signatures')).not.toHaveAttribute('aria-current');
   });
 
+  it('fades the chips out at both edges, so a cut chip shows the list scrolls', () => {
+    renderWithSections();
+
+    const list = screen.getByRole('list');
+    expect(list.className).toContain('[mask-image:linear-gradient(to_right,transparent');
+    expect(list).toHaveClass('overflow-x-auto', '-mx-4', 'px-4');
+  });
+
   it('scrolls to the section on click and marks it active', async () => {
     const user = userEvent.setup();
     renderWithSections();

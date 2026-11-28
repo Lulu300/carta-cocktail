@@ -102,9 +102,37 @@ describe('CocktailPublicPage', () => {
     const photo = await screen.findByRole('img', { name: 'Negroni' });
     expect(photo).toHaveAttribute('src', '/uploads/cocktails/negroni.jpg');
     expect(photo).toHaveAttribute('srcset', expect.stringContaining('negroni-480.webp 480w'));
-    expect(photo).toHaveAttribute('sizes', '(min-width: 42rem) 40rem, calc(100vw - 2rem)');
+    expect(photo).toHaveAttribute(
+      'sizes',
+      '(min-width: 72rem) 26rem, (min-width: 64rem) 36vw, 92vw',
+    );
     expect(photo).toHaveAttribute('fetchpriority', 'high');
     expect(photo).not.toHaveAttribute('loading');
+  });
+
+  describe('layout', () => {
+    it('puts the photo on the left of the recipe from lg, in a 4:5 frame that stays in view', async () => {
+      mockUseAuth.mockReturnValue({ user: null });
+      const { container } = render(<CocktailPublicPage />);
+
+      const photo = await screen.findByRole('img', { name: 'Negroni' });
+      const card = container.querySelector('#recipe-card');
+      expect(card).toHaveClass('lg:grid', 'lg:grid-cols-[5fr_7fr]');
+      expect(photo.parentElement).toHaveClass('aspect-video', 'lg:aspect-[4/5]', 'lg:sticky');
+      expect(card?.parentElement).toHaveClass('max-w-[72rem]');
+    });
+
+    it('keeps a recipe without a photo in one column of readable width', async () => {
+      mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, imagePath: null });
+      mockUseAuth.mockReturnValue({ user: null });
+      const { container } = render(<CocktailPublicPage />);
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      const card = container.querySelector('#recipe-card');
+      expect(screen.queryByRole('img')).not.toBeInTheDocument();
+      expect(card).not.toHaveClass('lg:grid');
+      expect(card?.parentElement).toHaveClass('max-w-2xl');
+    });
   });
 
   it('puts the cocktail name before the site name in the tab title', async () => {
