@@ -66,3 +66,28 @@ test('a menu opens as photo cards on a wider screen', async ({ page, request }) 
     'true',
   );
 });
+
+test('the photo grid holds 1, 2, 4 and 4 columns at 375, 768, 1280 and 1920 px', async ({
+  page,
+  request,
+}) => {
+  const menu = await createMenuWith(request, uniqueName('Spritz'));
+  const grid = page.getByTestId('public-cocktails-grid-view');
+
+  for (const [width, columns] of [
+    [375, 1],
+    [768, 2],
+    [1280, 4],
+    [1920, 4],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/menu/${menu.slug}`);
+    // A phone opens the menu as rows: its only toggle button switches to the grid
+    if (width < 640) await page.getByRole('button', { name: 'Grid view' }).click();
+    await expect(grid).toBeVisible();
+    const tracks = await grid.evaluate(
+      (element) => getComputedStyle(element).gridTemplateColumns.split(' ').length,
+    );
+    expect(tracks, `columns at ${width} px`).toBe(columns);
+  }
+});

@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
-import { usePublicCocktail } from '../../queries/public';
-import type { PublicCocktail, PublicCocktailIngredient } from '../../types';
+import { useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
+import type { PublicCocktail, PublicCocktailIngredient, PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
 import UnitConverter from '../../components/ui/UnitConverter';
@@ -26,6 +26,12 @@ const PHOTO_SIZES = '(min-width: 72rem) 26rem, (min-width: 64rem) 36vw, 92vw';
 // Small capitals in the muted color, followed by a brass rule (index.css)
 const SECTION_TITLE_CLASSES = 'eyebrow rule-after';
 
+/** The name of the cocktail's section in the menu, when it is in one. */
+function sectionName(menu: PublicMenu | undefined, cocktailId: number): string | undefined {
+  const sectionId = menu?.cocktails.find((item) => item.cocktailId === cocktailId)?.menuSectionId;
+  return menu?.sections.find((section) => section.id === sectionId)?.name;
+}
+
 function isModifiedClick(event: MouseEvent) {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
@@ -39,7 +45,7 @@ export default function CocktailPublicPage() {
 
   const menuPath = slug ? `/menu/${slug}` : '/';
 
-  if (cocktail) return <CocktailRecipe cocktail={cocktail} menuPath={menuPath} />;
+  if (cocktail) return <CocktailRecipe cocktail={cocktail} slug={slug} menuPath={menuPath} />;
   if (error) {
     return (
       <PublicErrorState
@@ -58,7 +64,13 @@ export default function CocktailPublicPage() {
   return <CocktailSkeleton />;
 }
 
-function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menuPath: string }) {
+interface CocktailRecipeProps {
+  cocktail: PublicCocktail;
+  slug: string | undefined;
+  menuPath: string;
+}
+
+function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
   const { t } = useTranslation();
   const localize = useLocalizedName();
   const navigate = useNavigate();
@@ -66,6 +78,10 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
   const { user } = useAuth();
   const cameFromMenu = (location.state as CocktailLinkState | null)?.fromMenu === true;
   const tags = parseTags(cocktail.tags);
+  // Coming from the menu, the cache holds it: its name and the cocktail's section, without
+  // a request. On a direct visit, the generic back link and no eyebrow.
+  const menu = useCachedPublicMenu(slug);
+  const section = sectionName(menu, cocktail.id);
 
   // Coming from the menu, going back in history keeps the menu from the cache and
   // its scroll position. Opened directly (shared link, new tab), the link leads to the menu.
@@ -87,9 +103,11 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
       <Link
         to={menuPath}
         onClick={handleBack}
+        // The menu's name alone would not say where the link leads
+        aria-label={menu ? `${t('public.back')}, ${menu.name}` : undefined}
         className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors print:hidden"
       >
-        <span aria-hidden="true">←</span> {t('public.back')}
+        <span aria-hidden="true">←</span> {menu ? menu.name : t('public.back')}
       </Link>
 
       {/*
@@ -119,6 +137,7 @@ function CocktailRecipe({ cocktail, menuPath }: { cocktail: PublicCocktail; menu
           className={cx('flex flex-col gap-7 min-w-0', cocktail.imagePath && 'pt-6 lg:pt-2')}
         >
           <div className="flex flex-col gap-3">
+            {section && <p className="eyebrow">{section}</p>}
             <h1 className="font-serif text-display font-semibold">{cocktail.name}</h1>
             {cocktail.description && (
               <p className="font-serif italic font-medium text-xl sm:text-2xl leading-snug text-fg-soft">

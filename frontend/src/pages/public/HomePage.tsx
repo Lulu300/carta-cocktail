@@ -52,7 +52,7 @@ export default function HomePage() {
           {siteSettings.siteIcon && <span className="mr-2">{siteSettings.siteIcon}</span>}
           <SiteName />
         </h1>
-        <p className="rules-around text-fg-soft sm:text-[1.0625rem]">{t('home.subtitle')}</p>
+        <p className="rules-around text-fg-soft sm:text-lead">{t('home.subtitle')}</p>
       </div>
       {renderMenus()}
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cx, focusRingClasses } from '../../components/ui/classNames';
+import { cx } from '../../components/ui/classNames';
 
 export interface SectionNavItem {
   anchorId: string;
@@ -14,6 +14,11 @@ interface SectionNavProps {
 // A section is active while it crosses a band at 30-40 % of the viewport height,
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
+
+// The list scrolls, so it clips whatever overflows it: the focus ring is drawn inside the
+// link (a negative offset), where the scroll container cannot cut it.
+const INNER_FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-2px]';
 
 // On a phone the links fade out over the last rem of each edge, so a cut link reads as
 // "more to scroll". The list overhangs the toolbar by that rem (-mx-4 px-4): links that are
@@ -81,7 +86,7 @@ export default function SectionNav({ items }: SectionNavProps) {
       <ul
         ref={listRef}
         className={cx(
-          'flex gap-5 sm:gap-7 -mb-px overflow-x-auto scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]',
+          'flex gap-3 sm:gap-5 -mb-px overflow-x-auto scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none]',
           EDGE_FADE,
         )}
       >
@@ -94,8 +99,8 @@ export default function SectionNav({ items }: SectionNavProps) {
                 onClick={() => scrollToSection(item.anchorId)}
                 aria-current={isActive ? 'true' : undefined}
                 className={cx(
-                  'border-b-2 py-2.5 text-sm whitespace-nowrap transition-colors',
-                  focusRingClasses,
+                  'border-b-2 px-1 py-2.5 text-sm whitespace-nowrap transition-colors',
+                  INNER_FOCUS_RING,
                   isActive
                     ? 'border-accent text-fg font-semibold'
                     : 'border-transparent text-fg-muted font-medium hover:text-fg',

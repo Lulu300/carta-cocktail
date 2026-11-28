@@ -93,9 +93,7 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
         <p className="eyebrow max-sm:hidden">{t('public.menuEyebrow')}</p>
         <h1 className="font-serif text-display font-semibold">{menu.name}</h1>
         {menu.description && (
-          <p className="max-w-[38rem] text-sm sm:text-[1.0625rem] text-fg-soft">
-            {menu.description}
-          </p>
+          <p className="max-w-[38rem] text-sm sm:text-lead text-fg-soft">{menu.description}</p>
         )}
       </div>
 

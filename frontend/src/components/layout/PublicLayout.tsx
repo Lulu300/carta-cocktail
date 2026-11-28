@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import LanguageSelector from '../ui/LanguageSelector';
 import ThemeToggle from '../ui/ThemeToggle';
+import Icon from '../ui/Icon';
 import SiteName from './SiteName';
 import SkipLink, { MAIN_CONTENT_ID } from './SkipLink';
 import { outsideFrameTarget } from '../../utils/frame';
@@ -32,8 +33,12 @@ export default function PublicLayout() {
         <nav aria-label={t('nav.main')} className="h-full flex items-center justify-between gap-3">
           <Link
             to="/"
-            // Two lines on a phone rather than a cut name: the header has room for them.
-            className="min-w-0 line-clamp-2 break-words font-serif text-[1.375rem] leading-tight sm:text-2xl font-semibold"
+            // On a phone, the dashboard link of a signed-in admin takes room: a smaller name
+            // stays on one line. Two lines rather than a cut name if it is still too long.
+            className={cx(
+              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold',
+              user ? 'text-lg' : 'text-[1.375rem]',
+            )}
           >
             {siteSettings.siteIcon && (
               <span aria-hidden="true" className="mr-1">
@@ -49,9 +54,15 @@ export default function PublicLayout() {
               <Link
                 to="/admin"
                 target={outsideFrameTarget()}
-                className={buttonClasses({ variant: 'secondary', size: 'sm' })}
+                // Under sm, an icon: the site name keeps the room it needs on one line
+                className={buttonClasses({
+                  variant: 'secondary',
+                  size: 'sm',
+                  className: 'max-sm:min-w-11 max-sm:min-h-11 max-sm:px-0',
+                })}
               >
-                {t('nav.dashboard')}
+                <Icon name="dashboard" className="sm:hidden" />
+                <span className="max-sm:sr-only">{t('nav.dashboard')}</span>
               </Link>
             )}
           </div>

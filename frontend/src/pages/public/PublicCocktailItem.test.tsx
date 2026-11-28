@@ -152,6 +152,33 @@ describe('PublicCocktailItem', () => {
     );
   });
 
+  it('lets the badges of a row wrap under the name instead of squeezing it or leaving the card', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { name: 'Le Grand Voyageur du Bout du Monde', available: false },
+          })}
+          menuSlug="summer"
+          viewMode="list"
+          showAvailability
+          availability={buildAvailability({ cocktailId: 1, maxServings: 999 })}
+        />
+      </MemoryRouter>,
+    );
+
+    const badges = screen.getByText('∞ servings').parentElement;
+    expect(badges).toContainElement(screen.getByText('Currently unavailable'));
+    expect(badges).toHaveClass('flex-wrap');
+    expect(badges).not.toHaveClass('shrink-0');
+    const nameRow = badges?.parentElement;
+    expect(nameRow).toContainElement(
+      screen.getByRole('heading', { name: 'Le Grand Voyageur du Bout du Monde' }),
+    );
+    expect(nameRow).toHaveClass('flex-wrap');
+  });
+
   it.each([
     [3, '3 servings', 'bg-warning'],
     [999, '∞ servings', 'bg-success'],
@@ -223,7 +250,7 @@ describe('PublicCocktailItem', () => {
     );
     expect(photo).toHaveAttribute(
       'sizes',
-      '(min-width: 88rem) 19.25rem, (min-width: 83rem) 22vw, (min-width: 61.5rem) 30vw, (min-width: 40.25rem) 45vw, 92vw',
+      '(min-width: 88rem) 19.25rem, (min-width: 76.625rem) 23vw, (min-width: 56.25rem) 30vw, (min-width: 37rem) 45vw, 92vw',
     );
     expect(photo).toHaveAttribute('loading', 'lazy');
     expect(photo).toHaveAttribute('decoding', 'async');

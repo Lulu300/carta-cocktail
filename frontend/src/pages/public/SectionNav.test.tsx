@@ -73,6 +73,9 @@ describe('SectionNav', () => {
 
     expect(link('Classics')).toHaveClass('border-accent', 'text-fg', 'font-semibold');
     expect(link('Classics')).not.toHaveClass('bg-accent');
+    // Inside the link: the scrolling list would clip an outer ring to a vertical line
+    expect(link('Classics')).toHaveClass('focus-visible:outline-offset-[-2px]');
+    expect(link('Classics')).not.toHaveClass('focus-visible:outline-offset-2');
     expect(link('Signatures')).toHaveClass('border-transparent', 'text-fg-muted');
   });
 

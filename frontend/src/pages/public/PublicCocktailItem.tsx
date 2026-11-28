@@ -12,11 +12,11 @@ import ServingsBadge from '../../components/ui/ServingsBadge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
 
-// Displayed photo widths in CARD_GRID (publicLayout.ts): one column (92vw), two from 40.25rem
-// (45vw), three from 61.5rem (30vw), four from 83rem (22vw), then 19.25rem once the
+// Displayed photo widths in CARD_GRID (publicLayout.ts): one column (92vw), two from 37rem
+// (45vw), three from 56.25rem (30vw), four from 76.625rem (23vw), then 19.25rem once the
 // container stops at 88rem. The list thumbnail is a 5.5rem (88 px) square.
 const GRID_PHOTO_SIZES =
-  '(min-width: 88rem) 19.25rem, (min-width: 83rem) 22vw, (min-width: 61.5rem) 30vw, (min-width: 40.25rem) 45vw, 92vw';
+  '(min-width: 88rem) 19.25rem, (min-width: 76.625rem) 23vw, (min-width: 56.25rem) 30vw, (min-width: 37rem) 45vw, 92vw';
 const LIST_PHOTO_SIZES = '5.5rem';
 
 /** Lets the cocktail page go back in history instead of loading the menu again. */
@@ -120,7 +120,8 @@ function PublicCocktailItem({
       </div>
 
       <div className={cx('flex flex-col min-w-0', isList ? 'flex-1 gap-0.5' : 'gap-1.5 p-4')}>
-        <div className="flex items-baseline justify-between gap-2">
+        {/* The badges go under the name when both do not fit: a long name keeps its width */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <h2
             className={cx(
               'font-serif text-card font-semibold',
@@ -129,15 +130,12 @@ function PublicCocktailItem({
           >
             {cocktail.name}
           </h2>
-          {isList && hasBadges && <div className="flex shrink-0 gap-2">{badges}</div>}
+          {isList && hasBadges && <div className="flex flex-wrap gap-x-2 gap-y-0.5">{badges}</div>}
         </div>
 
         {cocktail.description && (
           <p
-            className={cx(
-              'text-fg-muted',
-              isList ? 'text-[0.8125rem] truncate' : 'text-sm line-clamp-2',
-            )}
+            className={cx('text-fg-muted', isList ? 'text-meta truncate' : 'text-sm line-clamp-2')}
           >
             {cocktail.description}
           </p>
@@ -145,7 +143,7 @@ function PublicCocktailItem({
 
         {/* One line of text, cut with an ellipsis: the recipe lists them all. */}
         {ingredientLine && (
-          <p className={cx('text-fg-soft truncate', isList ? 'text-xs' : 'mt-1 text-[0.8125rem]')}>
+          <p className={cx('text-fg-soft truncate', isList ? 'text-xs' : 'mt-1 text-meta')}>
             {ingredientLine}
           </p>
         )}

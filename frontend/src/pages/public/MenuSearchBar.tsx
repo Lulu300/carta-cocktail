@@ -2,7 +2,8 @@ import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ClearButton from '../../components/ui/ClearButton';
 import Icon from '../../components/ui/Icon';
-import { cx, fieldFocusClasses } from '../../components/ui/classNames';
+import { cx } from '../../components/ui/classNames';
+import { controlClasses } from '../../components/ui/fieldContext';
 
 interface MenuSearchBarProps {
   value: string;
@@ -32,10 +33,11 @@ export default function MenuSearchBar({
         placeholder={placeholder}
         aria-label={placeholder}
         className={cx(
-          'w-full h-12 bg-surface-2 border border-line-strong rounded-control pl-10 text-fg placeholder:text-fg-muted transition-colors [&::-webkit-search-cancel-button]:hidden',
+          controlClasses,
+          // Taller than an admin field: the search leads the menu
+          'h-12 pl-10 [&::-webkit-search-cancel-button]:hidden',
           // Room for the count and the clear button while a search runs
           value ? 'pr-32' : 'pr-4',
-          fieldFocusClasses,
         )}
       />
       <Icon

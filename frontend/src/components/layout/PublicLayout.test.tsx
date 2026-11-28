@@ -53,6 +53,22 @@ describe('PublicLayout', () => {
     expect(screen.queryByRole('link', { name: 'Login' })).not.toBeInTheDocument();
   });
 
+  it('shrinks the dashboard link to an icon on a phone, so the site name stays whole', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@carta.local' } });
+
+    render(<PublicLayout />);
+
+    const dashboard = within(screen.getByRole('banner')).getByRole('link', { name: 'Dashboard' });
+    expect(within(dashboard).getByText('Dashboard')).toHaveClass('max-sm:sr-only');
+    expect(dashboard.querySelector('svg')).toHaveClass('sm:hidden');
+    expect(dashboard).toHaveClass('max-sm:min-w-11', 'max-sm:min-h-11');
+    // A smaller name on a phone, next to the extra button
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ })).toHaveClass(
+      'text-lg',
+      'sm:text-2xl',
+    );
+  });
+
   it('lets the router open the sign-in in a top-level window', () => {
     render(<PublicLayout />);
 

@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import {
   buildBottle,
   buildCategory,
   buildPublicCocktail,
   buildCocktailIngredient,
+  buildMenuSection,
+  buildPublicMenu,
+  buildPublicMenuCocktail,
   buildSiteSettings,
   buildUnit,
 } from '../../test/factories';
@@ -17,6 +20,7 @@ import {
   mockApiResponse,
 } from '../../test/msw/utils';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
+import { qk } from '../../queries/keys';
 import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
@@ -127,6 +131,38 @@ describe('CocktailPublicPage', () => {
       const number = within(step!).getByText('1');
       expect(number).toHaveClass('font-serif', 'text-accent', 'lining-nums');
       expect(number.className).not.toMatch(/rounded|bg-/);
+    });
+
+    it('names the menu and the section of the cocktail when the menu is in the cache, without a request', async () => {
+      const queryClient = createTestQueryClient();
+      // No handler for the menu route: a request for it would fail the test
+      queryClient.setQueryData(
+        qk.publicMenu('summer-menu', 'guest'),
+        buildPublicMenu({
+          name: 'Winter menu',
+          slug: 'summer-menu',
+          sections: [buildMenuSection({ id: 10, name: 'The classics' })],
+          cocktails: [buildPublicMenuCocktail({ id: 1, cocktailId: 42, menuSectionId: 10 })],
+        }),
+      );
+
+      render(<CocktailPublicPage />, { queryClient });
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(screen.getByText('The classics')).toHaveClass('eyebrow');
+      const back = screen.getByRole('link', { name: 'Back to menu, Winter menu' });
+      expect(back).toHaveTextContent('Winter menu');
+    });
+
+    it('keeps the generic back link and no eyebrow on a direct visit', async () => {
+      render(<CocktailPublicPage />);
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(screen.getByRole('link', { name: 'Back to menu' })).toBeInTheDocument();
+      // The title opens the recipe: no section above it
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Negroni' }).previousElementSibling,
+      ).toBeNull();
     });
 
     it('titles the recipe blocks with small capitals followed by a brass rule', async () => {
