@@ -400,11 +400,11 @@ describe('MenuBottleEditPage', () => {
     const { container } = renderPage();
     await screen.findByText('Hendricks');
 
-    expect(
-      screen.getByText(
-        'Bottles checked as aperitif appear here automatically. Use "Synchronize" to update the list.',
-      ),
-    ).toBeInTheDocument();
+    // The shared info Alert, as a standing note rather than a status
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Bottles checked as aperitif appear here automatically. Use "Synchronize" to update the list.',
+    );
+    expect(screen.getByRole('note')).toHaveClass('bg-info/10', 'border-info/30');
     expect(screen.getByRole('button', { name: 'Synchronize' })).toBeInTheDocument();
     await waitFor(() =>
       expect(

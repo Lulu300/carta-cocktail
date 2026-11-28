@@ -14,7 +14,8 @@ interface CocktailThumbnailProps {
 }
 
 const VARIANT_CLASSES: Record<ThumbnailVariant, string> = {
-  cover: 'aspect-[4/3]',
+  // overflow-hidden: a portrait photo would otherwise stretch the box past 4:3
+  cover: 'aspect-[4/3] overflow-hidden',
   square: 'h-20 w-20 flex-shrink-0 overflow-hidden rounded-control',
 };
 

@@ -47,9 +47,7 @@ export default function BottleImportConfirmStep({
   return (
     <div className="space-y-4">
       <div className="bg-surface-2 border border-line rounded-control p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
-          {t('bottles.importWizard.confirmTitle')}
-        </h3>
+        <h3 className="eyebrow">{t('bottles.importWizard.confirmTitle')}</h3>
         <ul className="text-sm space-y-1.5">
           {counts.map((count) => (
             <li key={count.label} className="flex justify-between">

@@ -114,7 +114,7 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
 
       {isBatch && (
         <div className="bg-surface-2 border border-line rounded-card p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
+          <h3 className="eyebrow">
             {t('cocktails.importWizard.batchPreview', { count: recipes.length })}
           </h3>
           <ul className="space-y-1.5">
@@ -137,9 +137,7 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
 
       {recipe && (
         <div className="bg-surface-2 border border-line rounded-card p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider">
-            {t('cocktails.importWizard.preview')}
-          </h3>
+          <h3 className="eyebrow">{t('cocktails.importWizard.preview')}</h3>
           <div>
             <p className="font-serif text-2xl font-semibold text-fg">{recipe.cocktail.name}</p>
             {recipe.cocktail.description && (

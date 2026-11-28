@@ -13,7 +13,7 @@ export default function TagList({ tags, className }: TagListProps) {
   if (tagList.length === 0) return null;
 
   return (
-    <p className={cx('text-[0.8125rem] text-fg-muted', className)}>
+    <p className={cx('text-meta text-fg-muted', className)}>
       {tagList.map((tag, index) => (
         // The same tag may be typed twice: the index keeps the keys unique.
         <span key={`${index}-${tag}`}>

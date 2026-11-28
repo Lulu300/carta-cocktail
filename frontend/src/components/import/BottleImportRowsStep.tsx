@@ -28,9 +28,7 @@ export default function BottleImportRowsStep({
 
   return (
     <section>
-      <h3 className="text-sm font-semibold text-fg-muted uppercase tracking-wider mb-2">
-        {t('bottles.importWizard.bottlesTitle')}
-      </h3>
+      <h3 className="eyebrow mb-2">{t('bottles.importWizard.bottlesTitle')}</h3>
       <div className="space-y-2">
         {rows.map((entry, index) => {
           const key = String(index);

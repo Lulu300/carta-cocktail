@@ -166,7 +166,7 @@ export default function BottlesPage() {
         />
       </div>
 
-      <h2 className="text-sm font-semibold text-fg-muted uppercase tracking-wider mb-3">
+      <h2 className="eyebrow mb-3">
         {t('bottles.activeTitle')} ({filters.activeBottles.length})
       </h2>
       <DataTable
