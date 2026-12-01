@@ -272,11 +272,41 @@ export type Cocktail = {
   instructions: CocktailInstruction[];
 };
 
+export type CocktailMenu = {
+  /** Id of the menu. */
+  id: number;
+  name: string;
+  isPublic: boolean;
+  /** Hidden in this menu: guests do not see the cocktail there. */
+  isHidden: boolean;
+};
+
+export type CocktailDetail = {
+  id: number;
+  name: string;
+  description: string | null;
+  notes: string | null;
+  imagePath: string | null;
+  /** Comma-separated, as stored: the routes accept an array or this string. */
+  tags: string;
+  /** Manual switch set by the admin. */
+  isAvailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  ingredients: CocktailIngredient[];
+  instructions: CocktailInstruction[];
+  menus: CocktailMenu[];
+};
+
+export type MissingReason = 'noBottle' | 'emptyBottles' | 'unavailable' | 'notEnough';
+
 export type IngredientAvailability = {
   name: string;
   nameTranslations: Record<string, string> | null;
   cocktailIngredientId: number;
   sourceType: SourceType;
+  /** Id of the bottle, category or ingredient the line names; null for an orphan line. */
+  sourceId: number | null;
   /** The source is gone or unreadable: `name` is empty. */
   orphan: boolean;
   icon: string | null;
@@ -286,6 +316,10 @@ export type IngredientAvailability = {
   isAvailable: boolean;
   /** Servings this line's resource allows; null when unlimited or not measured. */
   availableCount: number | null;
+  /** Why the line is missing; null when it is available, and for an orphan line. */
+  missingReason: 'noBottle' | 'emptyBottles' | 'unavailable' | 'notEnough' | null;
+  /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
+  emptyBottleNames: string[];
   /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
   preferredAvailable?: boolean;
 };
@@ -293,15 +327,23 @@ export type IngredientAvailability = {
 export type LowStockResource = {
   name: string;
   nameTranslations: Record<string, string> | null;
+  sourceType: 'BOTTLE' | 'CATEGORY';
+  sourceId: number;
   servings: number;
 };
 
 export type CocktailAvailability = {
   cocktailId: number;
+  /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
+  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
   maxServings: number;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
+  /** The manual switch of the admin (`isAvailable` of the cocktail). */
+  offered: boolean;
+  /** What guests see on the menus: offered, and at least one serving in stock. */
+  availableToGuests: boolean;
 };
 
 export type CocktailAvailabilities = Record<string, CocktailAvailability>;
@@ -1152,8 +1194,8 @@ export type MenuBottleUpdateInput = {
 
 export type MenuBottleGroupUpdateInput = {
   ids: number[];
-  menuSectionId?: number | null;
   isHidden?: boolean;
+  menuSectionId?: number | null;
 };
 
 export type SiteSettingsInput = {

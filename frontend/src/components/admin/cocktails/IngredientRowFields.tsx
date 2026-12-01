@@ -16,7 +16,21 @@ const SOURCE_LABEL_KEYS: Record<SourceType, string> = {
   INGREDIENT: 'cocktails.freeIngredient',
 };
 
+// A short label fits the select; what the source means is said under the row.
+const SOURCE_HELP_KEYS: Record<SourceType, string> = {
+  BOTTLE: 'cocktails.sourceHelp.BOTTLE',
+  CATEGORY: 'cocktails.sourceHelp.CATEGORY',
+  INGREDIENT: 'cocktails.sourceHelp.INGREDIENT',
+};
+
 const CONTROL_CLASSES = 'min-w-0 px-2 py-1.5 text-sm';
+
+/** What the preferred bottles say: their effect, or why none can be ticked. */
+function preferredHelpKey(bottlesInCategory: number, listedBottles: number): string {
+  if (listedBottles > 0) return 'cocktails.preferredBottlesHelp';
+  // Agrees with the "empty bottle" warning of the line, where "no bottle" would contradict it.
+  return bottlesInCategory > 0 ? 'cocktails.allBottlesEmpty' : 'cocktails.noBottleInCategory';
+}
 
 /** The empty option of a select holds null, any other option its numeric id. */
 function toId(value: unknown): number | null {
@@ -67,6 +81,8 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
   const localize = useLocalizedName();
   const errorText = useErrorText();
   const errorId = useId();
+  const helpId = useId();
+  const preferredHelpId = useId();
   const {
     control,
     register,
@@ -104,6 +120,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
       <div className="grid gap-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_5.5rem_5.5rem_auto] md:items-center">
         <Select
           aria-label={t('cocktails.sourceType')}
+          aria-describedby={helpId}
           className={CONTROL_CLASSES}
           {...register(`${path}.sourceType`, { onChange: resetSource })}
         >
@@ -125,7 +142,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
             onChange: sourceType === 'CATEGORY' ? clearPreferredBottles : undefined,
           })}
         >
-          <option value="">--</option>
+          <option value="">{t('cocktails.choose')}</option>
           {sourceOptions(sourceType, lists, localize, bottleId).map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
@@ -150,7 +167,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           {...invalidProps(unitError)}
           {...register(`${path}.unitId`, { setValueAs: toId })}
         >
-          <option value="">--</option>
+          <option value="">{t('cocktails.choose')}</option>
           {lists.units.map((unit) => (
             <option key={unit.id} value={unit.id}>
               {unit.abbreviation}
@@ -167,9 +184,12 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
         />
       </div>
 
+      <p id={helpId} className="text-xs text-fg-muted">
+        {t(SOURCE_HELP_KEYS[sourceType])}
+      </p>
       {messages.length > 0 && (
         <p id={errorId} className="text-xs text-danger">
-          {messages.join(' · ')}
+          {t('cocktails.incompleteLine', { problems: messages.join(' · ') })}
         </p>
       )}
       {isKeptStoredDefect(row) && (
@@ -180,16 +200,19 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
         <Controller
           control={control}
           name={`${path}.preferredBottleIds`}
-          render={({ field }) => (
-            <fieldset className="pl-2">
-              <legend className="text-xs text-fg-muted mb-1">
-                {t('cocktails.preferredBottles')}
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                {/* An empty bottle stays listed while it is preferred, so it can be unticked. */}
-                {categoryBottles
-                  .filter((bottle) => hasStock(bottle) || field.value.includes(bottle.id))
-                  .map((bottle) => (
+          render={({ field }) => {
+            // An empty bottle stays listed while it is preferred, so it can be unticked.
+            const listedBottles = categoryBottles.filter(
+              (bottle) => hasStock(bottle) || field.value.includes(bottle.id),
+            );
+            return (
+              <fieldset className="pl-2" aria-describedby={preferredHelpId}>
+                <legend className="text-xs text-fg-muted">{t('cocktails.preferredBottles')}</legend>
+                <p id={preferredHelpId} className="text-xs text-fg-muted mb-1">
+                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length))}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {listedBottles.map((bottle) => (
                     <label key={bottle.id} className="flex items-center gap-1 text-xs text-fg">
                       <input
                         type="checkbox"
@@ -206,9 +229,10 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                       {bottle.name}
                     </label>
                   ))}
-              </div>
-            </fieldset>
-          )}
+                </div>
+              </fieldset>
+            );
+          }}
         />
       )}
     </li>

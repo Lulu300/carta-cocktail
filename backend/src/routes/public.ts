@@ -70,22 +70,22 @@ function isAdminRequest(req: AuthRequest): boolean {
 }
 
 /**
- * Adds `available` to each cocktail. Decision of 2026-10-08: a guest sees a
- * cocktail as available only when the manual switch (`isAvailable`, still
- * returned as is for the admin) is on AND the stock allows one serving.
+ * Adds `available` to each cocktail: `availableToGuests`, the rule the admin
+ * pages show too (manual switch on AND one serving in stock; the switch,
+ * `isAvailable`, is still returned as is for the admin).
  * One stock load for the whole list.
  */
-async function withPublicAvailability<T extends { id: number; isAvailable: boolean }>(
+async function withPublicAvailability<T extends { id: number }>(
   cocktails: T[],
 ): Promise<(T & { available: boolean })[]> {
   const availabilities = await calculateAvailabilities(
     prisma,
     cocktails.map(({ id }) => id),
   );
-  return cocktails.map((cocktail) => {
-    const maxServings = availabilities.get(cocktail.id)?.maxServings ?? 0;
-    return { ...cocktail, available: cocktail.isAvailable && maxServings > 0 };
-  });
+  return cocktails.map((cocktail) => ({
+    ...cocktail,
+    available: availabilities.get(cocktail.id)?.availableToGuests ?? false,
+  }));
 }
 
 router.use(optionalAuth);

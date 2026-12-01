@@ -41,7 +41,7 @@ export default function IngredientsFields({ lists, availability }: IngredientsFi
           </button>
           <button
             type="button"
-            onClick={() => append(newIngredientRow(lists.ingredients, lists.units))}
+            onClick={() => append(newIngredientRow(lists.units))}
             className={buttonClasses({ variant: 'secondary', size: 'sm' })}
           >
             + {t('cocktails.addIngredient')}

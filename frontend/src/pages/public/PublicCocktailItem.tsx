@@ -46,8 +46,8 @@ function PublicCocktailItem({
   const isUnavailable = cocktail.available === false;
   const isList = viewMode === 'list';
   const linkState: CocktailLinkState = { fromMenu: true };
-  // Shown to a signed-in admin only.
-  const servings = showAvailability && availability ? availability.maxServings : null;
+  // Shown to a signed-in admin only, and not for a cocktail the admin switched off (E-66).
+  const servings = showAvailability && availability?.offered ? availability.maxServings : null;
   const hasBadges = servings !== null || isUnavailable;
   // Pills on the photo of a card. The 88 px thumbnail of a row is too small for them: there
   // they go next to the name, as a dot and a text.

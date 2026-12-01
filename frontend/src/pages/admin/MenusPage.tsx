@@ -72,6 +72,8 @@ export default function MenusPage() {
   const { create, remove } = useCrudMutations<MenuCreateInput, MenuRow>({
     key: qk.menus,
     api: menusApi,
+    // The cocktail editor lists the menus of its cocktail.
+    invalidates: [qk.cocktails],
     messages: { created: 'menus.created', deleted: 'menus.deleted' },
   });
   const menuForm = useEntityForm<MenuSummary, MenuForm>(() => EMPTY_MENU_FORM);

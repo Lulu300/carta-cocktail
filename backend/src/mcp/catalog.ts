@@ -39,21 +39,22 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     name: 'get_cocktail',
     operationId: 'getCocktail',
     title: 'Get a cocktail',
-    description: 'One cocktail with its recipe. Example: {"id": 12}',
+    description:
+      'One cocktail with its recipe and the menus that list it (`isHidden` when hidden there). Example: {"id": 12}',
   },
   {
     name: 'list_cocktail_availability',
     operationId: 'listCocktailAvailabilities',
     title: 'Which cocktails can be made',
     description:
-      'For every cocktail, keyed by cocktail id: whether the stock allows it, how many servings, and each ingredient line with `isAvailable` (the missing ones are false) and the resources running low. Example: {}',
+      'For every cocktail, keyed by cocktail id: whether the stock allows it, how many servings, whether guests see it as available (`availableToGuests`: the manual switch `offered` and one serving), and each ingredient line with `isAvailable` (the missing ones are false, with their `missingReason`) and the resources running low. Example: {}',
   },
   {
     name: 'get_cocktail_availability',
     operationId: 'getCocktailAvailability',
     title: 'Can a cocktail be made',
     description:
-      'Whether the stock allows one cocktail, how many servings, and which ingredient lines are missing. Example: {"id": 12}',
+      'Whether the stock allows one cocktail, how many servings, whether guests see it as available, and which ingredient lines are missing and why. Example: {"id": 12}',
   },
   {
     name: 'list_shortages',

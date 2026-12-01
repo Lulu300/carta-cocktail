@@ -2,10 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
   buildCocktail,
+  buildCocktailDetail,
   buildMenu,
   buildMenuCocktail,
   buildMenuSection,
@@ -173,6 +175,29 @@ describe('MenuEditPage', () => {
     await waitFor(() => expect(received.updates).toHaveLength(1));
     expect(sentCocktailIds()).toEqual([1, 2, 3]);
     expect(screen.getByText('Spritz')).toBeInTheDocument();
+  });
+
+  it('marks the cached cocktails stale, as their editor lists their menus (E-66)', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(qk.cocktail(3), buildCocktailDetail({ id: 3 }));
+    window.history.pushState({}, '', '/admin/menus/3');
+    renderWithFeedback(
+      <Routes>
+        <Route path="/admin/menus/:id" element={<MenuEditPage />} />
+      </Routes>,
+      { queryClient },
+    );
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getByRole('button', { name: 'Add Cocktail' }));
+    await user.click(
+      await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Spritz' }),
+    );
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(qk.cocktail(3))?.isInvalidated).toBe(true),
+    );
   });
 
   it('removes a cocktail and hides another', async () => {

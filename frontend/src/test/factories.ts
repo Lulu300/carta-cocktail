@@ -8,9 +8,12 @@ import type {
   Cocktail,
   CocktailIngredient,
   CocktailAvailability,
+  CocktailDetail,
   ImportPreviewResponse,
   Ingredient,
+  IngredientAvailability,
   IngredientListItem,
+  LowStockResource,
   MenuBottle,
   MenuCocktail,
   MenuDetail,
@@ -284,6 +287,12 @@ export function buildCocktail(overrides: Partial<Cocktail> = {}): Cocktail {
   };
 }
 
+/** A cocktail as GET /api/cocktails/:id sends it: with the menus that list it, none by default. */
+export function buildCocktailDetail(overrides: Partial<CocktailDetail> = {}): CocktailDetail {
+  const { menus = [], ...cocktail } = overrides;
+  return { ...buildCocktail(cocktail), menus };
+}
+
 /** The stored fields of a published cocktail menu, named after the n-th menu unless `name` is given. */
 function menuRowDefaults(id: number, name = nameFor(MENU_NAMES, id)) {
   return {
@@ -539,7 +548,10 @@ export function buildShortage(
   };
 }
 
-/** A cocktail that can be served, with no ingredient detail. */
+/**
+ * A cocktail that can be served, offered to guests. Its recipe has one free
+ * ingredient in stock, so that it is not taken for an empty recipe.
+ */
 export function buildAvailability(
   overrides: Partial<CocktailAvailability> = {},
 ): CocktailAvailability {
@@ -547,8 +559,45 @@ export function buildAvailability(
     cocktailId: 1,
     isAvailable: true,
     maxServings: 4,
-    ingredients: [],
+    ingredients: [buildIngredientAvailability({ isAvailable: true, availableCount: null })],
     lowStock: [],
+    offered: true,
+    availableToGuests: true,
+    ...overrides,
+  };
+}
+
+/** A recipe line of an availability, missing by default: its free ingredient is marked unavailable. */
+export function buildIngredientAvailability(
+  overrides: Partial<IngredientAvailability> = {},
+): IngredientAvailability {
+  const isAvailable = overrides.isAvailable ?? false;
+  return {
+    cocktailIngredientId: nextId('cocktailIngredient'),
+    sourceType: 'INGREDIENT',
+    sourceId: 1,
+    name: 'Bitters',
+    nameTranslations: null,
+    orphan: false,
+    icon: null,
+    quantity: 1,
+    unit: 'cl',
+    isAvailable,
+    availableCount: isAvailable ? null : 0,
+    missingReason: isAvailable ? null : 'unavailable',
+    emptyBottleNames: [],
+    ...overrides,
+  };
+}
+
+/** A bottle with few servings left. */
+export function buildLowStockResource(overrides: Partial<LowStockResource> = {}): LowStockResource {
+  return {
+    sourceType: 'BOTTLE',
+    sourceId: 1,
+    name: 'Chartreuse',
+    nameTranslations: null,
+    servings: 2,
     ...overrides,
   };
 }

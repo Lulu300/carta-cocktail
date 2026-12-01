@@ -5,7 +5,7 @@ import CocktailActions from './CocktailActions';
 import CocktailThumbnail from './CocktailThumbnail';
 import SelectionCheckbox from './SelectionCheckbox';
 import TagList from './TagList';
-import type { CocktailItemProps } from './cocktailItem';
+import { LISTED_WARNINGS, type CocktailItemProps } from './cocktailItem';
 
 /** A cocktail in the list view. In selection mode, a click anywhere on the row toggles it. */
 export default function CocktailListItem({
@@ -54,7 +54,11 @@ export default function CocktailListItem({
             </div>
             <TagList tags={cocktail.tags} className="mt-3" />
             <div className="mt-3">
-              <AvailabilityWarnings availability={availability} loading={availabilityLoading} />
+              <AvailabilityWarnings
+                availability={availability}
+                loading={availabilityLoading}
+                maxListed={LISTED_WARNINGS}
+              />
             </div>
           </div>
         </div>

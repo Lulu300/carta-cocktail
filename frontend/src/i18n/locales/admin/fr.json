@@ -347,7 +347,7 @@
     "addInstruction": "Ajouter une étape",
     "sourceType": "Source",
     "specificBottle": "Bouteille spécifique",
-    "categoryType": "Catégorie (n'importe quelle bouteille)",
+    "categoryType": "Catégorie",
     "freeIngredient": "Autre ingrédient",
     "quantity": "Qté",
     "unit": "Unité",
@@ -427,12 +427,55 @@
     },
     "search": "Rechercher un cocktail",
     "lowStock": "Stock faible",
-    "lowStockItem_one": "{{name}} : plus que {{count}} dose",
-    "lowStockItem_other": "{{name}} : plus que {{count}} doses",
     "unknownSource": "Source inconnue",
     "missing": "Manquant",
     "moreMissing_one": "+{{count}} autre",
-    "moreMissing_other": "+{{count}} autres"
+    "moreMissing_other": "+{{count}} autres",
+    "choose": "— Choisir —",
+    "sourceHelp": {
+      "BOTTLE": "Cette bouteille seulement : la ligne manque dès qu'elle est vide.",
+      "CATEGORY": "N'importe quelle bouteille de la catégorie : les doses les comptent toutes.",
+      "INGREDIENT": "Citron, sucre, blanc d'œuf… : disponible tant que vous ne le marquez pas indisponible."
+    },
+    "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
+    "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
+    "allBottlesEmpty": "Toutes les bouteilles sont vides.",
+    "incompleteLine": "Ligne incomplète, complétez-la ou supprimez-la : {{problems}}",
+    "offeredToGuests": "Proposé aux invités",
+    "offeredToGuestsHelp": "Coupé : le cocktail apparaît indisponible sur les cartes, quel que soit le stock.",
+    "availability": {
+      "emptyRecipe": "Recette vide",
+      "withdrawn": "Retiré par vous"
+    },
+    "availabilityFilter": {
+      "label": "Disponibilité",
+      "all": "Tous",
+      "available": "Réalisables",
+      "lowStock": "Stock faible",
+      "unavailable": "Impossibles",
+      "withdrawn": "Retirés"
+    },
+    "sort": {
+      "label": "Trier",
+      "name": "Trier par nom",
+      "servings": "Plus de doses d'abord"
+    },
+    "missingReason": {
+      "noBottle": "aucune bouteille dans cette catégorie : ajoutez-en une",
+      "emptyBottle": "bouteille vide : remplacez-la",
+      "emptyBottlesOf_one": "bouteille vide ({{bottles}}) : remplacez-la",
+      "emptyBottlesOf_other": "bouteilles vides ({{bottles}}) : remplacez-les",
+      "unavailable": "marqué indisponible : réactivez-le",
+      "notEnough": "moins d'une dose en stock : réapprovisionnez"
+    },
+    "lowStockLeft_one": "plus que {{count}} dose",
+    "lowStockLeft_other": "plus que {{count}} doses",
+    "menus": {
+      "title": "Sur les cartes",
+      "none": "Sur aucune carte pour l'instant.",
+      "hidden": "masqué",
+      "unpublished": "non publiée"
+    }
   },
   "menus": {
     "title": "Cartes",
@@ -772,7 +815,9 @@
       "invalid_value": "valeur non autorisée",
       "invalid_format": "format invalide",
       "custom": "valeur invalide"
-    }
+    },
+    "quantityRequired": "Indiquez une quantité",
+    "unitRequired": "Choisissez une unité"
   },
   "dates": {
     "day": "jj",

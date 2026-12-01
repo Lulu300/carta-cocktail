@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import type { Cocktail, CocktailAvailability, CocktailInput } from '../../../types';
+import type { Cocktail, CocktailAvailability, CocktailDetail, CocktailInput } from '../../../types';
 import {
   useCreateCocktail,
-  useSetCocktailData,
+  useSetCreatedCocktailData,
   useUpdateCocktail,
   useUploadCocktailImage,
 } from '../../../queries/cocktails';
@@ -17,6 +17,7 @@ import Field from '../../ui/Field';
 import Input from '../../ui/Input';
 import Textarea from '../../ui/Textarea';
 import ToggleSwitch from '../../ui/ToggleSwitch';
+import CocktailMenus from './CocktailMenus';
 import ImagePicker from './ImagePicker';
 import IngredientsFields from './IngredientsFields';
 import InstructionsFields from './InstructionsFields';
@@ -38,7 +39,7 @@ const LIST_PATH = '/admin/cocktails';
 
 interface CocktailEditorProps {
   /** The cocktail to edit, or undefined to create one. */
-  cocktail?: Cocktail;
+  cocktail?: CocktailDetail;
   availability?: CocktailAvailability;
   lists: RecipeLists;
 }
@@ -50,8 +51,9 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   const create = useCreateCocktail();
   const update = useUpdateCocktail();
   const uploadImage = useUploadCocktailImage();
-  const setCocktailData = useSetCocktailData();
+  const setCreatedCocktailData = useSetCreatedCocktailData();
   const formKey = useCocktailFormKey();
+  const offeredHelpId = useId();
   const [imageFile, setImageFile] = useState<File | null>(null);
   // formState.isSubmitting only disables the button once React re-renders:
   // this ref also stops a second submit fired before that (fast double click).
@@ -79,7 +81,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
    * so the picked image is still there for that save.
    */
   const openCreatedCocktail = (created: Cocktail) => {
-    setCocktailData(created);
+    setCreatedCocktailData(created);
     const state: CocktailFormLocationState = { formKey };
     void navigate(`${LIST_PATH}/${created.id}`, { replace: true, state });
   };
@@ -133,17 +135,24 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
               <Input placeholder={t('cocktails.tagsPlaceholder')} {...register('tags')} />
             </Field>
             <TagList tags={tags} />
-            <Controller
-              control={control}
-              name="isAvailable"
-              render={({ field }) => (
-                <ToggleSwitch
-                  checked={field.value}
-                  onChange={field.onChange}
-                  label={t('cocktails.available')}
-                />
-              )}
-            />
+            <div className="space-y-1">
+              <Controller
+                control={control}
+                name="isAvailable"
+                render={({ field }) => (
+                  <ToggleSwitch
+                    checked={field.value}
+                    onChange={field.onChange}
+                    label={t('cocktails.offeredToGuests')}
+                    aria-describedby={offeredHelpId}
+                  />
+                )}
+              />
+              <p id={offeredHelpId} className="text-xs text-fg-muted">
+                {t('cocktails.offeredToGuestsHelp')}
+              </p>
+            </div>
+            {cocktail && <CocktailMenus menus={cocktail.menus} />}
           </Card>
 
           <ImagePicker imagePath={cocktail?.imagePath ?? null} onChange={setImageFile} />

@@ -475,4 +475,6 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 - `computeAvailability()` is pure: volumes come from `Unit.conversionFactorToMl` (`null` = not measured, the line only needs some stock), lines sharing a bottle or a category add up before dividing
 - A category counts all its non-empty bottles; `preferredAvailable` only warns when no preferred bottle is left
 - An orphan line (known `sourceType` whose source key is NULL or names a missing row, shown "--" in the admin form) stays unavailable with its `reason` and in `missingIngredients`, but does not make the cocktail unavailable. A line with an unknown `sourceType` still does
-- The public endpoints add `available` = manual switch (`Cocktail.isAvailable`) and at least one serving in stock
+- An empty recipe is unavailable, with 0 servings (E-66); a recipe whose lines are all orphans or not measured keeps 999
+- A missing line carries its `sourceId` and its `missingReason` (`noBottle`, `emptyBottles` with the `emptyBottleNames` of a category, `unavailable`, `notEnough`), a low stock resource its `sourceType` and `sourceId`: the admin names the cause and links to the source
+- `withManualSwitch()` adds `offered` (the manual switch, `Cocktail.isAvailable`) and `availableToGuests` (switch on and at least one serving in stock): the admin pages show it and the public endpoints answer it as `available`, one rule for both

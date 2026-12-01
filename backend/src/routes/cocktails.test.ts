@@ -18,6 +18,8 @@ import {
   seedIngredient,
   seedCocktail,
   seedFullCocktail,
+  seedMenu,
+  addCocktailToMenu,
   lineOfSource,
 } from '../test/helpers';
 import type { CocktailIngredient } from '../generated/prisma/client';
@@ -71,6 +73,21 @@ describe('GET /api/cocktails/:id', () => {
     expect(res.body.name).toBe('Test Cocktail');
     expect(res.body.ingredients).toHaveLength(1);
     expect(res.body.instructions).toHaveLength(1);
+    expect(res.body.menus).toEqual([]);
+  });
+
+  it('lists the menus that show the cocktail, by name, hidden or not (U22)', async () => {
+    const cocktail = await seedFullCocktail({ name: 'Last Word' });
+    const evening = await seedMenu({ name: 'Evening menu', isPublic: true });
+    const draft = await seedMenu({ name: 'Draft' });
+    await addCocktailToMenu(evening.id, cocktail.id, { isHidden: true });
+    await addCocktailToMenu(draft.id, cocktail.id);
+
+    const res = await request.get(`/api/cocktails/${cocktail.id}`).set(authHeader());
+    expect(res.body.menus).toEqual([
+      { id: draft.id, name: 'Draft', isPublic: false, isHidden: false },
+      { id: evening.id, name: 'Evening menu', isPublic: true, isHidden: true },
+    ]);
   });
 });
 

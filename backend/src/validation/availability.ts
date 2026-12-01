@@ -10,9 +10,19 @@ const LocalizedName = z.strictObject({
   nameTranslations: StoredTranslations,
 });
 
+/**
+ * Why a line is missing: its category has no bottle (`noBottle`), its bottle or every bottle
+ * of its category is empty (`emptyBottles`), its free ingredient is marked unavailable
+ * (`unavailable`), or what is left is less than one serving (`notEnough`).
+ */
+export const MISSING_REASONS = ['noBottle', 'emptyBottles', 'unavailable', 'notEnough'] as const;
+export const MissingReason = z.enum(MISSING_REASONS);
+
 export const IngredientAvailability = LocalizedName.extend({
   cocktailIngredientId: Id,
   sourceType: SourceType,
+  /** Id of the bottle, category or ingredient the line names; null for an orphan line. */
+  sourceId: Id.nullable(),
   /** The source is gone or unreadable: `name` is empty. */
   orphan: z.boolean(),
   icon: z.string().nullable(),
@@ -22,22 +32,34 @@ export const IngredientAvailability = LocalizedName.extend({
   isAvailable: z.boolean(),
   /** Servings this line's resource allows; null when unlimited or not measured. */
   availableCount: z.number().int().nullable(),
+  /** Why the line is missing; null when it is available, and for an orphan line. */
+  missingReason: MissingReason.nullable(),
+  /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
+  emptyBottleNames: z.array(z.string()),
   /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
   preferredAvailable: z.boolean().optional(),
 });
 
-/** A resource that allows only a few servings; the frontend words the warning. */
+/** A bottle or a category that allows only a few servings; the frontend words the warning. */
 export const LowStockResource = LocalizedName.extend({
+  sourceType: z.enum(['BOTTLE', 'CATEGORY']),
+  sourceId: Id,
   servings: z.number().int(),
 });
 
 /** The lines to flag as missing are the `ingredients` whose `isAvailable` is false. */
 export const CocktailAvailability = z.strictObject({
   cocktailId: Id,
+  /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: z.boolean(),
+  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
   maxServings: z.number().int(),
   ingredients: z.array(IngredientAvailability),
   lowStock: z.array(LowStockResource),
+  /** The manual switch of the admin (`isAvailable` of the cocktail). */
+  offered: z.boolean(),
+  /** What guests see on the menus: offered, and at least one serving in stock. */
+  availableToGuests: z.boolean(),
 });
 
 /** Availability of every cocktail, keyed by cocktail id. */

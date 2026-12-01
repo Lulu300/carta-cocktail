@@ -64,8 +64,8 @@ describe('cocktailFormSchema', () => {
   it('reports every error of a line at once', () => {
     const row = { ...EMPTY_ROW, quantity: Number.NaN, unitId: null };
     expect(errorsOf(formWith([row]))).toEqual({
-      'ingredients.0.quantity': 'validation.positive',
-      'ingredients.0.unitId': 'validation.required',
+      'ingredients.0.quantity': 'validation.quantityRequired',
+      'ingredients.0.unitId': 'validation.unitRequired',
       'ingredients.0.ingredientId': 'validation.sourceRequired',
     });
   });
@@ -230,31 +230,47 @@ describe('fromCocktail', () => {
   });
 });
 
-describe('newIngredientRow', () => {
-  it('starts on the first ingredient and the first unit', () => {
-    const row = newIngredientRow(
-      [
-        {
-          id: 5,
-          name: 'Lime',
-          nameTranslations: null,
-          icon: null,
-          isAvailable: true,
-          createdAt: '2024-01-01',
-        },
-      ],
-      [buildUnit({ id: 2, name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 })],
-    );
-    expect(row).toMatchObject({
+describe('newIngredientRow (U19)', () => {
+  const units = [
+    buildUnit({ id: 1, abbreviation: 'branche' }),
+    buildUnit({ id: 2, abbreviation: 'CL' }),
+  ];
+
+  it('names no ingredient and no quantity, and measures in cl', () => {
+    expect(newIngredientRow(units)).toMatchObject({
       sourceType: 'INGREDIENT',
-      ingredientId: 5,
+      bottleId: null,
+      categoryId: null,
+      ingredientId: null,
+      quantity: null,
       unitId: 2,
-      quantity: 1,
     });
   });
 
-  it('leaves the ids empty when the lists are empty', () => {
-    expect(newIngredientRow([], [])).toMatchObject({ ingredientId: null, unitId: null });
+  it('leaves the unit empty without a cl unit', () => {
+    expect(newIngredientRow(units.slice(0, 1)).unitId).toBeNull();
+  });
+
+  it('is refused until its ingredient, quantity and unit are chosen', () => {
+    expect(errorsOf(formWith([newIngredientRow([])]))).toEqual({
+      'ingredients.0.ingredientId': 'validation.sourceRequired',
+      'ingredients.0.quantity': 'validation.quantityRequired',
+      'ingredients.0.unitId': 'validation.unitRequired',
+    });
+  });
+
+  it('refuses an emptied quantity like a missing one', () => {
+    const row = { ...newIngredientRow(units), ingredientId: 5, quantity: Number.NaN };
+
+    expect(errorsOf(formWith([row]))).toEqual({
+      'ingredients.0.quantity': 'validation.quantityRequired',
+    });
+  });
+
+  it('accepts the row once filled in', () => {
+    const row = { ...newIngredientRow(units), ingredientId: 5, quantity: 2 };
+
+    expect(errorsOf(formWith([row]))).toEqual({});
   });
 });
 

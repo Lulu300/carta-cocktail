@@ -169,7 +169,7 @@ describe('PublicCocktailItem', () => {
       </MemoryRouter>,
     );
 
-    const badges = screen.getByText('∞ servings').parentElement;
+    const badges = screen.getByText('No stock limit').parentElement;
     expect(badges).toContainElement(screen.getByText('Currently unavailable'));
     expect(badges).toHaveClass('flex-wrap');
     expect(badges).not.toHaveClass('shrink-0');
@@ -182,7 +182,7 @@ describe('PublicCocktailItem', () => {
 
   it.each([
     [3, '3 servings', 'bg-warning'],
-    [999, '∞ servings', 'bg-success'],
+    [999, 'No stock limit', 'bg-success'],
     [0, '0 servings', 'bg-danger'],
   ])(
     'shows %i servings to a signed-in admin by the shared rule',
@@ -205,6 +205,31 @@ describe('PublicCocktailItem', () => {
       expect(pill.querySelector('[aria-hidden="true"]')).toHaveClass(toneClass);
     },
   );
+
+  it('shows a signed-in admin no servings for a cocktail switched off, only that it is unavailable (E-66)', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { isAvailable: false, available: false },
+          })}
+          menuSlug="summer"
+          viewMode="grid"
+          showAvailability
+          availability={buildAvailability({
+            cocktailId: 1,
+            maxServings: 14,
+            offered: false,
+            availableToGuests: false,
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('14 servings')).not.toBeInTheDocument();
+    expect(screen.getByText('Currently unavailable')).toBeInTheDocument();
+  });
 
   it('keeps an available cocktail in color', () => {
     renderItem(

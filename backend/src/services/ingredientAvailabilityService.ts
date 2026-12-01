@@ -49,7 +49,7 @@ export async function previewIngredientAvailability(
 
   const cocktails = offeredCocktails
     .filter((cocktail) => {
-      const lines = recipes.get(cocktail.id) ?? [];
+      const lines = recipes.get(cocktail.id)?.lines ?? [];
       const before = computeAvailability(cocktail.id, lines, stock).isAvailable;
       const after = computeAvailability(cocktail.id, lines, switchedStock).isAvailable;
       return before !== after;

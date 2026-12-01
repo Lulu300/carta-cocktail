@@ -47,7 +47,8 @@
     "showAllLocations_one": "Show {{count}} location",
     "showAllLocations_other": "Show all {{count}} locations",
     "originalUnit": "Original unit",
-    "convertTo": "Convert to:"
+    "convertTo": "Convert to:",
+    "unlimitedServings": "No stock limit"
   },
   "auth": {
     "sessionCheckFailed": "Your session could not be checked",
