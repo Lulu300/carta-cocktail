@@ -18,6 +18,8 @@ import { createApiToken } from '../services/apiTokenService';
 import type { ApiTokenCreate } from '../validation/apiTokens';
 import type { SourceType } from '../validation/cocktails';
 import type { MenuType } from '../validation/menus';
+import type { UnitMenuDisplay } from '../validation/units';
+import { defaultMenuDisplay } from '../utils/unitMenuDisplay';
 
 // Tests and routes share the server's client, as in production
 export { prisma };
@@ -232,14 +234,24 @@ export async function seedUnit(
     abbreviation: string;
     conversionFactorToMl: number | null;
     nameTranslations: string | null;
+    menuDisplay: z.output<typeof UnitMenuDisplay>;
+    pluralName: string | null;
+    pluralNameTranslations: string | null;
+    abbreviationTranslations: string | null;
   }> = {},
 ) {
+  const conversionFactorToMl =
+    overrides.conversionFactorToMl === undefined ? 10 : overrides.conversionFactorToMl;
   return prisma.unit.create({
     data: {
       name: overrides.name ?? 'Centilitre',
       abbreviation: overrides.abbreviation ?? 'cl',
-      conversionFactorToMl: overrides.conversionFactorToMl ?? 10,
+      conversionFactorToMl,
       nameTranslations: overrides.nameTranslations ?? null,
+      menuDisplay: overrides.menuDisplay ?? defaultMenuDisplay(conversionFactorToMl),
+      pluralName: overrides.pluralName ?? null,
+      pluralNameTranslations: overrides.pluralNameTranslations ?? null,
+      abbreviationTranslations: overrides.abbreviationTranslations ?? null,
     },
   });
 }

@@ -94,7 +94,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listUnits',
     title: 'List units',
     description:
-      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml. Use it to find the `unitId` of a recipe line. Example: {}',
+      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml, their plural, their translations and how the public menu writes a quantity (`menuDisplay`: ABBREVIATION "2 cl", NAME "2 leaves", NONE "½ lime"). Use it to find the `unitId` of a recipe line. Example: {}',
   },
   {
     name: 'list_menus',

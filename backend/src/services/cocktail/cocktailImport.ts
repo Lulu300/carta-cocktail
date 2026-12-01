@@ -9,6 +9,7 @@ import { categoryTypeNameFor, createMissingCategoryType } from '../categoryTypeS
 import { parseNameTranslations, serializeTranslations } from '../../utils/translations';
 import { CaseInsensitiveIndex, CaseInsensitiveMatch, previewMatch } from '../../utils/uniqueness';
 import { nameToStore, translationsToStore } from '../../utils/storedNames';
+import { defaultMenuDisplay } from '../../utils/unitMenuDisplay';
 import { composeName } from '../../utils/invisibleCharacters';
 import { createCocktailIn, IngredientLineValue } from './cocktailService';
 import {
@@ -217,6 +218,7 @@ async function resolveAll(
           abbreviation: nameToStore(abbreviation),
           conversionFactorToMl: data.conversionFactorToMl ?? null,
           nameTranslations: serializeTranslations(translationsToStore(data.nameTranslations)),
+          menuDisplay: defaultMenuDisplay(data.conversionFactorToMl),
         },
       }),
     );

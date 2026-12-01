@@ -378,12 +378,19 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
 - `serializeTranslations(body.nameTranslations)` writes the value the `Translations` schema checked
   (`undefined` leaves the column untouched, blank languages are left out, nothing left clears it);
 - `parseNameTranslations(entity)` turns the strings of an entity and of its relations into objects
-  before `res.json()`: every response sends objects, never strings;
+  before `res.json()` (`nameTranslations`, and the `pluralNameTranslations` and
+  `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are
-written: a new value is stored composed (NFC), a value sent back exactly as stored is kept.
+written: a new value is stored composed (NFC), a value sent back exactly as stored is kept. An
+optional name (a unit's plural) goes through `optionalNameToStore`.
+
+A unit's `menuDisplay` (E-69) tells how the public recipe writes a quantity: `ABBREVIATION`
+("2 cl"), `NAME` ("8 feuilles", with `pluralName` and its translations) or `NONE` ("½ citron vert").
+A unit created without it gets `defaultMenuDisplay()` (`src/utils/unitMenuDisplay.ts`): the
+abbreviation for a unit converted to ml, the name otherwise.
 
 ### File Uploads
 

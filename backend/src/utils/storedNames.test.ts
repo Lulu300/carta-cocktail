@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nameToStore, translationsToStore } from './storedNames';
+import { nameToStore, optionalNameToStore, translationsToStore } from './storedNames';
 
 const COMPOSED = 'Cr\u00E8me';
 const DECOMPOSED = 'Cre\u0300me';
@@ -22,6 +22,19 @@ describe('nameToStore', () => {
   // NFC only, as for category types (C-61): NFKC would change characters drawn differently
   it('should keep compatibility characters', () => {
     expect(nameToStore('\uFB01no')).toBe('\uFB01no');
+  });
+});
+
+describe('optionalNameToStore', () => {
+  it('should leave an absent field untouched and clear a blank or null one', () => {
+    expect(optionalNameToStore(undefined, COMPOSED)).toBeUndefined();
+    expect(optionalNameToStore('', COMPOSED)).toBeNull();
+    expect(optionalNameToStore(null, COMPOSED)).toBeNull();
+  });
+
+  it('should store a name as nameToStore does', () => {
+    expect(optionalNameToStore(DECOMPOSED)).toBe(COMPOSED);
+    expect(optionalNameToStore(DECOMPOSED, DECOMPOSED)).toBe(DECOMPOSED);
   });
 });
 

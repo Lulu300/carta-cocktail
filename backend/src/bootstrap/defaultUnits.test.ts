@@ -38,6 +38,40 @@ describe('ensureDefaultUnits', () => {
     });
   });
 
+  it('should create the default units with their plurals, abbreviations and menu display', async () => {
+    await ensureDefaultUnits(prisma);
+
+    expect(await prisma.unit.findUnique({ where: { abbreviation: 'feuille' } })).toMatchObject({
+      menuDisplay: 'NAME',
+      pluralName: 'Feuilles',
+      pluralNameTranslations: JSON.stringify({ fr: 'Feuilles', en: 'Leaves' }),
+      abbreviationTranslations: JSON.stringify({ en: 'leaf' }),
+    });
+    expect(await prisma.unit.findUnique({ where: { abbreviation: 'pce' } })).toMatchObject({
+      menuDisplay: 'NONE',
+    });
+    expect(await prisma.unit.findUnique({ where: { abbreviation: 'cl' } })).toMatchObject({
+      menuDisplay: 'ABBREVIATION',
+      abbreviationTranslations: null,
+    });
+  });
+
+  // The migration filled the plurals once: a plural the admin cleared stays cleared
+  it('should not write the plural of a default unit that exists', async () => {
+    const unit = await seedUnit({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      nameTranslations: null,
+    });
+
+    await ensureDefaultUnits(prisma);
+
+    expect(await prisma.unit.findUniqueOrThrow({ where: { id: unit.id } })).toMatchObject({
+      pluralName: null,
+      pluralNameTranslations: null,
+    });
+  });
+
   it('should not create cl again after the admin changed it into CL', async () => {
     await ensureDefaultUnits(prisma);
     await prisma.unit.update({ where: { abbreviation: 'cl' }, data: { abbreviation: 'CL' } });

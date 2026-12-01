@@ -20,9 +20,13 @@ export const SOURCE_KEYS = {
 
 export const SOURCE_TYPES = ['BOTTLE', 'CATEGORY', 'INGREDIENT'] as const;
 
+export const UNIT_MENU_DISPLAYS = ['ABBREVIATION', 'NAME', 'NONE'] as const;
+
 export type SourceType = 'BOTTLE' | 'CATEGORY' | 'INGREDIENT';
 
 export type MenuType = 'COCKTAILS' | 'APEROS' | 'DIGESTIFS';
+
+export type UnitMenuDisplay = 'ABBREVIATION' | 'NAME' | 'NONE';
 
 export type ApiTokenScope = 'READ_ONLY' | 'READ_WRITE';
 
@@ -54,6 +58,10 @@ export type Unit = {
   nameTranslations: Record<string, string> | null;
   abbreviation: string;
   conversionFactorToMl: number | null;
+  menuDisplay: UnitMenuDisplay;
+  pluralName: string | null;
+  pluralNameTranslations: Record<string, string> | null;
+  abbreviationTranslations: Record<string, string> | null;
 };
 
 export type CategoryType = {
@@ -843,6 +851,18 @@ export type UnitInput = {
     fr?: string;
     en?: string;
   } | null;
+  /** Blank or null: the name serves for any quantity. */
+  pluralName?: string | null;
+  pluralNameTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  abbreviationTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  /** Left out: ABBREVIATION for a unit converted to ml, NAME otherwise. */
+  menuDisplay?: UnitMenuDisplay;
 };
 
 export type UnitUpdateInput = {
@@ -853,6 +873,18 @@ export type UnitUpdateInput = {
     fr?: string;
     en?: string;
   } | null;
+  /** Blank or null: the name serves for any quantity. */
+  pluralName?: string | null;
+  pluralNameTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  abbreviationTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  /** Left out: ABBREVIATION for a unit converted to ml, NAME otherwise. */
+  menuDisplay?: UnitMenuDisplay;
 };
 
 export type CocktailIngredientInput = {

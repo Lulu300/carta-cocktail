@@ -116,6 +116,52 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "menuDisplay": {
+                          "type": "string",
+                          "enum": [
+                            "ABBREVIATION",
+                            "NAME",
+                            "NONE"
+                          ]
+                        },
+                        "pluralName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "pluralNameTranslations": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "abbreviationTranslations": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -123,7 +169,11 @@
                         "name",
                         "nameTranslations",
                         "abbreviation",
-                        "conversionFactorToMl"
+                        "conversionFactorToMl",
+                        "menuDisplay",
+                        "pluralName",
+                        "pluralNameTranslations",
+                        "abbreviationTranslations"
                       ],
                       "additionalProperties": false
                     },
@@ -824,6 +874,52 @@
                       "number",
                       "null"
                     ]
+                  },
+                  "menuDisplay": {
+                    "type": "string",
+                    "enum": [
+                      "ABBREVIATION",
+                      "NAME",
+                      "NONE"
+                    ]
+                  },
+                  "pluralName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pluralNameTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "abbreviationTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -831,7 +927,11 @@
                   "name",
                   "nameTranslations",
                   "abbreviation",
-                  "conversionFactorToMl"
+                  "conversionFactorToMl",
+                  "menuDisplay",
+                  "pluralName",
+                  "pluralNameTranslations",
+                  "abbreviationTranslations"
                 ],
                 "additionalProperties": false
               },
@@ -2462,7 +2562,7 @@
   {
     "name": "list_units",
     "title": "List units",
-    "description": "The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml. Use it to find the `unitId` of a recipe line. Example: {}\n\nAPI operation: GET /api/units (listUnits). Errors carry the status, message and details of the API.",
+    "description": "The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml, their plural, their translations and how the public menu writes a quantity (`menuDisplay`: ABBREVIATION \"2 cl\", NAME \"2 leaves\", NONE \"½ lime\"). Use it to find the `unitId` of a recipe line. Example: {}\n\nAPI operation: GET /api/units (listUnits). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2508,6 +2608,52 @@
                   "number",
                   "null"
                 ]
+              },
+              "menuDisplay": {
+                "type": "string",
+                "enum": [
+                  "ABBREVIATION",
+                  "NAME",
+                  "NONE"
+                ]
+              },
+              "pluralName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pluralNameTranslations": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "abbreviationTranslations": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -2515,7 +2661,11 @@
               "name",
               "nameTranslations",
               "abbreviation",
-              "conversionFactorToMl"
+              "conversionFactorToMl",
+              "menuDisplay",
+              "pluralName",
+              "pluralNameTranslations",
+              "abbreviationTranslations"
             ],
             "additionalProperties": false
           }
@@ -2871,6 +3021,52 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "menuDisplay": {
+                              "type": "string",
+                              "enum": [
+                                "ABBREVIATION",
+                                "NAME",
+                                "NONE"
+                              ]
+                            },
+                            "pluralName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "pluralNameTranslations": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "abbreviationTranslations": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -2878,7 +3074,11 @@
                             "name",
                             "nameTranslations",
                             "abbreviation",
-                            "conversionFactorToMl"
+                            "conversionFactorToMl",
+                            "menuDisplay",
+                            "pluralName",
+                            "pluralNameTranslations",
+                            "abbreviationTranslations"
                           ],
                           "additionalProperties": false
                         },
@@ -3889,6 +4089,52 @@
                       "number",
                       "null"
                     ]
+                  },
+                  "menuDisplay": {
+                    "type": "string",
+                    "enum": [
+                      "ABBREVIATION",
+                      "NAME",
+                      "NONE"
+                    ]
+                  },
+                  "pluralName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pluralNameTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "abbreviationTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -3896,7 +4142,11 @@
                   "name",
                   "nameTranslations",
                   "abbreviation",
-                  "conversionFactorToMl"
+                  "conversionFactorToMl",
+                  "menuDisplay",
+                  "pluralName",
+                  "pluralNameTranslations",
+                  "abbreviationTranslations"
                 ],
                 "additionalProperties": false
               },
@@ -4725,6 +4975,52 @@
                       "number",
                       "null"
                     ]
+                  },
+                  "menuDisplay": {
+                    "type": "string",
+                    "enum": [
+                      "ABBREVIATION",
+                      "NAME",
+                      "NONE"
+                    ]
+                  },
+                  "pluralName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pluralNameTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "abbreviationTranslations": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -4732,7 +5028,11 @@
                   "name",
                   "nameTranslations",
                   "abbreviation",
-                  "conversionFactorToMl"
+                  "conversionFactorToMl",
+                  "menuDisplay",
+                  "pluralName",
+                  "pluralNameTranslations",
+                  "abbreviationTranslations"
                 ],
                 "additionalProperties": false
               },
@@ -6258,6 +6558,52 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "menuDisplay": {
+                        "type": "string",
+                        "enum": [
+                          "ABBREVIATION",
+                          "NAME",
+                          "NONE"
+                        ]
+                      },
+                      "pluralName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "pluralNameTranslations": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "abbreviationTranslations": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -6265,7 +6611,11 @@
                       "name",
                       "nameTranslations",
                       "abbreviation",
-                      "conversionFactorToMl"
+                      "conversionFactorToMl",
+                      "menuDisplay",
+                      "pluralName",
+                      "pluralNameTranslations",
+                      "abbreviationTranslations"
                     ],
                     "additionalProperties": false
                   },
@@ -6319,6 +6669,52 @@
                         "number",
                         "null"
                       ]
+                    },
+                    "menuDisplay": {
+                      "type": "string",
+                      "enum": [
+                        "ABBREVIATION",
+                        "NAME",
+                        "NONE"
+                      ]
+                    },
+                    "pluralName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pluralNameTranslations": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "abbreviationTranslations": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -6326,7 +6722,11 @@
                     "name",
                     "nameTranslations",
                     "abbreviation",
-                    "conversionFactorToMl"
+                    "conversionFactorToMl",
+                    "menuDisplay",
+                    "pluralName",
+                    "pluralNameTranslations",
+                    "abbreviationTranslations"
                   ],
                   "additionalProperties": false
                 }

@@ -1,117 +1,185 @@
+import type { z } from 'zod';
 import { PrismaClient } from '../generated/prisma/client';
+import type { UnitMenuDisplay } from '../validation/units';
 import { CaseInsensitiveIndex } from '../utils/uniqueness';
 
-// Units every instance starts with. The admin may edit or delete them afterwards.
-const DEFAULT_UNITS = [
+interface DefaultUnit {
+  abbreviation: string;
+  conversionFactorToMl: number | null;
+  menuDisplay: z.output<typeof UnitMenuDisplay>;
+  /** Singular and plural; the French ones are also the stored name and plural. */
+  fr: [string, string];
+  en: [string, string];
+  /** English abbreviation, when it differs from `abbreviation`. */
+  enAbbreviation?: string;
+}
+
+// Units every instance starts with. The admin may edit or delete them afterwards. The migration
+// 20261201120000_unit_plural_menu_display gave the same plurals, English abbreviations and menu
+// display to the default units of instances that already had them.
+const DEFAULT_UNITS: DefaultUnit[] = [
   {
-    name: 'Centilitre',
     abbreviation: 'cl',
     conversionFactorToMl: 10,
-    nameTranslations: JSON.stringify({ fr: 'Centilitre', en: 'Centiliter' }),
+    menuDisplay: 'ABBREVIATION',
+    fr: ['Centilitre', 'Centilitres'],
+    en: ['Centiliter', 'Centiliters'],
   },
   {
-    name: 'Millilitre',
     abbreviation: 'ml',
     conversionFactorToMl: 1,
-    nameTranslations: JSON.stringify({ fr: 'Millilitre', en: 'Milliliter' }),
+    menuDisplay: 'ABBREVIATION',
+    fr: ['Millilitre', 'Millilitres'],
+    en: ['Milliliter', 'Milliliters'],
   },
   {
-    name: 'Once (US)',
     abbreviation: 'oz',
     conversionFactorToMl: 29.5735,
-    nameTranslations: JSON.stringify({ fr: 'Once (US)', en: 'Ounce (US)' }),
+    menuDisplay: 'ABBREVIATION',
+    fr: ['Once (US)', 'Onces (US)'],
+    en: ['Ounce (US)', 'Ounces (US)'],
   },
   {
-    name: 'Pièce',
     abbreviation: 'pce',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Pièce', en: 'Piece' }),
+    menuDisplay: 'NONE',
+    fr: ['Pièce', 'Pièces'],
+    en: ['Piece', 'Pieces'],
+    enAbbreviation: 'pc',
   },
   {
-    name: 'Trait',
     abbreviation: 'trait',
     conversionFactorToMl: 0.6,
-    nameTranslations: JSON.stringify({ fr: 'Trait', en: 'Dash' }),
+    menuDisplay: 'NAME',
+    fr: ['Trait', 'Traits'],
+    en: ['Dash', 'Dashes'],
+    enAbbreviation: 'dash',
   },
   {
-    name: 'Cuillère à café',
     abbreviation: 'cc',
     conversionFactorToMl: 5,
-    nameTranslations: JSON.stringify({ fr: 'Cuillère à café', en: 'Teaspoon' }),
+    menuDisplay: 'NAME',
+    fr: ['Cuillère à café', 'Cuillères à café'],
+    en: ['Teaspoon', 'Teaspoons'],
+    enAbbreviation: 'tsp',
   },
   {
-    name: 'Cuillère à soupe',
     abbreviation: 'cs',
     conversionFactorToMl: 15,
-    nameTranslations: JSON.stringify({ fr: 'Cuillère à soupe', en: 'Tablespoon' }),
+    menuDisplay: 'NAME',
+    fr: ['Cuillère à soupe', 'Cuillères à soupe'],
+    en: ['Tablespoon', 'Tablespoons'],
+    enAbbreviation: 'tbsp',
   },
   {
-    name: 'Feuille',
     abbreviation: 'feuille',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Feuille', en: 'Leaf' }),
+    menuDisplay: 'NAME',
+    fr: ['Feuille', 'Feuilles'],
+    en: ['Leaf', 'Leaves'],
+    enAbbreviation: 'leaf',
   },
   {
-    name: 'Tranche',
     abbreviation: 'tranche',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Tranche', en: 'Slice' }),
+    menuDisplay: 'NAME',
+    fr: ['Tranche', 'Tranches'],
+    en: ['Slice', 'Slices'],
+    enAbbreviation: 'slice',
   },
   {
-    name: 'Zeste',
     abbreviation: 'zeste',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Zeste', en: 'Zest' }),
+    menuDisplay: 'NAME',
+    fr: ['Zeste', 'Zestes'],
+    en: ['Zest', 'Zests'],
+    enAbbreviation: 'zest',
   },
   {
-    name: 'Gramme',
     abbreviation: 'g',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Gramme', en: 'Gram' }),
+    menuDisplay: 'NAME',
+    fr: ['Gramme', 'Grammes'],
+    en: ['Gram', 'Grams'],
   },
   {
-    name: 'Goutte',
     abbreviation: 'goutte',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Goutte', en: 'Drop' }),
+    menuDisplay: 'NAME',
+    fr: ['Goutte', 'Gouttes'],
+    en: ['Drop', 'Drops'],
+    enAbbreviation: 'drop',
   },
   {
-    name: 'Rondelle',
     abbreviation: 'rondelle',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Rondelle', en: 'Wheel' }),
+    menuDisplay: 'NAME',
+    fr: ['Rondelle', 'Rondelles'],
+    en: ['Wheel', 'Wheels'],
+    enAbbreviation: 'wheel',
   },
   {
-    name: 'Pincée',
     abbreviation: 'pincée',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Pincée', en: 'Pinch' }),
+    menuDisplay: 'NAME',
+    fr: ['Pincée', 'Pincées'],
+    en: ['Pinch', 'Pinches'],
+    enAbbreviation: 'pinch',
   },
   {
-    name: 'Brin',
     abbreviation: 'brin',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Brin', en: 'Sprig' }),
+    menuDisplay: 'NAME',
+    fr: ['Brin', 'Brins'],
+    en: ['Sprig', 'Sprigs'],
+    enAbbreviation: 'sprig',
   },
   {
-    name: 'Branche',
     abbreviation: 'branche',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Branche', en: 'Branch' }),
+    menuDisplay: 'NAME',
+    fr: ['Branche', 'Branches'],
+    en: ['Branch', 'Branches'],
+    enAbbreviation: 'branch',
   },
   {
-    name: 'Écorce',
     abbreviation: 'écorce',
     conversionFactorToMl: null,
-    nameTranslations: JSON.stringify({ fr: 'Écorce', en: 'Peel' }),
+    menuDisplay: 'NAME',
+    fr: ['Écorce', 'Écorces'],
+    en: ['Peel', 'Peels'],
+    enAbbreviation: 'peel',
   },
   {
-    name: 'Tasse',
     abbreviation: 'tasse',
     conversionFactorToMl: 250,
-    nameTranslations: JSON.stringify({ fr: 'Tasse', en: 'Cup' }),
+    menuDisplay: 'NAME',
+    fr: ['Tasse', 'Tasses'],
+    en: ['Cup', 'Cups'],
+    enAbbreviation: 'cup',
   },
 ];
+
+/** The row a default unit is created with. */
+function unitData(unit: DefaultUnit) {
+  return {
+    name: unit.fr[0],
+    abbreviation: unit.abbreviation,
+    conversionFactorToMl: unit.conversionFactorToMl,
+    menuDisplay: unit.menuDisplay,
+    nameTranslations: JSON.stringify({ fr: unit.fr[0], en: unit.en[0] }),
+    pluralName: unit.fr[1],
+    pluralNameTranslations: JSON.stringify({ fr: unit.fr[1], en: unit.en[1] }),
+    abbreviationTranslations: unit.enAbbreviation
+      ? JSON.stringify({ en: unit.enAbbreviation })
+      : null,
+  };
+}
+
+/** The rows of the default units, as a new instance gets them. */
+export function defaultUnitRows() {
+  return DEFAULT_UNITS.map(unitData);
+}
 
 /**
  * Creates the default units that are missing, and gives their translations to those that have none.
@@ -122,14 +190,14 @@ const DEFAULT_UNITS = [
  */
 export async function ensureDefaultUnits(db: PrismaClient): Promise<void> {
   const units = new CaseInsensitiveIndex(await db.unit.findMany(), (unit) => unit.abbreviation);
-  for (const unit of DEFAULT_UNITS) {
-    const match = units.match(unit.abbreviation);
+  for (const data of defaultUnitRows()) {
+    const match = units.match(data.abbreviation);
     if (match.status === 'none') {
-      await db.unit.create({ data: unit });
+      await db.unit.create({ data });
     } else if (match.status === 'found' && !match.row.nameTranslations) {
       await db.unit.update({
         where: { id: match.row.id },
-        data: { nameTranslations: unit.nameTranslations },
+        data: { nameTranslations: data.nameTranslations },
       });
     }
   }

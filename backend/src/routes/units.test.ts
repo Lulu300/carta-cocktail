@@ -147,6 +147,95 @@ describe('POST /api/units', () => {
   });
 });
 
+describe('Plural, abbreviation translations and menu display of a unit (E-69)', () => {
+  it('should store the plural, its translations and the translated abbreviations', async () => {
+    const res = await request
+      .post('/api/units')
+      .set(authHeader())
+      .send({
+        name: 'Feuille',
+        abbreviation: 'feuille',
+        pluralName: ' Feuilles ',
+        pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+        abbreviationTranslations: { en: 'leaf', fr: ' ' },
+        menuDisplay: 'NAME',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+      menuDisplay: 'NAME',
+    });
+  });
+
+  it.each([
+    ['converted to ml', 10, 'ABBREVIATION'],
+    ['not converted', null, 'NAME'],
+  ])(
+    'should write a unit %s on the menu by default as %s',
+    async (_label, conversionFactorToMl, menuDisplay) => {
+      const res = await request
+        .post('/api/units')
+        .set(authHeader())
+        .send({ name: 'Unit', abbreviation: 'u', conversionFactorToMl });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({
+        menuDisplay,
+        pluralName: null,
+        pluralNameTranslations: null,
+        abbreviationTranslations: null,
+      });
+    },
+  );
+
+  it('should return 400 for an unknown menu display', async () => {
+    const res = await request
+      .post('/api/units')
+      .set(authHeader())
+      .send({ name: 'Unit', abbreviation: 'u', menuDisplay: 'SYMBOL' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('body.menuDisplay');
+  });
+
+  it('should change the new fields, clear a blank plural and leave absent fields untouched', async () => {
+    const unit = await seedUnit({
+      name: 'Pièce',
+      abbreviation: 'pce',
+      conversionFactorToMl: null,
+      pluralName: 'Pièces',
+      pluralNameTranslations: JSON.stringify({ en: 'Pieces' }),
+      abbreviationTranslations: JSON.stringify({ en: 'pc' }),
+    });
+
+    const res = await request
+      .put(`/api/units/${unit.id}`)
+      .set(authHeader())
+      .send({ pluralName: '', menuDisplay: 'NONE' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      pluralName: null,
+      pluralNameTranslations: { en: 'Pieces' },
+      abbreviationTranslations: { en: 'pc' },
+      menuDisplay: 'NONE',
+    });
+
+    const cleared = await request
+      .put(`/api/units/${unit.id}`)
+      .set(authHeader())
+      .send({ pluralNameTranslations: null, abbreviationTranslations: { en: 'piece' } });
+    expect(cleared.body).toMatchObject({
+      pluralNameTranslations: null,
+      abbreviationTranslations: { en: 'piece' },
+      menuDisplay: 'NONE',
+    });
+  });
+});
+
 describe('PUT /api/units/:id', () => {
   it('should update unit', async () => {
     const unit = await seedUnit();
