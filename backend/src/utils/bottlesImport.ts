@@ -58,7 +58,17 @@ export interface ImportRowError {
   field: string;
   column?: number;
   code: ImportRowErrorCode;
+  /** Name of the row, to find it without counting lines. Absent when the row has none. */
+  rowName?: string;
+  /** What the file holds in the field, as written. Absent when the cell is blank. */
+  value?: string;
+  /** The bound the value went past (`outOfRange`): the lowest or the highest value accepted. */
+  min?: number;
+  max?: number;
 }
+
+/** What an error says about the value, beyond the field and the reason. */
+type ImportRowErrorDetails = Pick<ImportRowError, 'min' | 'max'>;
 
 export type ImportRowWarningCode = 'lineBreak';
 
@@ -431,6 +441,20 @@ function parseJsonOrNull(text: string): unknown {
   }
 }
 
+/**
+ * The bound a number went past, as the lowest or highest value that is accepted. An exclusive
+ * bound only exists on a whole number (`capacityMl` > 0), so the next integer is the bound.
+ */
+function violatedBound(issue: z.core.$ZodIssue): ImportRowErrorDetails {
+  if (issue.code === 'too_small') {
+    return { min: Number(issue.minimum) + (issue.inclusive ? 0 : 1) };
+  }
+  if (issue.code === 'too_big') {
+    return { max: Number(issue.maximum) - (issue.inclusive ? 0 : 1) };
+  }
+  return {};
+}
+
 function toText(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
@@ -440,11 +464,11 @@ function hasLineBreak(text: string): boolean {
 }
 
 /**
- * Reads the fields of one row, and records the first reason to leave it out and the values
+ * Reads the fields of one row, and records every reason to leave it out and the values
  * to check. Every text field of the format is a single-line one: names, types, location.
  */
 class RowReader {
-  error: ImportRowError | null = null;
+  readonly errors: ImportRowError[] = [];
   readonly warnings: ImportRowWarning[] = [];
 
   constructor(
@@ -452,8 +476,13 @@ class RowReader {
     private readonly source: ImportRowSource,
   ) {}
 
-  private fail(field: string, code: ImportRowErrorCode): void {
-    this.error ??= { source: this.source, line: this.row.line, field, code };
+  private fail(field: string, code: ImportRowErrorCode, details: ImportRowErrorDetails = {}): void {
+    const error: ImportRowError = { source: this.source, line: this.row.line, field, code };
+    const rowName = toText(this.row.values.name);
+    const value = toText(this.row.values[field]);
+    if (rowName) error.rowName = rowName;
+    if (value) error.value = value;
+    this.errors.push({ ...error, ...details });
   }
 
   private warn(field: string, code: ImportRowWarningCode): void {
@@ -494,9 +523,10 @@ class RowReader {
     }
     const result = schema.safeParse(value);
     if (!result.success) {
+      const issue = result.error.issues[0];
       // invalid_type: a decimal where a whole number is expected
-      const isWrongKind = result.error.issues[0].code === 'invalid_type';
-      this.fail(field, isWrongKind ? 'invalidNumber' : 'outOfRange');
+      if (issue.code === 'invalid_type') this.fail(field, 'invalidNumber');
+      else this.fail(field, 'outOfRange', violatedBound(issue));
     }
     return value as T;
   }
@@ -538,7 +568,7 @@ class RowReader {
 }
 
 interface ReadRow {
-  error: ImportRowError | null;
+  errors: ImportRowError[];
   warnings: ImportRowWarning[];
 }
 
@@ -565,7 +595,7 @@ function readBottle(
     quantity: reader.quantity('quantity'),
   };
   const categoryType = reader.text('categoryType');
-  return { bottle, categoryType, error: reader.error, warnings: reader.warnings };
+  return { bottle, categoryType, errors: reader.errors, warnings: reader.warnings };
 }
 
 function readCategory(row: NumberedRow): ReadRow & { category: ImportCategoryRecord } {
@@ -577,7 +607,7 @@ function readCategory(row: NumberedRow): ReadRow & { category: ImportCategoryRec
     minimumPercent: reader.number('minimumPercent', Percent, 30),
     nameTranslations: reader.nameTranslations('nameTranslations'),
   };
-  return { category, error: reader.error, warnings: reader.warnings };
+  return { category, errors: reader.errors, warnings: reader.warnings };
 }
 
 function assertRowCount(count: number): void {
@@ -597,8 +627,8 @@ type RowReport = Pick<NormalizedImportPayload, 'errors' | 'warnings'>;
 
 /** Adds the row to `report`; true when the row is kept. */
 function reportRow(row: ReadRow, report: RowReport): boolean {
-  if (row.error) {
-    report.errors.push(row.error);
+  if (row.errors.length > 0) {
+    report.errors.push(...row.errors);
     return false;
   }
   report.warnings.push(...row.warnings);
@@ -627,7 +657,7 @@ function readCategories(rows: NumberedRow[], report: RowReport): ImportCategoryR
   for (const row of rows) {
     const read = readCategory(row);
     // A valid row without a name is dropped without a message, its values unchecked
-    if (!read.error && !read.category.name) continue;
+    if (read.errors.length === 0 && !read.category.name) continue;
     if (reportRow(read, report)) categories.push(read.category);
   }
   return categories;
