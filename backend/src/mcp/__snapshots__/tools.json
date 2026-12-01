@@ -1757,7 +1757,7 @@
   {
     "name": "list_shortages",
     "title": "List shortages",
-    "description": "The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first). Use it to build a shopping list. Example: {}\n\nAPI operation: GET /api/shortages (listShortages). Errors carry the status, message and details of the API.",
+    "description": "The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first), and the cocktails that use them, the unavailable ones first. Use it to build a shopping list. Example: {}\n\nAPI operation: GET /api/shortages (listShortages). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1926,6 +1926,31 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "cocktails": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "isAvailable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "isAvailable"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -1934,7 +1959,8 @@
               "requiredPercent",
               "totalUsable",
               "isShortage",
-              "bottles"
+              "bottles",
+              "cocktails"
             ],
             "additionalProperties": false
           }
@@ -2302,7 +2328,7 @@
   {
     "name": "list_categories",
     "title": "List bottle categories",
-    "description": "The bottle categories (rum, gin, syrup…) with their type and number of bottles. A recipe line can use any bottle of a category. Example: {}\n\nAPI operation: GET /api/categories (listCategories). Errors carry the status, message and details of the API.",
+    "description": "The bottle categories (rum, gin, syrup…) with their type, their number of bottles and how many are not empty. A recipe line can use any bottle of a category. Example: {}\n\nAPI operation: GET /api/categories (listCategories). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2404,6 +2430,11 @@
                   "bottles"
                 ],
                 "additionalProperties": false
+              },
+              "usableBottleCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -2415,7 +2446,8 @@
               "minimumPercent",
               "createdAt",
               "categoryType",
-              "_count"
+              "_count",
+              "usableBottleCount"
             ],
             "additionalProperties": false
           }

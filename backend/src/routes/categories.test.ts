@@ -49,6 +49,28 @@ describe('GET /api/categories', () => {
     expect(res.body[1]._count.bottles).toBe(1);
   });
 
+  it('counts the bottles not empty apart from all the bottles', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    await seedCategory({ name: 'Gin' });
+    await seedBottle({ categoryId: rum.id, remainingPercent: 0 });
+    await seedBottle({ categoryId: rum.id, remainingPercent: 15 });
+    await seedBottle({ categoryId: rum.id });
+
+    const res = await request.get('/api/categories').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(
+      res.body.map((category: { name: string; usableBottleCount: number; _count: unknown }) => [
+        category.name,
+        category.usableBottleCount,
+        category._count,
+      ]),
+    ).toEqual([
+      ['Gin', 0, { bottles: 0 }],
+      ['Rum', 2, { bottles: 3 }],
+    ]);
+  });
+
   it('should include categoryType metadata', async () => {
     await seedCategory({ name: 'Vodka', type: 'SPIRIT' });
     const res = await request.get('/api/categories').set(authHeader());

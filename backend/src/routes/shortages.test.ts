@@ -9,6 +9,9 @@ import {
   prisma,
   seedCategory,
   seedBottle,
+  seedCocktailUsing,
+  seedIngredient,
+  seedUnit,
 } from '../test/helpers';
 
 beforeAll(async () => {
@@ -188,6 +191,7 @@ describe('GET /api/shortages', () => {
             location: null,
           },
         ],
+        cocktails: [],
       },
     ]);
   });
@@ -236,5 +240,47 @@ describe('GET /api/shortages', () => {
     expect(res.body).toHaveLength(1);
     expect(res.body[0].bottles).toEqual([]);
     expect(res.body[0].totalUsable).toBe(0);
+  });
+
+  it('names the cocktails that use the category or one of its bottles, unavailable ones first', async () => {
+    const unit = await seedUnit();
+    const gin = await seedCategory({ name: 'Gin', desiredStock: 2 });
+    const vodka = await seedCategory({ name: 'Vodka', desiredStock: 0 });
+    const ginBottle = await seedBottle({ name: 'Gin 1', categoryId: gin.id, remainingPercent: 40 });
+    const emptyGin = await seedBottle({ name: 'Gin 2', categoryId: gin.id, remainingPercent: 0 });
+    const vodkaBottle = await seedBottle({ name: 'Vodka 1', categoryId: vodka.id });
+    const lime = await seedIngredient({ name: 'Lime' });
+    const negroni = await seedCocktailUsing('Negroni', unit.id, [
+      { sourceType: 'CATEGORY', categoryId: gin.id },
+      { sourceType: 'BOTTLE', bottleId: ginBottle.id },
+    ]);
+    const martinez = await seedCocktailUsing('Martinez', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: ginBottle.id },
+    ]);
+    const gimlet = await seedCocktailUsing('Gimlet', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: emptyGin.id },
+    ]);
+    await seedCocktailUsing('Moscow Mule', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: vodkaBottle.id },
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].cocktails).toEqual([
+      { id: gimlet.id, name: 'Gimlet', isAvailable: false },
+      { id: martinez.id, name: 'Martinez', isAvailable: true },
+      { id: negroni.id, name: 'Negroni', isAvailable: true },
+    ]);
+  });
+
+  it('answers an empty list of cocktails when no recipe uses the category', async () => {
+    await seedCategory({ name: 'Cognac', desiredStock: 1 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.body[0].cocktails).toEqual([]);
   });
 });

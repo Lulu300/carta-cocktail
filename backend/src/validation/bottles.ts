@@ -83,6 +83,14 @@ export const ShortageBottle = BottleRow.pick({
   location: true,
 });
 
+/** A cocktail whose recipe draws on a category short of stock. */
+export const ShortageCocktail = z.strictObject({
+  id: Id,
+  name: z.string(),
+  /** The stock allows at least one serving. */
+  isAvailable: z.boolean(),
+});
+
 /**
  * A category whose bottles fall short of its desired stock (GET /shortages). Here, as
  * categories.ts cannot import bottles.ts.
@@ -98,4 +106,9 @@ export const Shortage = z.strictObject({
   isShortage: z.boolean(),
   /** Every bottle of the category, the empty ones first, then from the lowest level up. */
   bottles: z.array(ShortageBottle),
+  /**
+   * The cocktails whose recipe uses the category, or one of its bottles: the unavailable ones
+   * first, then by name.
+   */
+  cocktails: z.array(ShortageCocktail),
 });
