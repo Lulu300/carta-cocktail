@@ -119,7 +119,7 @@ export default function MenusPage() {
   };
 
   const handleDelete = async (menu: MenuOverview) => {
-    if (await confirmDelete(t('menus.confirmDelete'))) remove.mutate(menu.id);
+    if (await confirmDelete({ kind: 'menu', name: menu.name })) remove.mutate(menu.id);
   };
 
   const columns: Column<MenuOverview>[] = [

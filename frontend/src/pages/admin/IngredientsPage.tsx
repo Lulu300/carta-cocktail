@@ -119,7 +119,10 @@ export default function IngredientsPage() {
   };
 
   const handleDelete = async (ingredient: Ingredient) => {
-    if (await confirmDelete(t('ingredients.confirmDelete'))) await deleteIngredient(ingredient.id);
+    const name = localize(ingredient);
+    if (await confirmDelete({ kind: 'ingredient', name })) {
+      await deleteIngredient({ id: ingredient.id, name });
+    }
   };
 
   const countFor = (status: AvailabilityFilter) =>

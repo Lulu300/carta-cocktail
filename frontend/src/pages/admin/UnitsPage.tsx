@@ -143,7 +143,7 @@ export default function UnitsPage() {
       setUsage({ unit, reason: 'deletion' });
       return;
     }
-    if (await confirmDelete(t('units.confirmDelete'))) remove.mutate(unit.id);
+    if (await confirmDelete({ kind: 'unit', name: localize(unit) })) remove.mutate(unit.id);
   };
 
   const columns: Column<UnitListItem>[] = [

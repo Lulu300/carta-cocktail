@@ -55,7 +55,6 @@
     "noAlert": "Aucune alerte pour cette catégorie.",
     "bottleCount": "Bouteilles",
     "shortage": "Pénurie",
-    "confirmDelete": "Supprimer cette catégorie ?",
     "created": "Catégorie créée",
     "updated": "Catégorie mise à jour",
     "deleted": "Catégorie supprimée",
@@ -68,7 +67,6 @@
     "edit": "Modifier le type",
     "name": "Nom du type",
     "color": "Couleur",
-    "confirmDelete": "Supprimer ce type ?",
     "cannotDelete": "Ce type est utilisé par des catégories et ne peut pas être supprimé.",
     "created": "Type créé",
     "updated": "Type modifié",
@@ -90,7 +88,6 @@
     "openedAt": "Ouverte le",
     "unopened": "Scellée",
     "opened": "Ouverte",
-    "confirmDelete": "Supprimer cette bouteille ?",
     "created": "Bouteille créée",
     "updated": "Bouteille mise à jour",
     "deleted": "Bouteille supprimée",
@@ -247,7 +244,6 @@
     "add": "Ajouter un ingrédient",
     "edit": "Modifier l'ingrédient",
     "name": "Nom",
-    "confirmDelete": "Supprimer cet ingrédient ?",
     "allAvailable": "Tous disponibles",
     "allUnavailable": "Tous indisponibles",
     "filter": {
@@ -304,7 +300,6 @@
     "edit": "Modifier l'unité",
     "name": "Nom",
     "abbreviation": "Abréviation",
-    "confirmDelete": "Supprimer cette unité ?",
     "created": "Unité créée",
     "updated": "Unité mise à jour",
     "deleted": "Unité supprimée",
@@ -361,7 +356,6 @@
     "unit": "Unité",
     "tags": "Tags",
     "tagsPlaceholder": "Séparer par des virgules (ex: classique, fruité, tiki)",
-    "confirmDelete": "Supprimer ce cocktail ?",
     "step": "Étape {{number}}",
     "import": "Importer",
     "selectAll": "Tout sélectionner",
@@ -500,7 +494,6 @@
     "hidden": "Masqué",
     "visible": "Visible",
     "publicUrl": "URL publique",
-    "confirmDelete": "Supprimer cette carte ?",
     "created": "Carte créée",
     "updated": "Carte mise à jour",
     "deleted": "Carte supprimée",
@@ -527,9 +520,9 @@
         "cocktails": "Aucune section personnalisée. Par défaut, les cocktails sont affichés sans groupement.",
         "bottles": "Aucune section personnalisée. Par défaut, les bouteilles sont groupées par catégorie."
       },
-      "confirmDelete": {
-        "cocktails": "Supprimer la section « {{name}} » ? Ses cocktails passent dans « Sans section ».",
-        "bottles": "Supprimer la section « {{name}} » ? Ses bouteilles passent dans « Sans section »."
+      "deleteConsequence": {
+        "cocktails": "Ses cocktails passent dans « Sans section ».",
+        "bottles": "Ses bouteilles passent dans « Sans section »."
       },
       "writtenLanguage": "Les noms de section s’affichent dans la langue où vous les écrivez.",
       "emptyHint": "Vide : n’apparaît pas sur la carte",
@@ -777,8 +770,26 @@
     "deleteTitle": "Supprimer ?"
   },
   "deletion": {
+    "confirm": {
+      "category": "Supprimer la catégorie « {{name}} » ?",
+      "categoryType": "Supprimer le type « {{name}} » ?",
+      "bottle": "Supprimer la bouteille « {{name}} » ?",
+      "ingredient": "Supprimer l’ingrédient « {{name}} » ?",
+      "unit": "Supprimer l’unité « {{name}} » ?",
+      "cocktail": "Supprimer le cocktail « {{name}} » ?",
+      "menu": "Supprimer la carte « {{name}} » ?",
+      "menuSection": "Supprimer la section « {{name}} » ?"
+    },
+    "removedFromMenus": {
+      "bottle_one": "Elle sera retirée d’une carte : {{names}}.",
+      "bottle_other": "Elle sera retirée de {{count}} cartes : {{names}}.",
+      "cocktail_one": "Il sera retiré d’une carte : {{names}}.",
+      "cocktail_other": "Il sera retiré de {{count}} cartes : {{names}}."
+    },
+    "publishedMenu": "{{name}} (publiée)",
+    "cancelled": "Rien n’a été supprimé.",
     "forced": {
-      "title": "Supprimer un élément utilisé ?",
+      "title": "Supprimer « {{name}} » quand même ?",
       "recipesWarning": "Ces recettes perdront les lignes correspondantes et deviendront incomplètes.",
       "bottlesWarning": "Les bouteilles de cette catégorie seront aussi supprimées.",
       "final": "Cette action est définitive.",
@@ -788,6 +799,8 @@
       "cocktailLines_other": "{{name}} : {{count}} lignes retirées",
       "bottles_one": "{{count}} bouteille supprimée :",
       "bottles_other": "{{count}} bouteilles supprimées :",
+      "menus_one": "{{count}} carte modifiée :",
+      "menus_other": "{{count}} cartes modifiées :",
       "acknowledgeRecipes": "Je comprends que ces recettes seront modifiées",
       "acknowledgeBottles": "Je comprends que ces bouteilles seront supprimées",
       "acknowledgeRecipesAndBottles": "Je comprends que ces recettes seront modifiées et ces bouteilles supprimées",
