@@ -48,7 +48,8 @@
     "showAllLocations_one": "Voir {{count}} emplacement",
     "showAllLocations_other": "Voir les {{count}} emplacements",
     "originalUnit": "Unité originale",
-    "convertTo": "Convertir en :"
+    "convertTo": "Convertir en :",
+    "unlimitedServings": "Sans limite de stock"
   },
   "auth": {
     "sessionCheckFailed": "Votre session n'a pas pu être vérifiée",

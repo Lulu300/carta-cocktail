@@ -168,7 +168,7 @@ describe('PublicCocktailItem', () => {
       </MemoryRouter>,
     );
 
-    const badges = screen.getByText('∞ servings').parentElement;
+    const badges = screen.getByText('No stock limit').parentElement;
     expect(badges).toContainElement(screen.getByText('Currently unavailable'));
     expect(badges).toHaveClass('flex-wrap');
     expect(badges).not.toHaveClass('shrink-0');
@@ -181,7 +181,7 @@ describe('PublicCocktailItem', () => {
 
   it.each([
     [3, '3 servings', 'bg-warning'],
-    [999, '∞ servings', 'bg-success'],
+    [999, 'No stock limit', 'bg-success'],
     [0, '0 servings', 'bg-danger'],
   ])(
     'shows %i servings to a signed-in admin by the shared rule',

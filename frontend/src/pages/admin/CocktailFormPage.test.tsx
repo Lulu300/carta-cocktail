@@ -7,11 +7,13 @@ import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { getFileInput } from '../../test/fileInput';
 import { server } from '../../test/msw/server';
 import {
+  buildAvailability,
   buildBottle,
   buildCategory,
-  buildCocktail,
+  buildCocktailDetail,
   buildCocktailIngredient,
   buildIngredient,
+  buildIngredientAvailability,
   buildUnit,
 } from '../../test/factories';
 import {
@@ -26,7 +28,7 @@ import {
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
 import i18n from '../../i18n';
 import '../../i18n/admin';
-import type { Cocktail, CocktailInput } from '../../types';
+import type { CocktailDetail, CocktailInput } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
 
 const RUM_CATEGORY = buildCategory({ id: 1, name: 'Rum', minimumPercent: 0 });
@@ -40,7 +42,7 @@ const bottle = (id: number, name: string, remainingPercent = 100) =>
     alcoholPercentage: null,
   });
 
-const mojito = buildCocktail({
+const mojito = buildCocktailDetail({
   id: 42,
   name: 'Mojito',
   description: 'Fresh',
@@ -63,7 +65,9 @@ const mojito = buildCocktail({
   instructions: [{ id: 1, cocktailId: 42, stepNumber: 1, text: 'Muddle the mint' }],
 });
 
-function mockCocktail(cocktail: Cocktail) {
+const INCOMPLETE_LINE = 'Incomplete line, complete it or remove it: ';
+
+function mockCocktail(cocktail: CocktailDetail) {
   mockApiResponse('get', '/api/cocktails/:id', cocktail);
 }
 
@@ -157,6 +161,7 @@ describe('CocktailFormPage, creation', () => {
     await user.type(await renderNewForm(), 'Daiquiri');
     await user.type(screen.getByRole('textbox', { name: 'Tags' }), 'classic, ,sour');
     const row = await addIngredientRow(user);
+    await user.selectOptions(within(row).getByRole('combobox', { name: 'Other Ingredient' }), '1');
     await setQuantity(user, row, '2');
     await user.type(screen.getByRole('textbox', { name: /^Step .+$/ }), 'Shake');
     await user.click(screen.getByRole('button', { name: 'Add Step' }));
@@ -185,17 +190,49 @@ describe('CocktailFormPage, creation', () => {
     expect(screen.getByText('Cocktail created')).toBeInTheDocument();
   });
 
+  it('starts a new line without ingredient nor quantity, in cl (U19)', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/units', [
+      buildUnit({ id: 3, abbreviation: 'branche' }),
+      buildUnit({ id: 4, abbreviation: 'cl' }),
+    ]);
+    await renderNewForm();
+    const row = await addIngredientRow(user);
+
+    const ingredient = within(row).getByRole('combobox', { name: 'Other Ingredient' });
+    expect(ingredient).toHaveValue('');
+    expect(within(ingredient).getByRole('option', { selected: true })).toHaveTextContent(
+      '— Choose —',
+    );
+    expect(within(row).getByRole('spinbutton', { name: 'Qty' })).toHaveValue(null);
+    expect(within(row).getByRole('combobox', { name: 'Unit' })).toHaveValue('4');
+    // A new cocktail is on no menu: the form does not list any
+    expect(screen.queryByRole('region', { name: 'On the menus' })).not.toBeInTheDocument();
+  });
+
+  it('refuses a line added and left empty, and says how to fix it (U19)', async () => {
+    const user = userEvent.setup();
+    const created = captureRecipe('post');
+    await user.type(await renderNewForm(), 'Daiquiri');
+    const row = await addIngredientRow(user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await within(row).findByText(`${INCOMPLETE_LINE}Choose an item · Enter a quantity`),
+    ).toBeInTheDocument();
+    expect(created.count()).toBe(0);
+  });
+
   it('blocks the submission and shows the errors on the line, without any request', async () => {
     const user = userEvent.setup();
     const created = captureRecipe('post');
     await renderNewForm();
     const row = await addIngredientRow(user);
-    await user.selectOptions(within(row).getByRole('combobox', { name: 'Other Ingredient' }), '');
     await setQuantity(user, row, '0');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
-      await within(row).findByText('Choose an item · Must be greater than 0'),
+      await within(row).findByText(`${INCOMPLETE_LINE}Choose an item · Must be greater than 0`),
     ).toBeInTheDocument();
     expect(screen.getByText('Required')).toBeInTheDocument();
     expect(within(row).getByRole('spinbutton', { name: 'Qty' })).toHaveAttribute(
@@ -211,10 +248,14 @@ describe('CocktailFormPage, creation', () => {
     const created = captureRecipe('post');
     await user.type(await renderNewForm(), 'Daiquiri');
     const row = await addIngredientRow(user);
+    await user.selectOptions(within(row).getByRole('combobox', { name: 'Other Ingredient' }), '1');
+    await setQuantity(user, row, '2');
     await setQuantity(user, row, '');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await within(row).findByText('Must be greater than 0 · Required')).toBeInTheDocument();
+    expect(
+      await within(row).findByText(`${INCOMPLETE_LINE}Enter a quantity · Choose a unit`),
+    ).toBeInTheDocument();
     expect(created.count()).toBe(0);
   });
 
@@ -246,11 +287,9 @@ describe('CocktailFormPage, creation', () => {
     await user.selectOptions(bottleSelect, '1');
 
     await user.selectOptions(within(row).getByRole('combobox', { name: 'Source' }), 'CATEGORY');
-    await user.selectOptions(
-      within(row).getByRole('combobox', { name: 'Category (any bottle)' }),
-      '1',
-    );
+    await user.selectOptions(within(row).getByRole('combobox', { name: 'Category' }), '1');
     await user.click(within(row).getByRole('checkbox', { name: 'Havana' }));
+    await setQuantity(user, row, '1');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect((await created.recipe()).ingredients).toEqual([
@@ -446,9 +485,7 @@ describe('CocktailFormPage, edition', () => {
     const updated = captureRecipe('put');
     renderAt('/admin/cocktails/42');
 
-    const row = (await screen.findByRole('combobox', { name: 'Category (any bottle)' })).closest(
-      'li',
-    );
+    const row = (await screen.findByRole('combobox', { name: 'Category' })).closest('li');
     if (!row) throw new Error('No ingredient row');
     const emptyPreferred = within(row).getByRole('checkbox', { name: 'Diplomatico' });
     expect(emptyPreferred).toBeChecked();
@@ -541,33 +578,103 @@ describe('CocktailFormPage, edition', () => {
 
   it('warns when no preferred bottle of a category line is available', async () => {
     mockApiResponse('get', '/api/availability/cocktails', {
-      42: {
+      42: buildAvailability({
         cocktailId: 42,
-        isAvailable: true,
-        maxServings: 4,
-        lowStock: [],
         ingredients: [
-          {
+          buildIngredientAvailability({
             cocktailIngredientId: 7,
             sourceType: 'CATEGORY',
+            sourceId: 1,
             name: 'Rum',
-            nameTranslations: null,
-            orphan: false,
-            icon: null,
-            quantity: 5,
-            unit: 'cl',
             isAvailable: true,
             availableCount: 4,
             preferredAvailable: false,
-          },
+          }),
         ],
-      },
+      }),
     });
     renderAt('/admin/cocktails/42');
 
     const warning = (await screen.findByText('⚠️ No preferred bottle available')).parentElement;
     if (!warning) throw new Error('No warning');
-    expect(within(warning).getByText('Rum')).toBeInTheDocument();
+    expect(within(warning).getByRole('link', { name: 'Rum' })).toHaveAttribute(
+      'href',
+      '/admin/bottles?categoryId=1',
+    );
+  });
+
+  it('lists every missing line with its cause, each a link to where to act (U20)', async () => {
+    const missing = ['Soda water', 'Maraschino', 'Egg white'].map((name, index) =>
+      buildIngredientAvailability({ sourceType: 'CATEGORY', sourceId: index + 1, name }),
+    );
+    mockApiResponse('get', '/api/availability/cocktails', {
+      42: buildAvailability({ cocktailId: 42, isAvailable: false, ingredients: missing }),
+    });
+    renderAt('/admin/cocktails/42');
+
+    const warning = (await screen.findByText('❌ Missing')).parentElement;
+    if (!warning) throw new Error('No warning');
+    expect(within(warning).getAllByRole('link')).toHaveLength(3);
+    expect(within(warning).queryByText(/more/)).not.toBeInTheDocument();
+  });
+
+  it('names the switch after what guests see, and explains it (U17)', async () => {
+    renderAt('/admin/cocktails/42');
+
+    const toggle = await screen.findByRole('switch', { name: 'Offered to guests' });
+    expect(toggle).toHaveAccessibleDescription(
+      'Off: the cocktail shows as unavailable on the menus, whatever the stock.',
+    );
+  });
+
+  it('lists the menus that show the cocktail, each a link to its editor (U22)', async () => {
+    mockCocktail({
+      ...mojito,
+      menus: [
+        { id: 3, name: 'Evening menu', isPublic: true, isHidden: true },
+        { id: 4, name: 'Summer draft', isPublic: false, isHidden: false },
+      ],
+    });
+    renderAt('/admin/cocktails/42');
+
+    const menus = await screen.findByRole('region', { name: 'On the menus' });
+    expect(within(menus).getByRole('link', { name: 'Evening menu' })).toHaveAttribute(
+      'href',
+      '/admin/menus/3',
+    );
+    expect(within(menus).getByText('(hidden there)')).toBeInTheDocument();
+    expect(within(menus).getByRole('link', { name: 'Summer draft' })).toHaveAttribute(
+      'href',
+      '/admin/menus/4',
+    );
+    expect(within(menus).getByText('(not published)')).toBeInTheDocument();
+  });
+
+  it('says when the cocktail is on no menu', async () => {
+    renderAt('/admin/cocktails/42');
+    expect(await screen.findByText('On no menu yet.')).toBeInTheDocument();
+  });
+
+  it('explains the source of a line and the preferred bottles (U23)', async () => {
+    renderAt('/admin/cocktails/42');
+
+    const source = await screen.findByRole('combobox', { name: 'Source' });
+    expect(source).toHaveAccessibleDescription(
+      'Any bottle of the category: the servings count all of them.',
+    );
+    const preferred = screen.getByRole('group', { name: 'Preferred Bottles' });
+    expect(preferred).toHaveAccessibleDescription(
+      'Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.',
+    );
+  });
+
+  it('says when the category of a line has no bottle to prefer (U23)', async () => {
+    mockApiResponse('get', '/api/bottles', []);
+    renderAt('/admin/cocktails/42');
+
+    const preferred = await screen.findByRole('group', { name: 'Preferred Bottles' });
+    expect(preferred).toHaveAccessibleDescription('No bottle in this category yet.');
+    expect(within(preferred).queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
   it('shows a link back to the list when the cocktail does not exist', async () => {
@@ -610,7 +717,7 @@ describe('CocktailFormPage, edition', () => {
 
 describe('CocktailFormPage, lines stored with a defect (C-21)', () => {
   // Saved before v1.8.0: an orphan line (its category was deleted) and a quantity of 0.
-  const oldRecipe: Cocktail = {
+  const oldRecipe: CocktailDetail = {
     ...mojito,
     ingredients: [
       buildCocktailIngredient({
@@ -715,7 +822,9 @@ describe('CocktailFormPage, lines stored with a defect (C-21)', () => {
     await setQuantity(user, orphanRow!, '5');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await within(orphanRow!).findByText('Choose an item')).toBeInTheDocument();
+    expect(
+      await within(orphanRow!).findByText(`${INCOMPLETE_LINE}Choose an item`),
+    ).toBeInTheDocument();
     expect(
       within(orphanRow!).queryByText(
         'This line was saved incomplete by an earlier version (deleted source or quantity 0). It is kept as is: fix or remove it when you can.',
@@ -733,7 +842,9 @@ describe('CocktailFormPage, lines stored with a defect (C-21)', () => {
     await setQuantity(user, newRow, '0');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await within(newRow).findByText('Must be greater than 0')).toBeInTheDocument();
+    expect(
+      await within(newRow).findByText(`${INCOMPLETE_LINE}Choose an item · Must be greater than 0`),
+    ).toBeInTheDocument();
     expect(updated.count()).toBe(0);
   });
 });

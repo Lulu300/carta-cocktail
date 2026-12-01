@@ -249,6 +249,7 @@ describe('translation keys used in the code', () => {
     'nav.${item.key}',
     'colors.${color}',
     'ingredients.filter.${status}',
+    'cocktails.availabilityFilter.${filter}',
     'menus.sections.confirmDelete.${itemLabel}',
     'menus.sections.empty.${itemLabel}',
     'cocktails.importWizard.${type}',
@@ -315,7 +316,7 @@ describe('plural forms', () => {
   it('show unlimited servings with the plural form', () => {
     const t = i18n.getFixedT('fr');
     expect(t('public.servings', { count: 1, servings: '1' })).toBe('1 dose');
-    expect(t('public.servings', { count: 999, servings: '∞' })).toBe('∞ doses');
+    expect(t('public.unlimitedServings')).toBe('Sans limite de stock');
   });
 });
 

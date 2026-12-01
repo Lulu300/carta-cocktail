@@ -250,7 +250,7 @@
     "addInstruction": "Add Step",
     "sourceType": "Source",
     "specificBottle": "Specific Bottle",
-    "categoryType": "Category (any bottle)",
+    "categoryType": "Category",
     "freeIngredient": "Other Ingredient",
     "quantity": "Qty",
     "unit": "Unit",
@@ -330,12 +330,54 @@
     },
     "search": "Search cocktails",
     "lowStock": "Low stock",
-    "lowStockItem_one": "{{name}}: only {{count}} serving left",
-    "lowStockItem_other": "{{name}}: only {{count}} servings left",
     "unknownSource": "Unknown source",
     "missing": "Missing",
     "moreMissing_one": "+{{count}} more",
-    "moreMissing_other": "+{{count}} more"
+    "moreMissing_other": "+{{count}} more",
+    "choose": "— Choose —",
+    "sourceHelp": {
+      "BOTTLE": "This bottle only: the line is missing once it is empty.",
+      "CATEGORY": "Any bottle of the category: the servings count all of them.",
+      "INGREDIENT": "Lime, sugar, egg white…: available until you mark it unavailable."
+    },
+    "preferredBottlesHelp": "Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.",
+    "noBottleInCategory": "No bottle in this category yet.",
+    "incompleteLine": "Incomplete line, complete it or remove it: {{problems}}",
+    "offeredToGuests": "Offered to guests",
+    "offeredToGuestsHelp": "Off: the cocktail shows as unavailable on the menus, whatever the stock.",
+    "availability": {
+      "emptyRecipe": "Empty recipe",
+      "withdrawn": "Withdrawn by you"
+    },
+    "availabilityFilter": {
+      "label": "Availability",
+      "all": "All",
+      "available": "Can be made",
+      "lowStock": "Low stock",
+      "unavailable": "Cannot be made",
+      "withdrawn": "Withdrawn"
+    },
+    "sort": {
+      "label": "Sort",
+      "name": "Sort by name",
+      "servings": "Most servings first"
+    },
+    "missingReason": {
+      "noBottle": "no bottle in this category: add one",
+      "emptyBottle": "empty bottle: replace it",
+      "emptyBottlesOf_one": "empty bottle ({{bottles}}): replace it",
+      "emptyBottlesOf_other": "empty bottles ({{bottles}}): replace them",
+      "unavailable": "marked unavailable: switch it back on",
+      "notEnough": "less than one serving left: restock it"
+    },
+    "lowStockLeft_one": "only {{count}} serving left",
+    "lowStockLeft_other": "only {{count}} servings left",
+    "menus": {
+      "title": "On the menus",
+      "none": "On no menu yet.",
+      "hidden": "hidden there",
+      "unpublished": "not published"
+    }
   },
   "menus": {
     "title": "Menus",
@@ -663,7 +705,9 @@
       "invalid_value": "value not allowed",
       "invalid_format": "invalid format",
       "custom": "invalid value"
-    }
+    },
+    "quantityRequired": "Enter a quantity",
+    "unitRequired": "Choose a unit"
   },
   "dates": {
     "day": "dd",
