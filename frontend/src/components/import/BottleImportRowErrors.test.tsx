@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import i18n from '../../i18n';
+import '../../i18n/admin';
 import type { BottleImportRowError, BottleImportRowWarning } from '../../types';
 import BottleImportRowErrors, { BottleImportRowWarnings } from './BottleImportRowErrors';
 
@@ -20,7 +22,7 @@ describe('BottleImportRowErrors', () => {
     render(<BottleImportRowErrors errors={[rowError({})]} />);
 
     expect(screen.getByText('Bottles, line 3:')).toBeInTheDocument();
-    expect(screen.getByText('capacityMl is missing')).toBeInTheDocument();
+    expect(screen.getByText('Capacity (ml) is missing')).toBeInTheDocument();
   });
 
   it('names a misplaced quote', () => {
@@ -28,7 +30,7 @@ describe('BottleImportRowErrors', () => {
       <BottleImportRowErrors errors={[rowError({ field: 'name', code: 'malformedQuotes' })]} />,
     );
 
-    expect(screen.getByText('name has a misplaced quotation mark')).toBeInTheDocument();
+    expect(screen.getByText('Name has a misplaced quotation mark')).toBeInTheDocument();
   });
 
   it('names a cell past the last named column by its number', () => {
@@ -49,7 +51,7 @@ describe('BottleImportRowErrors', () => {
     );
 
     expect(screen.getByText('menus, line 3:')).toBeInTheDocument();
-    expect(screen.getByText('name is invalid')).toBeInTheDocument();
+    expect(screen.getByText('Name is invalid')).toBeInTheDocument();
   });
 
   it('names the date formats of the app language for an invalid date', () => {
@@ -58,7 +60,86 @@ describe('BottleImportRowErrors', () => {
     );
 
     expect(
-      screen.getByText('openedAt is not a valid date (expected mm/dd/yyyy or yyyy-mm-dd)'),
+      screen.getByText('Opened on is not a valid date (expected mm/dd/yyyy or yyyy-mm-dd)'),
+    ).toBeInTheDocument();
+  });
+
+  it('names the column the file gives when this version has no label for it', () => {
+    render(<BottleImportRowErrors errors={[rowError({ field: 'brand', code: 'required' })]} />);
+
+    expect(screen.getByText('brand is missing')).toBeInTheDocument();
+  });
+
+  it('names the row and quotes the value read in the file', () => {
+    render(
+      <BottleImportRowErrors
+        errors={[
+          rowError({ line: 4, code: 'invalidNumber', rowName: 'Hendricks', value: 'seven' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('Bottles, line 4 (Hendricks):')).toBeInTheDocument();
+    expect(
+      screen.getByText('Capacity (ml) is not a valid number (file: “seven”)'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ min: 1 }, 'Capacity (ml) must be at least 1 (file: “0”)'],
+    [{ max: 100 }, 'Capacity (ml) must be at most 100 (file: “0”)'],
+    [{}, 'Capacity (ml) is out of range (file: “0”)'],
+  ])('gives the bound a value went past, %j', (bound, text) => {
+    render(
+      <BottleImportRowErrors errors={[rowError({ code: 'outOfRange', value: '0', ...bound })]} />,
+    );
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('lists every error of a row but counts the row once', () => {
+    render(
+      <BottleImportRowErrors
+        errors={[
+          rowError({ field: 'capacityMl', code: 'invalidNumber' }),
+          rowError({ field: 'openedAt', code: 'invalidDate' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('1 row left out of the import')).toBeInTheDocument();
+    expect(screen.getAllByText('Bottles, line 3:')).toHaveLength(2);
+  });
+
+  it('tells the admin to fix the file and import it again', () => {
+    render(<BottleImportRowErrors errors={[rowError({})]} />);
+
+    expect(
+      screen.getByText(
+        'Fix these rows in the file and import it again. The other rows are imported.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says in French what is wrong with a value', async () => {
+    await i18n.changeLanguage('fr');
+    render(
+      <BottleImportRowErrors
+        errors={[
+          rowError({
+            code: 'outOfRange',
+            field: 'remainingPercent',
+            rowName: 'Hendricks',
+            value: '150',
+            max: 100,
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('Bouteilles, ligne 3 (Hendricks) :')).toBeInTheDocument();
+    expect(
+      screen.getByText('Restant (%) doit valoir au plus 100 (dans le fichier : « 150 »)'),
     ).toBeInTheDocument();
   });
 
@@ -91,7 +172,7 @@ describe('BottleImportRowWarnings', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText('Bottles, line 2:')).toHaveLength(2);
     expect(screen.getByText('Categories, line 3:')).toBeInTheDocument();
-    expect(screen.getByText('location spans several lines')).toBeInTheDocument();
+    expect(screen.getByText('Location spans several lines')).toBeInTheDocument();
   });
 
   it('falls back on a generic reason for a code this version cannot name', () => {
@@ -103,7 +184,7 @@ describe('BottleImportRowWarnings', () => {
     } as unknown as BottleImportRowWarning;
     render(<BottleImportRowWarnings warnings={[warning]} />);
 
-    expect(screen.getByText('name to check')).toBeInTheDocument();
+    expect(screen.getByText('Name to check')).toBeInTheDocument();
   });
 
   it('renders nothing without warnings', () => {

@@ -14,6 +14,25 @@ const KNOWN_ERROR_CODES: readonly string[] = [
 ];
 const KNOWN_WARNING_CODES: readonly string[] = ['lineBreak'];
 const KNOWN_SOURCES: readonly string[] = ['bottles', 'categories'];
+// Columns of the file with a label; any other column keeps the name the file gives it
+const KNOWN_FIELDS: readonly string[] = [
+  'name',
+  'categoryName',
+  'categoryType',
+  'capacityMl',
+  'quantity',
+  'remainingPercent',
+  'alcoholPercentage',
+  'purchasePrice',
+  'location',
+  'openedAt',
+  'isApero',
+  'isDigestif',
+  'type',
+  'desiredStock',
+  'minimumPercent',
+  'nameTranslations',
+];
 
 /** A row error or warning: the code is any string, a newer backend may send codes this version cannot name. */
 interface RowIssue {
@@ -22,6 +41,11 @@ interface RowIssue {
   field: string;
   column?: number;
   code: string;
+  // Only on errors (a newer backend, or a warning, may not send them)
+  rowName?: string;
+  value?: string;
+  min?: number;
+  max?: number;
 }
 
 // A warning is not an alert: the rows are imported, nothing interrupts the admin
@@ -40,13 +64,23 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
   const { t } = useTranslation();
   if (issues.length === 0) return null;
 
+  const fieldKey = (field: string) => `bottles.importWizard.rowErrors.field.${field}`;
   const sourceLabel = (source: string) =>
     KNOWN_SOURCES.includes(source) ? t(`bottles.importWizard.rowErrors.source.${source}`) : source;
   // A cell past the last named column has no name: its number stands for it
   const fieldLabel = ({ field, column }: RowIssue) => {
+    if (KNOWN_FIELDS.includes(field)) return t(fieldKey(field));
     if (field || column === undefined) return field;
     return t('bottles.importWizard.rowErrors.column', { number: column });
   };
+  const position = ({ source, line, rowName }: RowIssue) =>
+    rowName
+      ? t('bottles.importWizard.rowErrors.positionNamed', {
+          source: sourceLabel(source),
+          line,
+          name: rowName,
+        })
+      : t('bottles.importWizard.rowErrors.position', { source: sourceLabel(source), line });
 
   return (
     <Alert tone={TONES[tone]} title={title}>
@@ -54,12 +88,7 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
       <ul className="space-y-1 text-xs">
         {issues.map((issue) => (
           <li key={`${issue.source}-${issue.line}-${issue.field}-${issue.column ?? ''}`}>
-            <span className="font-medium">
-              {t('bottles.importWizard.rowErrors.position', {
-                source: sourceLabel(issue.source),
-                line: issue.line,
-              })}
-            </span>{' '}
+            <span className="font-medium">{position(issue)}</span>{' '}
             <span>{reason(issue, fieldLabel(issue))}</span>
           </li>
         ))}
@@ -68,21 +97,44 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
   );
 }
 
+/** A row with several invalid values has an error for each: the admin counts rows, not errors. */
+function countRows(errors: BottleImportRowError[]): number {
+  return new Set(errors.map(({ source, line }) => `${source}-${line}`)).size;
+}
+
 /** Rows of the file the backend left out, with the line and the reason. */
 export default function BottleImportRowErrors({ errors }: { errors: BottleImportRowError[] }) {
   const { t, i18n } = useTranslation();
 
   // The formats the import reads, for an invalid date: the language's, or ISO 8601.
   const dateFormats = { pattern: datePattern(i18n.language, t), isoPattern: isoDatePattern(t) };
-  const reasonKey = (code: string) =>
-    `bottles.importWizard.rowErrors.code.${KNOWN_ERROR_CODES.includes(code) ? code : 'unknown'}`;
+  const reasonKey = ({ code, min, max }: RowIssue) => {
+    const prefix = 'bottles.importWizard.rowErrors.code';
+    if (!KNOWN_ERROR_CODES.includes(code)) return `${prefix}.unknown`;
+    // The backend names the bound the value went past: the admin knows what to type instead
+    if (code === 'outOfRange' && min !== undefined) return `${prefix}.outOfRangeMin`;
+    if (code === 'outOfRange' && max !== undefined) return `${prefix}.outOfRangeMax`;
+    return `${prefix}.${code}`;
+  };
+  const reason = (error: RowIssue, field: string) => {
+    const text = t(reasonKey(error), {
+      field,
+      min: error.min,
+      max: error.max,
+      ...dateFormats,
+    });
+    // A missing value has nothing to quote
+    if (!error.value || error.code === 'malformedQuotes') return text;
+    return `${text} ${t('bottles.importWizard.rowErrors.valueRead', { value: error.value })}`;
+  };
 
   return (
     <RowIssues
       issues={errors}
       tone="error"
-      title={t('bottles.importWizard.rowErrors.title', { count: errors.length })}
-      reason={(error, field) => t(reasonKey(error.code), { field, ...dateFormats })}
+      title={t('bottles.importWizard.rowErrors.title', { count: countRows(errors) })}
+      hint={t('bottles.importWizard.rowErrors.hint')}
+      reason={reason}
     />
   );
 }

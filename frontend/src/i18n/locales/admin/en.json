@@ -23,7 +23,9 @@
     "loginButton": "Sign In",
     "loginError": "Invalid email or password",
     "backupRestored": "Backup restored. Sign in with the email and password that were in use when the backup was made.",
-    "loggedOutEverywhere": "Signed out of every device. Sign in again to continue."
+    "loggedOutEverywhere": "Signed out of every device. Sign in again to continue.",
+    "forgotPassword": "Forgot your password?",
+    "backToMenu": "Back to the menu"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -170,7 +172,30 @@
           "invalidDate": "{{field}} is not a valid date (expected {{pattern}} or {{isoPattern}})",
           "invalidNumber": "{{field}} is not a valid number",
           "malformedQuotes": "{{field}} has a misplaced quotation mark",
-          "unknown": "{{field}} is invalid"
+          "unknown": "{{field}} is invalid",
+          "outOfRangeMin": "{{field}} must be at least {{min}}",
+          "outOfRangeMax": "{{field}} must be at most {{max}}"
+        },
+        "hint": "Fix these rows in the file and import it again. The other rows are imported.",
+        "positionNamed": "{{source}}, line {{line}} ({{name}}):",
+        "valueRead": "(file: “{{value}}”)",
+        "field": {
+          "name": "Name",
+          "categoryName": "Category",
+          "categoryType": "Category type",
+          "capacityMl": "Capacity (ml)",
+          "quantity": "Quantity",
+          "remainingPercent": "Remaining (%)",
+          "alcoholPercentage": "Alcohol (% vol.)",
+          "purchasePrice": "Purchase price",
+          "location": "Location",
+          "openedAt": "Opened on",
+          "isApero": "Aperitif",
+          "isDigestif": "Digestif",
+          "type": "Type",
+          "desiredStock": "Desired stock",
+          "minimumPercent": "Minimum level (%)",
+          "nameTranslations": "Translations"
         }
       },
       "rowWarnings": {
@@ -181,6 +206,13 @@
           "lineBreak": "{{field}} spans several lines",
           "unknown": "{{field}} to check"
         }
+      },
+      "format": {
+        "title": "Expected format",
+        "intro": "One row per bottle, in a CSV (comma or semicolon), JSON or ZIP file. Columns:",
+        "required": "required",
+        "notes": "Dates: {{pattern}} or {{isoPattern}}. Yes/no columns (isApero, isDigestif): yes or no.",
+        "template": "Download a CSV template"
       }
     },
     "search": "Search bottles",
@@ -476,12 +508,23 @@
   "shortages": {
     "title": "Shortages",
     "noShortages": "All stock levels are sufficient!",
-    "currentStock": "Current stock",
-    "required": "Required threshold",
-    "desired": "Desired Stock",
-    "deficit": "Deficit",
-    "totalUsable": "Usable bottles",
-    "threshold": "Alert threshold"
+    "currentStock": "Stock left",
+    "required": "Stock needed",
+    "desired": "Desired bottles",
+    "deficit": "Missing",
+    "totalUsable": "Bottles not empty",
+    "threshold": "Alert threshold",
+    "summary_one": "You are missing the equivalent of {{count, number}} bottle to reach {{desired}}.",
+    "summary_other": "You are missing the equivalent of {{count, number}} bottles to reach {{desired}}.",
+    "bottleCount_one": "{{count}} desired bottle",
+    "bottleCount_other": "{{count}} desired bottles",
+    "thresholdHint_zero": "Alert when the stock falls below {{minimum}}% of a bottle.",
+    "thresholdHint_one": "Alert when the stock falls below {{required}}%: the equivalent of {{count}} full bottle plus a last one at {{minimum}}%.",
+    "thresholdHint_other": "Alert when the stock falls below {{required}}%: the equivalent of {{count}} full bottles plus a last one at {{minimum}}%.",
+    "bottlesTitle": "Bottles of this category ({{total}})",
+    "noBottles": "No bottles in this category.",
+    "emptyBottle": "Empty",
+    "addBottle": "Add a bottle"
   },
   "settings": {
     "title": "Settings",
@@ -599,7 +642,8 @@
       "skippedFiles_one": "{{count}} file of the uploads folder was not restored: only JPG, PNG and WebP images are restored, once per file name.",
       "skippedFiles_other": "{{count}} files of the uploads folder were not restored: only JPG, PNG and WebP images are restored, once per file name.",
       "signInAfterRestart": "Sign in again once the backend has restarted",
-      "fileSelected": "File: {{name}}"
+      "fileSelected": "File: {{name}}",
+      "fileHint": "Expected file: the ZIP archive downloaded with “Export Backup” from this application."
     },
     "noIcon": "No icon"
   },

@@ -4,7 +4,9 @@ import { render as renderWithoutRouter } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { axe } from '../../test/axe';
-import LoginPage from './LoginPage';
+import LoginPage, { PASSWORD_RESET_GUIDE_URL } from './LoginPage';
+import i18n from '../../i18n';
+import '../../i18n/admin';
 import { ApiError } from '../../services/api';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { buildSiteSettings } from '../../test/factories';
@@ -86,6 +88,32 @@ describe('LoginPage', () => {
     expect(screen.getByText('Login')).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'admin@carta.local');
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+  });
+
+  it('links the password reset procedure of the operations guide, in a new tab', () => {
+    render(<LoginPage />);
+
+    const link = screen.getByRole('link', { name: 'Forgot your password?' });
+    expect(link).toHaveAttribute('href', PASSWORD_RESET_GUIDE_URL);
+    expect(PASSWORD_RESET_GUIDE_URL).toBe(
+      'https://github.com/Lulu300/carta-cocktail/blob/main/docs/operations.md#mot-de-passe-admin-perdu',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
+  });
+
+  it('links back to the public menu', () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole('link', { name: 'Back to the menu' })).toHaveAttribute('href', '/');
+  });
+
+  it('offers both links in French', async () => {
+    await i18n.changeLanguage('fr');
+    render(<LoginPage />);
+
+    expect(screen.getByRole('link', { name: 'Mot de passe oublié ?' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Retour à la carte' })).toBeInTheDocument();
   });
 
   it('should submit form and navigate on success', async () => {

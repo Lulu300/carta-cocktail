@@ -24,6 +24,7 @@ import BottleHistoryTable from '../../components/admin/bottles/BottleHistoryTabl
 import BottleRow from '../../components/admin/bottles/BottleRow';
 import ExportMenu from '../../components/admin/bottles/ExportMenu';
 import { toBottleForm, type BottleInput } from '../../components/admin/bottles/bottleForm';
+import { useOpenBottleFromLink } from '../../components/admin/bottles/bottleLinks';
 import {
   useBottleFilters,
   type ListedBottle,
@@ -44,7 +45,8 @@ export default function BottlesPage() {
   const confirmDelete = useConfirmDelete();
   const invalidateQueries = useInvalidateQueries();
   const bottlesQuery = useBottles();
-  const categories = useCategories().data ?? [];
+  const categoriesQuery = useCategories();
+  const categories = categoriesQuery.data ?? [];
   const {
     create,
     update,
@@ -60,6 +62,11 @@ export default function BottlesPage() {
     },
   });
   const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
+  useOpenBottleFromLink({
+    bottles: bottlesQuery.data,
+    categories: categoriesQuery.data,
+    bottleForm,
+  });
   const filters = useBottleFilters(bottlesQuery.data);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());

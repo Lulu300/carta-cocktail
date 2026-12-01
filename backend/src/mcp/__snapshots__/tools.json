@@ -1905,7 +1905,7 @@
   {
     "name": "list_shortages",
     "title": "List shortages",
-    "description": "The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles) and the stock required. Use it to build a shopping list. Example: {}\n\nAPI operation: GET /api/shortages (listShortages). Errors carry the status, message and details of the API.",
+    "description": "The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first). Use it to build a shopping list. Example: {}\n\nAPI operation: GET /api/shortages (listShortages). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2021,6 +2021,59 @@
               },
               "isShortage": {
                 "type": "boolean"
+              },
+              "bottles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "capacityMl": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "remainingPercent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "openedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "location": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "capacityMl",
+                    "remainingPercent",
+                    "openedAt",
+                    "location"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -2028,7 +2081,8 @@
               "totalPercent",
               "requiredPercent",
               "totalUsable",
-              "isShortage"
+              "isShortage",
+              "bottles"
             ],
             "additionalProperties": false
           }

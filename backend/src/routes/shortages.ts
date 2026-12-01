@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { parseNameTranslations } from '../utils/translations';
 import { apiDocs } from '../openapi/routeDoc';
-import { Shortage } from '../validation/categories';
+import { Shortage } from '../validation/bottles';
 
 const router = Router();
 const doc = apiDocs('Shortages');
@@ -19,7 +19,18 @@ router.get(
   async (_req: AuthRequest, res: Response) => {
     const categories = await prisma.category.findMany({
       include: {
-        bottles: { select: { remainingPercent: true } },
+        bottles: {
+          select: {
+            id: true,
+            name: true,
+            capacityMl: true,
+            remainingPercent: true,
+            openedAt: true,
+            location: true,
+          },
+          // Empty bottles first: they are the ones to replace.
+          orderBy: [{ remainingPercent: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+        },
         categoryType: true,
       },
     });
@@ -46,6 +57,7 @@ router.get(
           requiredPercent,
           totalUsable,
           isShortage: totalPercent < requiredPercent,
+          bottles: category.bottles,
         };
       })
       .filter((s) => s.isShortage);

@@ -24,6 +24,7 @@ import type {
   PublicMenuCocktail,
   MenuSummary,
   Shortage,
+  ShortageBottle,
   SiteSettings,
   AdminSiteSettings,
   Unit,
@@ -484,6 +485,12 @@ export function buildIngredientRef(
   return { name: 'Citron vert', icon: null, nameTranslations: null, ...overrides };
 }
 
+/** A bottle as a shortage lists it: full and sealed unless the overrides say otherwise. */
+export function buildShortageBottle(overrides: Partial<ShortageBottle> = {}): ShortageBottle {
+  const { id, name, capacityMl, remainingPercent, openedAt, location } = buildBottle(overrides);
+  return { id, name, capacityMl, remainingPercent, openedAt, location };
+}
+
 type ShortageCategory = Shortage['category'];
 
 /**
@@ -513,6 +520,7 @@ export function buildShortage(
     requiredPercent: 130,
     totalUsable: 1,
     isShortage: true,
+    bottles: [buildShortageBottle({ remainingPercent: 40 })],
     ...shortageOverrides,
   };
 }
