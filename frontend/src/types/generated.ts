@@ -635,6 +635,12 @@ export type DeletionImpact = {
     id: number;
     name: string;
   }[];
+  /** Menus that list the item (or the bottles of a category), sorted by name: the deletion removes it from them, published ones included. They never block a deletion. */
+  menus: {
+    id: number;
+    name: string;
+    isPublic: boolean;
+  }[];
 };
 
 export type DeletionResponse = {

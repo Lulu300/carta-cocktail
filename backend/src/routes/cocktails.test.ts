@@ -719,8 +719,58 @@ describe('DELETE /api/cocktails/:id', () => {
     const cocktail = await seedCocktail();
     const res = await request.delete(`/api/cocktails/${cocktail.id}`).set(authHeader());
     expect(res.status).toBe(200);
+    expect(res.body.impact).toEqual({ cocktails: [], bottles: [], menus: [] });
     const check = await prisma.cocktail.findUnique({ where: { id: cocktail.id } });
     expect(check).toBeNull();
+  });
+
+  it('should name the menus it removes the cocktail from, published ones included', async () => {
+    const cocktail = await seedCocktail({ name: 'Negroni' });
+    const winter = await seedMenu({ name: 'Winter menu', isPublic: true });
+    const terrace = await seedMenu({ name: 'Terrace' });
+    await addCocktailToMenu(winter.id, cocktail.id);
+    await addCocktailToMenu(terrace.id, cocktail.id);
+
+    const res = await request.delete(`/api/cocktails/${cocktail.id}`).set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ deleted: true, message: 'Cocktail deleted successfully' });
+    expect(res.body.impact.menus).toEqual([
+      { id: terrace.id, name: 'Terrace', isPublic: false },
+      { id: winter.id, name: 'Winter menu', isPublic: true },
+    ]);
+    expect(await prisma.menuCocktail.count()).toBe(0);
+  });
+
+  it('should return 404 for an unknown cocktail', async () => {
+    const res = await request.delete('/api/cocktails/99999').set(authHeader());
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /api/cocktails/:id/deletion-impact', () => {
+  it('should list the menus of the cocktail and delete nothing', async () => {
+    const cocktail = await seedCocktail({ name: 'Negroni' });
+    const menu = await seedMenu({ name: 'Winter menu', isPublic: true });
+    await addCocktailToMenu(menu.id, cocktail.id);
+
+    const res = await request
+      .get(`/api/cocktails/${cocktail.id}/deletion-impact`)
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      cocktails: [],
+      bottles: [],
+      menus: [{ id: menu.id, name: 'Winter menu', isPublic: true }],
+    });
+    expect(await prisma.cocktail.count()).toBe(1);
+    expect(await prisma.menuCocktail.count()).toBe(1);
+  });
+
+  it('should return 404 for an unknown cocktail', async () => {
+    const res = await request.get('/api/cocktails/99999/deletion-impact').set(authHeader());
+    expect(res.status).toBe(404);
   });
 });
 

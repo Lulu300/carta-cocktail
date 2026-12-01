@@ -39,7 +39,7 @@ import {
   ImportPreviewResponse,
 } from '../validation/cocktailImport';
 import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
-import { DeletionResponse, MessageResponse } from '../validation/common';
+import { DeletionImpact, DeletionResponse, MessageResponse } from '../validation/common';
 import {
   BulkAvailabilityResponse,
   Ingredient,
@@ -271,13 +271,24 @@ describe('response contracts of the cocktail routes', () => {
     expect(expectContract(CocktailRow, res.body).imagePath).toMatch(/\.webp$/);
   });
 
-  it('DELETE /api/cocktails/:id answers MessageResponse', async () => {
-    const { cocktail } = await seedRecipe();
+  it('GET /api/cocktails/:id/deletion-impact answers DeletionImpact', async () => {
+    const { cocktail } = await seedPublishedMenus();
+
+    const res = await request
+      .get(`/api/cocktails/${cocktail.id}/deletion-impact`)
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(expectContract(DeletionImpact, res.body).menus).toHaveLength(1);
+  });
+
+  it('DELETE /api/cocktails/:id answers DeletionResponse, with the menus it leaves', async () => {
+    const { cocktail } = await seedPublishedMenus();
 
     const res = await request.delete(`/api/cocktails/${cocktail.id}`).set(authHeader());
 
     expect(res.status).toBe(200);
-    expectContract(MessageResponse, res.body);
+    expect(expectContract(DeletionResponse, res.body).impact.menus).toHaveLength(1);
   });
 });
 
@@ -321,6 +332,17 @@ describe('response contracts of the bottle routes', () => {
 
     expect(res.status).toBe(200);
     expectContract(Bottle, res.body);
+  });
+
+  it('GET /api/bottles/:id/deletion-impact answers DeletionImpact', async () => {
+    const { bottle } = await seedPublishedMenus();
+
+    const res = await request.get(`/api/bottles/${bottle.id}/deletion-impact`).set(authHeader());
+
+    expect(res.status).toBe(200);
+    const impact = expectContract(DeletionImpact, res.body);
+    expect(impact.cocktails).toHaveLength(1);
+    expect(impact.menus).toHaveLength(1);
   });
 
   it('DELETE /api/bottles/:id answers DeletionResponse, with the impact of a forced deletion', async () => {

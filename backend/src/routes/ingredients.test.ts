@@ -317,6 +317,7 @@ describe('DELETE /api/ingredients/:id', () => {
     expect(res.body.details).toEqual({
       cocktails: [{ id: cocktail.id, name: 'Mojito', removedLines: 1 }],
       bottles: [],
+      menus: [],
     });
     expect(await prisma.ingredient.findUnique({ where: { id: mint.id } })).not.toBeNull();
   });
