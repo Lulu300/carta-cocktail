@@ -12,7 +12,7 @@
     "inUseByCocktails": "Impossible de supprimer : cet élément est utilisé par des recettes de cocktails",
     "categoryNotEmpty": "Impossible de supprimer : cette catégorie contient encore des bouteilles",
     "typeInUse": "Impossible de supprimer : des catégories utilisent encore ce type",
-    "invalidBackup": "Fichier de sauvegarde invalide",
+    "invalidBackup": "Ce fichier n'est pas une sauvegarde de Carta Cocktail : choisissez l'archive ZIP téléchargée avec « Exporter la sauvegarde » depuis cette application",
     "cannotDeleteDefaultMenu": "Impossible de supprimer un menu système",
     "cannotModifySystemMenu": "Le slug et le type d’un menu système ne peuvent pas être modifiés",
     "fileTooLarge": "Le fichier ou la requête est trop volumineux",

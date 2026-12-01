@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation, useNavigate, type Location } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useAuth } from '../../contexts/AuthContext';
@@ -17,6 +17,12 @@ import Alert from '../../components/ui/Alert';
 import UpdateAvailableBanner from '../../components/admin/UpdateAvailableBanner';
 
 const ADMIN_HOME = '/admin';
+
+/** The single admin who lost the password: the procedure is in the operations guide. */
+export const PASSWORD_RESET_GUIDE_URL =
+  'https://github.com/Lulu300/carta-cocktail/blob/main/docs/operations.md#mot-de-passe-admin-perdu';
+
+const LINK_CLASS = 'text-accent underline hover:text-accent-hover';
 
 function isAdminPath(pathname: string): boolean {
   return pathname === ADMIN_HOME || pathname.startsWith(`${ADMIN_HOME}/`);
@@ -131,6 +137,17 @@ export default function LoginPage() {
             />
           </Field>
 
+          <p className="text-sm text-right">
+            <a
+              href={PASSWORD_RESET_GUIDE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className={LINK_CLASS}
+            >
+              {t('auth.forgotPassword')}
+            </a>
+          </p>
+
           <Button type="submit" disabled={loading} className="w-full">
             {loading ? t('common.loading') : t('auth.loginButton')}
           </Button>
@@ -139,6 +156,12 @@ export default function LoginPage() {
             <LanguageSelector />
           </div>
         </form>
+
+        <p className="mt-6 text-sm text-center">
+          <Link to="/" className={LINK_CLASS}>
+            {t('auth.backToMenu')}
+          </Link>
+        </p>
       </div>
     </main>
   );

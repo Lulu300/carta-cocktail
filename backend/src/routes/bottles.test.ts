@@ -1112,7 +1112,7 @@ describe('POST /api/bottles/import/preview', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.errors).toEqual([
-      { source: 'bottles', line: 2, field: 'capacityMl', code: 'required' },
+      { source: 'bottles', line: 2, field: 'capacityMl', code: 'required', rowName: 'No capacity' },
     ]);
     expect(res.body.payload.bottles.map((b: { name: string }) => b.name)).toEqual(['Havana']);
     // The errors are not part of the payload sent back to /import/confirm
@@ -1181,7 +1181,14 @@ describe('POST /api/bottles/import/preview', () => {
 
       expect(res.body.payload.bottles).toEqual([]);
       expect(res.body.errors).toEqual([
-        { source: 'bottles', line: 2, field: 'openedAt', code: 'invalidDate' },
+        {
+          source: 'bottles',
+          line: 2,
+          field: 'openedAt',
+          code: 'invalidDate',
+          rowName: 'Havana',
+          value: '31/02/2024',
+        },
       ]);
     });
 

@@ -671,6 +671,13 @@ export type BottleImportRowError = {
   field: string;
   code: BottleImportRowErrorCode;
   column?: number;
+  /** Name of the row, when it has one. */
+  rowName?: string;
+  /** What the file holds in the field, when the cell is not blank. */
+  value?: string;
+  /** The bound the value went past, for `outOfRange`: the lowest or the highest value accepted. */
+  min?: number;
+  max?: number;
 };
 
 export type BottleImportRowWarning = {

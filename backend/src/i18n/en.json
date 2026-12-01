@@ -12,7 +12,7 @@
     "inUseByCocktails": "Cannot delete: this item is used by cocktail recipes",
     "categoryNotEmpty": "Cannot delete: this category still contains bottles",
     "typeInUse": "Cannot delete: categories still use this type",
-    "invalidBackup": "Invalid backup file",
+    "invalidBackup": "This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with \"Export Backup\" from this application",
     "cannotDeleteDefaultMenu": "Cannot delete a system menu",
     "cannotModifySystemMenu": "System menus cannot have their slug or type changed",
     "fileTooLarge": "The file or request is too large",

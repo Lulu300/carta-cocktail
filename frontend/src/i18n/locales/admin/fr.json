@@ -23,7 +23,9 @@
     "loginButton": "Se connecter",
     "loginError": "Email ou mot de passe invalide",
     "backupRestored": "Sauvegarde restaurée. Connectez-vous avec l'email et le mot de passe en vigueur à la date de la sauvegarde.",
-    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer."
+    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer.",
+    "forgotPassword": "Mot de passe oublié ?",
+    "backToMenu": "Retour à la carte"
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -170,7 +172,30 @@
           "invalidDate": "{{field}} n'est pas une date valide (attendu : {{pattern}} ou {{isoPattern}})",
           "invalidNumber": "{{field}} n'est pas un nombre valide",
           "malformedQuotes": "{{field}} contient un guillemet mal placé",
-          "unknown": "{{field}} invalide"
+          "unknown": "{{field}} invalide",
+          "outOfRangeMin": "{{field}} doit valoir au moins {{min}}",
+          "outOfRangeMax": "{{field}} doit valoir au plus {{max}}"
+        },
+        "hint": "Corrigez ces lignes dans le fichier et importez-le de nouveau. Les autres lignes sont importées.",
+        "positionNamed": "{{source}}, ligne {{line}} ({{name}}) :",
+        "valueRead": "(dans le fichier : « {{value}} »)",
+        "field": {
+          "name": "Nom",
+          "categoryName": "Catégorie",
+          "categoryType": "Type de catégorie",
+          "capacityMl": "Contenance (ml)",
+          "quantity": "Quantité",
+          "remainingPercent": "Restant (%)",
+          "alcoholPercentage": "Alcool (% vol.)",
+          "purchasePrice": "Prix d'achat",
+          "location": "Localisation",
+          "openedAt": "Ouverte le",
+          "isApero": "Apéritif",
+          "isDigestif": "Digestif",
+          "type": "Type",
+          "desiredStock": "Stock désiré",
+          "minimumPercent": "Niveau minimum (%)",
+          "nameTranslations": "Traductions"
         }
       },
       "rowWarnings": {
@@ -181,6 +206,13 @@
           "lineBreak": "{{field}} s'étend sur plusieurs lignes",
           "unknown": "{{field}} à vérifier"
         }
+      },
+      "format": {
+        "title": "Format attendu",
+        "intro": "Une ligne par bouteille, dans un fichier CSV (virgule ou point-virgule), JSON ou ZIP. Colonnes :",
+        "required": "obligatoire",
+        "notes": "Dates : {{pattern}} ou {{isoPattern}}. Colonnes oui/non (isApero, isDigestif) : oui ou non.",
+        "template": "Télécharger un modèle CSV"
       }
     },
     "search": "Rechercher une bouteille",
@@ -557,7 +589,8 @@
       "skippedFiles_one": "{{count}} fichier du dossier uploads n'a pas été restauré : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "skippedFiles_other": "{{count}} fichiers du dossier uploads n'ont pas été restaurés : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "signInAfterRestart": "Se reconnecter une fois le backend redémarré",
-      "fileSelected": "Fichier : {{name}}"
+      "fileSelected": "Fichier : {{name}}",
+      "fileHint": "Fichier attendu : l’archive ZIP téléchargée avec « Exporter la sauvegarde » depuis cette application."
     },
     "noIcon": "Aucune icône"
   },
