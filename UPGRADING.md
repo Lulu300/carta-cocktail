@@ -30,8 +30,8 @@ Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 s
 
 Worth checking after the upgrade:
 
-- **Admin > Units**: units you renamed or created yourself get an empty plural; fill it in if you want « 8 leaves » rather than « 8 leaf ». A custom unit without a plural keeps its abbreviation on the menu.
-- **A cocktail with an empty recipe** is now unavailable for guests.
+- **Admin > Units**: units you renamed or created yourself get an empty plural; until you fill it in, the menu shows their abbreviation for quantities above 1. « Piece » now shows the quantity alone; « Dash », « Teaspoon », « Tablespoon », « Cup » and the other default units without a ml factor, such as the gram, are now written in full.
+- **A cocktail with an empty recipe** is now shown as unavailable to guests, on menus already published too.
 - **If the backend does not start**, its log names the failed migration and the `pre-migrate` copy to restore: follow [README › "Recovering from a failed migration"](README.md#recovering-from-a-failed-migration).
 - **Rolling back to v1.22.x.** Restore the `pre-migrate` copy made at the upgrade, then pin the images back to `:1.22`: [`docs/operations.md`](docs/operations.md#retour-arrière) ("Retour arrière") or [README › "Restoring a pre-migration backup"](README.md#restoring-a-pre-migration-backup). What was entered since the upgrade is lost, and the copy brings back its sessions: set a new `JWT_SECRET` afterwards, as in [Signing in after a restore](#signing-in-after-a-restore).
 
