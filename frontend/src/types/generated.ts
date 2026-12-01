@@ -127,6 +127,17 @@ export type Shortage = {
   /** Bottles not empty. */
   totalUsable: number;
   isShortage: boolean;
+  /** Every bottle of the category, the empty ones first, then from the lowest level up. */
+  bottles: ShortageBottle[];
+};
+
+export type ShortageBottle = {
+  id: number;
+  name: string;
+  capacityMl: number;
+  remainingPercent: number;
+  openedAt: string | null;
+  location: string | null;
 };
 
 export type Ingredient = {
@@ -679,6 +690,13 @@ export type BottleImportRowError = {
   field: string;
   code: BottleImportRowErrorCode;
   column?: number;
+  /** Name of the row, when it has one. */
+  rowName?: string;
+  /** What the file holds in the field, when the cell is not blank. */
+  value?: string;
+  /** The bound the value went past, for `outOfRange`: the lowest or the highest value accepted. */
+  min?: number;
+  max?: number;
 };
 
 export type BottleImportRowWarning = {

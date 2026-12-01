@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip';
 import {
   decodeCsvBytes,
   ImportParseError,
+  type ImportRowError,
   MAX_ZIP_ENTRY_BYTES,
   parseCsvBottles,
   parseImportFile,
@@ -23,6 +24,14 @@ function csvOf(...rows: string[]): string {
 
 function jsonBottle(fields: Record<string, unknown> = {}) {
   return { name: 'Havana', categoryName: 'Rhum', capacityMl: 700, ...fields };
+}
+
+/** The errors without what they say about the value (rowName, value, bounds): tested on their own. */
+function located(errors: ImportRowError[]) {
+  return errors.map((error) => {
+    const { source, line, field, column, code } = error;
+    return { source, line, field, code, ...(column === undefined ? {} : { column }) };
+  });
 }
 
 function parseError(parse: () => unknown): ImportParseError {
@@ -69,7 +78,7 @@ describe('parseCsvBottles', () => {
 
     const payload = parseCsvBottles(csv, 'en');
 
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
     expect(payload.bottles).toEqual([
       expect.objectContaining({
         name: 'Havana 7',
@@ -95,7 +104,7 @@ describe('parseCsvBottles', () => {
         `700${NBSP}ml;75${NBSP}%;40,5${NARROW_NBSP}%;1${NARROW_NBSP}234,50${NBSP}€`,
       );
 
-      expect(payload.errors).toEqual([]);
+      expect(located(payload.errors)).toEqual([]);
       expect(payload.bottles[0]).toMatchObject({
         capacityMl: 700,
         remainingPercent: 75,
@@ -107,7 +116,7 @@ describe('parseCsvBottles', () => {
     it('reads a unit without a space, in any case, and plain spaces', () => {
       const payload = unitRow('1 000 ML;75%;40 %;25.90€');
 
-      expect(payload.errors).toEqual([]);
+      expect(located(payload.errors)).toEqual([]);
       expect(payload.bottles[0]).toMatchObject({
         capacityMl: 1000,
         remainingPercent: 75,
@@ -121,7 +130,7 @@ describe('parseCsvBottles', () => {
       (price) => {
         const payload = unitRow(`700;;;${price}`);
 
-        expect(payload.errors).toEqual([]);
+        expect(located(payload.errors)).toEqual([]);
         expect(payload.bottles[0].purchasePrice).toBe(25);
       },
     );
@@ -144,7 +153,7 @@ describe('parseCsvBottles', () => {
       const payload = unitRow(cells);
 
       expect(payload.bottles).toEqual([]);
-      expect(payload.errors).toEqual([
+      expect(located(payload.errors)).toEqual([
         { source: 'bottles', line: 2, field, code: 'invalidNumber' },
       ]);
     });
@@ -195,7 +204,7 @@ describe('parseCsvBottles', () => {
       'en',
     );
     expect(payload.bottles).toHaveLength(1);
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
   });
 
   it('caps the quantity between 1 and 50', () => {
@@ -222,7 +231,7 @@ describe('parseCsvBottles', () => {
     const payload = parseCsvBottles(csvOf('Valid,Rhum,SPIRIT,700,1,,,,,,,', row), 'en');
 
     expect(payload.bottles.map((b) => b.name)).toEqual(['Valid']);
-    expect(payload.errors).toEqual([{ source: 'bottles', line: 3, field, code }]);
+    expect(located(payload.errors)).toEqual([{ source: 'bottles', line: 3, field, code }]);
   });
 
   it('keeps a Windows line break inside a quoted field', () => {
@@ -238,7 +247,7 @@ describe('parseCsvBottles', () => {
       csvOf('"Two\nlines",Rhum,,700,1,,,,,,,', '', 'Bad,Rhum,,,1,,,,,,,'),
       'en',
     );
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'bottles', line: 5, field: 'capacityMl', code: 'required' },
     ]);
   });
@@ -267,7 +276,7 @@ describe('parseCsvBottles', () => {
         ['Vodka', 'Vodka', 'Bar\rtop'],
       ]);
       expect(payload.categories.map((c) => c.type)).toEqual(['SPIRIT', 'SPIRIT\nX', 'SPIRIT']);
-      expect(payload.errors).toEqual([]);
+      expect(located(payload.errors)).toEqual([]);
       expect(payload.warnings).toEqual([
         lineBreak(3, 'name'),
         lineBreak(3, 'categoryName'),
@@ -301,7 +310,7 @@ describe('parseCsvBottles', () => {
     it('does not warn about a row left out of the import', () => {
       const payload = parseCsvBottles('name,capacityMl\n"Gin\nOld Tom",\nRum,700', 'en');
 
-      expect(payload.errors).toEqual([
+      expect(located(payload.errors)).toEqual([
         { source: 'bottles', line: 2, field: 'capacityMl', code: 'required' },
       ]);
       expect(payload.warnings).toEqual([]);
@@ -343,7 +352,7 @@ describe('parseCsvBottles', () => {
           ['Vodka', 'Shelf 3"'],
           ['Tequila', null],
         ]);
-        expect(payload.errors).toEqual([
+        expect(located(payload.errors)).toEqual([
           { source: 'bottles', line: 4, field: 'capacityMl', code: 'invalidNumber' },
         ]);
       },
@@ -364,7 +373,7 @@ describe('parseCsvBottles', () => {
       const payload = parseCsvBottles(`name,capacityMl,location\n${row}\nBad,,\nRum,700,Bar`, 'en');
 
       expect(payload.bottles.map((b) => b.name)).toEqual(['Rum']);
-      expect(payload.errors).toEqual([
+      expect(located(payload.errors)).toEqual([
         malformed(2, field),
         { source: 'bottles', line: 3, field: 'capacityMl', code: 'required' },
       ]);
@@ -377,7 +386,7 @@ describe('parseCsvBottles', () => {
       );
 
       expect(payload.bottles.map((b) => b.name)).toEqual(['Gin', 'Rum 3" x']);
-      expect(payload.errors).toEqual([malformed(2, 'name'), malformed(3, 'name')]);
+      expect(located(payload.errors)).toEqual([malformed(2, 'name'), malformed(3, 'name')]);
     });
 
     it('accepts spaces between a closing quote and the separator', () => {
@@ -395,7 +404,7 @@ describe('parseCsvBottles', () => {
       );
 
       expect(payload.bottles.map((b) => b.name)).toEqual(['Vodka']);
-      expect(payload.errors).toEqual([
+      expect(located(payload.errors)).toEqual([
         { ...malformed(2, ''), column: 3 },
         { ...malformed(3, ''), column: 4 },
       ]);
@@ -476,7 +485,7 @@ describe('opening dates', () => {
     ['en', '2024-12-03'],
   ])('reads 12/03/2024 in the order of %s and sends it on as %s', (language, expected) => {
     const payload = parseCsvBottles(datedRow('12/03/2024'), language);
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
     expect(payload.bottles[0].openedAt).toBe(expected);
   });
 
@@ -497,7 +506,7 @@ describe('opening dates', () => {
       );
       const payload = parseCsvBottles(csv, language);
       expect(payload.bottles.map((b) => b.name)).toEqual(['Kept']);
-      expect(payload.errors).toEqual(
+      expect(located(payload.errors)).toEqual(
         [2, 3, 4, 5].map((line) => ({
           source: 'bottles',
           line,
@@ -570,7 +579,7 @@ describe('parseJsonBottles', () => {
         purchasePrice: 25.9,
       }),
     ]);
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'bottles', line: 2, field: 'capacityMl', code: 'invalidNumber' },
     ]);
   });
@@ -589,11 +598,63 @@ describe('parseJsonBottles', () => {
       'en',
     );
     expect(payload.bottles).toHaveLength(1);
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'bottles', line: 2, field: 'remainingPercent', code: 'outOfRange' },
       { source: 'bottles', line: 3, field: 'openedAt', code: 'invalidDate' },
       { source: 'bottles', line: 4, field: 'name', code: 'required' },
+      { source: 'bottles', line: 4, field: 'capacityMl', code: 'required' },
     ]);
+  });
+
+  describe('what an error says about the value', () => {
+    it('reports every error of a row, with the row name, the value read and the bound passed', () => {
+      const payload = parseCsvBottles(
+        csvOf('Hendricks,Gin,SPIRIT,sept-cents,1,150,,,,not a date,,'),
+        'en',
+      );
+
+      expect(payload.bottles).toEqual([]);
+      expect(payload.errors).toEqual([
+        {
+          source: 'bottles',
+          line: 2,
+          field: 'capacityMl',
+          code: 'invalidNumber',
+          rowName: 'Hendricks',
+          value: 'sept-cents',
+        },
+        {
+          source: 'bottles',
+          line: 2,
+          field: 'remainingPercent',
+          code: 'outOfRange',
+          rowName: 'Hendricks',
+          value: '150',
+          max: 100,
+        },
+        {
+          source: 'bottles',
+          line: 2,
+          field: 'openedAt',
+          code: 'invalidDate',
+          rowName: 'Hendricks',
+          value: 'not a date',
+        },
+      ]);
+    });
+
+    it('gives the lowest accepted whole number for a capacity of zero', () => {
+      const payload = parseCsvBottles(csvOf('Havana,Rhum,SPIRIT,0,1,,,,,,,'), 'en');
+
+      expect(payload.errors[0]).toMatchObject({ field: 'capacityMl', min: 1, value: '0' });
+      expect(payload.errors[0]).not.toHaveProperty('max');
+    });
+
+    it('leaves out the row name and the value when the file has none', () => {
+      const [error] = parseCsvBottles(csvOf(',Rhum,SPIRIT,,1,,,,,,,'), 'en').errors;
+
+      expect(error).toEqual({ source: 'bottles', line: 2, field: 'name', code: 'required' });
+    });
   });
 
   it('adds the categories the rows name that the list leaves out, with the defaults, as a CSV does', () => {
@@ -654,7 +715,7 @@ describe('parseJsonBottles', () => {
         nameTranslations: { fr: 'Rhum' },
       },
     ]);
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'categories', line: 2, field: 'desiredStock', code: 'outOfRange' },
       { source: 'categories', line: 3, field: 'minimumPercent', code: 'outOfRange' },
     ]);
@@ -673,7 +734,7 @@ describe('parseJsonBottles', () => {
       'en',
     );
     expect(payload.categories.map((c) => c.nameTranslations)).toEqual([null, null]);
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
   });
 
   it('tells which list a reported line belongs to', () => {
@@ -685,7 +746,7 @@ describe('parseJsonBottles', () => {
       },
       'en',
     );
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'categories', line: 2, field: 'desiredStock', code: 'outOfRange' },
       { source: 'bottles', line: 2, field: 'capacityMl', code: 'outOfRange' },
     ]);
@@ -768,7 +829,7 @@ describe('parseImportFile', () => {
 
     const payload = parseImportFile('bottles.csv', file, 'en');
 
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
     expect(payload.bottles).toMatchObject([
       {
         name: 'Crème de cassis',
@@ -785,7 +846,7 @@ describe('parseImportFile', () => {
 
     const payload = parseImportFile('bottles.csv', file, 'fr');
 
-    expect(payload.errors).toEqual([]);
+    expect(located(payload.errors)).toEqual([]);
     expect(payload.bottles[0].purchasePrice).toBe(25.9);
   });
 
@@ -829,7 +890,7 @@ describe('parseZipBottles', () => {
         nameTranslations: { fr: 'Rhum' },
       },
     ]);
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'categories', line: 3, field: 'desiredStock', code: 'outOfRange' },
     ]);
   });
@@ -855,7 +916,7 @@ describe('parseZipBottles', () => {
 
     expect(payload.bottles.map((b) => b.name)).toEqual(['Rum']);
     expect(payload.categories.map((c) => c.name)).toEqual(['Sirop 1" pur']);
-    expect(payload.errors).toEqual([
+    expect(located(payload.errors)).toEqual([
       { source: 'bottles', line: 2, field: 'capacityMl', code: 'required' },
       { source: 'bottles', line: 3, field: 'name', code: 'malformedQuotes' },
       { source: 'categories', line: 2, field: 'desiredStock', code: 'outOfRange' },

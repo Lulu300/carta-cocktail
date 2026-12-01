@@ -60,7 +60,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listShortages',
     title: 'List shortages',
     description:
-      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles) and the stock required. Use it to build a shopping list. Example: {}',
+      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first). Use it to build a shopping list. Example: {}',
   },
   {
     name: 'list_bottles',

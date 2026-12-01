@@ -90,6 +90,7 @@ export type {
   PublicMenuCocktail,
   RequiredAction,
   Shortage,
+  ShortageBottle,
   SiteSettings,
   SiteSettingsInput,
   SourceType,

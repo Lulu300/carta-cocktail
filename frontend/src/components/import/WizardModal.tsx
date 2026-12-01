@@ -4,7 +4,7 @@ import { cx } from '../ui/classNames';
 
 interface WizardModalProps {
   title: string;
-  /** Name of each step, read by screen readers; the indicator shows its number. */
+  /** Name of each step, shown next to its number (on a narrow screen, the current step only). */
   steps: string[];
   /** Index of the current step, or null to hide the indicator (result screens). */
   currentStep: number | null;
@@ -31,11 +31,21 @@ function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: n
           >
             {index + 1}
           </span>
-          <span className="sr-only">{label}</span>
+          {/* The other labels only fit on a wider screen; screen readers get every one */}
+          <span
+            className={cx(
+              'text-xs',
+              index === currentStep
+                ? 'font-medium text-fg'
+                : 'sr-only sm:not-sr-only text-fg-muted',
+            )}
+          >
+            {label}
+          </span>
           {index < steps.length - 1 && (
             <span
               aria-hidden="true"
-              className={cx('w-12 h-0.5', index < currentStep ? 'bg-accent' : 'bg-line')}
+              className={cx('w-4 sm:w-8 h-0.5', index < currentStep ? 'bg-accent' : 'bg-line')}
             />
           )}
         </li>

@@ -235,6 +235,16 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Backup & Restore')).toBeInTheDocument();
   });
 
+  it('says which file a restore expects, before one is chosen', async () => {
+    await renderLoadedPage();
+
+    expect(
+      screen.getByText(
+        'Expected file: the ZIP archive downloaded with “Export Backup” from this application.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('labels every field and marks the chosen site icon', async () => {
     const user = userEvent.setup();
     await renderLoadedPage();
@@ -1002,9 +1012,13 @@ describe('SettingsPage', () => {
     },
     {
       outcome: 'failure',
-      body: { error: 'Invalid backup file' },
+      body: {
+        error:
+          'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
+      },
       status: 400,
-      shown: 'Invalid backup file',
+      shown:
+        'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
     },
   ])(
     'disables the export while a restore runs, and enables it again after its $outcome',
