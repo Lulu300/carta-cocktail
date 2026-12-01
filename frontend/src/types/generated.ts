@@ -119,6 +119,17 @@ export type Shortage = {
   /** Bottles not empty. */
   totalUsable: number;
   isShortage: boolean;
+  /** Every bottle of the category, the empty ones first, then from the lowest level up. */
+  bottles: ShortageBottle[];
+};
+
+export type ShortageBottle = {
+  id: number;
+  name: string;
+  capacityMl: number;
+  remainingPercent: number;
+  openedAt: string | null;
+  location: string | null;
 };
 
 export type Ingredient = {

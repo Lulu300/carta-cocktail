@@ -160,7 +160,7 @@ describe('GET /api/shortages', () => {
       desiredStock: 2,
       nameTranslations: JSON.stringify({ fr: 'Rhum' }),
     });
-    await seedBottle({ name: 'Rum 1', categoryId: cat.id, remainingPercent: 60 });
+    const bottle = await seedBottle({ name: 'Rum 1', categoryId: cat.id, remainingPercent: 60 });
 
     const res = await request.get('/api/shortages').set(authHeader());
     expect(res.body).toEqual([
@@ -178,7 +178,63 @@ describe('GET /api/shortages', () => {
         requiredPercent: 130,
         totalUsable: 1,
         isShortage: true,
+        bottles: [
+          {
+            id: bottle.id,
+            name: 'Rum 1',
+            capacityMl: 700,
+            remainingPercent: 60,
+            openedAt: null,
+            location: null,
+          },
+        ],
       },
     ]);
+  });
+
+  it('lists the bottles of the category, the empty ones first, then by level', async () => {
+    const cat = await seedCategory({ name: 'Gin', desiredStock: 3 });
+    const otherCategory = await seedCategory({ name: 'Vodka', desiredStock: 0 });
+    await seedBottle({ name: 'Vodka 1', categoryId: otherCategory.id });
+    await seedBottle({
+      name: 'Opened',
+      categoryId: cat.id,
+      remainingPercent: 40,
+      capacityMl: 500,
+      openedAt: new Date('2026-11-02T00:00:00.000Z'),
+      location: 'Bar',
+    });
+    await seedBottle({ name: 'Sealed', categoryId: cat.id });
+    await seedBottle({ name: 'Empty B', categoryId: cat.id, remainingPercent: 0 });
+    await seedBottle({ name: 'Empty A', categoryId: cat.id, remainingPercent: 0 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    const bottles = res.body[0].bottles;
+    expect(bottles.map((bottle: { name: string }) => bottle.name)).toEqual([
+      'Empty A',
+      'Empty B',
+      'Opened',
+      'Sealed',
+    ]);
+    expect(bottles[2]).toMatchObject({
+      capacityMl: 500,
+      remainingPercent: 40,
+      openedAt: '2026-11-02T00:00:00.000Z',
+      location: 'Bar',
+    });
+    expect(bottles[3]).toMatchObject({ remainingPercent: 100, openedAt: null });
+  });
+
+  it('answers an empty list of bottles for a category that has none', async () => {
+    await seedCategory({ name: 'Cognac', desiredStock: 1 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].bottles).toEqual([]);
+    expect(res.body[0].totalUsable).toBe(0);
   });
 });
