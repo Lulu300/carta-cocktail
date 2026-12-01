@@ -9,8 +9,8 @@ export interface ServingsDescription {
   tone: ServingsTone;
   /** Picks the plural form of the label. */
   count: number;
-  /** The number shown: "∞" for an unlimited cocktail. */
-  servings: string;
+  /** Nothing in stock limits the cocktail: "No stock limit" rather than a number. */
+  unlimited: boolean;
 }
 
 /** Tone and text of a servings badge: the same rule on the public menu and in the admin. */
@@ -18,8 +18,13 @@ export function describeServings(maxServings: number): ServingsDescription {
   return {
     tone: servingsTone(maxServings),
     count: maxServings,
-    servings: maxServings >= UNLIMITED_SERVINGS ? '∞' : String(maxServings),
+    unlimited: maxServings >= UNLIMITED_SERVINGS,
   };
+}
+
+/** True at 1 to 3 servings: the stock runs low. */
+export function isLowServings(maxServings: number): boolean {
+  return servingsTone(maxServings) === 'warning';
 }
 
 function servingsTone(maxServings: number): ServingsTone {

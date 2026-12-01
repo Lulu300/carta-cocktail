@@ -168,3 +168,18 @@ export const Cocktail = CocktailRow.extend({
   ingredients: z.array(CocktailIngredient),
   instructions: z.array(CocktailInstruction),
 });
+
+/** A menu that lists the cocktail, as its editor shows it. */
+export const CocktailMenu = z.strictObject({
+  /** Id of the menu. */
+  id: Id,
+  name: z.string(),
+  isPublic: z.boolean(),
+  /** Hidden in this menu: guests do not see the cocktail there. */
+  isHidden: z.boolean(),
+});
+
+/** One cocktail, with the menus that list it, sorted by name. */
+export const CocktailDetail = Cocktail.extend({
+  menus: z.array(CocktailMenu),
+});

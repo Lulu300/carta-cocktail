@@ -15,6 +15,15 @@ export const cocktailInclude = {
   instructions: { orderBy: { stepNumber: 'asc' } },
 } satisfies Prisma.CocktailInclude;
 
+/** The cocktail editor also shows the menus that list the cocktail. */
+export const cocktailDetailInclude = {
+  ...cocktailInclude,
+  menuCocktails: {
+    select: { isHidden: true, menu: { select: { id: true, name: true, isPublic: true } } },
+    orderBy: { menu: { name: 'asc' } },
+  },
+} satisfies Prisma.CocktailInclude;
+
 // Public responses use explicit selects so inventory data (purchase price,
 // opening date, remaining level, desired stock) never leaves the server.
 export const CATEGORY_PUBLIC_SELECT = {

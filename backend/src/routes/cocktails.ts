@@ -9,6 +9,7 @@ import { IdParams, idRequest, MessageResponse } from '../validation/common';
 import {
   Cocktail,
   CocktailCreate,
+  CocktailDetail,
   CocktailExportBatch,
   CocktailRow,
   CocktailUpdate,
@@ -21,7 +22,7 @@ import {
   ImportRecipeV1,
 } from '../validation/cocktailImport';
 import { apiDocs } from '../openapi/routeDoc';
-import { cocktailInclude } from '../services/cocktail/includes';
+import { cocktailDetailInclude, cocktailInclude } from '../services/cocktail/includes';
 import { exportCocktail, exportCocktails } from '../services/cocktail/cocktailExport';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -155,17 +156,20 @@ router.get(
   doc({
     operationId: 'getCocktail',
     summary: 'Get a cocktail',
-    responses: { 200: Cocktail },
+    description: 'With its recipe and the menus that list it.',
+    responses: { 200: CocktailDetail },
     errors: { 404: NOT_FOUND },
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
     const cocktail = await prisma.cocktail.findUnique({
       where: { id: valid<typeof idRequest>(res).params.id },
-      include: cocktailInclude,
+      include: cocktailDetailInclude,
     });
     if (!cocktail) throw new NotFoundError();
-    res.json(parseNameTranslations(cocktail));
+    const { menuCocktails, ...recipe } = cocktail;
+    const menus = menuCocktails.map(({ isHidden, menu }) => ({ ...menu, isHidden }));
+    res.json(parseNameTranslations({ ...recipe, menus }));
   },
 );
 

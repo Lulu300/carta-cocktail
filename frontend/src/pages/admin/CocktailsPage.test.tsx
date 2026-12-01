@@ -4,7 +4,12 @@ import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
 import { qk } from '../../queries/keys';
-import { buildAvailability, buildCocktail } from '../../test/factories';
+import {
+  buildAvailability,
+  buildCocktail,
+  buildIngredientAvailability,
+  buildLowStockResource,
+} from '../../test/factories';
 import {
   captureRequest,
   holdApiResponse,
@@ -39,18 +44,7 @@ const mojito = buildCocktail({
 const negroni = buildCocktail({ id: 2, name: 'Negroni', imagePath: 'negroni.jpg' });
 
 function missingLine(id: number, name: string): IngredientAvailability {
-  return {
-    cocktailIngredientId: id,
-    sourceType: 'INGREDIENT',
-    name,
-    nameTranslations: null,
-    orphan: false,
-    icon: null,
-    quantity: 1,
-    unit: 'cl',
-    isAvailable: false,
-    availableCount: 0,
-  };
+  return buildIngredientAvailability({ cocktailIngredientId: id, name, nameTranslations: null });
 }
 
 const mockAvailabilities = {
@@ -390,34 +384,118 @@ describe('CocktailsPage', () => {
       ...mockAvailabilities,
       1: {
         ...mockAvailabilities[1],
-        lowStock: [{ name: 'Rum', nameTranslations: null, servings: 2 }],
+        lowStock: [buildLowStockResource({ name: 'Rum', servings: 2 })],
         ingredients: [
-          { ...missingLine(1, 'Mint') },
-          { ...missingLine(2, 'Lime') },
-          { ...missingLine(3, 'Soda') },
-          {
+          missingLine(1, 'Mint'),
+          missingLine(2, 'Lime'),
+          missingLine(3, 'Soda'),
+          buildIngredientAvailability({
             cocktailIngredientId: 4,
             sourceType: 'CATEGORY',
             name: 'White rum',
-            nameTranslations: null,
-            orphan: false,
-            icon: null,
-            quantity: 5,
-            unit: 'cl',
             isAvailable: true,
             availableCount: 5,
             preferredAvailable: false,
-          },
+          }),
         ],
       },
     });
     render(<CocktailsPage />);
 
-    expect(await screen.findByText('White rum')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'White rum' })).toBeInTheDocument();
     expect(screen.getByText('⚠️ No preferred bottle available')).toBeInTheDocument();
     expect(screen.getByText('⚠️ Low stock')).toBeInTheDocument();
-    expect(screen.getByText('Rum: only 2 servings left')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Rum' })).toBeInTheDocument();
+    expect(screen.getByText('— only 2 servings left')).toBeInTheDocument();
     expect(screen.getByText('+1 more')).toBeInTheDocument();
+  });
+
+  it('shows a cocktail switched off as withdrawn, not with its servings (U17)', async () => {
+    mockApiResponse('get', '/api/availability/cocktails', {
+      ...mockAvailabilities,
+      1: buildAvailability({
+        cocktailId: 1,
+        maxServings: 14,
+        offered: false,
+        availableToGuests: false,
+      }),
+    });
+    render(<CocktailsPage />);
+
+    expect(await screen.findByText('Withdrawn by you')).toBeInTheDocument();
+    expect(screen.queryByText('14 servings')).not.toBeInTheDocument();
+  });
+
+  it('shows an empty recipe as such, not as unlimited servings (U18)', async () => {
+    mockApiResponse('get', '/api/availability/cocktails', {
+      ...mockAvailabilities,
+      1: buildAvailability({ cocktailId: 1, isAvailable: false, maxServings: 0, ingredients: [] }),
+    });
+    render(<CocktailsPage />);
+
+    expect(await screen.findByText('Empty recipe')).toBeInTheDocument();
+  });
+
+  describe('availability filter and sort (U21)', () => {
+    const spritz = buildCocktail({ id: 3, name: 'Spritz' });
+    const daiquiri = buildCocktail({ id: 4, name: 'Daiquiri' });
+    const americano = buildCocktail({ id: 5, name: 'Americano' });
+
+    beforeEach(() => {
+      mockCocktails([mojito, negroni, spritz, daiquiri, americano]);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        ...mockAvailabilities,
+        3: buildAvailability({ cocktailId: 3, maxServings: 2 }),
+        4: buildAvailability({ cocktailId: 4, maxServings: 30, offered: false }),
+        5: buildAvailability({
+          cocktailId: 5,
+          isAvailable: false,
+          maxServings: 0,
+          ingredients: [],
+        }),
+      });
+    });
+
+    /** The names of the cocktails shown, in order. */
+    async function shownNames(): Promise<string[]> {
+      const view = await screen.findByTestId('cocktails-grid-view');
+      return within(view)
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent ?? '');
+    }
+
+    it('counts the cocktails of each filter and keeps only those of the picked one', async () => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      const filters = await screen.findByRole('group', { name: 'Availability' });
+      expect(await within(filters).findByRole('button', { name: 'Can be made (1)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Low stock (1)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Cannot be made (2)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Withdrawn (1)' })).toBeVisible();
+
+      await user.click(within(filters).getByRole('button', { name: 'Cannot be made (2)' }));
+      expect(await shownNames()).toEqual(['Americano', 'Negroni']);
+      expect(within(filters).getByRole('button', { name: 'Cannot be made (2)' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      await user.click(within(filters).getByRole('button', { name: 'Can be made (1)' }));
+      expect(await shownNames()).toEqual(['Mojito']);
+
+      await user.click(within(filters).getByRole('button', { name: 'All' }));
+      expect(await shownNames()).toHaveLength(5);
+    });
+
+    it('sorts by servings, the most first, withdrawn cocktails last', async () => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      expect(await shownNames()).toEqual(['Americano', 'Daiquiri', 'Mojito', 'Negroni', 'Spritz']);
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'servings');
+
+      expect(await shownNames()).toEqual(['Mojito', 'Spritz', 'Americano', 'Negroni', 'Daiquiri']);
+    });
   });
 
   it('filters the cocktails by tag, ignoring case', async () => {
