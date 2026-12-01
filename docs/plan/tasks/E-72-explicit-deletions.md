@@ -11,7 +11,7 @@ depends_on: [E-66, E-67, E-70, E-71]
 touches: [backend/src/services/deletionService.ts, backend/src/validation/common.ts, backend/src/routes/bottles.ts, backend/src/routes/cocktails.ts, backend/src/routes/bottles.test.ts, backend/src/routes/categories.test.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/ingredients.test.ts, backend/src/routes/responseContracts.test.ts, backend/AGENTS.md, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/queries/deletionImpact.ts, frontend/src/queries/deletionImpact.test.ts, frontend/src/queries/crud.test.tsx, frontend/src/contexts/ConfirmContext.tsx, frontend/src/components/ui/classNames.ts, frontend/src/components/admin/useConfirmDelete.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/useForcedDelete.test.tsx, frontend/src/components/admin/DeletionImpactList.tsx, frontend/src/components/admin/categories/CategoryTypesManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/components/admin/units/UnitUsageDialog.tsx, frontend/src/pages/admin/, frontend/src/i18n/, frontend/src/test/msw/]
 sources: []
 branch: fix/E-72-explicit-deletions
-pr:
+pr: 335
 ---
 
 ## Contexte
