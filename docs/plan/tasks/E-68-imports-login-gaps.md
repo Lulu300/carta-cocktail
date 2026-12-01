@@ -11,7 +11,7 @@ depends_on: []
 touches: [frontend/src/components/import/, frontend/src/pages/admin/SettingsPage.tsx, frontend/src/pages/auth/LoginPage.tsx, frontend/src/utils/bottleImportTemplate.ts, frontend/src/i18n/, frontend/src/types/generated.ts, backend/src/utils/bottlesImport.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/]
 sources: []
 branch: fix/E-68-imports-login-gaps
-pr: ""
+pr: 329
 ---
 
 ## Contexte
