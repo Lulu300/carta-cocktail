@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { Bottle, Category } from '../../../types';
 import type { EntityForm } from '../useEntityForm';
 import type { BottleForm } from './bottleForm';
@@ -36,22 +36,26 @@ interface BottleLinkTargets {
  * `newBottlePath`), once the bottles and categories are loaded, then removes the request
  * from the address so that closing the form, or going back, does not open it again.
  * An unknown bottle or category opens nothing.
+ *
+ * Reads the query with `useLocation`: `useSearchParams` would add its code to the
+ * react-router chunk of the public menu's first load.
  */
 export function useOpenBottleFromLink({ bottles, categories, bottleForm }: BottleLinkTargets) {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { key: locationKey } = useLocation();
+  const { key: locationKey, pathname, search } = useLocation();
+  const navigate = useNavigate();
   // The functions of the form change at each render: a request is handled once per navigation.
   const handledLocation = useRef<string | null>(null);
-  const editId = readId(searchParams.get(EDIT_PARAM));
-  const newInCategoryId = readId(searchParams.get(NEW_IN_CATEGORY_PARAM));
-  const hasRequest = searchParams.has(EDIT_PARAM) || searchParams.has(NEW_IN_CATEGORY_PARAM);
   const { open, setField } = bottleForm;
 
   useEffect(() => {
+    const params = new URLSearchParams(search);
+    const hasRequest = params.has(EDIT_PARAM) || params.has(NEW_IN_CATEGORY_PARAM);
     if (!hasRequest || bottles === undefined || categories === undefined) return;
     if (handledLocation.current === locationKey) return;
     handledLocation.current = locationKey;
 
+    const editId = readId(params.get(EDIT_PARAM));
+    const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
     const bottle = bottles.find((candidate) => candidate.id === editId);
     const category = categories.find((candidate) => candidate.id === newInCategoryId);
     if (bottle) {
@@ -60,24 +64,8 @@ export function useOpenBottleFromLink({ bottles, categories, bottleForm }: Bottl
       open();
       setField('categoryId', category.id);
     }
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete(EDIT_PARAM);
-        next.delete(NEW_IN_CATEGORY_PARAM);
-        return next;
-      },
-      { replace: true },
-    );
-  }, [
-    hasRequest,
-    bottles,
-    categories,
-    editId,
-    newInCategoryId,
-    locationKey,
-    open,
-    setField,
-    setSearchParams,
-  ]);
+    params.delete(EDIT_PARAM);
+    params.delete(NEW_IN_CATEGORY_PARAM);
+    void navigate({ pathname, search: params.toString() }, { replace: true });
+  }, [search, pathname, locationKey, bottles, categories, open, setField, navigate]);
 }

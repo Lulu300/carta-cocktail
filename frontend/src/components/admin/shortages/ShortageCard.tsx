@@ -6,7 +6,6 @@ import { useCategoryTypeName } from '../../../hooks/useCategoryTypeName';
 import type { Shortage, ShortageBottle } from '../../../types';
 import { getBadgeClasses } from '../../../utils/colors';
 import Badge from '../../ui/Badge';
-import { buttonClasses } from '../../ui/buttonClasses';
 import { cx } from '../../ui/classNames';
 import { RemainingBar } from '../bottles/BottleRow';
 import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
@@ -146,8 +145,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         <ShortageBottleList bottles={bottles} />
         <Link
           to={newBottlePath(category.id)}
-          className={buttonClasses({ variant: 'secondary', size: 'sm', className: 'mt-2' })}
+          className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline"
         >
+          <span aria-hidden="true">+</span>
           {t('shortages.addBottle')}
         </Link>
       </section>
