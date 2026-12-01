@@ -229,8 +229,8 @@ describe('UnitsPage', () => {
     const deleted = captureRequest('delete', '/api/units/:id');
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-    const confirmation = screen.getByRole('alertdialog');
-    expect(confirmation).toHaveAccessibleDescription('Delete this unit?');
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription('Delete the unit “Centiliter”?');
     await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Unit deleted')).toBeInTheDocument();
@@ -258,7 +258,11 @@ describe('UnitsPage', () => {
       '/api/units/:id',
       {
         error: 'This unit is used by cocktails',
-        details: { cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }], bottles: [] },
+        details: {
+          cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
+          bottles: [],
+          menus: [],
+        },
       },
       409,
     );
@@ -266,11 +270,13 @@ describe('UnitsPage', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
     );
 
     const alert = await screen.findByText(/This unit is used by cocktails/);
-    expect(alert).toHaveTextContent(/Used by these cocktails: .+\./);
+    expect(alert).toHaveTextContent(
+      'This unit is used by cocktails. Used by these cocktails: Mojito.',
+    );
     expect(alert).toHaveTextContent('Change the unit of these recipe lines first, then delete it.');
     // A recipe line needs a unit: there is nothing to force.
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

@@ -86,7 +86,10 @@ export default function BottlesPage() {
   };
 
   const handleDelete = async (bottle: Bottle) => {
-    if (await confirmDelete(t('bottles.confirmDelete'))) await deleteBottle(bottle.id);
+    const loadImpact = () => bottlesApi.deletionImpact(bottle.id);
+    if (await confirmDelete({ kind: 'bottle', name: bottle.name, loadImpact })) {
+      await deleteBottle(bottle);
+    }
   };
 
   const toggleGroup = (groupKey: string) => {

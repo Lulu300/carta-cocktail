@@ -272,8 +272,8 @@ describe('MenusPage', () => {
     const deleted = captureRequest('delete', '/api/menus/:id');
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-    const confirmation = screen.getByRole('alertdialog');
-    expect(confirmation).toHaveAccessibleDescription('Delete this menu?');
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription('Delete the menu “Summer Menu”?');
     await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Menu deleted')).toBeInTheDocument();

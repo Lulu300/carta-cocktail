@@ -45,8 +45,10 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
   const typeForm = useCategoryTypeForm();
   const { form, setField, editing } = typeForm;
 
-  const handleDelete = async (name: string) => {
-    if (await confirmDelete(t('categoryTypes.confirmDelete'))) typeForm.remove(name);
+  const handleDelete = async (categoryType: CategoryTypeListItem) => {
+    if (await confirmDelete({ kind: 'categoryType', name: localizedName(categoryType) })) {
+      typeForm.remove(categoryType.name);
+    }
   };
 
   return (
@@ -76,7 +78,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
                   variant="danger"
                   label={isUsed ? t('categoryTypes.cannotDelete') : t('common.delete')}
                   disabled={isUsed}
-                  onClick={() => handleDelete(categoryType.name)}
+                  onClick={() => handleDelete(categoryType)}
                 />
               </div>
             </li>

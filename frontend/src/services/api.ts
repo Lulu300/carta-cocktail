@@ -28,6 +28,7 @@ import type {
   CocktailRow,
   CodeModeInput,
   CreatedApiToken,
+  DeletionImpact,
   DeletionResponse,
   EntityResolutionAction,
   ImportPreviewResponse,
@@ -357,6 +358,8 @@ export const bottles = {
     request<Bottle | Bottle[]>('/bottles', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: BottleUpdateInput) =>
     request<Bottle>(`/bottles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  /** What deleting the bottle would change, without deleting it. */
+  deletionImpact: (id: number) => request<DeletionImpact>(`/bottles/${id}/deletion-impact`),
   delete: (id: number, options: DeleteOptions = {}) =>
     request<DeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
   exportFile: async (
@@ -431,7 +434,9 @@ export const cocktails = {
     request<Cocktail>('/cocktails', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: CocktailInput) =>
     request<Cocktail>(`/cocktails/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  delete: (id: number) => request<MessageResponse>(`/cocktails/${id}`, { method: 'DELETE' }),
+  /** What deleting the cocktail would change, without deleting it: the menus that list it. */
+  deletionImpact: (id: number) => request<DeletionImpact>(`/cocktails/${id}/deletion-impact`),
+  delete: (id: number) => request<DeletionResponse>(`/cocktails/${id}`, { method: 'DELETE' }),
   uploadImage: (id: number, file: File) => {
     const formData = new FormData();
     formData.append('image', file);

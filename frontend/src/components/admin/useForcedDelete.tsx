@@ -8,7 +8,11 @@ import {
   type CrudMutationsOptions,
 } from '../../queries/crud';
 import { useInvalidateQueries } from '../../queries/invalidate';
-import { describeMutationError, readDeletionImpact } from '../../queries/deletionImpact';
+import {
+  describeCancelledDeletion,
+  describeMutationError,
+  readDeletionImpact,
+} from '../../queries/deletionImpact';
 import { qk } from '../../queries/keys';
 import type { DeleteOptions } from '../../services/api';
 import type { DeletionImpact, DeletionResponse } from '../../types';
@@ -65,24 +69,31 @@ function acknowledgeKey({ cocktails, bottles }: DeletionImpact): string {
   return 'deletion.forced.acknowledgeRecipesAndBottles';
 }
 
+/** The item to delete; its name titles the dialog that offers to delete it anyway. */
+export interface DeletedItem {
+  id: number;
+  name: string;
+}
+
 /**
  * Deletes an item. When the backend refuses because recipes or bottles use it,
- * lists them and offers to delete anyway, once the admin has ticked that they
- * accept the changes. Cancelling deletes nothing and keeps the list in a toast,
- * so the admin can fix the recipes first.
+ * lists them, with the menus the deletion changes, and offers to delete anyway,
+ * once the admin has ticked that they accept the changes. Cancelling deletes
+ * nothing: a neutral toast says so and keeps the list, so the admin can fix the
+ * recipes first.
  */
 export function useForcedDelete({
   deleteItem,
   invalidates,
   deletedMessage,
-}: ForcedDeleteOptions): (id: number) => Promise<void> {
+}: ForcedDeleteOptions): (item: DeletedItem) => Promise<void> {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const invalidateQueries = useInvalidateQueries();
 
-  const confirmForcedDeletion = (impact: DeletionImpact) =>
+  const confirmForcedDeletion = (name: string, impact: DeletionImpact) =>
     confirm({
-      title: t('deletion.forced.title'),
+      title: t('deletion.forced.title', { name }),
       message: forcedDeletionWarning(t, impact),
       details: <DeletionImpactList impact={impact} />,
       acknowledgeLabel: t(acknowledgeKey(impact)),
@@ -98,14 +109,18 @@ export function useForcedDelete({
     invalidateQueries(force ? [...invalidates, ...forcedKeys] : invalidates);
   };
 
-  return async (id) => {
+  return async ({ id, name }) => {
     try {
       await remove(id, false);
     } catch (error) {
       const impact = readDeletionImpact(error);
       // Only a refusal that lists what uses the item can be forced, not another conflict.
-      if (!impact || !(await confirmForcedDeletion(impact))) {
+      if (!impact) {
         toast.error(describeMutationError(error, t));
+        return;
+      }
+      if (!(await confirmForcedDeletion(name, impact))) {
+        toast.info(describeCancelledDeletion(t, impact));
         return;
       }
       try {
@@ -132,7 +147,7 @@ interface ForcedDeleteCrudOptions<Input, Entity> extends CrudMutationsOptions<In
  */
 export function useForcedDeleteCrudMutations<Input, Entity = unknown>(
   options: ForcedDeleteCrudOptions<Input, Entity>,
-): CreateUpdateMutations<Input, Entity> & { remove: (id: number) => Promise<void> } {
+): CreateUpdateMutations<Input, Entity> & { remove: (item: DeletedItem) => Promise<void> } {
   const { api, messages } = options;
   const { create, update } = useCreateUpdateMutations(options, messages);
   const remove = useForcedDelete({

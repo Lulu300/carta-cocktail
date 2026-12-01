@@ -55,7 +55,6 @@
     "noAlert": "No alert for this category.",
     "bottleCount": "Bottles",
     "shortage": "Shortage",
-    "confirmDelete": "Delete this category?",
     "created": "Category created",
     "updated": "Category updated",
     "deleted": "Category deleted",
@@ -68,7 +67,6 @@
     "edit": "Edit Type",
     "name": "Type Name",
     "color": "Color",
-    "confirmDelete": "Delete this type?",
     "cannotDelete": "This type is used by categories and cannot be deleted.",
     "created": "Type created",
     "updated": "Type updated",
@@ -90,7 +88,6 @@
     "openedAt": "Opened On",
     "unopened": "Sealed",
     "opened": "Opened",
-    "confirmDelete": "Delete this bottle?",
     "created": "Bottle created",
     "updated": "Bottle updated",
     "deleted": "Bottle deleted",
@@ -247,7 +244,6 @@
     "add": "Add Ingredient",
     "edit": "Edit Ingredient",
     "name": "Name",
-    "confirmDelete": "Delete this ingredient?",
     "allAvailable": "All available",
     "allUnavailable": "All unavailable",
     "filter": {
@@ -304,7 +300,6 @@
     "edit": "Edit Unit",
     "name": "Name",
     "abbreviation": "Abbreviation",
-    "confirmDelete": "Delete this unit?",
     "created": "Unit created",
     "updated": "Unit updated",
     "deleted": "Unit deleted",
@@ -361,7 +356,6 @@
     "unit": "Unit",
     "tags": "Tags",
     "tagsPlaceholder": "Separate with commas (e.g. classic, fruity, tiki)",
-    "confirmDelete": "Delete this cocktail?",
     "step": "Step {{number}}",
     "import": "Import",
     "selectAll": "Select all",
@@ -500,7 +494,6 @@
     "hidden": "Hidden",
     "visible": "Visible",
     "publicUrl": "Public URL",
-    "confirmDelete": "Delete this menu?",
     "created": "Menu created",
     "updated": "Menu updated",
     "deleted": "Menu deleted",
@@ -527,9 +520,9 @@
         "cocktails": "No custom section. Cocktails are shown without grouping.",
         "bottles": "No custom section. Bottles are grouped by category."
       },
-      "confirmDelete": {
-        "cocktails": "Delete the section \"{{name}}\"? Its cocktails move to \"No section\".",
-        "bottles": "Delete the section \"{{name}}\"? Its bottles move to \"No section\"."
+      "deleteConsequence": {
+        "cocktails": "Its cocktails move to “No section”.",
+        "bottles": "Its bottles move to “No section”."
       },
       "writtenLanguage": "Section names show in the language you write them in.",
       "emptyHint": "Empty: not shown on the menu",
@@ -777,8 +770,26 @@
     "deleteTitle": "Delete?"
   },
   "deletion": {
+    "confirm": {
+      "category": "Delete the category “{{name}}”?",
+      "categoryType": "Delete the type “{{name}}”?",
+      "bottle": "Delete the bottle “{{name}}”?",
+      "ingredient": "Delete the ingredient “{{name}}”?",
+      "unit": "Delete the unit “{{name}}”?",
+      "cocktail": "Delete the cocktail “{{name}}”?",
+      "menu": "Delete the menu “{{name}}”?",
+      "menuSection": "Delete the section “{{name}}”?"
+    },
+    "removedFromMenus": {
+      "bottle_one": "It will be removed from {{count}} menu: {{names}}.",
+      "bottle_other": "It will be removed from {{count}} menus: {{names}}.",
+      "cocktail_one": "It will be removed from {{count}} menu: {{names}}.",
+      "cocktail_other": "It will be removed from {{count}} menus: {{names}}."
+    },
+    "publishedMenu": "{{name}} (published)",
+    "cancelled": "Nothing was deleted.",
     "forced": {
-      "title": "Delete an item in use?",
+      "title": "Delete “{{name}}” anyway?",
       "recipesWarning": "These recipes will lose the matching lines and become incomplete.",
       "bottlesWarning": "The bottles of this category will be deleted too.",
       "final": "This action cannot be undone.",
@@ -788,6 +799,8 @@
       "cocktailLines_other": "{{name}}: {{count}} lines removed",
       "bottles_one": "{{count}} bottle deleted:",
       "bottles_other": "{{count}} bottles deleted:",
+      "menus_one": "{{count}} menu changed:",
+      "menus_other": "{{count}} menus changed:",
       "acknowledgeRecipes": "I understand that these recipes will be changed",
       "acknowledgeBottles": "I understand that these bottles will be deleted",
       "acknowledgeRecipesAndBottles": "I understand that these recipes will be changed and these bottles deleted",

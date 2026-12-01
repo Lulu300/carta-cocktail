@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { UnitListItem } from '../../../types';
 import Modal from '../../ui/Modal';
+import { textLinkClasses } from '../../ui/classNames';
 
 /** Why the dialog opened: the admin asked which recipes use the unit, or tried to delete it. */
 export type UnitUsageReason = 'usage' | 'deletion';
@@ -37,10 +38,7 @@ export default function UnitUsageDialog({ unit, unitName, reason, onClose }: Uni
       <ul className="list-disc pl-5 space-y-1">
         {cocktails.map((cocktail) => (
           <li key={cocktail.id}>
-            <Link
-              to={`/admin/cocktails/${cocktail.id}`}
-              className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
-            >
+            <Link to={`/admin/cocktails/${cocktail.id}`} className={textLinkClasses}>
               {cocktail.name}
             </Link>
           </li>

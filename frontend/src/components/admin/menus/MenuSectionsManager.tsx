@@ -39,9 +39,8 @@ export default function MenuSectionsManager({
   };
 
   const remove = async (section: MenuSection) => {
-    if (
-      await confirmDelete(t(`menus.sections.confirmDelete.${itemLabel}`, { name: section.name }))
-    ) {
+    const consequence = t(`menus.sections.deleteConsequence.${itemLabel}`);
+    if (await confirmDelete({ kind: 'menuSection', name: section.name, consequence })) {
       mutations.remove.mutate(section.id);
     }
   };

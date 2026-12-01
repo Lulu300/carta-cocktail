@@ -14,11 +14,17 @@ import {
   parseImportFile,
   NormalizedImportPayload,
 } from '../utils/bottlesImport';
-import { deleteBottle, isForceRequested } from '../services/deletionService';
+import { deleteBottle, isForceRequested, previewBottleDeletion } from '../services/deletionService';
 import { syncBottle, syncNewBottles } from '../services/menuSyncService';
 import { categoryTypeNameFor, createMissingCategoryType } from '../services/categoryTypeService';
 import { valid, validate } from '../validation/validate';
-import { deleteRequest, DeletionResponse, IdParams, idRequest } from '../validation/common';
+import {
+  deleteRequest,
+  DeletionImpact,
+  DeletionResponse,
+  IdParams,
+  idRequest,
+} from '../validation/common';
 import {
   Bottle,
   BottleCreate,
@@ -478,6 +484,22 @@ router.put(
     });
 
     res.json(parseNameTranslations(bottle));
+  },
+);
+
+router.get(
+  '/:id/deletion-impact',
+  doc({
+    operationId: 'getBottleDeletionImpact',
+    summary: 'What deleting a bottle would change',
+    description:
+      'Nothing is deleted. `cocktails` lists the recipes that block the deletion unless forced, `menus` the menus the deletion would remove the bottle from.',
+    responses: { 200: DeletionImpact },
+    errors: { 404: NOT_FOUND },
+  }),
+  validate(idRequest),
+  async (_req: AuthRequest, res: Response) => {
+    res.json(await previewBottleDeletion(valid<typeof idRequest>(res).params.id));
   },
 );
 

@@ -5,6 +5,7 @@ import { usePagination } from '../../hooks/usePagination';
 import type { Cocktail } from '../../types';
 import ImportCocktailWizard from '../../components/import/ImportCocktailWizard';
 import { exportCocktailsAsZip } from '../../services/exportZip';
+import { cocktails as cocktailsApi } from '../../services/api';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
 import FilterChips from '../../components/ui/FilterChips';
@@ -77,7 +78,10 @@ export default function CocktailsPage() {
   const allFilteredSelected = filteredIds.length > 0 && filteredIds.every(selection.isSelected);
 
   const handleDelete = async (cocktail: Cocktail) => {
-    if (await confirmDelete(t('cocktails.confirmDelete'))) remove.mutate(cocktail.id);
+    const loadImpact = () => cocktailsApi.deletionImpact(cocktail.id);
+    if (await confirmDelete({ kind: 'cocktail', name: cocktail.name, loadImpact })) {
+      remove.mutate(cocktail.id);
+    }
   };
 
   // The wizard does not report whether a recipe was imported, so every close refreshes.

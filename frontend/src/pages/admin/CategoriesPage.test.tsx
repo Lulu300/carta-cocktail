@@ -692,8 +692,8 @@ describe('CategoriesPage', () => {
   describe('category deletion', () => {
     async function deleteFirstCategory(user: User) {
       await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-      const confirmation = screen.getByRole('alertdialog');
-      expect(confirmation).toHaveAccessibleDescription('Delete this category?');
+      const confirmation = await screen.findByRole('alertdialog');
+      expect(confirmation).toHaveAccessibleDescription('Delete the category “Vodka”?');
       await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
     }
 
@@ -745,6 +745,7 @@ describe('CategoriesPage', () => {
             { id: 7, name: 'Absolut' },
             { id: 8, name: 'Grey Goose' },
           ],
+          menus: [{ id: 2, name: 'Apéritifs', isPublic: true }],
         },
         'This category still has bottles',
       );
@@ -752,11 +753,17 @@ describe('CategoriesPage', () => {
 
       await deleteFirstCategory(user);
 
-      const forced = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+      const forced = await screen.findByRole('alertdialog', { name: 'Delete “Vodka” anyway?' });
       const listed = within(forced)
         .getAllByRole('listitem')
         .map((item) => item.textContent);
-      expect(listed).toEqual(['Moscow Mule: 1 line removed', 'Absolut', 'Grey Goose']);
+      expect(listed).toEqual([
+        'Moscow Mule: 1 line removed',
+        'Absolut',
+        'Grey Goose',
+        'Apéritifs (published)',
+      ]);
+      expect(forced).toHaveTextContent('1 menu changed:');
       await user.click(
         within(forced).getByRole('checkbox', {
           name: 'I understand that these recipes will be changed and these bottles deleted',
@@ -774,7 +781,7 @@ describe('CategoriesPage', () => {
       const user = userEvent.setup();
       mockItemInUse(
         '/api/categories/:id',
-        { cocktails: [], bottles: [{ id: 7, name: 'Absolut' }] },
+        { cocktails: [], bottles: [{ id: 7, name: 'Absolut' }], menus: [] },
         'This category still has bottles',
       );
       await renderLoadedPage();
@@ -785,9 +792,11 @@ describe('CategoriesPage', () => {
       );
 
       await waitFor(() =>
-        expect(screen.getByRole('alert')).toHaveTextContent('This category still has bottles'),
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Nothing was deleted. Bottles in it: Absolut.',
+        ),
       );
-      expect(screen.getByRole('alert')).toHaveTextContent(/Bottles in it: .+\./);
+      expect(screen.getByRole('alert')).toBeEmptyDOMElement();
       expect(screen.getByText('Vodka')).toBeInTheDocument();
     });
   });
@@ -916,8 +925,8 @@ describe('CategoriesPage', () => {
       const manager = await openTypesManager(user);
 
       await user.click(within(manager).getByRole('button', { name: 'Delete' }));
-      const confirmation = screen.getByRole('alertdialog');
-      expect(confirmation).toHaveAccessibleDescription('Delete this type?');
+      const confirmation = await screen.findByRole('alertdialog');
+      expect(confirmation).toHaveAccessibleDescription('Delete the type “GARNISH”?');
       await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
       expect(await screen.findByText('Type deleted')).toBeInTheDocument();

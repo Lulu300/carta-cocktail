@@ -13,6 +13,8 @@ export interface ConfirmOptions {
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
 const ConfirmContext = createContext<Confirm | null>(null);
+// Outside a dialog there is no question to cancel.
+const CancelContext = createContext<() => void>(() => {});
 
 interface Question {
   /** Changes with every question, so the dialog state (the acknowledgment box) never carries over. */
@@ -32,6 +34,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     resolveRef.current = null;
     setQuestion((current) => ({ id: current.id, options: null }));
   }, []);
+  const cancel = useCallback(() => settle(false), [settle]);
 
   const confirm = useCallback<Confirm>((nextOptions) => {
     // A new question replaces a pending one, which counts as cancelled.
@@ -48,18 +51,20 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      <ConfirmDialog
-        key={question.id}
-        open={options !== null}
-        title={options?.title ?? ''}
-        message={options?.message}
-        details={options?.details}
-        acknowledgeLabel={options?.acknowledgeLabel}
-        confirmLabel={options?.confirmLabel}
-        tone={options?.tone}
-        onConfirm={() => settle(true)}
-        onCancel={() => settle(false)}
-      />
+      <CancelContext.Provider value={cancel}>
+        <ConfirmDialog
+          key={question.id}
+          open={options !== null}
+          title={options?.title ?? ''}
+          message={options?.message}
+          details={options?.details}
+          acknowledgeLabel={options?.acknowledgeLabel}
+          confirmLabel={options?.confirmLabel}
+          tone={options?.tone}
+          onConfirm={() => settle(true)}
+          onCancel={cancel}
+        />
+      </CancelContext.Provider>
     </ConfirmContext.Provider>
   );
 }
@@ -70,4 +75,13 @@ export function useConfirm(): Confirm {
   const confirm = useContext(ConfirmContext);
   if (!confirm) throw new Error('useConfirm must be used inside a ConfirmProvider');
   return confirm;
+}
+
+/**
+ * Cancels the open question, as "Cancel" does. A link in the details of a dialog calls it:
+ * the question belongs to the page the admin leaves.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCancelConfirm(): () => void {
+  return useContext(CancelContext);
 }

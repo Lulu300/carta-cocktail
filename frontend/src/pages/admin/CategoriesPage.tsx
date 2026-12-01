@@ -80,7 +80,10 @@ export default function CategoriesPage() {
   };
 
   const handleDelete = async (category: CategoryListItem) => {
-    if (await confirmDelete(t('categories.confirmDelete'))) await deleteCategory(category.id);
+    const name = localize(category);
+    if (await confirmDelete({ kind: 'category', name })) {
+      await deleteCategory({ id: category.id, name });
+    }
   };
 
   const columns: Column<CategoryListItem>[] = [

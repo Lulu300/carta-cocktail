@@ -46,7 +46,9 @@ function dialog() {
 
 async function confirmDeletion(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  const confirmation = await screen.findByRole('alertdialog');
+  expect(confirmation).toHaveAccessibleDescription('Delete the ingredient “Lime”?');
+  await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 }
 
 beforeEach(() => {
@@ -412,12 +414,13 @@ describe('IngredientsPage', () => {
     const requests = mockItemInUse('/api/ingredients/:id', {
       cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
       bottles: [],
+      menus: [],
     });
     await renderLoadedPage();
     const reloaded = captureRequest('get', '/api/ingredients');
 
     await confirmDeletion(user);
-    const forced = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+    const forced = await screen.findByRole('alertdialog', { name: 'Delete “Lime” anyway?' });
     await user.click(within(forced).getByRole('checkbox'));
     await user.click(within(forced).getByRole('button', { name: 'Delete anyway' }));
 
@@ -429,13 +432,14 @@ describe('IngredientsPage', () => {
     await waitFor(() => expect(reloaded.count()).toBe(1));
   });
 
-  it('shows the backend message when the forced deletion is cancelled', async () => {
+  it('shows no error when the forced deletion is cancelled, only what still uses it', async () => {
     const user = userEvent.setup();
     mockItemInUse(
       '/api/ingredients/:id',
       {
         cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
         bottles: [],
+        menus: [],
       },
       'This ingredient is used by cocktails',
     );
@@ -447,8 +451,11 @@ describe('IngredientsPage', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('This ingredient is used by cocktails'),
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Nothing was deleted. Used by these cocktails: Mojito.',
+      ),
     );
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
   });
 
   it('collapses the translations block again when another ingredient is opened', async () => {
