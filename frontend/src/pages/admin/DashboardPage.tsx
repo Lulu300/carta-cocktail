@@ -6,7 +6,8 @@ import Spinner from '../../components/ui/Spinner';
 import EmptyBottleCount from '../../components/admin/bottles/EmptyBottleCount';
 import { useBottles } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
-import { useCocktails, useCocktailsAvailability } from '../../queries/cocktails';
+import { useCocktails } from '../../queries/cocktails';
+import { useCocktailsAvailability } from '../../queries/availability';
 import { useMenus } from '../../queries/menus';
 import { useShortages } from '../../queries/shortages';
 import {
