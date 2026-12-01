@@ -470,7 +470,10 @@
       "hidden": "hidden there",
       "unpublished": "not published"
     },
-    "writtenLanguage": "Recipes show in the language you write them in."
+    "writtenLanguage": "Recipes show in the language you write them in.",
+    "created": "Cocktail created",
+    "updated": "Cocktail updated",
+    "deleted": "Cocktail deleted"
   },
   "menus": {
     "title": "Menus",
@@ -781,7 +784,11 @@
       "bottlesDeleted_other": "{{count}} bottles deleted",
       "cocktailsChanged_one": "{{count}} cocktail changed",
       "cocktailsChanged_other": "{{count}} cocktails changed"
-    }
+    },
+    "usedByCocktails": "Used by these cocktails: {{names}}.",
+    "usedByBottles": "Bottles in it: {{names}}.",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more"
   },
   "validation": {
     "required": "Required",

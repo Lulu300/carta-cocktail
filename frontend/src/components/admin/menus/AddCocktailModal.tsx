@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { Cocktail } from '../../../types';
-import { useCocktails, useCocktailsAvailability } from '../../../queries/cocktails';
+import { useCocktailsAvailability } from '../../../queries/availability';
+import { useCocktails } from '../../../queries/cocktails';
 import Modal from '../../ui/Modal';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';

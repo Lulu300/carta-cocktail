@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { Cocktail, MenuCocktail, MenuDetail } from '../../types';
-import { useCocktailsAvailability } from '../../queries/cocktails';
+import { useCocktailsAvailability } from '../../queries/availability';
 import Alert from '../../components/ui/Alert';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';

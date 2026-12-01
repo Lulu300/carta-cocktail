@@ -16,9 +16,6 @@
   "cocktails": {
     "notes": "Notes",
     "preferredBottles": "Preferred Bottles",
-    "created": "Cocktail created",
-    "updated": "Cocktail updated",
-    "deleted": "Cocktail deleted",
     "export": "Export",
     "viewGrid": "Grid view",
     "viewList": "List view"
@@ -68,12 +65,6 @@
     "serverUnavailable": "The server is not responding, try again in a moment.",
     "requestTooLarge": "The file or request is too large",
     "requestFailed": "The request could not be completed (error {{status}})."
-  },
-  "deletion": {
-    "usedByCocktails": "Used by these cocktails: {{names}}.",
-    "usedByBottles": "Bottles in it: {{names}}.",
-    "more_one": "and {{count}} more",
-    "more_other": "and {{count}} more"
   },
   "units": {
     "ml": "{{value, number}} ml",

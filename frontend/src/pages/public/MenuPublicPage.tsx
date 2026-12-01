@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePublicMenu } from '../../queries/public';
-import { useCocktailsAvailability } from '../../queries/cocktails';
+import { useCocktailsAvailability } from '../../queries/availability';
 import type { PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
