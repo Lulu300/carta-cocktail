@@ -65,8 +65,8 @@ describe('servingsRank', () => {
 
 describe('stockSourcePath', () => {
   it.each([
-    ['BOTTLE', '/admin/bottles'],
-    ['CATEGORY', '/admin/bottles?categoryId=4'],
+    ['BOTTLE', '/admin/bottles?edit=4'],
+    ['CATEGORY', '/admin/bottles?newInCategory=4'],
     ['INGREDIENT', '/admin/ingredients'],
   ] as const)('sends a %s line to %s', (sourceType, path) => {
     expect(stockSourcePath(sourceType, 4)).toBe(path);

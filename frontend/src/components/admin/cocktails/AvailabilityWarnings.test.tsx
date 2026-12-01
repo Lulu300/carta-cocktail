@@ -64,7 +64,7 @@ describe('AvailabilityWarnings', () => {
           missingReason: 'noBottle',
         }),
         'no bottle in this category: add one',
-        '/admin/bottles?categoryId=4',
+        '/admin/bottles?newInCategory=4',
       ],
       [
         'the empty bottles of a category',
@@ -76,19 +76,19 @@ describe('AvailabilityWarnings', () => {
           emptyBottleNames: ['Perrier'],
         }),
         'empty bottle (Perrier): replace it',
-        '/admin/bottles?categoryId=3',
+        '/admin/bottles?newInCategory=3',
       ],
       [
         'an empty bottle',
         line({ sourceType: 'BOTTLE', sourceId: 7, name: 'Perrier', missingReason: 'emptyBottles' }),
         'empty bottle: replace it',
-        '/admin/bottles',
+        '/admin/bottles?edit=7',
       ],
       [
         'a bottle with less than one serving',
         line({ sourceType: 'BOTTLE', sourceId: 7, name: 'Perrier', missingReason: 'notEnough' }),
         'less than one serving left: restock it',
-        '/admin/bottles',
+        '/admin/bottles?edit=7',
       ],
       [
         'an ingredient marked unavailable',
@@ -139,11 +139,11 @@ describe('AvailabilityWarnings', () => {
 
     expect(screen.getByRole('link', { name: 'Chartreuse' })).toHaveAttribute(
       'href',
-      '/admin/bottles',
+      '/admin/bottles?edit=5',
     );
     expect(screen.getByRole('link', { name: 'Gin' })).toHaveAttribute(
       'href',
-      '/admin/bottles?categoryId=6',
+      '/admin/bottles?newInCategory=6',
     );
   });
 

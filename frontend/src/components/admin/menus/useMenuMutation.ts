@@ -148,6 +148,8 @@ export function useMenuMutation<Variables, Data = unknown>({
       queue.pending = queue.pending.filter((pending) => pending !== change);
       // The menus list counts the items of each menu: refreshed when next shown.
       void queryClient.invalidateQueries({ queryKey: qk.menus, exact: true, refetchType: 'none' });
+      // The cocktail editor lists the menus of its cocktail: refreshed when next shown.
+      void queryClient.invalidateQueries({ queryKey: qk.cocktails, refetchType: 'none' });
       if (queue.pending.length > 0) {
         writeState(queryClient, menuId, shownState(queue));
         return;

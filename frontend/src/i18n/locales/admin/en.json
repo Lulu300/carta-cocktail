@@ -374,6 +374,7 @@
     },
     "preferredBottlesHelp": "Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.",
     "noBottleInCategory": "No bottle in this category yet.",
+    "allBottlesEmpty": "Every bottle of this category is empty.",
     "incompleteLine": "Incomplete line, complete it or remove it: {{problems}}",
     "offeredToGuests": "Offered to guests",
     "offeredToGuestsHelp": "Off: the cocktail shows as unavailable on the menus, whatever the stock.",

@@ -25,6 +25,13 @@ const SOURCE_HELP_KEYS: Record<SourceType, string> = {
 
 const CONTROL_CLASSES = 'min-w-0 px-2 py-1.5 text-sm';
 
+/** What the preferred bottles say: their effect, or why none can be ticked. */
+function preferredHelpKey(bottlesInCategory: number, listedBottles: number): string {
+  if (listedBottles > 0) return 'cocktails.preferredBottlesHelp';
+  // Agrees with the "empty bottle" warning of the line, where "no bottle" would contradict it.
+  return bottlesInCategory > 0 ? 'cocktails.allBottlesEmpty' : 'cocktails.noBottleInCategory';
+}
+
 /** The empty option of a select holds null, any other option its numeric id. */
 function toId(value: unknown): number | null {
   return value === '' || value == null ? null : Number(value);
@@ -202,9 +209,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
               <fieldset className="pl-2" aria-describedby={preferredHelpId}>
                 <legend className="text-xs text-fg-muted">{t('cocktails.preferredBottles')}</legend>
                 <p id={preferredHelpId} className="text-xs text-fg-muted mb-1">
-                  {listedBottles.length > 0
-                    ? t('cocktails.preferredBottlesHelp')
-                    : t('cocktails.noBottleInCategory')}
+                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length))}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {listedBottles.map((bottle) => (

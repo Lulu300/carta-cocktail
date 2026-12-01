@@ -599,7 +599,7 @@ describe('CocktailFormPage, edition', () => {
     if (!warning) throw new Error('No warning');
     expect(within(warning).getByRole('link', { name: 'Rum' })).toHaveAttribute(
       'href',
-      '/admin/bottles?categoryId=1',
+      '/admin/bottles?newInCategory=1',
     );
   });
 
@@ -674,6 +674,17 @@ describe('CocktailFormPage, edition', () => {
 
     const preferred = await screen.findByRole('group', { name: 'Preferred Bottles' });
     expect(preferred).toHaveAccessibleDescription('No bottle in this category yet.');
+    expect(within(preferred).queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('says when every bottle of the category is empty, as the warning of the line does', async () => {
+    mockApiResponse('get', '/api/bottles', [bottle(3, 'Empty rum', 0)]);
+    const [line] = mojito.ingredients;
+    mockCocktail({ ...mojito, ingredients: [{ ...line!, preferredBottles: [] }] });
+    renderAt('/admin/cocktails/42');
+
+    const preferred = await screen.findByRole('group', { name: 'Preferred Bottles' });
+    expect(preferred).toHaveAccessibleDescription('Every bottle of this category is empty.');
     expect(within(preferred).queryByRole('checkbox')).not.toBeInTheDocument();
   });
 

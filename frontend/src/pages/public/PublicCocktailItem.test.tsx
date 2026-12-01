@@ -205,6 +205,31 @@ describe('PublicCocktailItem', () => {
     },
   );
 
+  it('shows a signed-in admin no servings for a cocktail switched off, only that it is unavailable (E-66)', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { isAvailable: false, available: false },
+          })}
+          menuSlug="summer"
+          viewMode="grid"
+          showAvailability
+          availability={buildAvailability({
+            cocktailId: 1,
+            maxServings: 14,
+            offered: false,
+            availableToGuests: false,
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('14 servings')).not.toBeInTheDocument();
+    expect(screen.getByText('Currently unavailable')).toBeInTheDocument();
+  });
+
   it('keeps an available cocktail in color', () => {
     renderItem(
       buildPublicMenuCocktail({

@@ -374,6 +374,7 @@
     },
     "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
     "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
+    "allBottlesEmpty": "Toutes les bouteilles sont vides.",
     "incompleteLine": "Ligne incomplète, complétez-la ou supprimez-la : {{problems}}",
     "offeredToGuests": "Proposé aux invités",
     "offeredToGuestsHelp": "Coupé : le cocktail apparaît indisponible sur les cartes, quel que soit le stock.",

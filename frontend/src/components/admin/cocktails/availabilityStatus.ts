@@ -1,5 +1,8 @@
 import type { CocktailAvailability, SourceType } from '../../../types';
 import { isLowServings } from '../../../utils/servings';
+import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
+
+const INGREDIENTS_PATH = '/admin/ingredients';
 
 /**
  * What the admin sees of a cocktail, by the rule guests see:
@@ -48,16 +51,17 @@ export function servingsRank(availability: CocktailAvailability | undefined): nu
 }
 
 /**
- * The admin page where the source of a line is managed. A category opens its
- * bottles, where one is added or replaced.
+ * Where the admin acts on the source of a line: a bottle opens its form (to update
+ * its level or replace it), a category the form of a new bottle in it (it has none
+ * left, or too little), an ingredient the ingredients page (to switch it back on).
  */
 export function stockSourcePath(sourceType: SourceType, sourceId: number): string {
   switch (sourceType) {
     case 'BOTTLE':
-      return '/admin/bottles';
+      return bottleEditPath(sourceId);
     case 'CATEGORY':
-      return `/admin/bottles?categoryId=${sourceId}`;
+      return newBottlePath(sourceId);
     case 'INGREDIENT':
-      return '/admin/ingredients';
+      return INGREDIENTS_PATH;
   }
 }
