@@ -1,6 +1,12 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { availability as availabilityApi, cocktails as cocktailsApi } from '../services/api';
-import type { Cocktail, CocktailAvailability, CocktailInput, CocktailRow } from '../types';
+import type {
+  Cocktail,
+  CocktailAvailability,
+  CocktailDetail,
+  CocktailInput,
+  CocktailRow,
+} from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
 
@@ -12,7 +18,7 @@ export function useCocktails(): UseQueryResult<Cocktail[], Error> {
 }
 
 /** One cocktail; nothing is requested without an id, e.g. on the creation form. */
-export function useCocktail(id: number | undefined): UseQueryResult<Cocktail, Error> {
+export function useCocktail(id: number | undefined): UseQueryResult<CocktailDetail, Error> {
   return useQuery({
     queryKey: qk.cocktail(id ?? 0),
     queryFn: ({ signal }) => cocktailsApi.get(id as number, signal),
@@ -20,10 +26,14 @@ export function useCocktail(id: number | undefined): UseQueryResult<Cocktail, Er
   });
 }
 
-/** Caches a cocktail the server just returned, so its page shows it without loading. */
-export function useSetCocktailData(): (cocktail: Cocktail) => void {
+/**
+ * Caches a cocktail the server just created, so its page shows it without loading.
+ * A new cocktail is on no menu yet.
+ */
+export function useSetCreatedCocktailData(): (cocktail: Cocktail) => void {
   const queryClient = useQueryClient();
-  return (cocktail) => queryClient.setQueryData(qk.cocktail(cocktail.id), cocktail);
+  return (cocktail) =>
+    queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), { ...cocktail, menus: [] });
 }
 
 interface AvailabilityQueryOptions {

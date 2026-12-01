@@ -21,6 +21,7 @@ import type {
   CategoryUpdateInput,
   Cocktail,
   CocktailAvailabilities,
+  CocktailDetail,
   CocktailExportFile,
   CocktailImportInput,
   CocktailInput,
@@ -423,7 +424,8 @@ export const units = {
 // Cocktails
 export const cocktails = {
   list: (signal?: AbortSignal) => request<Cocktail[]>('/cocktails', { signal }),
-  get: (id: number, signal?: AbortSignal) => request<Cocktail>(`/cocktails/${id}`, { signal }),
+  get: (id: number, signal?: AbortSignal) =>
+    request<CocktailDetail>(`/cocktails/${id}`, { signal }),
   create: (data: CocktailInput) =>
     request<Cocktail>('/cocktails', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: CocktailInput) =>

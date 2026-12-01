@@ -1,25 +1,30 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useSort } from '../../hooks/useSort';
 import { usePagination } from '../../hooks/usePagination';
 import type { Cocktail } from '../../types';
 import ImportCocktailWizard from '../../components/import/ImportCocktailWizard';
 import { exportCocktailsAsZip } from '../../services/exportZip';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
+import FilterChips from '../../components/ui/FilterChips';
 import Icon from '../../components/ui/Icon';
 import LiveResultCount from '../../components/ui/LiveResultCount';
 import MultiSelectDropdown from '../../components/ui/MultiSelectDropdown';
 import Pagination from '../../components/ui/Pagination';
 import SearchInput from '../../components/ui/SearchInput';
+import Select from '../../components/ui/Select';
 import { toast } from '../../components/ui/ToastStore';
 import LoadError from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
 import CocktailListItem from '../../components/admin/cocktails/CocktailListItem';
 import ViewModeToggle, { type ViewMode } from '../../components/admin/cocktails/ViewModeToggle';
-import { useCocktailFilters } from '../../components/admin/cocktails/useCocktailFilters';
+import {
+  useCocktailFilters,
+  type CocktailSort,
+} from '../../components/admin/cocktails/useCocktailFilters';
+import { AVAILABILITY_FILTERS } from '../../components/admin/cocktails/availabilityStatus';
 import { useSelection } from '../../components/admin/cocktails/useSelection';
 import { useCocktails, useCocktailsAvailability, useDeleteCocktail } from '../../queries/cocktails';
 import { useInvalidateQueries } from '../../queries/invalidate';
@@ -40,6 +45,10 @@ const IMPORT_KEYS = [
   qk.shortages,
 ];
 
+function toCocktailSort(value: string): CocktailSort {
+  return value === 'servings' ? 'servings' : 'name';
+}
+
 export default function CocktailsPage() {
   const { t } = useTranslation();
   const invalidateQueries = useInvalidateQueries();
@@ -54,10 +63,14 @@ export default function CocktailsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
   const cocktails = useMemo(() => cocktailsQuery.data ?? [], [cocktailsQuery.data]);
-  const filters = useCocktailFilters(cocktails);
+  const filters = useCocktailFilters(cocktails, availabilityQuery.data);
   const { filteredCocktails } = filters;
-  const { sortedItems } = useSort<Cocktail>(filteredCocktails, 'name');
-  const pagination = usePagination(sortedItems);
+  const pagination = usePagination(filters.sortedCocktails);
+  const availabilityOptions = AVAILABILITY_FILTERS.map((filter) => ({
+    value: filter,
+    label: t(`cocktails.availabilityFilter.${filter}`),
+    count: filter === 'all' || !availabilityQuery.data ? undefined : filters.countFor(filter),
+  }));
 
   const filteredIds = filteredCocktails.map((cocktail) => cocktail.id);
   const allFilteredSelected = filteredIds.length > 0 && filteredIds.every(selection.isSelected);
@@ -197,8 +210,25 @@ export default function CocktailsPage() {
             placeholder={t('cocktails.filterByTags')}
             className="sm:w-64"
           />
+          <Select
+            aria-label={t('cocktails.sort.label')}
+            value={filters.sort}
+            onChange={(event) => filters.setSort(toCocktailSort(event.target.value))}
+            className="sm:w-56"
+          >
+            <option value="name">{t('cocktails.sort.name')}</option>
+            <option value="servings">{t('cocktails.sort.servings')}</option>
+          </Select>
         </div>
         <ViewModeToggle value={viewMode} onChange={setViewMode} />
+      </div>
+      <div className="mb-4">
+        <FilterChips
+          label={t('cocktails.availabilityFilter.label')}
+          options={availabilityOptions}
+          value={filters.availabilityFilter}
+          onChange={filters.setAvailabilityFilter}
+        />
       </div>
 
       {availabilityQuery.isError && <LoadError onRetry={() => availabilityQuery.refetch()} />}

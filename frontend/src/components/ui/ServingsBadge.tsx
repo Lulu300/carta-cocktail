@@ -13,10 +13,12 @@ interface ServingsBadgeProps {
 /** How many servings the stock allows, colored by how many are left. */
 export default function ServingsBadge({ maxServings, onMedia, bare }: ServingsBadgeProps) {
   const { t } = useTranslation();
-  const { tone, count, servings } = describeServings(maxServings);
+  const { tone, count, unlimited } = describeServings(maxServings);
   return (
     <Badge tone={tone} onMedia={onMedia} bare={bare}>
-      {t('public.servings', { count, servings })}
+      {unlimited
+        ? t('public.unlimitedServings')
+        : t('public.servings', { count, servings: String(count) })}
     </Badge>
   );
 }

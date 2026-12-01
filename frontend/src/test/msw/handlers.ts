@@ -8,6 +8,7 @@ import {
   buildCategoryListItem,
   buildCategoryTypeListItem,
   buildCocktail,
+  buildCocktailDetail,
   buildIngredient,
   buildIngredientListItem,
   buildMenu,
@@ -201,7 +202,7 @@ const cocktailHandlers = [
     HttpResponse.json([buildCocktail({ id: 1 }), buildCocktail({ id: 2 })]),
   ),
   http.get('/api/cocktails/:id', ({ params }) =>
-    HttpResponse.json(buildCocktail({ id: Number(params.id) })),
+    HttpResponse.json(buildCocktailDetail({ id: Number(params.id) })),
   ),
   http.get('/api/cocktails/:id/export', ({ params }) => exportAttachment(Number(params.id))),
   http.post('/api/cocktails/export', async ({ request }) => {

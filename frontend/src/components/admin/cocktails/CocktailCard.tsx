@@ -5,7 +5,7 @@ import CocktailActions from './CocktailActions';
 import CocktailThumbnail from './CocktailThumbnail';
 import SelectionCheckbox from './SelectionCheckbox';
 import TagList from './TagList';
-import type { CocktailItemProps } from './cocktailItem';
+import { LISTED_WARNINGS, type CocktailItemProps } from './cocktailItem';
 
 /** A cocktail in the grid view. In selection mode, a click anywhere on the card toggles it. */
 export default function CocktailCard({
@@ -50,7 +50,11 @@ export default function CocktailCard({
           <p className="text-meta text-fg-muted line-clamp-2">{cocktail.description}</p>
         )}
         <TagList tags={cocktail.tags} />
-        <AvailabilityWarnings availability={availability} loading={availabilityLoading} />
+        <AvailabilityWarnings
+          availability={availability}
+          loading={availabilityLoading}
+          maxListed={LISTED_WARNINGS}
+        />
       </div>
       {!selectionMode && (
         <CocktailActions

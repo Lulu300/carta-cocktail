@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { CocktailAvailability } from '../../../types';
 import Badge from '../../ui/Badge';
 import ServingsBadge from '../../ui/ServingsBadge';
+import { availabilityStatus } from './availabilityStatus';
 
 interface AvailabilityBadgeProps {
   availability?: CocktailAvailability;
@@ -11,7 +12,11 @@ interface AvailabilityBadgeProps {
   onMedia?: boolean;
 }
 
-/** How many servings the stock allows, or that the cocktail cannot be made. */
+/**
+ * What guests get of the cocktail: the servings the stock allows, or why there
+ * are none. A cocktail switched off or without a recipe is neutral: nothing is
+ * missing from the stock.
+ */
 export default function AvailabilityBadge({
   availability,
   loading,
@@ -19,12 +24,18 @@ export default function AvailabilityBadge({
 }: AvailabilityBadgeProps) {
   const { t } = useTranslation();
   if (!availability || loading) return <Badge onMedia={onMedia}>...</Badge>;
-  if (!availability.isAvailable) {
-    return (
-      <Badge tone="danger" onMedia={onMedia}>
-        {t('cocktails.unavailable')}
-      </Badge>
-    );
+  switch (availabilityStatus(availability)) {
+    case 'emptyRecipe':
+      return <Badge onMedia={onMedia}>{t('cocktails.availability.emptyRecipe')}</Badge>;
+    case 'withdrawn':
+      return <Badge onMedia={onMedia}>{t('cocktails.availability.withdrawn')}</Badge>;
+    case 'unavailable':
+      return (
+        <Badge tone="danger" onMedia={onMedia}>
+          {t('cocktails.unavailable')}
+        </Badge>
+      );
+    default:
+      return <ServingsBadge maxServings={availability.maxServings} onMedia={onMedia} />;
   }
-  return <ServingsBadge maxServings={availability.maxServings} onMedia={onMedia} />;
 }

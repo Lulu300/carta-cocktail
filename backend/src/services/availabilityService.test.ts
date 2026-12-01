@@ -19,6 +19,7 @@ import {
   calculateAvailabilities,
   computeAvailability,
   buildStockSnapshot,
+  withManualSwitch,
   LOW_STOCK_THRESHOLD,
   UNLIMITED_SERVINGS,
   type RecipeLine,
@@ -372,10 +373,104 @@ describe('computeAvailability', () => {
   });
 
   it('shows 999 servings when nothing is measured, the real count when a bottle allows more', () => {
-    expect(computeAvailability(1, [], stock([])).maxServings).toBe(UNLIMITED_SERVINGS);
+    const lime = line({ sourceType: 'INGREDIENT', ingredientId: LIME.id });
+    expect(computeAvailability(1, [lime], stock([])).maxServings).toBe(UNLIMITED_SERVINGS);
     expect(computeAvailability(1, [bottleLine(1, 1, DASH)], stock([bottle(1)])).maxServings).toBe(
       1166,
     );
+  });
+
+  it('makes an empty recipe unavailable, with no servings (U18)', () => {
+    const result = computeAvailability(1, [], stock([bottle(1)]));
+
+    expect(result).toMatchObject({ isAvailable: false, maxServings: 0, ingredients: [] });
+  });
+
+  describe('why a line is missing (U20)', () => {
+    const SODA = { id: 3, name: 'Soda water', nameTranslations: { fr: 'Eau gazeuse' } };
+    const MARASCHINO = { id: 4, name: 'Maraschino', nameTranslations: null };
+    const withCategories = (bottles: StockBottle[], ingredients: StockIngredient[] = [LIME]) =>
+      buildStockSnapshot(bottles, [RUM, GIN, SODA, MARASCHINO], ingredients);
+
+    it('names a category without any bottle', () => {
+      const [missing] = computeAvailability(
+        1,
+        [categoryLine(MARASCHINO.id, 20)],
+        withCategories([]),
+      ).ingredients;
+
+      expect(missing).toMatchObject({
+        sourceId: MARASCHINO.id,
+        isAvailable: false,
+        missingReason: 'noBottle',
+        emptyBottleNames: [],
+      });
+    });
+
+    it('names the empty bottles of a category, measured or not', () => {
+      const perrier = bottle(7, { name: 'Perrier', categoryId: SODA.id, remainingPercent: 0 });
+      const stockOf = withCategories([perrier]);
+      const measured = computeAvailability(1, [categoryLine(SODA.id, 20)], stockOf);
+      const pieces = computeAvailability(1, [categoryLine(SODA.id, 1, SLICE)], stockOf);
+
+      for (const result of [measured, pieces]) {
+        expect(result.ingredients[0]).toMatchObject({
+          sourceId: SODA.id,
+          missingReason: 'emptyBottles',
+          emptyBottleNames: ['Perrier'],
+        });
+      }
+    });
+
+    it('flags an empty bottle without repeating its name', () => {
+      const [missing] = computeAvailability(
+        1,
+        [bottleLine(1, 40)],
+        stock([bottle(1, { remainingPercent: 0 })]),
+      ).ingredients;
+
+      expect(missing).toMatchObject({
+        sourceId: 1,
+        missingReason: 'emptyBottles',
+        emptyBottleNames: [],
+      });
+    });
+
+    it('flags a bottle with less than one serving left', () => {
+      const [missing] = computeAvailability(
+        1,
+        [bottleLine(1, 40)],
+        stock([bottle(1, { capacityMl: 100, remainingPercent: 30 })]),
+      ).ingredients;
+
+      expect(missing).toMatchObject({ sourceId: 1, missingReason: 'notEnough' });
+    });
+
+    it('flags a free ingredient marked unavailable', () => {
+      const lime = { ...LIME, isAvailable: false };
+      const [missing] = computeAvailability(
+        1,
+        [line({ sourceType: 'INGREDIENT', ingredientId: LIME.id })],
+        stock([], [lime]),
+      ).ingredients;
+
+      expect(missing).toMatchObject({ sourceId: LIME.id, missingReason: 'unavailable' });
+    });
+
+    it('gives no reason for an available line or an orphan line', () => {
+      const result = computeAvailability(
+        1,
+        [bottleLine(1, 40), line({ sourceType: 'BOTTLE', bottleId: null })],
+        stock([bottle(1)]),
+      );
+
+      expect(
+        result.ingredients.map(({ sourceId, missingReason }) => [sourceId, missingReason]),
+      ).toEqual([
+        [1, null],
+        [null, null],
+      ]);
+    });
   });
 
   it('warns once per resource at the low stock threshold, not above', () => {
@@ -387,8 +482,47 @@ describe('computeAvailability', () => {
     const result = computeAvailability(1, lines, stock(bottles));
 
     expect(result.lowStock).toEqual([
-      { name: 'Bottle 1', nameTranslations: null, servings: LOW_STOCK_THRESHOLD },
+      {
+        sourceType: 'BOTTLE',
+        sourceId: 1,
+        name: 'Bottle 1',
+        nameTranslations: null,
+        servings: LOW_STOCK_THRESHOLD,
+      },
     ]);
+  });
+});
+
+describe('withManualSwitch (U17)', () => {
+  const available = computeAvailability(1, [bottleLine(1, 40)], stock([bottle(1)]));
+  const outOfStock = computeAvailability(
+    1,
+    [bottleLine(1, 40)],
+    stock([bottle(1, { remainingPercent: 0 })]),
+  );
+
+  it('shows guests a cocktail offered and in stock', () => {
+    expect(withManualSwitch(available, true)).toMatchObject({
+      offered: true,
+      availableToGuests: true,
+      maxServings: 17,
+    });
+  });
+
+  it('hides from guests a cocktail switched off, and keeps what the stock allows', () => {
+    expect(withManualSwitch(available, false)).toMatchObject({
+      offered: false,
+      availableToGuests: false,
+      isAvailable: true,
+      maxServings: 17,
+    });
+  });
+
+  it('hides from guests a cocktail offered but out of stock', () => {
+    expect(withManualSwitch(outOfStock, true)).toMatchObject({
+      offered: true,
+      availableToGuests: false,
+    });
   });
 });
 
@@ -468,12 +602,33 @@ describe('calculateCocktailAvailability', () => {
     await expect(calculateCocktailAvailability(9999)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('should return 999 maxServings for cocktail with no ingredients', async () => {
+  it('makes a cocktail with no ingredients unavailable, to guests too', async () => {
     const cocktail = await prisma.cocktail.create({ data: { name: 'Empty' } });
     const result = await calculateCocktailAvailability(cocktail.id);
-    expect(result.isAvailable).toBe(true);
-    expect(result.maxServings).toBe(999);
-    expect(result.ingredients).toHaveLength(0);
+    expect(result).toMatchObject({
+      isAvailable: false,
+      maxServings: 0,
+      ingredients: [],
+      offered: true,
+      availableToGuests: false,
+    });
+  });
+
+  it('reads the manual switch of the cocktail', async () => {
+    const unit = await seedUnit();
+    const lime = await seedIngredient({ name: 'Lime' });
+    const cocktail = await seedCocktailUsing('Switched off', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+    await prisma.cocktail.update({ where: { id: cocktail.id }, data: { isAvailable: false } });
+
+    const result = await calculateCocktailAvailability(cocktail.id);
+    expect(result).toMatchObject({
+      isAvailable: true,
+      maxServings: UNLIMITED_SERVINGS,
+      offered: false,
+      availableToGuests: false,
+    });
   });
 
   it('should convert cl to ml correctly for BOTTLE source', async () => {
@@ -587,7 +742,15 @@ describe('calculateCocktailAvailability', () => {
     const result = await calculateCocktailAvailability(cocktail.id);
     expect(result.isAvailable).toBe(true);
     expect(result.maxServings).toBe(1);
-    expect(result.lowStock).toEqual([{ name: bottle.name, nameTranslations: null, servings: 1 }]);
+    expect(result.lowStock).toEqual([
+      {
+        sourceType: 'BOTTLE',
+        sourceId: bottle.id,
+        name: bottle.name,
+        nameTranslations: null,
+        servings: 1,
+      },
+    ]);
   });
 });
 
@@ -646,7 +809,13 @@ describe('translated names', () => {
 
     const result = await calculateCocktailAvailability(cocktail.id);
     expect(result.lowStock).toEqual([
-      { name: 'Sugar syrup', nameTranslations: { fr: 'Sirop de sucre' }, servings: 1 },
+      {
+        sourceType: 'CATEGORY',
+        sourceId: cat.id,
+        name: 'Sugar syrup',
+        nameTranslations: { fr: 'Sirop de sucre' },
+        servings: 1,
+      },
     ]);
     expect(result.ingredients[1]).toMatchObject({
       name: 'Bitters',

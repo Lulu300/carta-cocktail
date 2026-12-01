@@ -18,9 +18,20 @@ export interface LocalizedName {
   nameTranslations: StoredTranslations | null;
 }
 
+/**
+ * Why a line is missing, so the admin knows what to do:
+ * - `noBottle`: its category has no bottle at all;
+ * - `emptyBottles`: its bottle, or every bottle of its category, is empty;
+ * - `unavailable`: its free ingredient is marked unavailable;
+ * - `notEnough`: what is left is less than one serving.
+ */
+export type MissingReason = 'noBottle' | 'emptyBottles' | 'unavailable' | 'notEnough';
+
 export interface IngredientAvailability extends LocalizedName {
   cocktailIngredientId: number;
   sourceType: string;
+  /** Id of the bottle, category or ingredient the line names; null for an orphan line. */
+  sourceId: number | null;
   /** The source is gone or unreadable: `name` is empty and the frontend shows a placeholder. */
   orphan: boolean;
   icon: string | null;
@@ -29,22 +40,39 @@ export interface IngredientAvailability extends LocalizedName {
   isAvailable: boolean;
   /** Servings this line's resource allows; null when unlimited or not measured. */
   availableCount: number | null;
+  /** Why the line is missing; null when it is available, and for an orphan line. */
+  missingReason: MissingReason | null;
+  /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
+  emptyBottleNames: string[];
   /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
   preferredAvailable?: boolean;
 }
 
 /** A resource that allows only a few servings; the frontend words the warning in the interface language. */
 export interface LowStockResource extends LocalizedName {
+  sourceType: 'BOTTLE' | 'CATEGORY';
+  sourceId: number;
   servings: number;
 }
 
-/** The lines to flag as missing are the `ingredients` whose `isAvailable` is false. */
-export interface CocktailAvailability {
+/**
+ * What the stock allows, whatever the manual switch. The lines to flag as
+ * missing are the `ingredients` whose `isAvailable` is false.
+ */
+export interface StockAvailability {
   cocktailId: number;
+  /** The recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
   maxServings: number;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
+}
+
+export interface CocktailAvailability extends StockAvailability {
+  /** The manual switch of the admin (`Cocktail.isAvailable`). */
+  offered: boolean;
+  /** What guests see on the menus: offered, and at least one serving in stock. */
+  availableToGuests: boolean;
 }
 
 /** One recipe line, as the calculation needs it (no Prisma type, so tests build it by hand). */
@@ -85,9 +113,15 @@ export interface StockSnapshot {
   ingredients: Map<number, StockIngredient>;
 }
 
+/** A cocktail as the calculation needs it: the manual switch and the recipe. */
+export interface CocktailRecipe {
+  offered: boolean;
+  lines: RecipeLine[];
+}
+
 /** The recipes of the requested cocktails, keyed by cocktail id, and the stock they draw from. */
 export interface AvailabilityData {
-  recipes: Map<number, RecipeLine[]>;
+  recipes: Map<number, CocktailRecipe>;
   stock: StockSnapshot;
 }
 
@@ -96,9 +130,13 @@ export type AvailabilityDb = Pick<PrismaClient, 'bottle' | 'category' | 'ingredi
 /** A bottle or a category: the stock that every line naming it shares. */
 interface VolumeResource extends LocalizedName {
   key: string;
+  sourceType: 'BOTTLE' | 'CATEGORY';
+  sourceId: number;
   availableMl: number;
   /** At least one non-empty bottle: enough for a line whose unit has no ml equivalent. */
   hasStock: boolean;
+  /** The bottles of the resource, empty ones included (a category may have none). */
+  bottles: StockBottle[];
 }
 
 /**
@@ -129,31 +167,38 @@ function remainingMl(bottle: StockBottle): number {
 function bottleResource(bottle: StockBottle): VolumeResource {
   return {
     key: `bottle:${bottle.id}`,
+    sourceType: 'BOTTLE',
+    sourceId: bottle.id,
     name: bottle.name,
     nameTranslations: null,
     availableMl: remainingMl(bottle),
     hasStock: isNotEmpty(bottle),
+    bottles: [bottle],
   };
 }
 
-function nonEmptyBottlesOf(categoryId: number, stock: StockSnapshot): StockBottle[] {
+function bottlesOf(categoryId: number, stock: StockSnapshot): StockBottle[] {
   const bottleIds = stock.bottleIdsByCategory.get(categoryId) ?? [];
   return bottleIds
     .map((bottleId) => stock.bottles.get(bottleId))
-    .filter((bottle): bottle is StockBottle => bottle !== undefined && isNotEmpty(bottle));
+    .filter((bottle): bottle is StockBottle => bottle !== undefined);
 }
 
 // Every non-empty bottle of the category counts, preferred or not (decision of
 // 2026-10-08). A bottle that a recipe also names on a BOTTLE line is counted in
 // both resources: rare, and accepted to keep the calculation simple.
 function categoryResource(category: StockCategory, stock: StockSnapshot): VolumeResource {
-  const bottles = nonEmptyBottlesOf(category.id, stock);
+  const bottles = bottlesOf(category.id, stock);
+  const nonEmptyBottles = bottles.filter(isNotEmpty);
   return {
     key: `category:${category.id}`,
+    sourceType: 'CATEGORY',
+    sourceId: category.id,
     name: category.name,
     nameTranslations: category.nameTranslations,
-    availableMl: bottles.reduce((sum, bottle) => sum + remainingMl(bottle), 0),
-    hasStock: bottles.length > 0,
+    availableMl: nonEmptyBottles.reduce((sum, bottle) => sum + remainingMl(bottle), 0),
+    hasStock: nonEmptyBottles.length > 0,
+    bottles,
   };
 }
 
@@ -225,6 +270,18 @@ function hasNonEmptyPreferredBottle(line: RecipeLine, stock: StockSnapshot): boo
   });
 }
 
+/** Why a resource cannot serve its lines: no bottle at all, only empty ones, or too little left. */
+function volumeMissingReason(resource: VolumeResource): MissingReason {
+  if (resource.bottles.length === 0) return 'noBottle';
+  return resource.hasStock ? 'notEnough' : 'emptyBottles';
+}
+
+/** The empty bottles a CATEGORY line names in its warning; a BOTTLE line is its own bottle. */
+function emptyBottleNamesOf(resource: VolumeResource, reason: MissingReason | null): string[] {
+  if (resource.sourceType !== 'CATEGORY' || reason !== 'emptyBottles') return [];
+  return resource.bottles.map((bottle) => bottle.name);
+}
+
 function describeLine(
   line: RecipeLine,
   resolution: LineResolution,
@@ -233,6 +290,7 @@ function describeLine(
   const base: IngredientAvailability = {
     cocktailIngredientId: line.id,
     sourceType: line.sourceType,
+    sourceId: null,
     name: '',
     nameTranslations: null,
     orphan: false,
@@ -241,6 +299,8 @@ function describeLine(
     unit: line.unit.abbreviation,
     isAvailable: false,
     availableCount: null,
+    missingReason: null,
+    emptyBottleNames: [],
   };
 
   if (resolution.kind === 'invalid' || resolution.kind === 'orphan') {
@@ -248,36 +308,43 @@ function describeLine(
   }
 
   if (resolution.kind === 'ingredient') {
-    const { name, nameTranslations, icon, isAvailable } = resolution.ingredient;
+    const { id, name, nameTranslations, icon, isAvailable } = resolution.ingredient;
     return {
       ...base,
+      sourceId: id,
       name,
       nameTranslations,
       icon,
       isAvailable,
       availableCount: isAvailable ? null : 0,
+      missingReason: isAvailable ? null : 'unavailable',
     };
   }
 
   const { resource } = resolution;
-  const named = { name: resource.name, nameTranslations: resource.nameTranslations };
   const usage = usages.get(resource.key);
   // No line measures this resource: having some stock is enough
-  if (!usage) {
-    return {
-      ...base,
-      ...named,
-      isAvailable: resource.hasStock,
-      availableCount: resource.hasStock ? null : 0,
-    };
-  }
-  return { ...base, ...named, isAvailable: usage.servings > 0, availableCount: usage.servings };
+  const isAvailable = usage ? usage.servings > 0 : resource.hasStock;
+  const unmeasuredCount = isAvailable ? null : 0;
+  const missingReason = isAvailable ? null : volumeMissingReason(resource);
+  return {
+    ...base,
+    sourceId: resource.sourceId,
+    name: resource.name,
+    nameTranslations: resource.nameTranslations,
+    isAvailable,
+    availableCount: usage ? usage.servings : unmeasuredCount,
+    missingReason,
+    emptyBottleNames: emptyBottleNamesOf(resource, missingReason),
+  };
 }
 
 function lowStockResources(usages: Map<string, ResourceUsage>): LowStockResource[] {
   return [...usages.values()]
     .filter(({ servings }) => servings > 0 && servings <= LOW_STOCK_THRESHOLD)
     .map(({ resource, servings }) => ({
+      sourceType: resource.sourceType,
+      sourceId: resource.sourceId,
       name: resource.name,
       nameTranslations: resource.nameTranslations,
       servings,
@@ -292,7 +359,7 @@ export function computeAvailability(
   cocktailId: number,
   lines: RecipeLine[],
   stock: StockSnapshot,
-): CocktailAvailability {
+): StockAvailability {
   const resolutions = lines.map((line) => resolveLine(line, stock));
   const usages = computeResourceUsages(resolutions);
 
@@ -309,9 +376,12 @@ export function computeAvailability(
   // Decision of 2026-10-11: an orphan line stays unavailable and listed as
   // missing, so the admin still sees it, but it no longer makes the
   // cocktail unavailable: nothing is missing from the stock.
-  const isAvailable = ingredients.every(
-    (ingredient, index) => ingredient.isAvailable || resolutions[index].kind === 'orphan',
-  );
+  // An empty recipe makes nothing (E-66), where `every` alone would answer yes.
+  const isAvailable =
+    lines.length > 0 &&
+    ingredients.every(
+      (ingredient, index) => ingredient.isAvailable || resolutions[index].kind === 'orphan',
+    );
   const resourceServings = [...usages.values()].map(({ servings }) => servings);
   const stockServings =
     resourceServings.length > 0 ? Math.min(...resourceServings) : UNLIMITED_SERVINGS;
@@ -322,6 +392,22 @@ export function computeAvailability(
     maxServings: isAvailable ? stockServings : 0,
     ingredients,
     lowStock: lowStockResources(usages),
+  };
+}
+
+/**
+ * Adds the manual switch to what the stock allows. Decision of 2026-10-08:
+ * guests see a cocktail as available only when the switch is on AND the stock
+ * allows one serving. The admin pages and the public routes share this rule.
+ */
+export function withManualSwitch(
+  availability: StockAvailability,
+  offered: boolean,
+): CocktailAvailability {
+  return {
+    ...availability,
+    offered,
+    availableToGuests: offered && availability.maxServings > 0,
   };
 }
 
@@ -366,6 +452,7 @@ export async function loadStock(
       where: cocktailIds === undefined ? {} : { id: { in: cocktailIds } },
       select: {
         id: true,
+        isAvailable: true,
         ingredients: {
           select: {
             id: true,
@@ -383,13 +470,16 @@ export async function loadStock(
     }),
   ]);
 
-  const recipes = new Map(
+  const recipes = new Map<number, CocktailRecipe>(
     cocktails.map((cocktail) => [
       cocktail.id,
-      cocktail.ingredients.map(({ preferredBottles, ...line }) => ({
-        ...line,
-        preferredBottleIds: preferredBottles.map(({ bottleId }) => bottleId),
-      })),
+      {
+        offered: cocktail.isAvailable,
+        lines: cocktail.ingredients.map(({ preferredBottles, ...line }) => ({
+          ...line,
+          preferredBottleIds: preferredBottles.map(({ bottleId }) => bottleId),
+        })),
+      },
     ]),
   );
   const withParsedNames = <T extends { nameTranslations: string | null }>(row: T) => ({
@@ -413,8 +503,9 @@ export async function calculateAvailabilities(
   if (cocktailIds?.length === 0) return new Map();
   const { recipes, stock } = await loadStock(db, cocktailIds);
   const availabilities = new Map<number, CocktailAvailability>();
-  for (const [cocktailId, lines] of recipes) {
-    availabilities.set(cocktailId, computeAvailability(cocktailId, lines, stock));
+  for (const [cocktailId, { offered, lines }] of recipes) {
+    const stockAvailability = computeAvailability(cocktailId, lines, stock);
+    availabilities.set(cocktailId, withManualSwitch(stockAvailability, offered));
   }
   return availabilities;
 }

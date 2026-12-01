@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
-import { buildMenuSummary } from '../../test/factories';
+import { buildCocktailDetail, buildMenuSummary } from '../../test/factories';
 import {
   captureRequest,
   mockApiError,
@@ -242,6 +243,23 @@ describe('MenusPage', () => {
 
     expect(await screen.findByText('Menu deleted')).toBeInTheDocument();
     expect((await deleted.url).pathname).toBe('/api/menus/3');
+  });
+
+  it('marks the cached cocktails stale once a menu is deleted, as their editor lists their menus (E-66)', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(qk.cocktail(1), buildCocktailDetail({ id: 1 }));
+    renderWithFeedback(<MenusPage />, { queryClient });
+    await screen.findByText('Summer Menu');
+
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+    );
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(qk.cocktail(1))?.isInvalidated).toBe(true),
+    );
   });
 
   it('does not delete when the dialog is cancelled', async () => {

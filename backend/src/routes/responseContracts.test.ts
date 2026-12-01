@@ -38,7 +38,7 @@ import {
   CocktailExportFormat,
   ImportPreviewResponse,
 } from '../validation/cocktailImport';
-import { Cocktail, CocktailRow } from '../validation/cocktails';
+import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
 import { DeletionResponse, MessageResponse } from '../validation/common';
 import {
   BulkAvailabilityResponse,
@@ -209,19 +209,24 @@ describe('response contracts of the public routes', () => {
 });
 
 describe('response contracts of the cocktail routes', () => {
-  it('GET /api/cocktails and GET /api/cocktails/:id answer Cocktail', async () => {
+  it('GET /api/cocktails answers Cocktail, GET /api/cocktails/:id CocktailDetail', async () => {
     const { cocktail } = await seedRecipe();
+    const menu = await seedMenu({ name: 'Evening', isPublic: true });
+    await addCocktailToMenu(menu.id, cocktail.id, { isHidden: true });
 
     const list = await request.get('/api/cocktails').set(authHeader());
     const one = await request.get(`/api/cocktails/${cocktail.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
     expectContract(z.array(Cocktail), list.body);
-    const parsed = expectContract(Cocktail, one.body);
+    const parsed = expectContract(CocktailDetail, one.body);
     expect(parsed.ingredients.map((line) => line.sourceType)).toEqual([
       'BOTTLE',
       'CATEGORY',
       'INGREDIENT',
+    ]);
+    expect(parsed.menus).toEqual([
+      { id: menu.id, name: 'Evening', isPublic: true, isHidden: true },
     ]);
   });
 
