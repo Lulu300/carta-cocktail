@@ -56,6 +56,20 @@ export type Unit = {
   conversionFactorToMl: number | null;
 };
 
+export type UnitListItem = {
+  id: number;
+  name: string;
+  nameTranslations: Record<string, string> | null;
+  abbreviation: string;
+  conversionFactorToMl: number | null;
+  cocktails: CocktailRef[];
+};
+
+export type CocktailRef = {
+  id: number;
+  name: string;
+};
+
 export type CategoryType = {
   name: string;
   nameTranslations: Record<string, string> | null;
@@ -137,9 +151,25 @@ export type PublicIngredient = {
   icon: string | null;
 };
 
+export type IngredientListItem = {
+  id: number;
+  name: string;
+  nameTranslations: Record<string, string> | null;
+  icon: string | null;
+  isAvailable: boolean;
+  createdAt: string;
+  cocktails: CocktailRef[];
+};
+
 export type BulkAvailabilityResponse = {
   message: string;
   updated: number;
+  ids: number[];
+};
+
+export type IngredientAvailabilityImpact = {
+  ingredientIds: number[];
+  cocktails: CocktailRef[];
 };
 
 export type Bottle = {
@@ -833,6 +863,7 @@ export type IngredientUpdateInput = {
 
 export type BulkAvailabilityInput = {
   available: boolean;
+  ids?: number[];
 };
 
 export type UnitInput = {

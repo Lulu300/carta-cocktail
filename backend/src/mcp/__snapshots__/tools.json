@@ -2382,7 +2382,7 @@
   {
     "name": "list_ingredients",
     "title": "List ingredients",
-    "description": "The ingredients that are not bottles (garnishes, fresh items), with whether they are available. Example: {}\n\nAPI operation: GET /api/ingredients (listIngredients). Errors carry the status, message and details of the API.",
+    "description": "The ingredients that are not bottles (garnishes, fresh items), with whether they are available and the cocktails that use them. Example: {}\n\nAPI operation: GET /api/ingredients (listIngredients). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2433,6 +2433,27 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "cocktails": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -2441,7 +2462,8 @@
               "nameTranslations",
               "icon",
               "isAvailable",
-              "createdAt"
+              "createdAt",
+              "cocktails"
             ],
             "additionalProperties": false
           }
@@ -2462,7 +2484,7 @@
   {
     "name": "list_units",
     "title": "List units",
-    "description": "The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml. Use it to find the `unitId` of a recipe line. Example: {}\n\nAPI operation: GET /api/units (listUnits). Errors carry the status, message and details of the API.",
+    "description": "The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml and the cocktails that use them. Use it to find the `unitId` of a recipe line. Example: {}\n\nAPI operation: GET /api/units (listUnits). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2508,6 +2530,27 @@
                   "number",
                   "null"
                 ]
+              },
+              "cocktails": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -2515,7 +2558,8 @@
               "name",
               "nameTranslations",
               "abbreviation",
-              "conversionFactorToMl"
+              "conversionFactorToMl",
+              "cocktails"
             ],
             "additionalProperties": false
           }

@@ -50,6 +50,8 @@ export type LoginResponse = z.output<typeof auth.LoginResponse>;
 export type ProfileResponse = z.output<typeof settings.ProfileResponse>;
 export type MessageResponse = z.output<typeof common.MessageResponse>;
 export type Unit = z.output<typeof units.Unit>;
+export type UnitListItem = z.output<typeof units.UnitListItem>;
+export type CocktailRef = z.output<typeof common.CocktailRef>;
 export type CategoryType = z.output<typeof categoryTypes.CategoryType>;
 export type CategoryTypeListItem = z.output<typeof categoryTypes.CategoryTypeListItem>;
 export type Category = z.output<typeof categories.Category>;
@@ -58,7 +60,11 @@ export type PublicCategory = z.output<typeof categories.PublicCategory>;
 export type Shortage = z.output<typeof categories.Shortage>;
 export type Ingredient = z.output<typeof ingredients.Ingredient>;
 export type PublicIngredient = z.output<typeof ingredients.PublicIngredient>;
+export type IngredientListItem = z.output<typeof ingredients.IngredientListItem>;
 export type BulkAvailabilityResponse = z.output<typeof ingredients.BulkAvailabilityResponse>;
+export type IngredientAvailabilityImpact = z.output<
+  typeof ingredients.IngredientAvailabilityImpact
+>;
 export type Bottle = z.output<typeof bottles.Bottle>;
 export type CocktailRow = z.output<typeof cocktails.CocktailRow>;
 export type CocktailPreferredBottle = z.output<typeof cocktails.CocktailPreferredBottle>;

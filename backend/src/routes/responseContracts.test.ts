@@ -40,14 +40,19 @@ import {
 } from '../validation/cocktailImport';
 import { Cocktail, CocktailRow } from '../validation/cocktails';
 import { DeletionResponse, MessageResponse } from '../validation/common';
-import { BulkAvailabilityResponse, Ingredient } from '../validation/ingredients';
+import {
+  BulkAvailabilityResponse,
+  Ingredient,
+  IngredientAvailabilityImpact,
+  IngredientListItem,
+} from '../validation/ingredients';
 import { MenuBottleExclusion, MenuSyncResponse } from '../validation/menuBottles';
 import { MenuBottle, MenuDetail, MenuRow, MenuSummary, UpdatedMenu } from '../validation/menus';
 import { MenuSection } from '../validation/menuSections';
 import { PublicCocktail, PublicMenu } from '../validation/public';
 import { AdminSiteSettings, ProfileResponse, SiteSettings } from '../validation/settings';
 import { HealthResponse } from '../validation/system';
-import { Unit } from '../validation/units';
+import { Unit, UnitListItem } from '../validation/units';
 
 /*
  * Contract tests (task F-05): each response is parsed with the strict schema its frontend type
@@ -453,7 +458,7 @@ describe('response contracts of the category routes', () => {
 });
 
 describe('response contracts of the ingredient routes', () => {
-  it('GET /api/ingredients and GET /api/ingredients/:id answer Ingredient', async () => {
+  it('GET /api/ingredients answers IngredientListItem, GET /api/ingredients/:id Ingredient', async () => {
     const { ingredient } = await seedRecipe();
     await seedIngredient({ name: 'Mint', nameTranslations: JSON.stringify({ fr: 'Menthe' }) });
 
@@ -461,7 +466,7 @@ describe('response contracts of the ingredient routes', () => {
     const one = await request.get(`/api/ingredients/${ingredient.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expect(expectContract(z.array(Ingredient), list.body)).toHaveLength(2);
+    expect(expectContract(z.array(IngredientListItem), list.body)).toHaveLength(2);
     expectContract(Ingredient, one.body);
   });
 
@@ -492,6 +497,17 @@ describe('response contracts of the ingredient routes', () => {
     expect(expectContract(BulkAvailabilityResponse, res.body).updated).toBe(1);
   });
 
+  it('GET /api/ingredients/availability-impact answers IngredientAvailabilityImpact', async () => {
+    await seedRecipe();
+
+    const res = await request
+      .get('/api/ingredients/availability-impact?available=false')
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(expectContract(IngredientAvailabilityImpact, res.body).ingredientIds).toHaveLength(1);
+  });
+
   it('DELETE /api/ingredients/:id answers DeletionResponse', async () => {
     const { ingredient } = await seedRecipe();
 
@@ -505,14 +521,15 @@ describe('response contracts of the ingredient routes', () => {
 });
 
 describe('response contracts of the unit routes', () => {
-  it('GET /api/units and GET /api/units/:id answer Unit', async () => {
+  it('GET /api/units answers UnitListItem, GET /api/units/:id Unit', async () => {
     const { unit } = await seedRecipe();
 
     const list = await request.get('/api/units').set(authHeader());
     const one = await request.get(`/api/units/${unit.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expectContract(z.array(Unit), list.body);
+    const listed = expectContract(z.array(UnitListItem), list.body);
+    expect(listed.find(({ id }) => id === unit.id)?.cocktails).toHaveLength(1);
     expectContract(Unit, one.body);
   });
 
