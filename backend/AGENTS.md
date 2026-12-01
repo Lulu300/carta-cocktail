@@ -91,7 +91,7 @@ backend/
 │   │   ├── availabilityService.ts  # Stock-based availability calculation
 │   │   ├── backupService.ts  # Backup export snapshot and restore
 │   │   ├── cocktail/         # Cocktail CRUD, image upload and copies (imageVariants.ts), JSON export and import
-│   │   ├── deletionService.ts # Impact and forced deletion of items used by recipes
+│   │   ├── deletionService.ts # Impact (recipes, bottles, menus) and forced deletion of items used by recipes, preview of a deletion
 │   │   ├── menuSyncService.ts # Bottles of the system menus (apero/digestif flags, exclusions)
 │   │   ├── sessionFloor.ts   # Session revocation kept across the restart after a restore
 │   │   ├── sharePreview.ts   # Open Graph page of a shared menu or cocktail (escaped with utils/html.ts)

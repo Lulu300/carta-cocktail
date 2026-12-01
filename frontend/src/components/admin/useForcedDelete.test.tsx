@@ -154,6 +154,33 @@ describe('useForcedDelete', () => {
     expect(await screen.findByText('Category deleted: 1 bottle deleted.')).toBeInTheDocument();
   });
 
+  it('links each recipe and bottle to its editor, and cancels the deletion when one is followed', async () => {
+    const user = userEvent.setup();
+    const requests = mockItemInUse(CATEGORY_PATH, {
+      cocktails: usedByRecipes.cocktails,
+      bottles: holdsBottles.bottles,
+      menus: [],
+    });
+    renderButton();
+
+    await requestDeletion(user);
+
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(within(confirmation).getByRole('link', { name: 'Absolut' })).toHaveAttribute(
+      'href',
+      '/admin/bottles?edit=7',
+    );
+    await user.click(within(confirmation).getByRole('link', { name: 'Mojito: 2 lines removed' }));
+
+    expect(window.location.pathname).toBe('/admin/cocktails/5');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(
+      await within(screen.getByRole('status')).findByText(/^Nothing was deleted\./),
+    ).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('lists the menus the deletion changes, published ones marked', async () => {
     const user = userEvent.setup();
     mockItemInUse(CATEGORY_PATH, { ...holdsBottles, menus: listedInMenus });

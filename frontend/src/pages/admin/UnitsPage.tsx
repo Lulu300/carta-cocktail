@@ -27,6 +27,7 @@ import Select from '../../components/ui/Select';
 import SearchInput from '../../components/ui/SearchInput';
 import DataTable, { type Column } from '../../components/admin/DataTable';
 import TranslationFields from '../../components/admin/TranslationFields';
+import { cx, textLinkClasses } from '../../components/ui/classNames';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import PageContainer from '../../components/admin/PageContainer';
@@ -188,7 +189,7 @@ export default function UnitsPage() {
               count: unit.cocktails.length,
               name: localize(unit),
             })}
-            className="min-h-11 rounded-control text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+            className={cx('min-h-11 rounded-control', textLinkClasses)}
           >
             {t('units.usedIn', { count: unit.cocktails.length })}
           </button>
