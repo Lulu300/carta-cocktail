@@ -230,12 +230,24 @@
     "search": "Search units",
     "conversionFactor": "Conversion factor (ml)",
     "conversionFactorHint": "E.g. 1 cl = 10 ml, so the factor is 10. Leave empty for units counted by the piece.",
-    "notConvertible": "Not convertible"
+    "notConvertible": "Not convertible",
+    "pluralName": "Plural",
+    "pluralNameHint": "E.g. Leaves. Leave empty to use the name for any quantity.",
+    "pluralTranslations": "Translations of the plural",
+    "abbreviationTranslations": "Translations of the abbreviation",
+    "menuDisplay": "On the menu",
+    "menuDisplayHint": "How the public recipe writes a quantity of this unit.",
+    "menuDisplays": {
+      "ABBREVIATION": "Abbreviation (2 cl)",
+      "NAME": "Name, in the plural when needed (2 leaves)",
+      "NONE": "Quantity only, before the ingredient (½ lime)"
+    }
   },
   "cocktails": {
     "title": "Cocktails",
     "add": "Add Cocktail",
     "edit": "Edit Cocktail",
+    "export": "Export",
     "name": "Name",
     "description": "Description",
     "available": "Available",

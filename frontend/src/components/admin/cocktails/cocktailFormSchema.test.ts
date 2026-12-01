@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cocktail, SourceType } from '../../../types';
-import { buildBottle, buildCocktailIngredient } from '../../../test/factories';
+import { buildBottle, buildCocktailIngredient, buildUnit } from '../../../test/factories';
 import {
   EMPTY_COCKTAIL_FORM,
   cocktailFormSchema,
@@ -243,15 +243,7 @@ describe('newIngredientRow', () => {
           createdAt: '2024-01-01',
         },
       ],
-      [
-        {
-          id: 2,
-          name: 'Centilitre',
-          nameTranslations: null,
-          abbreviation: 'cl',
-          conversionFactorToMl: 10,
-        },
-      ],
+      [buildUnit({ id: 2, name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 })],
     );
     expect(row).toMatchObject({
       sourceType: 'INGREDIENT',

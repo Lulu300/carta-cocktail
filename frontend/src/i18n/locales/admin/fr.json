@@ -230,12 +230,24 @@
     "search": "Rechercher une unité",
     "conversionFactor": "Facteur de conversion (ml)",
     "conversionFactorHint": "Ex. : 1 cl = 10 ml, donc facteur = 10. Laisser vide pour les unités de pièce.",
-    "notConvertible": "Non convertible"
+    "notConvertible": "Non convertible",
+    "pluralName": "Pluriel",
+    "pluralNameHint": "Ex. : Feuilles. Laisser vide pour garder le nom quelle que soit la quantité.",
+    "pluralTranslations": "Traductions du pluriel",
+    "abbreviationTranslations": "Traductions de l'abréviation",
+    "menuDisplay": "Sur la carte",
+    "menuDisplayHint": "Comment la recette publique écrit une quantité de cette unité.",
+    "menuDisplays": {
+      "ABBREVIATION": "Abréviation (2 cl)",
+      "NAME": "Nom, au pluriel si besoin (2 feuilles)",
+      "NONE": "Quantité seule, devant l'ingrédient (½ citron vert)"
+    }
   },
   "cocktails": {
     "title": "Cocktails",
     "add": "Ajouter un cocktail",
     "edit": "Modifier le cocktail",
+    "export": "Exporter",
     "name": "Nom",
     "description": "Description",
     "available": "Disponible",
