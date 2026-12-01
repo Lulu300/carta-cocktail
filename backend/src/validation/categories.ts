@@ -53,15 +53,3 @@ export const CategoryListItem = Category.extend({
   categoryType: CategoryType,
   _count: z.strictObject({ bottles: z.number().int() }),
 });
-
-/** A category whose bottles fall short of its desired stock (GET /shortages). */
-export const Shortage = z.strictObject({
-  category: Category.omit({ createdAt: true }).extend({ categoryType: CategoryType }),
-  /** Sum of the remaining levels of its bottles, each one counting up to 100. */
-  totalPercent: z.number().int(),
-  /** `(desiredStock - 1) * 100 + minimumPercent`: below it, the category is short. */
-  requiredPercent: z.number().int(),
-  /** Bottles not empty. */
-  totalUsable: z.number().int(),
-  isShortage: z.boolean(),
-});

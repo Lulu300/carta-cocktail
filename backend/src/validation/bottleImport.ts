@@ -151,7 +151,7 @@ export const BottleImportRowErrorCode = z.enum([
 /**
  * A row of the file left out of the import. `line` is the CSV line (header = 1) or the position
  * in the JSON list (first = 1), within `source`. A CSV cell past the last named column has an
- * empty `field`, and its `column` number (first = 1).
+ * empty `field`, and its `column` number (first = 1). One row can have several errors.
  */
 export const BottleImportRowError = z.strictObject({
   source: ImportRowSource,
@@ -159,6 +159,13 @@ export const BottleImportRowError = z.strictObject({
   field: z.string(),
   column: z.number().int().optional(),
   code: BottleImportRowErrorCode,
+  /** Name of the row, when it has one. */
+  rowName: z.string().optional(),
+  /** What the file holds in the field, when the cell is not blank. */
+  value: z.string().optional(),
+  /** The bound the value went past, for `outOfRange`: the lowest or the highest value accepted. */
+  min: z.number().optional(),
+  max: z.number().optional(),
 });
 
 /**

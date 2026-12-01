@@ -20,6 +20,7 @@ import {
   mockNetworkError,
 } from '../../test/msw/utils';
 import type { Bottle } from '../../types';
+import { bottleEditPath, newBottlePath } from '../../components/admin/bottles/bottleLinks';
 import BottlesPage from './BottlesPage';
 
 // The wizard has its own tests: here it only has to report an import or a close.
@@ -813,6 +814,48 @@ describe('BottlesPage', () => {
       await user.click(screen.getByText('Export (JSON)'));
 
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Export failed'));
+    });
+  });
+
+  describe('links from other pages', () => {
+    function visit(path: string) {
+      window.history.pushState({}, '', path);
+    }
+
+    afterEach(() => {
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('opens the form of the bottle a link names, then forgets the request', async () => {
+      const user = userEvent.setup();
+      visit(bottleEditPath(2));
+      renderPage();
+
+      expect(await screen.findByText('Edit Bottle')).toBeInTheDocument();
+      expect(nameInput()).toHaveValue('Hendricks');
+      await waitFor(() => expect(window.location.search).toBe(''));
+      expect(window.location.pathname).toBe('/admin/bottles');
+
+      await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('opens the form of a new bottle in the category a link names', async () => {
+      visit(newBottlePath(2));
+      renderPage();
+
+      const category = await within(await screen.findByRole('dialog')).findByLabelText('Category');
+      expect(category).toHaveValue('2');
+      expect(nameInput()).toHaveValue('');
+      await waitFor(() => expect(window.location.search).toBe(''));
+    });
+
+    it('opens nothing for a bottle or a category that does not exist', async () => {
+      visit('/admin/bottles?edit=99&newInCategory=abc');
+      await renderLoadedPage();
+
+      await waitFor(() => expect(window.location.search).toBe(''));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 });

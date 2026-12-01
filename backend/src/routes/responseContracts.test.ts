@@ -30,8 +30,8 @@ import {
   BottleImportPreviewResponse,
   BottlesExport,
 } from '../validation/bottleImport';
-import { Bottle, CategoryDetail } from '../validation/bottles';
-import { Category, CategoryListItem, Shortage } from '../validation/categories';
+import { Bottle, CategoryDetail, Shortage } from '../validation/bottles';
+import { Category, CategoryListItem } from '../validation/categories';
 import { CategoryType, CategoryTypeListItem } from '../validation/categoryTypes';
 import {
   CocktailExportFile,
