@@ -26,6 +26,7 @@ import {
   newBottlePath,
 } from '../../components/admin/bottles/bottleLinks';
 import BottlesPage from './BottlesPage';
+import i18n from '../../i18n';
 
 // The wizard has its own tests: here it only has to report an import or a close.
 vi.mock('../../components/import/ImportBottlesWizard', () => ({
@@ -101,10 +102,10 @@ function nameInput() {
   return within(dialog()).getByLabelText(/Name \(brand\)/);
 }
 
-async function confirmDeletion(user: User, index = 0) {
-  await user.click(screen.getAllByRole('button', { name: 'Delete' })[index]!);
-  const confirmation = screen.getByRole('alertdialog');
-  expect(confirmation).toHaveAccessibleDescription('Delete this bottle?');
+async function confirmDeletion(user: User, question = 'Delete the bottle “Absolut”?') {
+  await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+  const confirmation = await screen.findByRole('alertdialog');
+  expect(confirmation).toHaveAccessibleDescription(question);
   await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 }
 
@@ -631,7 +632,7 @@ describe('BottlesPage', () => {
       renderPage();
       await user.click(await screen.findByRole('button', { name: /History \(empty\)/ }));
 
-      await confirmDeletion(user);
+      await confirmDeletion(user, 'Delete the bottle “Finished rum”?');
 
       expect((await deleted.url).pathname).toBe('/api/bottles/9');
     });
@@ -643,9 +644,66 @@ describe('BottlesPage', () => {
 
       await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
       await user.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
       );
 
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(deleted.count()).toBe(0);
+    });
+
+    it('names the menus the deletion removes the bottle from before asking', async () => {
+      const user = userEvent.setup();
+      mockApiResponse('get', '/api/bottles/:id/deletion-impact', {
+        cocktails: [],
+        bottles: [],
+        menus: [
+          { id: 2, name: 'Winter menu', isPublic: true },
+          { id: 3, name: 'Terrace', isPublic: false },
+        ],
+      });
+      const impact = captureRequest('get', '/api/bottles/:id/deletion-impact');
+      await renderLoadedPage();
+
+      await confirmDeletion(
+        user,
+        'Delete the bottle “Absolut”? It will be removed from 2 menus: Winter menu (published), Terrace.',
+      );
+
+      expect((await impact.url).pathname).toBe('/api/bottles/1/deletion-impact');
+      expect(await screen.findByText('Bottle deleted')).toBeInTheDocument();
+    });
+
+    it('names the menus in French, with the plural and the gender of a bottle', async () => {
+      const user = userEvent.setup();
+      await i18n.changeLanguage('fr');
+      mockApiResponse('get', '/api/bottles/:id/deletion-impact', {
+        cocktails: [],
+        bottles: [],
+        menus: [
+          { id: 2, name: 'Carte d’hiver', isPublic: true },
+          { id: 3, name: 'Apéro terrasse', isPublic: false },
+        ],
+      });
+      await renderLoadedPage();
+
+      await user.click(screen.getAllByRole('button', { name: 'Supprimer' })[0]!);
+
+      expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+        'Supprimer la bouteille « Absolut » ? Elle sera retirée de 2 cartes : Carte d’hiver (publiée), Apéro terrasse.',
+      );
+    });
+
+    it('asks nothing and deletes nothing when the menus of the bottle cannot be read', async () => {
+      const user = userEvent.setup();
+      mockApiError('get', '/api/bottles/:id/deletion-impact', 404, 'Resource not found');
+      const deleted = captureRequest('delete', '/api/bottles/:id');
+      await renderLoadedPage();
+
+      await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent('Resource not found'),
+      );
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(deleted.count()).toBe(0);
     });
@@ -655,13 +713,14 @@ describe('BottlesPage', () => {
       const requests = mockItemInUse('/api/bottles/:id', {
         cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
         bottles: [],
+        menus: [],
       });
       await renderLoadedPage();
       const reloaded = captureRequest('get', '/api/bottles');
 
       await confirmDeletion(user);
 
-      const forced = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+      const forced = await screen.findByRole('alertdialog', { name: 'Delete “Absolut” anyway?' });
       expect(forced).toHaveTextContent('Moscow Mule: 1 line removed');
       const deleteAnyway = within(forced).getByRole('button', { name: 'Delete anyway' });
       expect(deleteAnyway).toBeDisabled();
@@ -687,6 +746,7 @@ describe('BottlesPage', () => {
         {
           cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
           bottles: [],
+          menus: [],
         },
         'This bottle is used by cocktails',
       );
@@ -698,9 +758,11 @@ describe('BottlesPage', () => {
       );
 
       await waitFor(() =>
-        expect(screen.getByRole('alert')).toHaveTextContent('This bottle is used by cocktails'),
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Nothing was deleted. Used by these cocktails: Moscow Mule.',
+        ),
       );
-      expect(screen.getByRole('alert')).toHaveTextContent(/Used by these cocktails: .+\./);
+      expect(screen.getByRole('alert')).toBeEmptyDOMElement();
       expect(requests).toHaveLength(1);
       expect(screen.getByText('Absolut')).toBeInTheDocument();
     });

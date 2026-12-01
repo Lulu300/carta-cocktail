@@ -557,7 +557,7 @@ describe('MenuBottleEditPage', () => {
     await user.click(screen.getByRole('button', { name: /^Delete .+$/ }));
     const confirmation = await screen.findByRole('alertdialog');
     expect(confirmation).toHaveAccessibleDescription(
-      /^Delete the section ".+"\? Its bottles move to "No section"\.$/,
+      /^Delete the section “.+”\? Its bottles move to “No section”\.$/,
     );
     await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 

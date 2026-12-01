@@ -108,7 +108,8 @@ const deleted = () => HttpResponse.json({ message: 'Deleted' });
 /** What a deletion changes when nothing uses the item and no menu lists it. */
 const NO_IMPACT = { cocktails: [], bottles: [], menus: [] };
 /** DELETE of an item recipes or menus can use (C-07, E-72): nothing used it, so nothing else changed. */
-const deletedUnused = () => HttpResponse.json({ message: 'Deleted', deleted: true, impact: NO_IMPACT });
+const deletedUnused = () =>
+  HttpResponse.json({ message: 'Deleted', deleted: true, impact: NO_IMPACT });
 const noImpact = () => HttpResponse.json(NO_IMPACT);
 const done = () => HttpResponse.json({ message: 'OK' });
 

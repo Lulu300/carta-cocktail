@@ -3,6 +3,7 @@ import { screen, waitFor, within, createTestQueryClient } from '../../test/test-
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
+import i18n from '../../i18n';
 import { cocktailsWithAvailabilityPath } from '../../components/admin/cocktails/availabilityStatus';
 import { qk } from '../../queries/keys';
 import {
@@ -324,18 +325,58 @@ describe('CocktailsPage', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
     );
     expect(deleted.count()).toBe(0);
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-    await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
-    );
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription('Delete the cocktail “Mojito”?');
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Cocktail deleted')).toBeInTheDocument();
     expect((await deleted.url).pathname).toBe('/api/cocktails/1');
     await waitFor(() => expect(reloaded.count()).toBe(1));
+  });
+
+  it('names the menus the deletion removes the cocktail from, published ones included', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/cocktails/:id/deletion-impact', {
+      cocktails: [],
+      bottles: [],
+      menus: [
+        { id: 4, name: 'Winter menu', isPublic: true },
+        { id: 5, name: 'Terrace', isPublic: false },
+      ],
+    });
+    const impact = captureRequest('get', '/api/cocktails/:id/deletion-impact');
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+      'Delete the cocktail “Mojito”? It will be removed from 2 menus: Winter menu (published), Terrace.',
+    );
+    expect((await impact.url).pathname).toBe('/api/cocktails/1/deletion-impact');
+  });
+
+  it('says it in French, with the plural, the gender and the published menu', async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage('fr');
+    mockApiResponse('get', '/api/cocktails/:id/deletion-impact', {
+      cocktails: [],
+      bottles: [],
+      menus: [{ id: 4, name: 'Carte d’hiver', isPublic: true }],
+    });
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getAllByRole('button', { name: 'Supprimer' })[0]!);
+
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+      'Supprimer le cocktail « Mojito » ? Il sera retiré d’une carte : Carte d’hiver (publiée).',
+    );
   });
 
   it('reports a failed batch export in a toast and keeps the selection', async () => {
