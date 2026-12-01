@@ -14,11 +14,26 @@ This guide lists the actions required to upgrade an existing instance, version b
 
 Pre-releases (`vX.Y.Z-rc.N`) are not listed: they use the section of their target version `vX.Y.Z`. The detailed changes of each version are in its [GitHub Release](https://github.com/Lulu300/carta-cocktail/releases) and in [`docs/releases/`](docs/releases/).
 
-We recommend pinning the images to a version (`:1.22.0`, or `:1.22` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
+We recommend pinning the images to a version (`:1.23.0`, or `:1.23` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
 
 To restore a backup made by an older version, see [Restoring a backup from an older version](#restoring-a-backup-from-an-older-version), at the end of this guide.
 
 The commands below assume the default `docker-compose.prod.yml`, run from its folder. Adapt the file name and the service name `carta-cocktail-backend` if yours differ.
+
+## v1.23.0
+
+No required action. `docker-compose.prod.yml` has not changed since v1.19.0. Pin both images to `:1.23.0`, or `:1.23` to follow the 1.23.x patch releases (`:1.22` does not move to 1.23.0), then pull and restart. At the first start, the backend copies the database to `backups/pre-migrate-<date>.db` and applies one migration, `20261201120000_unit_plural_menu_display`, which adds plurals and translations to units: no existing value changes. This release makes the admin explain what it shows (shortages, availability, menus, inventory, imports), makes units readable on the public menu, and updates `cross-spawn` (security). Release notes: [`docs/releases/v1.23.0.md`](docs/releases/v1.23.0.md).
+
+Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 section](#v1120) (and the sections before it), check that it works, then apply this one.
+
+**Testing a pre-release**: use `:1.23.0-rc.N` instead of `:1.23.0`.
+
+Worth checking after the upgrade:
+
+- **Admin > Units**: units you renamed or created yourself get an empty plural; fill it in if you want « 8 leaves » rather than « 8 leaf ». A custom unit without a plural keeps its abbreviation on the menu.
+- **A cocktail with an empty recipe** is now unavailable for guests.
+- **If the backend does not start**, its log names the failed migration and the `pre-migrate` copy to restore: follow [README › "Recovering from a failed migration"](README.md#recovering-from-a-failed-migration).
+- **Rolling back to v1.22.x.** Restore the `pre-migrate` copy made at the upgrade, then pin the images back to `:1.22`: [`docs/operations.md`](docs/operations.md#retour-arrière) ("Retour arrière") or [README › "Restoring a pre-migration backup"](README.md#restoring-a-pre-migration-backup). What was entered since the upgrade is lost, and the copy brings back its sessions: set a new `JWT_SECRET` afterwards, as in [Signing in after a restore](#signing-in-after-a-restore).
 
 ## v1.22.0
 
