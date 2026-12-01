@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Unit } from '../types';
 import { buildUnit } from '../test/factories';
 import {
   isConvertible,
@@ -211,23 +212,58 @@ describe('formatUnitQuantity', () => {
     expect(formatUnitQuantity(6, piece, 'en')).toBe('6');
   });
 
-  it('should prefer the singular of the language to a plural in another one', () => {
+  it('should use the stored plural only in the language of the stored name', () => {
     const zest = buildUnit({
       name: 'Zeste',
       nameTranslations: { fr: 'Zeste', en: 'Zest' },
       pluralName: 'Zestes',
+      abbreviation: 'zeste',
+      abbreviationTranslations: { en: 'zest' },
       conversionFactorToMl: null,
       menuDisplay: 'NAME',
     });
 
-    expect(formatUnitQuantity(2, zest, 'en')).toBe('2 zest');
     expect(formatUnitQuantity(2, zest, 'fr')).toBe('2 zestes');
+    expect(formatUnitQuantity(1, zest, 'en')).toBe('1 zest');
+    // No English plural: the abbreviation, not a French plural or a wrong singular
+    expect(formatUnitQuantity(2, zest, 'en')).toBe('2 zest');
   });
 
-  it('should fall back on the stored plural, then on the name, without any translation', () => {
-    const sprig = buildUnit({ name: 'Brin', conversionFactorToMl: null, menuDisplay: 'NAME' });
+  it('should use the stored plural of a unit without translations', () => {
+    const sprig = buildUnit({
+      name: 'Brin',
+      pluralName: 'Brins',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
 
-    expect(formatUnitQuantity(2, { ...sprig, pluralName: 'Brins' }, 'en')).toBe('2 brins');
-    expect(formatUnitQuantity(2, sprig, 'en')).toBe('2 brin');
+    expect(formatUnitQuantity(2, sprig, 'en')).toBe('2 brins');
+  });
+
+  // A custom unit the migration did not know: "6 botte" would be a wrong singular
+  it.each([
+    ['fr', '6 bt'],
+    ['en', '6 bt'],
+  ])(
+    'should write the abbreviation when the plural it needs is missing, in %s',
+    (language, text) => {
+      const bunch = buildUnit({
+        name: 'Botte',
+        abbreviation: 'bt',
+        conversionFactorToMl: null,
+        menuDisplay: 'NAME',
+      });
+
+      expect(formatUnitQuantity(6, bunch, language)).toBe(text);
+      expect(formatUnitQuantity(1, bunch, language)).toBe('1 botte');
+    },
+  );
+
+  // An offline menu may hold a unit cached before the migration, without menuDisplay
+  it('should write the abbreviation of a unit that has no menu display', () => {
+    const cached = buildUnit({ name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 });
+    delete (cached as Partial<Unit>).menuDisplay;
+
+    expect(formatUnitQuantity(2, cached, 'fr')).toBe('2 cl');
   });
 });

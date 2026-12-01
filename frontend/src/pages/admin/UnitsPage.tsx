@@ -45,7 +45,11 @@ interface UnitForm {
   pluralName: string;
   pluralTranslations: TranslationForm;
   abbreviationTranslations: TranslationForm;
-  menuDisplay: UnitMenuDisplay;
+  /**
+   * Empty (a new unit, until the admin picks one): left to the API, which keeps the abbreviation
+   * of a unit converted to ml and writes the name of the others (defaultMenuDisplay).
+   */
+  menuDisplay: UnitMenuDisplay | '';
 }
 
 interface UnitInput {
@@ -56,7 +60,7 @@ interface UnitInput {
   pluralName: string | null;
   pluralNameTranslations: Record<string, string> | null;
   abbreviationTranslations: Record<string, string> | null;
-  menuDisplay: UnitMenuDisplay;
+  menuDisplay?: UnitMenuDisplay;
 }
 
 function toUnitForm(unit?: Unit): UnitForm {
@@ -69,7 +73,7 @@ function toUnitForm(unit?: Unit): UnitForm {
     pluralName: unit?.pluralName ?? '',
     pluralTranslations: toTranslationForm(unit?.pluralNameTranslations),
     abbreviationTranslations: toTranslationForm(unit?.abbreviationTranslations),
-    menuDisplay: unit?.menuDisplay ?? 'NAME',
+    menuDisplay: unit?.menuDisplay ?? '',
   };
 }
 
@@ -83,7 +87,7 @@ function toUnitInput(form: UnitForm): UnitInput {
     pluralName: form.pluralName.trim() || null,
     pluralNameTranslations: buildNameTranslations(form.pluralTranslations),
     abbreviationTranslations: buildNameTranslations(form.abbreviationTranslations),
-    menuDisplay: form.menuDisplay,
+    menuDisplay: form.menuDisplay || undefined,
   };
 }
 
@@ -281,8 +285,11 @@ export default function UnitsPage() {
           <Field label={t('units.menuDisplay')} hint={t('units.menuDisplayHint')}>
             <Select
               value={form.menuDisplay}
-              onChange={(event) => setField('menuDisplay', event.target.value as UnitMenuDisplay)}
+              onChange={(event) =>
+                setField('menuDisplay', event.target.value as UnitForm['menuDisplay'])
+              }
             >
+              {!editing && <option value="">{t('units.menuDisplayAutomatic')}</option>}
               {UNIT_MENU_DISPLAYS.map((display) => (
                 <option key={display} value={display}>
                   {t(`units.menuDisplays.${display}`)}

@@ -122,7 +122,6 @@ describe('UnitsPage', () => {
       conversionFactorToMl: 1,
       nameTranslations: null,
       ...NO_PLURAL,
-      menuDisplay: 'NAME',
     });
     expect(screen.getByText('Unit created')).toBeInTheDocument();
     // The list reloads once after the creation
@@ -143,7 +142,6 @@ describe('UnitsPage', () => {
       conversionFactorToMl: null,
       nameTranslations: null,
       ...NO_PLURAL,
-      menuDisplay: 'NAME',
     });
   });
 
@@ -356,11 +354,34 @@ describe('UnitsPage', () => {
       conversionFactorToMl: null,
       nameTranslations: { fr: 'Gramme', en: 'Gram' },
       ...NO_PLURAL,
-      menuDisplay: 'NAME',
     });
   });
 
   // E-69 (U35): what the public recipe writes for a quantity of the unit
+  // The API decides, with the same rule as for any client: no copy of it here
+  it('leaves the menu display of a new unit to the API until the admin picks one', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    await fillCreateForm(user, 'Deciliter', 'dl');
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('');
+    expect(within(display).getByRole('option', { selected: true })).toHaveTextContent(
+      'Automatic: the abbreviation if converted to ml, the name otherwise',
+    );
+  });
+
+  it('offers no automatic menu display for a unit that exists', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('ABBREVIATION');
+    expect(within(display).queryByRole('option', { name: /Automatic/ })).not.toBeInTheDocument();
+  });
+
   it('sends the plural, its translations, the translated abbreviation and the menu display', async () => {
     const user = userEvent.setup();
     await renderLoadedPage();

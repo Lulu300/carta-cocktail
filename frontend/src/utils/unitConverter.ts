@@ -88,36 +88,39 @@ function isSingular(quantity: number, language: string): boolean {
   return quantity <= 1 || new Intl.PluralRules(language).select(quantity) === 'one';
 }
 
-/** The plural in the reader's language, or the best name in that language. */
-function pluralName(unit: Unit, language: string): string {
+/** The plural in the reader's language, if the unit has one. */
+function pluralName(unit: Unit, language: string): string | undefined {
   const plural = translationIn(unit.pluralNameTranslations, language);
   if (plural) return plural;
+  // The stored plural goes with the stored name: it is in this language when the name is
   const singular = translationIn(unit.nameTranslations, language);
-  // The stored plural goes with the stored name: it is in this language when the name is.
-  // Otherwise, the singular of the language reads better than a plural in another one.
-  if (unit.pluralName && (!singular || singular === unit.name)) return unit.pluralName;
-  return singular || getLocalizedName(unit, language);
+  if (!singular || singular === unit.name) return unit.pluralName ?? undefined;
+  return undefined;
 }
 
-/** The name for this quantity, in the plural when it needs one. */
-function unitName(unit: Unit, quantity: number, language: string): string {
+/**
+ * The name for this quantity, in the plural when it needs one. Undefined when it needs a
+ * plural the unit does not have in this language: "6 botte" would be wrong.
+ */
+function unitName(unit: Unit, quantity: number, language: string): string | undefined {
   const name = isSingular(quantity, language)
     ? getLocalizedName(unit, language)
     : pluralName(unit, language);
   // Names are stored capitalized ("Feuille"), and follow a number here: "8 feuilles"
-  return name.charAt(0).toLocaleLowerCase(language) + name.slice(1);
+  return name && name.charAt(0).toLocaleLowerCase(language) + name.slice(1);
 }
 
 /**
- * A quantity as the public recipe writes it, after the unit's `menuDisplay`: "2 cl",
- * "8 feuilles", or "½" alone for a unit that counts the ingredient itself ("½ citron vert").
+ * A quantity as the public recipe writes it, after the unit's `menuDisplay`: "8 feuilles",
+ * "½" alone for a unit that counts the ingredient itself ("½ citron vert"), or "2 cl". The
+ * abbreviation is also what a name without the plural it needs falls back on ("6 bt"), and
+ * what a unit cached before E-69 gets, without `menuDisplay` (offline menu).
  */
 export function formatUnitQuantity(quantity: number, unit: Unit, language: string): string {
-  if (unit.menuDisplay === 'ABBREVIATION') {
-    return `${formatQuantity(quantity, language)} ${unitAbbreviation(unit, language)}`;
-  }
-  const count = formatCount(quantity, language);
-  return unit.menuDisplay === 'NONE' ? count : `${count} ${unitName(unit, quantity, language)}`;
+  if (unit.menuDisplay === 'NONE') return formatCount(quantity, language);
+  const name = unit.menuDisplay === 'NAME' && unitName(unit, quantity, language);
+  if (name) return `${formatCount(quantity, language)} ${name}`;
+  return `${formatQuantity(quantity, language)} ${unitAbbreviation(unit, language)}`;
 }
 
 /**
