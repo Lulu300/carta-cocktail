@@ -16,8 +16,17 @@ const usedByRecipes: DeletionImpact = {
     { id: 5, name: 'Mojito', removedLines: 2 },
   ],
   bottles: [],
+  menus: [],
 };
-const holdsBottles: DeletionImpact = { cocktails: [], bottles: [{ id: 7, name: 'Absolut' }] };
+const holdsBottles: DeletionImpact = {
+  cocktails: [],
+  bottles: [{ id: 7, name: 'Absolut' }],
+  menus: [],
+};
+const listedInMenus: DeletionImpact['menus'] = [
+  { id: 2, name: 'Winter menu', isPublic: true },
+  { id: 3, name: 'Terrace', isPublic: false },
+];
 
 function DeleteButton() {
   const deleteCategory = useForcedDelete({
@@ -25,7 +34,7 @@ function DeleteButton() {
     invalidates: [qk.categories],
     deletedMessage: 'categories.deleted',
   });
-  return <button onClick={() => deleteCategory(3)}>delete-category</button>;
+  return <button onClick={() => deleteCategory({ id: 3, name: 'Vodka' })}>delete-category</button>;
 }
 
 function renderButton() {
@@ -69,7 +78,9 @@ describe('useForcedDelete', () => {
 
     await requestDeletion(user);
 
-    const confirmation = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+    const confirmation = await screen.findByRole('alertdialog', {
+      name: 'Delete “Vodka” anyway?',
+    });
     expect(confirmation).toHaveAccessibleDescription(
       'These recipes will lose the matching lines and become incomplete. This action cannot be undone.',
     );
@@ -143,11 +154,54 @@ describe('useForcedDelete', () => {
     expect(await screen.findByText('Category deleted: 1 bottle deleted.')).toBeInTheDocument();
   });
 
+  it('links each recipe and bottle to its editor, and cancels the deletion when one is followed', async () => {
+    const user = userEvent.setup();
+    const requests = mockItemInUse(CATEGORY_PATH, {
+      cocktails: usedByRecipes.cocktails,
+      bottles: holdsBottles.bottles,
+      menus: [],
+    });
+    renderButton();
+
+    await requestDeletion(user);
+
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(within(confirmation).getByRole('link', { name: 'Absolut' })).toHaveAttribute(
+      'href',
+      '/admin/bottles?edit=7',
+    );
+    await user.click(within(confirmation).getByRole('link', { name: 'Mojito: 2 lines removed' }));
+
+    expect(window.location.pathname).toBe('/admin/cocktails/5');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(
+      await within(screen.getByRole('status')).findByText(/^Nothing was deleted\./),
+    ).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('lists the menus the deletion changes, published ones marked', async () => {
+    const user = userEvent.setup();
+    mockItemInUse(CATEGORY_PATH, { ...holdsBottles, menus: listedInMenus });
+    renderButton();
+
+    await requestDeletion(user);
+
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveTextContent('2 menus changed:');
+    const items = within(confirmation)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(items).toEqual(['Absolut', 'Winter menu (published)', 'Terrace']);
+  });
+
   it('asks to accept both the changed recipes and the deleted bottles of a category', async () => {
     const user = userEvent.setup();
     mockItemInUse(CATEGORY_PATH, {
       cocktails: usedByRecipes.cocktails,
       bottles: holdsBottles.bottles,
+      menus: [],
     });
     renderButton();
 
@@ -169,7 +223,7 @@ describe('useForcedDelete', () => {
     ).toBeInTheDocument();
   });
 
-  it('deletes nothing when cancelled and keeps the list in an error toast', async () => {
+  it('deletes nothing when cancelled and says so in a neutral toast that keeps the list', async () => {
     const user = userEvent.setup();
     const requests = mockItemInUse(CATEGORY_PATH, usedByRecipes, 'Used by cocktail recipes');
     const { refreshedKeys } = renderButton();
@@ -178,9 +232,12 @@ describe('useForcedDelete', () => {
     await screen.findByRole('alertdialog');
     await user.click(within(forcedConfirmation()).getByRole('button', { name: 'Cancel' }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Used by cocktail recipes');
-    expect(alert).toHaveTextContent('Used by these cocktails: Moscow Mule, Mojito.');
+    expect(
+      await within(screen.getByRole('status')).findByText(
+        'Nothing was deleted. Used by these cocktails: Moscow Mule, Mojito.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     expect(requests).toHaveLength(1);
     expect(refreshedKeys()).toEqual([]);
   });
@@ -223,11 +280,11 @@ describe('useForcedDeleteCrudMutations', () => {
         deleted: 'categories.deleted',
       },
     });
-    return <button onClick={() => remove(3)}>delete-category</button>;
+    return <button onClick={() => remove({ id: 3, name: 'Vodka' })}>delete-category</button>;
   }
 
   it('refreshes the entity list and the extra keys declared once, and shows the deleted toast', async () => {
-    mockApiResponse('delete', CATEGORY_PATH, { impact: { cocktails: [], bottles: [] } });
+    mockApiResponse('delete', CATEGORY_PATH, { impact: { cocktails: [], bottles: [], menus: [] } });
     const queryClient = createTestQueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     renderWithFeedback(<CrudDeleteButton />, { queryClient });

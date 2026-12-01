@@ -23,15 +23,18 @@
     "loginButton": "Se connecter",
     "loginError": "Email ou mot de passe invalide",
     "backupRestored": "Sauvegarde restaurée. Connectez-vous avec l'email et le mot de passe en vigueur à la date de la sauvegarde.",
-    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer."
+    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer.",
+    "forgotPassword": "Mot de passe oublié ?",
+    "backToMenu": "Retour à la carte"
   },
   "dashboard": {
     "title": "Tableau de bord",
     "stats": {
       "categories": "Catégories",
       "bottles": "Bouteilles",
-      "cocktails": "Cocktails",
-      "menus": "Cartes"
+      "availableCocktails": "Cocktails réalisables",
+      "publishedMenus": "Cartes publiées",
+      "ratio": "{{count}} sur {{total}}"
     },
     "shortageAlert_one": "{{count}} pénurie détectée",
     "shortageAlert_other": "{{count}} pénuries détectées"
@@ -46,9 +49,12 @@
     "customType": "Type personnalisé",
     "typeRequired": "Choisissez ou saisissez un type qui a un nom.",
     "desiredStock": "Stock souhaité",
-    "minimumPercent": "Seuil d'alerte (%)",
+    "desiredStockHint": "Nombre de bouteilles à garder en réserve. 0 : jamais d'alerte pour cette catégorie.",
+    "minimumPercent": "Seuil de la dernière bouteille (%)",
+    "minimumPercentHint": "L'alerte se déclenche quand la dernière bouteille passe sous ce niveau.",
+    "noAlert": "Aucune alerte pour cette catégorie.",
     "bottleCount": "Bouteilles",
-    "confirmDelete": "Supprimer cette catégorie ?",
+    "shortage": "Pénurie",
     "created": "Catégorie créée",
     "updated": "Catégorie mise à jour",
     "deleted": "Catégorie supprimée",
@@ -61,7 +67,6 @@
     "edit": "Modifier le type",
     "name": "Nom du type",
     "color": "Couleur",
-    "confirmDelete": "Supprimer ce type ?",
     "cannotDelete": "Ce type est utilisé par des catégories et ne peut pas être supprimé.",
     "created": "Type créé",
     "updated": "Type modifié",
@@ -83,7 +88,6 @@
     "openedAt": "Ouverte le",
     "unopened": "Scellée",
     "opened": "Ouverte",
-    "confirmDelete": "Supprimer cette bouteille ?",
     "created": "Bouteille créée",
     "updated": "Bouteille mise à jour",
     "deleted": "Bouteille supprimée",
@@ -170,7 +174,30 @@
           "invalidDate": "{{field}} n'est pas une date valide (attendu : {{pattern}} ou {{isoPattern}})",
           "invalidNumber": "{{field}} n'est pas un nombre valide",
           "malformedQuotes": "{{field}} contient un guillemet mal placé",
-          "unknown": "{{field}} invalide"
+          "unknown": "{{field}} invalide",
+          "outOfRangeMin": "{{field}} doit valoir au moins {{min}}",
+          "outOfRangeMax": "{{field}} doit valoir au plus {{max}}"
+        },
+        "hint": "Corrigez ces lignes dans le fichier et importez-le de nouveau. Les autres lignes sont importées.",
+        "positionNamed": "{{source}}, ligne {{line}} ({{name}}) :",
+        "valueRead": "(dans le fichier : « {{value}} »)",
+        "field": {
+          "name": "Nom",
+          "categoryName": "Catégorie",
+          "categoryType": "Type de catégorie",
+          "capacityMl": "Contenance (ml)",
+          "quantity": "Quantité",
+          "remainingPercent": "Restant (%)",
+          "alcoholPercentage": "Alcool (% vol.)",
+          "purchasePrice": "Prix d'achat",
+          "location": "Localisation",
+          "openedAt": "Ouverte le",
+          "isApero": "Apéritif",
+          "isDigestif": "Digestif",
+          "type": "Type",
+          "desiredStock": "Stock désiré",
+          "minimumPercent": "Seuil de la dernière bouteille (%)",
+          "nameTranslations": "Traductions"
         }
       },
       "rowWarnings": {
@@ -181,13 +208,28 @@
           "lineBreak": "{{field}} s'étend sur plusieurs lignes",
           "unknown": "{{field}} à vérifier"
         }
+      },
+      "format": {
+        "title": "Format attendu",
+        "intro": "Une ligne par bouteille, dans un fichier CSV (virgule ou point-virgule), JSON ou ZIP. Colonnes :",
+        "required": "obligatoire",
+        "notes": "Dates : {{pattern}} ou {{isoPattern}}. Colonnes oui/non (isApero, isDigestif) : oui ou non.",
+        "template": "Télécharger un modèle CSV"
       }
     },
     "search": "Rechercher une bouteille",
     "alcoholPercentage": "Alcool (% vol.)",
     "usage": "Utilisation",
     "usableAsApero": "Utilisable comme apéritif",
-    "usableAsDigestif": "Utilisable comme digestif"
+    "usableAsDigestif": "Utilisable comme digestif",
+    "openedOn": "Ouverte le {{date}}",
+    "usageApero": "Apéritif",
+    "usageDigestif": "Digestif",
+    "purchasePriceInEuros": "Prix d'achat (€)",
+    "aperoHint": "L'ajoute à la carte Apéritifs et permet de la choisir dans vos cartes d'apéritifs. La décocher la retire de toutes les cartes d'apéritifs.",
+    "digestifHint": "L'ajoute à la carte Digestifs et permet de la choisir dans vos cartes de digestifs. La décocher la retire de toutes les cartes de digestifs.",
+    "emptyCount_one": "({{count}} vide)",
+    "emptyCount_other": "({{count}} vides)"
   },
   "importMatches": {
     "ambiguous": "Plusieurs correspondances",
@@ -202,7 +244,6 @@
     "add": "Ajouter un ingrédient",
     "edit": "Modifier l'ingrédient",
     "name": "Nom",
-    "confirmDelete": "Supprimer cet ingrédient ?",
     "allAvailable": "Tous disponibles",
     "allUnavailable": "Tous indisponibles",
     "filter": {
@@ -214,7 +255,44 @@
     "updated": "Ingrédient mis à jour",
     "deleted": "Ingrédient supprimé",
     "search": "Rechercher un ingrédient",
-    "icon": "Icône (optionnel)"
+    "icon": "Icône (optionnel)",
+    "switchHint": "Cliquez sur un ingrédient pour le rendre disponible ou non. Un ingrédient indisponible rend indisponibles sur les cartes les cocktails qui l'utilisent.",
+    "usedIn_one": "Dans {{count}} cocktail",
+    "usedIn_other": "Dans {{count}} cocktails",
+    "unused": "Dans aucun cocktail",
+    "switchedOff_one": "{{name}} indisponible : {{count}} cocktail devient indisponible.",
+    "switchedOff_other": "{{name}} indisponible : {{count}} cocktails deviennent indisponibles.",
+    "switchedOffNoEffect": "{{name}} indisponible : aucun cocktail ne change.",
+    "switchedOn_one": "{{name}} disponible : {{count}} cocktail redevient disponible.",
+    "switchedOn_other": "{{name}} disponible : {{count}} cocktails redeviennent disponibles.",
+    "switchedOnNoEffect": "{{name}} disponible : aucun cocktail ne change.",
+    "bulk": {
+      "unavailable": {
+        "title_one": "Rendre {{count}} ingrédient indisponible ?",
+        "title_other": "Rendre {{count}} ingrédients indisponibles ?",
+        "cocktails_one": "{{count}} cocktail deviendra indisponible :",
+        "cocktails_other": "{{count}} cocktails deviendront indisponibles :",
+        "confirm_one": "Le rendre indisponible",
+        "confirm_other": "Les rendre indisponibles",
+        "done_one": "{{count}} ingrédient rendu indisponible",
+        "done_other": "{{count}} ingrédients rendus indisponibles",
+        "nothing": "Tous les ingrédients sont déjà indisponibles."
+      },
+      "available": {
+        "title_one": "Rendre {{count}} ingrédient disponible ?",
+        "title_other": "Rendre {{count}} ingrédients disponibles ?",
+        "cocktails_one": "{{count}} cocktail redeviendra disponible :",
+        "cocktails_other": "{{count}} cocktails redeviendront disponibles :",
+        "confirm_one": "Le rendre disponible",
+        "confirm_other": "Les rendre disponibles",
+        "done_one": "{{count}} ingrédient rendu disponible",
+        "done_other": "{{count}} ingrédients rendus disponibles",
+        "nothing": "Tous les ingrédients sont déjà disponibles."
+      },
+      "noCocktailChanges": "Aucun cocktail ne change.",
+      "undo": "Annuler",
+      "undone": "Disponibilité précédente rétablie"
+    }
   },
   "units": {
     "title": "Unités",
@@ -222,7 +300,6 @@
     "edit": "Modifier l'unité",
     "name": "Nom",
     "abbreviation": "Abréviation",
-    "confirmDelete": "Supprimer cette unité ?",
     "created": "Unité créée",
     "updated": "Unité mise à jour",
     "deleted": "Unité supprimée",
@@ -230,12 +307,35 @@
     "search": "Rechercher une unité",
     "conversionFactor": "Facteur de conversion (ml)",
     "conversionFactorHint": "Ex. : 1 cl = 10 ml, donc facteur = 10. Laisser vide pour les unités de pièce.",
-    "notConvertible": "Non convertible"
+    "notConvertible": "Non convertible",
+    "usage": "Recettes",
+    "usedIn_one": "{{count}} recette",
+    "usedIn_other": "{{count}} recettes",
+    "unused": "Inutilisée",
+    "showUsage_one": "Voir la recette qui utilise {{name}}",
+    "showUsage_other": "Voir les {{count}} recettes qui utilisent {{name}}",
+    "usageTitle": "Recettes utilisant {{name}}",
+    "cannotDeleteTitle": "Impossible de supprimer {{name}}",
+    "usedBy_one": "{{count}} recette utilise cette unité :",
+    "usedBy_other": "{{count}} recettes utilisent cette unité :",
+    "pluralName": "Pluriel",
+    "pluralNameHint": "Ex. : Feuilles. Laisser vide pour garder le nom quelle que soit la quantité.",
+    "pluralTranslations": "Traductions du pluriel",
+    "abbreviationTranslations": "Traductions de l'abréviation",
+    "menuDisplay": "Sur la carte",
+    "menuDisplayHint": "Comment la recette publique écrit une quantité de cette unité.",
+    "menuDisplayAutomatic": "Automatique : l'abréviation si convertie en ml, le nom sinon",
+    "menuDisplays": {
+      "ABBREVIATION": "Abréviation (2 cl)",
+      "NAME": "Nom, au pluriel si besoin (2 feuilles)",
+      "NONE": "Quantité seule, devant l'ingrédient (½ citron vert)"
+    }
   },
   "cocktails": {
     "title": "Cocktails",
     "add": "Ajouter un cocktail",
     "edit": "Modifier le cocktail",
+    "export": "Exporter",
     "name": "Nom",
     "description": "Description",
     "available": "Disponible",
@@ -250,13 +350,12 @@
     "addInstruction": "Ajouter une étape",
     "sourceType": "Source",
     "specificBottle": "Bouteille spécifique",
-    "categoryType": "Catégorie (n'importe quelle bouteille)",
+    "categoryType": "Catégorie",
     "freeIngredient": "Autre ingrédient",
     "quantity": "Qté",
     "unit": "Unité",
     "tags": "Tags",
     "tagsPlaceholder": "Séparer par des virgules (ex: classique, fruité, tiki)",
-    "confirmDelete": "Supprimer ce cocktail ?",
     "step": "Étape {{number}}",
     "import": "Importer",
     "selectAll": "Tout sélectionner",
@@ -311,7 +410,6 @@
       "zipNoRecipes": "Aucun fichier JSON trouvé dans le ZIP",
       "zipNoValidRecipes": "Aucune recette valide trouvée dans le ZIP",
       "zipReadError": "Impossible de lire le fichier ZIP",
-      "desiredStock": "Stock désiré (nb de bouteilles scellées)",
       "steps": {
         "upload": "Choisir un fichier",
         "resolve": "Vérifier les ingrédients",
@@ -330,12 +428,59 @@
     },
     "search": "Rechercher un cocktail",
     "lowStock": "Stock faible",
-    "lowStockItem_one": "{{name}} : plus que {{count}} dose",
-    "lowStockItem_other": "{{name}} : plus que {{count}} doses",
     "unknownSource": "Source inconnue",
     "missing": "Manquant",
     "moreMissing_one": "+{{count}} autre",
-    "moreMissing_other": "+{{count}} autres"
+    "moreMissing_other": "+{{count}} autres",
+    "choose": "— Choisir —",
+    "sourceHelp": {
+      "BOTTLE": "Cette bouteille seulement : la ligne manque dès qu'elle est vide.",
+      "CATEGORY": "N'importe quelle bouteille de la catégorie : les doses les comptent toutes.",
+      "INGREDIENT": "Citron, sucre, blanc d'œuf… : disponible tant que vous ne le marquez pas indisponible."
+    },
+    "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
+    "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
+    "allBottlesEmpty": "Toutes les bouteilles sont vides.",
+    "incompleteLine": "Ligne incomplète, complétez-la ou supprimez-la : {{problems}}",
+    "offeredToGuests": "Proposé aux invités",
+    "offeredToGuestsHelp": "Coupé : le cocktail apparaît indisponible sur les cartes, quel que soit le stock.",
+    "availability": {
+      "emptyRecipe": "Recette vide",
+      "withdrawn": "Retiré par vous"
+    },
+    "availabilityFilter": {
+      "label": "Disponibilité",
+      "all": "Tous",
+      "available": "Réalisables",
+      "lowStock": "Stock faible",
+      "unavailable": "Impossibles",
+      "withdrawn": "Retirés"
+    },
+    "sort": {
+      "label": "Trier",
+      "name": "Trier par nom",
+      "servings": "Plus de doses d'abord"
+    },
+    "missingReason": {
+      "noBottle": "aucune bouteille dans cette catégorie : ajoutez-en une",
+      "emptyBottle": "bouteille vide : remplacez-la",
+      "emptyBottlesOf_one": "bouteille vide ({{bottles}}) : remplacez-la",
+      "emptyBottlesOf_other": "bouteilles vides ({{bottles}}) : remplacez-les",
+      "unavailable": "marqué indisponible : réactivez-le",
+      "notEnough": "moins d'une dose en stock : réapprovisionnez"
+    },
+    "lowStockLeft_one": "plus que {{count}} dose",
+    "lowStockLeft_other": "plus que {{count}} doses",
+    "menus": {
+      "title": "Sur les cartes",
+      "none": "Sur aucune carte pour l'instant.",
+      "hidden": "masqué",
+      "unpublished": "non publiée"
+    },
+    "writtenLanguage": "Les recettes s’affichent dans la langue où vous les écrivez.",
+    "created": "Cocktail créé",
+    "updated": "Cocktail mis à jour",
+    "deleted": "Cocktail supprimé"
   },
   "menus": {
     "title": "Cartes",
@@ -343,13 +488,12 @@
     "edit": "Modifier la carte",
     "name": "Nom",
     "description": "Description",
-    "slug": "Slug URL",
+    "slug": "Adresse de la carte",
     "isPublic": "Publique",
     "addCocktail": "Ajouter un cocktail",
     "hidden": "Masqué",
     "visible": "Visible",
     "publicUrl": "URL publique",
-    "confirmDelete": "Supprimer cette carte ?",
     "created": "Carte créée",
     "updated": "Carte mise à jour",
     "deleted": "Carte supprimée",
@@ -376,10 +520,13 @@
         "cocktails": "Aucune section personnalisée. Par défaut, les cocktails sont affichés sans groupement.",
         "bottles": "Aucune section personnalisée. Par défaut, les bouteilles sont groupées par catégorie."
       },
-      "confirmDelete": {
-        "cocktails": "Supprimer la section « {{name}} » ? Ses cocktails passent dans « Sans section ».",
-        "bottles": "Supprimer la section « {{name}} » ? Ses bouteilles passent dans « Sans section »."
-      }
+      "deleteConsequence": {
+        "cocktails": "Ses cocktails passent dans « Sans section ».",
+        "bottles": "Ses bouteilles passent dans « Sans section »."
+      },
+      "writtenLanguage": "Les noms de section s’affichent dans la langue où vous les écrivez.",
+      "emptyHint": "Vide : n’apparaît pas sur la carte",
+      "nothingVisible": "Rien de visible : n’apparaît pas sur la carte"
     },
     "bottles": {
       "title": "Bouteilles",
@@ -399,8 +546,8 @@
       "searchChoices": "Rechercher les bouteilles à ajouter",
       "aperos": {
         "title": "Gérer la carte des apéritifs",
-        "hint": "Les bouteilles cochées comme apéritif apparaissent automatiquement ici. Utilisez « Synchroniser » pour mettre à jour la liste.",
-        "empty": "Aucune bouteille. Cochez des bouteilles comme apéritif, puis synchronisez.",
+        "hint": "Les bouteilles s’ajoutent ici dès qu’elles sont cochées comme apéritif. « Synchroniser » ne sert que si cette liste ne correspond plus aux bouteilles cochées.",
+        "empty": "Aucune bouteille. Cochez des bouteilles comme apéritif pour les ajouter ici.",
         "personalTitle": "Gérer une carte d’apéritifs",
         "personalHint": "Choisissez les bouteilles de cette carte parmi les bouteilles cochées comme apéritif. Décocher une bouteille la retire de cette carte.",
         "personalEmpty": "Aucune bouteille pour l’instant. Ajoutez des bouteilles cochées comme apéritif depuis la liste ci-dessous.",
@@ -410,15 +557,17 @@
       },
       "digestifs": {
         "title": "Gérer la carte des digestifs",
-        "hint": "Les bouteilles cochées comme digestif apparaissent automatiquement ici. Utilisez « Synchroniser » pour mettre à jour la liste.",
-        "empty": "Aucune bouteille. Cochez des bouteilles comme digestif, puis synchronisez.",
+        "hint": "Les bouteilles s’ajoutent ici dès qu’elles sont cochées comme digestif. « Synchroniser » ne sert que si cette liste ne correspond plus aux bouteilles cochées.",
+        "empty": "Aucune bouteille. Cochez des bouteilles comme digestif pour les ajouter ici.",
         "personalTitle": "Gérer une carte de digestifs",
         "personalHint": "Choisissez les bouteilles de cette carte parmi les bouteilles cochées comme digestif. Décocher une bouteille la retire de cette carte.",
         "personalEmpty": "Aucune bouteille pour l’instant. Ajoutez des bouteilles cochées comme digestif depuis la liste ci-dessous.",
         "choices": "Bouteilles cochées comme digestif qui ne sont pas encore dans cette carte. Une bouteille vide reste cachée aux invités jusqu’à son remplacement.",
         "noChoice": "Toutes les bouteilles cochées comme digestif sont déjà dans cette carte. Cochez d’autres bouteilles comme digestif pour les ajouter ici.",
         "unchecked": "N’est plus cochée comme digestif : « Remettre » la retire seulement de cette liste. La carte la reprend dès qu’elle est de nouveau cochée comme digestif."
-      }
+      },
+      "level": "Niveau :",
+      "openBottles": "Ouvrir les bouteilles"
     },
     "search": "Rechercher une carte",
     "type": "Type",
@@ -429,17 +578,44 @@
       "digestifs": "Digestifs"
     },
     "content": "Contenu",
-    "default": "(par défaut)"
+    "default": "(carte système, remplie par les bouteilles cochées)",
+    "notShown": {
+      "cocktails_one": "{{count}} masqué",
+      "cocktails_other": "{{count}} masqués",
+      "bottles_one": "{{count}} masquée ou vide",
+      "bottles_other": "{{count}} masquées ou vides"
+    },
+    "preview": {
+      "open": "Aperçu",
+      "title": "Aperçu : les invités ne voient pas cette carte tant qu’elle n’est pas publiée",
+      "banner": "Aperçu : cette carte n’est pas publiée, les invités ne la voient pas."
+    },
+    "unavailableSummary_one": "{{count}} cocktail de cette carte est indisponible pour les invités : la carte l’affiche « {{label}} ».",
+    "unavailableSummary_other": "{{count}} cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « {{label}} »."
   },
   "shortages": {
     "title": "Pénuries",
     "noShortages": "Tous les niveaux de stock sont suffisants !",
-    "currentStock": "Stock actuel",
-    "required": "Seuil requis",
-    "desired": "Stock souhaité",
-    "deficit": "Déficit",
-    "totalUsable": "Bouteilles utilisables",
-    "threshold": "Seuil d'alerte"
+    "currentStock": "Stock restant",
+    "required": "Stock nécessaire",
+    "totalUsable": "Bouteilles non vides",
+    "threshold": "Seuil de la dernière bouteille",
+    "summary_one": "Il vous manque l'équivalent de {{count, number}} bouteille pour atteindre {{desired}}.",
+    "summary_other": "Il vous manque l'équivalent de {{count, number}} bouteilles pour atteindre {{desired}}.",
+    "bottleCount_one": "{{count}} bouteille souhaitée",
+    "bottleCount_other": "{{count}} bouteilles souhaitées",
+    "bottleAmount_one": "{{count, number}} bouteille",
+    "bottleAmount_other": "{{count, number}} bouteilles",
+    "thresholdHint_zero": "Alerte quand le stock passe sous {{required}} : une seule bouteille à {{minimum}} %.",
+    "thresholdHint_one": "Alerte quand le stock passe sous {{required}} : {{count}} bouteille pleine et une dernière à {{minimum}} %.",
+    "thresholdHint_other": "Alerte quand le stock passe sous {{required}} : {{count}} bouteilles pleines et une dernière à {{minimum}} %.",
+    "bottlesTitle": "Bouteilles de cette catégorie ({{total}})",
+    "noBottles": "Aucune bouteille dans cette catégorie.",
+    "emptyBottle": "Vide",
+    "addBottle": "Ajouter une bouteille",
+    "viewBottles": "Voir les bouteilles de cette catégorie",
+    "cocktailsTitle": "Cocktails qui l'utilisent ({{total}})",
+    "noCocktails": "Aucun cocktail n'utilise cette catégorie."
   },
   "settings": {
     "title": "Paramètres",
@@ -557,7 +733,8 @@
       "skippedFiles_one": "{{count}} fichier du dossier uploads n'a pas été restauré : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "skippedFiles_other": "{{count}} fichiers du dossier uploads n'ont pas été restaurés : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "signInAfterRestart": "Se reconnecter une fois le backend redémarré",
-      "fileSelected": "Fichier : {{name}}"
+      "fileSelected": "Fichier : {{name}}",
+      "fileHint": "Fichier attendu : l’archive ZIP téléchargée avec « Exporter la sauvegarde » depuis cette application."
     },
     "noIcon": "Aucune icône"
   },
@@ -593,8 +770,26 @@
     "deleteTitle": "Supprimer ?"
   },
   "deletion": {
+    "confirm": {
+      "category": "Supprimer la catégorie « {{name}} » ?",
+      "categoryType": "Supprimer le type « {{name}} » ?",
+      "bottle": "Supprimer la bouteille « {{name}} » ?",
+      "ingredient": "Supprimer l’ingrédient « {{name}} » ?",
+      "unit": "Supprimer l’unité « {{name}} » ?",
+      "cocktail": "Supprimer le cocktail « {{name}} » ?",
+      "menu": "Supprimer la carte « {{name}} » ?",
+      "menuSection": "Supprimer la section « {{name}} » ?"
+    },
+    "removedFromMenus": {
+      "bottle_one": "Elle sera retirée d’une carte : {{names}}.",
+      "bottle_other": "Elle sera retirée de {{count}} cartes : {{names}}.",
+      "cocktail_one": "Il sera retiré d’une carte : {{names}}.",
+      "cocktail_other": "Il sera retiré de {{count}} cartes : {{names}}."
+    },
+    "publishedMenu": "{{name}} (publiée)",
+    "cancelled": "Rien n’a été supprimé.",
     "forced": {
-      "title": "Supprimer un élément utilisé ?",
+      "title": "Supprimer « {{name}} » quand même ?",
       "recipesWarning": "Ces recettes perdront les lignes correspondantes et deviendront incomplètes.",
       "bottlesWarning": "Les bouteilles de cette catégorie seront aussi supprimées.",
       "final": "Cette action est définitive.",
@@ -604,6 +799,8 @@
       "cocktailLines_other": "{{name}} : {{count}} lignes retirées",
       "bottles_one": "{{count}} bouteille supprimée :",
       "bottles_other": "{{count}} bouteilles supprimées :",
+      "menus_one": "{{count}} carte modifiée :",
+      "menus_other": "{{count}} cartes modifiées :",
       "acknowledgeRecipes": "Je comprends que ces recettes seront modifiées",
       "acknowledgeBottles": "Je comprends que ces bouteilles seront supprimées",
       "acknowledgeRecipesAndBottles": "Je comprends que ces recettes seront modifiées et ces bouteilles supprimées",
@@ -613,7 +810,11 @@
       "bottlesDeleted_other": "{{count}} bouteilles supprimées",
       "cocktailsChanged_one": "{{count}} cocktail modifié",
       "cocktailsChanged_other": "{{count}} cocktails modifiés"
-    }
+    },
+    "usedByCocktails": "Utilisé par ces cocktails : {{names}}.",
+    "usedByBottles": "Bouteilles concernées : {{names}}.",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres"
   },
   "validation": {
     "required": "Obligatoire",
@@ -653,7 +854,7 @@
       "unitId": "Unité",
       "preferredBottleIds": "Bouteilles préférées",
       "desiredStock": "Stock souhaité",
-      "minimumPercent": "Seuil d'alerte (%)",
+      "minimumPercent": "Seuil de la dernière bouteille (%)",
       "conversionFactorToMl": "Facteur de conversion (ml)"
     },
     "codes": {
@@ -663,7 +864,9 @@
       "invalid_value": "valeur non autorisée",
       "invalid_format": "format invalide",
       "custom": "valeur invalide"
-    }
+    },
+    "quantityRequired": "Indiquez une quantité",
+    "unitRequired": "Choisissez une unité"
   },
   "dates": {
     "day": "jj",

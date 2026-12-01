@@ -31,6 +31,7 @@ import type * as units from '../validation/units';
 
 export { SOURCE_KEYS, SOURCE_TYPES } from '../validation/cocktails';
 export { MENU_TYPES } from '../validation/menus';
+export { UNIT_MENU_DISPLAYS } from '../validation/units';
 export {
   API_TOKEN_LIFETIME_DAYS,
   API_TOKEN_SCOPES,
@@ -40,6 +41,7 @@ export {
 
 export type SourceType = z.output<typeof cocktails.SourceType>;
 export type MenuType = z.output<typeof menus.MenuType>;
+export type UnitMenuDisplay = z.output<typeof units.UnitMenuDisplay>;
 export type ApiTokenScope = z.output<typeof apiTokens.ApiTokenScope>;
 export type ImportMatchStatus = z.output<typeof common.ImportMatchStatus>;
 
@@ -50,21 +52,32 @@ export type LoginResponse = z.output<typeof auth.LoginResponse>;
 export type ProfileResponse = z.output<typeof settings.ProfileResponse>;
 export type MessageResponse = z.output<typeof common.MessageResponse>;
 export type Unit = z.output<typeof units.Unit>;
+export type UnitListItem = z.output<typeof units.UnitListItem>;
+export type CocktailRef = z.output<typeof common.CocktailRef>;
 export type CategoryType = z.output<typeof categoryTypes.CategoryType>;
 export type CategoryTypeListItem = z.output<typeof categoryTypes.CategoryTypeListItem>;
 export type Category = z.output<typeof categories.Category>;
 export type CategoryListItem = z.output<typeof categories.CategoryListItem>;
 export type PublicCategory = z.output<typeof categories.PublicCategory>;
-export type Shortage = z.output<typeof categories.Shortage>;
+export type Shortage = z.output<typeof bottles.Shortage>;
+export type ShortageBottle = z.output<typeof bottles.ShortageBottle>;
+export type ShortageCocktail = z.output<typeof bottles.ShortageCocktail>;
 export type Ingredient = z.output<typeof ingredients.Ingredient>;
 export type PublicIngredient = z.output<typeof ingredients.PublicIngredient>;
+export type IngredientListItem = z.output<typeof ingredients.IngredientListItem>;
 export type BulkAvailabilityResponse = z.output<typeof ingredients.BulkAvailabilityResponse>;
+export type IngredientAvailabilityImpact = z.output<
+  typeof ingredients.IngredientAvailabilityImpact
+>;
 export type Bottle = z.output<typeof bottles.Bottle>;
 export type CocktailRow = z.output<typeof cocktails.CocktailRow>;
 export type CocktailPreferredBottle = z.output<typeof cocktails.CocktailPreferredBottle>;
 export type CocktailIngredient = z.output<typeof cocktails.CocktailIngredient>;
 export type CocktailInstruction = z.output<typeof cocktails.CocktailInstruction>;
 export type Cocktail = z.output<typeof cocktails.Cocktail>;
+export type CocktailMenu = z.output<typeof cocktails.CocktailMenu>;
+export type CocktailDetail = z.output<typeof cocktails.CocktailDetail>;
+export type MissingReason = z.output<typeof availability.MissingReason>;
 export type IngredientAvailability = z.output<typeof availability.IngredientAvailability>;
 export type LowStockResource = z.output<typeof availability.LowStockResource>;
 export type CocktailAvailability = z.output<typeof availability.CocktailAvailability>;
@@ -72,6 +85,7 @@ export type CocktailAvailabilities = z.output<typeof availability.CocktailAvaila
 export type MenuSection = z.output<typeof menuSections.MenuSection>;
 export type MenuRow = z.output<typeof menus.MenuRow>;
 export type MenuSummary = z.output<typeof menus.MenuSummary>;
+export type MenuOverview = z.output<typeof menus.MenuOverview>;
 export type MenuBottle = z.output<typeof menus.MenuBottle>;
 export type MenuCocktailIngredient = z.output<typeof menus.MenuCocktailIngredient>;
 export type MenuCocktail = z.output<typeof menus.MenuCocktail>;

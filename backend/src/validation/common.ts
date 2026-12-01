@@ -78,6 +78,11 @@ export const DeletionImpact = z.strictObject({
   cocktails: z.array(z.strictObject({ id: Id, name: z.string(), removedLines: z.number().int() })),
   /** Bottles of a category, deleted with it. */
   bottles: z.array(z.strictObject({ id: Id, name: z.string() })),
+  /**
+   * Menus that list the item (or the bottles of a category), sorted by name: the deletion
+   * removes it from them, published ones included. They never block a deletion.
+   */
+  menus: z.array(z.strictObject({ id: Id, name: z.string(), isPublic: z.boolean() })),
 });
 
 export const DeletionResponse = z.strictObject({
@@ -85,6 +90,9 @@ export const DeletionResponse = z.strictObject({
   deleted: z.boolean(),
   impact: DeletionImpact,
 });
+
+/** A cocktail named in a list, e.g. a recipe that uses a unit: its id opens its editor. */
+export const CocktailRef = z.strictObject({ id: Id, name: z.string() });
 
 export const ImportMatchStatus = z.enum(['matched', 'missing', 'ambiguous']);
 

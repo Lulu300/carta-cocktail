@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
-import { buildUnit } from '../../test/factories';
+import { buildUnitListItem } from '../../test/factories';
 import {
   captureRequest,
   mockApiError,
@@ -16,13 +16,29 @@ import {
 import '../../i18n/admin';
 import UnitsPage from './UnitsPage';
 
-const centiliter = buildUnit({
+const centiliter = buildUnitListItem({
   id: 1,
   name: 'Centiliter',
   abbreviation: 'cl',
   conversionFactorToMl: 10,
 });
-const piece = buildUnit({ id: 2, name: 'Piece', abbreviation: 'pc', conversionFactorToMl: null });
+const piece = buildUnitListItem({
+  id: 2,
+  name: 'Piece',
+  abbreviation: 'pc',
+  conversionFactorToMl: null,
+  cocktails: [
+    { id: 5, name: 'Mojito' },
+    { id: 6, name: 'Old Fashioned' },
+  ],
+});
+
+// What the form sends for a unit without a plural or a translated abbreviation
+const NO_PLURAL = {
+  pluralName: null,
+  pluralNameTranslations: null,
+  abbreviationTranslations: null,
+};
 
 function renderPage() {
   return renderWithFeedback(<UnitsPage />);
@@ -105,6 +121,7 @@ describe('UnitsPage', () => {
       abbreviation: 'ml',
       conversionFactorToMl: 1,
       nameTranslations: null,
+      ...NO_PLURAL,
     });
     expect(screen.getByText('Unit created')).toBeInTheDocument();
     // The list reloads once after the creation
@@ -124,6 +141,7 @@ describe('UnitsPage', () => {
       abbreviation: 'pinch',
       conversionFactorToMl: null,
       nameTranslations: null,
+      ...NO_PLURAL,
     });
   });
 
@@ -199,6 +217,8 @@ describe('UnitsPage', () => {
       abbreviation: 'cl',
       conversionFactorToMl: 10,
       nameTranslations: null,
+      ...NO_PLURAL,
+      menuDisplay: 'ABBREVIATION',
     });
     expect(await screen.findByText('Unit updated')).toBeInTheDocument();
   });
@@ -209,8 +229,8 @@ describe('UnitsPage', () => {
     const deleted = captureRequest('delete', '/api/units/:id');
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-    const confirmation = screen.getByRole('alertdialog');
-    expect(confirmation).toHaveAccessibleDescription('Delete this unit?');
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription('Delete the unit “Centiliter”?');
     await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Unit deleted')).toBeInTheDocument();
@@ -238,7 +258,11 @@ describe('UnitsPage', () => {
       '/api/units/:id',
       {
         error: 'This unit is used by cocktails',
-        details: { cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }], bottles: [] },
+        details: {
+          cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
+          bottles: [],
+          menus: [],
+        },
       },
       409,
     );
@@ -246,16 +270,67 @@ describe('UnitsPage', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
     );
 
     const alert = await screen.findByText(/This unit is used by cocktails/);
-    expect(alert).toHaveTextContent(/Used by these cocktails: .+\./);
+    expect(alert).toHaveTextContent(
+      'This unit is used by cocktails. Used by these cocktails: Mojito.',
+    );
     expect(alert).toHaveTextContent('Change the unit of these recipe lines first, then delete it.');
     // A recipe line needs a unit: there is nothing to force.
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete anyway' })).not.toBeInTheDocument();
     expect(screen.getByText('Centiliter')).toBeInTheDocument();
+  });
+
+  it('says how many recipes use each unit', async () => {
+    await renderLoadedPage();
+
+    expect(screen.getByRole('columnheader', { name: 'Recipes' })).toBeInTheDocument();
+    expect(screen.getByText('Unused')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Show the 2 recipes that use Piece' }),
+    ).toHaveTextContent('2 recipes');
+  });
+
+  it('lists the recipes that use a unit, each a link to its editor', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+
+    await user.click(screen.getByRole('button', { name: 'Show the 2 recipes that use Piece' }));
+
+    const usage = screen.getByRole('dialog', { name: 'Recipes using Piece' });
+    expect(usage).toHaveTextContent('2 recipes use this unit:');
+    expect(within(usage).getByRole('link', { name: 'Mojito' })).toHaveAttribute(
+      'href',
+      '/admin/cocktails/5',
+    );
+    expect(within(usage).getByRole('link', { name: 'Old Fashioned' })).toHaveAttribute(
+      'href',
+      '/admin/cocktails/6',
+    );
+    expect(usage).not.toHaveTextContent('Change the unit of these recipe lines first');
+  });
+
+  it('lists the recipes to change instead of deleting a unit in use', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    const deleted = captureRequest('delete', '/api/units/:id');
+
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[1]!);
+
+    const blocked = screen.getByRole('dialog', { name: 'Piece cannot be deleted' });
+    expect(within(blocked).getAllByRole('link')).toHaveLength(2);
+    expect(blocked).toHaveTextContent(
+      'Change the unit of these recipe lines first, then delete it.',
+    );
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await user.click(within(blocked).getByRole('button', { name: 'Close' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(deleted.count()).toBe(0);
   });
 
   it('filters the units by name or abbreviation', async () => {
@@ -284,13 +359,98 @@ describe('UnitsPage', () => {
       abbreviation: 'g',
       conversionFactorToMl: null,
       nameTranslations: { fr: 'Gramme', en: 'Gram' },
+      ...NO_PLURAL,
     });
+  });
+
+  // E-69 (U35): what the public recipe writes for a quantity of the unit
+  // The API decides, with the same rule as for any client: no copy of it here
+  it('leaves the menu display of a new unit to the API until the admin picks one', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    await fillCreateForm(user, 'Deciliter', 'dl');
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('');
+    expect(within(display).getByRole('option', { selected: true })).toHaveTextContent(
+      'Automatic: the abbreviation if converted to ml, the name otherwise',
+    );
+  });
+
+  it('offers no automatic menu display for a unit that exists', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('ABBREVIATION');
+    expect(within(display).queryByRole('option', { name: /Automatic/ })).not.toBeInTheDocument();
+  });
+
+  it('sends the plural, its translations, the translated abbreviation and the menu display', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    const created = captureRequest('post', '/api/units');
+    await fillCreateForm(user, 'Feuille', 'feuille');
+
+    await user.type(within(dialog()).getByLabelText('Plural'), 'Feuilles');
+    await user.click(within(dialog()).getByRole('button', { name: 'Translations of the plural' }));
+    const plurals = within(dialog()).getByRole('group', { name: 'Translations of the plural' });
+    await user.type(within(plurals).getByLabelText('English'), 'Leaves');
+    await user.click(
+      within(dialog()).getByRole('button', { name: 'Translations of the abbreviation' }),
+    );
+    const abbreviations = within(dialog()).getByRole('group', {
+      name: 'Translations of the abbreviation',
+    });
+    await user.type(within(abbreviations).getByLabelText('English'), 'leaf');
+    await user.selectOptions(
+      within(dialog()).getByLabelText('On the menu'),
+      'Quantity only, before the ingredient (½ lime)',
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    expect(await created.body).toEqual({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      nameTranslations: null,
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+      menuDisplay: 'NONE',
+    });
+  });
+
+  it('fills the plural and the menu display of the unit being edited', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/units', [
+      buildUnitListItem({
+        name: 'Tablespoon',
+        abbreviation: 'tbsp',
+        pluralName: 'Tablespoons',
+        abbreviationTranslations: { fr: 'c. à s.' },
+        menuDisplay: 'NAME',
+      }),
+    ]);
+    renderPage();
+    await screen.findByText('Tablespoon');
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(
+      within(dialog()).getByRole('button', { name: 'Translations of the abbreviation' }),
+    );
+
+    expect(within(dialog()).getByLabelText('Plural')).toHaveValue('Tablespoons');
+    expect(within(dialog()).getByLabelText('Français')).toHaveValue('c. à s.');
+    expect(within(dialog()).getByLabelText('On the menu')).toHaveValue('NAME');
   });
 
   it('fills the translations of the unit being edited', async () => {
     const user = userEvent.setup();
     mockApiResponse('get', '/api/units', [
-      buildUnit({
+      buildUnitListItem({
         name: 'Litre',
         abbreviation: 'l',
         conversionFactorToMl: 1000,
@@ -341,6 +501,16 @@ describe('UnitsPage accessibility', () => {
     await user.click(screen.getByRole('button', { name: 'Add Unit' }));
 
     expect(screen.getByRole('dialog', { name: 'Add Unit' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no serious accessibility violation with the recipes of a unit open', async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await screen.findByText('Centiliter');
+    await user.click(screen.getByRole('button', { name: 'Show the 2 recipes that use Piece' }));
+
+    expect(screen.getByRole('dialog', { name: 'Recipes using Piece' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 

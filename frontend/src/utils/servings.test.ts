@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeServings } from './servings';
+import { describeServings, isLowServings } from './servings';
 
 describe('describeServings', () => {
   it.each([
@@ -13,11 +13,22 @@ describe('describeServings', () => {
   });
 
   it('shows the number of servings, with the count for the plural form', () => {
-    expect(describeServings(3)).toEqual({ tone: 'warning', count: 3, servings: '3' });
+    expect(describeServings(3)).toEqual({ tone: 'warning', count: 3, unlimited: false });
   });
 
-  it('shows ∞ from the cap the backend sets for unlimited ingredients', () => {
-    expect(describeServings(998).servings).toBe('998');
-    expect(describeServings(999)).toEqual({ tone: 'success', count: 999, servings: '∞' });
+  it('says "no stock limit" from the cap the backend sets for unlimited ingredients (U18)', () => {
+    expect(describeServings(998).unlimited).toBe(false);
+    expect(describeServings(999)).toEqual({ tone: 'success', count: 999, unlimited: true });
+  });
+});
+
+describe('isLowServings', () => {
+  it.each([
+    [0, false],
+    [1, true],
+    [3, true],
+    [4, false],
+  ])('%i servings: %s', (maxServings, low) => {
+    expect(isLowServings(maxServings)).toBe(low);
   });
 });

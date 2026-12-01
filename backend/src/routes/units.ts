@@ -5,12 +5,14 @@ import { AuthRequest } from '../middleware/auth';
 import { NotFoundError } from '../errors';
 import { parseNameTranslations, serializeTranslations } from '../utils/translations';
 import { assertUniqueIgnoringCase } from '../utils/uniqueness';
-import { nameToStore, translationsToStore } from '../utils/storedNames';
+import { nameToStore, optionalNameToStore, translationsToStore } from '../utils/storedNames';
+import { defaultMenuDisplay } from '../utils/unitMenuDisplay';
 import { deleteUnit } from '../services/deletionService';
+import { cocktailsUsing } from '../services/recipeUsageService';
 import { apiDocs } from '../openapi/routeDoc';
 import { valid, validate } from '../validation/validate';
 import { IdParams, idRequest, MessageResponse } from '../validation/common';
-import { Unit, UnitCreate, UnitUpdate } from '../validation/units';
+import { Unit, UnitCreate, UnitListItem, UnitUpdate } from '../validation/units';
 
 const router = Router();
 const doc = apiDocs('Units');
@@ -29,10 +31,23 @@ async function assertAbbreviationIsFree(abbreviation: string, ownId?: number) {
 
 router.get(
   '/',
-  doc({ operationId: 'listUnits', summary: 'List the units', responses: { 200: z.array(Unit) } }),
+  doc({
+    operationId: 'listUnits',
+    summary: 'List the units',
+    description:
+      'Each unit lists the cocktails whose recipe uses it: a unit in use cannot be deleted.',
+    responses: { 200: z.array(UnitListItem) },
+  }),
   async (_req: AuthRequest, res: Response) => {
-    const units = await prisma.unit.findMany({ orderBy: { name: 'asc' } });
-    res.json(parseNameTranslations(units));
+    const [units, cocktailsByUnit] = await Promise.all([
+      prisma.unit.findMany({ orderBy: { name: 'asc' } }),
+      cocktailsUsing('unitId'),
+    ]);
+    const listed = units.map((unit) => ({
+      ...unit,
+      cocktails: cocktailsByUnit.get(unit.id) ?? [],
+    }));
+    res.json(parseNameTranslations(listed));
   },
 );
 
@@ -60,20 +75,30 @@ router.post(
   doc({
     operationId: 'createUnit',
     summary: 'Create a unit',
+    description:
+      'Without `menuDisplay`, the public menu writes a unit converted to ml with its abbreviation ("2 cl") and any other with its name, in the plural when the quantity needs it ("2 leaves").',
     responses: { 201: Unit },
     errors: { 409: ABBREVIATION_TAKEN },
   }),
   validate(createSchemas),
   async (_req: AuthRequest, res: Response) => {
-    const { name, abbreviation, conversionFactorToMl, nameTranslations } =
-      valid<typeof createSchemas>(res).body;
-    await assertAbbreviationIsFree(abbreviation);
+    const body = valid<typeof createSchemas>(res).body;
+    await assertAbbreviationIsFree(body.abbreviation);
+    const conversionFactorToMl = body.conversionFactorToMl ?? null;
     const unit = await prisma.unit.create({
       data: {
-        name: nameToStore(name),
-        abbreviation: nameToStore(abbreviation),
-        conversionFactorToMl: conversionFactorToMl ?? null,
-        nameTranslations: serializeTranslations(translationsToStore(nameTranslations)),
+        name: nameToStore(body.name),
+        abbreviation: nameToStore(body.abbreviation),
+        conversionFactorToMl,
+        nameTranslations: serializeTranslations(translationsToStore(body.nameTranslations)),
+        pluralName: optionalNameToStore(body.pluralName),
+        pluralNameTranslations: serializeTranslations(
+          translationsToStore(body.pluralNameTranslations),
+        ),
+        abbreviationTranslations: serializeTranslations(
+          translationsToStore(body.abbreviationTranslations),
+        ),
+        menuDisplay: body.menuDisplay ?? defaultMenuDisplay(conversionFactorToMl),
       },
     });
     res.status(201).json(parseNameTranslations(unit));
@@ -97,7 +122,16 @@ router.put(
       params: { id },
       body,
     } = valid<typeof updateSchemas>(res);
-    const { name, abbreviation, conversionFactorToMl, nameTranslations } = body;
+    const {
+      name,
+      abbreviation,
+      conversionFactorToMl,
+      nameTranslations,
+      pluralName,
+      pluralNameTranslations,
+      abbreviationTranslations,
+      menuDisplay,
+    } = body;
     const stored = await prisma.unit.findUnique({ where: { id } });
     if (!stored) throw new NotFoundError();
     if (abbreviation !== undefined) {
@@ -114,6 +148,14 @@ router.put(
         nameTranslations: serializeTranslations(
           translationsToStore(nameTranslations, stored.nameTranslations),
         ),
+        pluralName: optionalNameToStore(pluralName, stored.pluralName),
+        pluralNameTranslations: serializeTranslations(
+          translationsToStore(pluralNameTranslations, stored.pluralNameTranslations),
+        ),
+        abbreviationTranslations: serializeTranslations(
+          translationsToStore(abbreviationTranslations, stored.abbreviationTranslations),
+        ),
+        menuDisplay,
       },
     });
     res.json(parseNameTranslations(unit));

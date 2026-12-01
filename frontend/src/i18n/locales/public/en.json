@@ -16,10 +16,6 @@
   "cocktails": {
     "notes": "Notes",
     "preferredBottles": "Preferred Bottles",
-    "created": "Cocktail created",
-    "updated": "Cocktail updated",
-    "deleted": "Cocktail deleted",
-    "export": "Export",
     "viewGrid": "Grid view",
     "viewList": "List view"
   },
@@ -48,7 +44,8 @@
     "showAllLocations_one": "Show {{count}} location",
     "showAllLocations_other": "Show all {{count}} locations",
     "originalUnit": "Original unit",
-    "convertTo": "Convert to:"
+    "convertTo": "Convert to:",
+    "unlimitedServings": "No stock limit"
   },
   "auth": {
     "sessionCheckFailed": "Your session could not be checked",
@@ -67,12 +64,6 @@
     "serverUnavailable": "The server is not responding, try again in a moment.",
     "requestTooLarge": "The file or request is too large",
     "requestFailed": "The request could not be completed (error {{status}})."
-  },
-  "deletion": {
-    "usedByCocktails": "Used by these cocktails: {{names}}.",
-    "usedByBottles": "Bottles in it: {{names}}.",
-    "more_one": "and {{count}} more",
-    "more_other": "and {{count}} more"
   },
   "units": {
     "ml": "{{value, number}} ml",

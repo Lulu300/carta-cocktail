@@ -249,14 +249,19 @@ describe('translation keys used in the code', () => {
     'nav.${item.key}',
     'colors.${color}',
     'ingredients.filter.${status}',
-    'menus.sections.confirmDelete.${itemLabel}',
+    'cocktails.availabilityFilter.${filter}',
+    'menus.sections.deleteConsequence.${itemLabel}',
+    'deletion.confirm.${target.kind}',
+    'deletion.removedFromMenus.${kind}',
     'menus.sections.empty.${itemLabel}',
+    'menus.notShown.${kind}',
     'cocktails.importWizard.${type}',
     '${type}.name',
     'bottles.importWizard.rowErrors.source.${source}',
     'validation.fields.${field}',
     'validation.codes.${code}',
     'validation.unresolved.${kind}',
+    'units.menuDisplays.${display}',
   ];
 
   /** "colors.${color}" matches "colors.blue": each placeholder stands for one key segment. */
@@ -315,7 +320,7 @@ describe('plural forms', () => {
   it('show unlimited servings with the plural form', () => {
     const t = i18n.getFixedT('fr');
     expect(t('public.servings', { count: 1, servings: '1' })).toBe('1 dose');
-    expect(t('public.servings', { count: 999, servings: '∞' })).toBe('∞ doses');
+    expect(t('public.unlimitedServings')).toBe('Sans limite de stock');
   });
 });
 

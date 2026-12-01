@@ -69,3 +69,46 @@ export const CategoryDetail = Category.extend({
   categoryType: CategoryType,
   bottles: z.array(BottleRow),
 });
+
+/**
+ * What a shortage tells of each bottle of its category: enough to know what to open or buy
+ * again. `openedAt` is `null` for a sealed bottle.
+ */
+export const ShortageBottle = BottleRow.pick({
+  id: true,
+  name: true,
+  capacityMl: true,
+  remainingPercent: true,
+  openedAt: true,
+  location: true,
+});
+
+/** A cocktail whose recipe draws on a category short of stock. */
+export const ShortageCocktail = z.strictObject({
+  id: Id,
+  name: z.string(),
+  /** The stock allows at least one serving. */
+  isAvailable: z.boolean(),
+});
+
+/**
+ * A category whose bottles fall short of its desired stock (GET /shortages). Here, as
+ * categories.ts cannot import bottles.ts.
+ */
+export const Shortage = z.strictObject({
+  category: Category.omit({ createdAt: true }).extend({ categoryType: CategoryType }),
+  /** Sum of the remaining levels of its bottles, each one counting up to 100. */
+  totalPercent: z.number().int(),
+  /** `(desiredStock - 1) * 100 + minimumPercent`: below it, the category is short. */
+  requiredPercent: z.number().int(),
+  /** Bottles not empty. */
+  totalUsable: z.number().int(),
+  isShortage: z.boolean(),
+  /** Every bottle of the category, the empty ones first, then from the lowest level up. */
+  bottles: z.array(ShortageBottle),
+  /**
+   * The cocktails whose recipe uses the category, or one of its bottles: the unavailable ones
+   * first, then by name.
+   */
+  cocktails: z.array(ShortageCocktail),
+});

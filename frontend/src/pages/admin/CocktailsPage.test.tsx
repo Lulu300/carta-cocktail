@@ -3,8 +3,15 @@ import { screen, waitFor, within, createTestQueryClient } from '../../test/test-
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
+import i18n from '../../i18n';
+import { cocktailsWithAvailabilityPath } from '../../components/admin/cocktails/availabilityStatus';
 import { qk } from '../../queries/keys';
-import { buildAvailability, buildCocktail } from '../../test/factories';
+import {
+  buildAvailability,
+  buildCocktail,
+  buildIngredientAvailability,
+  buildLowStockResource,
+} from '../../test/factories';
 import {
   captureRequest,
   holdApiResponse,
@@ -39,18 +46,7 @@ const mojito = buildCocktail({
 const negroni = buildCocktail({ id: 2, name: 'Negroni', imagePath: 'negroni.jpg' });
 
 function missingLine(id: number, name: string): IngredientAvailability {
-  return {
-    cocktailIngredientId: id,
-    sourceType: 'INGREDIENT',
-    name,
-    nameTranslations: null,
-    orphan: false,
-    icon: null,
-    quantity: 1,
-    unit: 'cl',
-    isAvailable: false,
-    availableCount: 0,
-  };
+  return buildIngredientAvailability({ cocktailIngredientId: id, name, nameTranslations: null });
 }
 
 const mockAvailabilities = {
@@ -329,18 +325,58 @@ describe('CocktailsPage', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
     );
     expect(deleted.count()).toBe(0);
 
     await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-    await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
-    );
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription('Delete the cocktail “Mojito”?');
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('Cocktail deleted')).toBeInTheDocument();
     expect((await deleted.url).pathname).toBe('/api/cocktails/1');
     await waitFor(() => expect(reloaded.count()).toBe(1));
+  });
+
+  it('names the menus the deletion removes the cocktail from, published ones included', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/cocktails/:id/deletion-impact', {
+      cocktails: [],
+      bottles: [],
+      menus: [
+        { id: 4, name: 'Winter menu', isPublic: true },
+        { id: 5, name: 'Terrace', isPublic: false },
+      ],
+    });
+    const impact = captureRequest('get', '/api/cocktails/:id/deletion-impact');
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+      'Delete the cocktail “Mojito”? It will be removed from 2 menus: Winter menu (published), Terrace.',
+    );
+    expect((await impact.url).pathname).toBe('/api/cocktails/1/deletion-impact');
+  });
+
+  it('says it in French, with the plural, the gender and the published menu', async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage('fr');
+    mockApiResponse('get', '/api/cocktails/:id/deletion-impact', {
+      cocktails: [],
+      bottles: [],
+      menus: [{ id: 4, name: 'Carte d’hiver', isPublic: true }],
+    });
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getAllByRole('button', { name: 'Supprimer' })[0]!);
+
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+      'Supprimer le cocktail « Mojito » ? Il sera retiré d’une carte : Carte d’hiver (publiée).',
+    );
   });
 
   it('reports a failed batch export in a toast and keeps the selection', async () => {
@@ -390,34 +426,156 @@ describe('CocktailsPage', () => {
       ...mockAvailabilities,
       1: {
         ...mockAvailabilities[1],
-        lowStock: [{ name: 'Rum', nameTranslations: null, servings: 2 }],
+        lowStock: [buildLowStockResource({ name: 'Rum', servings: 2 })],
         ingredients: [
-          { ...missingLine(1, 'Mint') },
-          { ...missingLine(2, 'Lime') },
-          { ...missingLine(3, 'Soda') },
-          {
+          missingLine(1, 'Mint'),
+          missingLine(2, 'Lime'),
+          missingLine(3, 'Soda'),
+          buildIngredientAvailability({
             cocktailIngredientId: 4,
             sourceType: 'CATEGORY',
             name: 'White rum',
-            nameTranslations: null,
-            orphan: false,
-            icon: null,
-            quantity: 5,
-            unit: 'cl',
             isAvailable: true,
             availableCount: 5,
             preferredAvailable: false,
-          },
+          }),
         ],
       },
     });
     render(<CocktailsPage />);
 
-    expect(await screen.findByText('White rum')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'White rum' })).toBeInTheDocument();
     expect(screen.getByText('⚠️ No preferred bottle available')).toBeInTheDocument();
     expect(screen.getByText('⚠️ Low stock')).toBeInTheDocument();
-    expect(screen.getByText('Rum: only 2 servings left')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Rum' })).toBeInTheDocument();
+    expect(screen.getByText('— only 2 servings left')).toBeInTheDocument();
     expect(screen.getByText('+1 more')).toBeInTheDocument();
+  });
+
+  it('shows a cocktail switched off as withdrawn, not with its servings (U17)', async () => {
+    mockApiResponse('get', '/api/availability/cocktails', {
+      ...mockAvailabilities,
+      1: buildAvailability({
+        cocktailId: 1,
+        maxServings: 14,
+        offered: false,
+        availableToGuests: false,
+      }),
+    });
+    render(<CocktailsPage />);
+
+    expect(await screen.findByText('Withdrawn by you')).toBeInTheDocument();
+    expect(screen.queryByText('14 servings')).not.toBeInTheDocument();
+  });
+
+  it('shows an empty recipe as such, not as unlimited servings (U18)', async () => {
+    mockApiResponse('get', '/api/availability/cocktails', {
+      ...mockAvailabilities,
+      1: buildAvailability({ cocktailId: 1, isAvailable: false, maxServings: 0, ingredients: [] }),
+    });
+    render(<CocktailsPage />);
+
+    expect(await screen.findByText('Empty recipe')).toBeInTheDocument();
+  });
+
+  describe('availability filter and sort (U21)', () => {
+    const spritz = buildCocktail({ id: 3, name: 'Spritz' });
+    const daiquiri = buildCocktail({ id: 4, name: 'Daiquiri' });
+    const americano = buildCocktail({ id: 5, name: 'Americano' });
+
+    beforeEach(() => {
+      mockCocktails([mojito, negroni, spritz, daiquiri, americano]);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        ...mockAvailabilities,
+        3: buildAvailability({ cocktailId: 3, maxServings: 2 }),
+        4: buildAvailability({ cocktailId: 4, maxServings: 30, offered: false }),
+        5: buildAvailability({
+          cocktailId: 5,
+          isAvailable: false,
+          maxServings: 0,
+          ingredients: [],
+        }),
+      });
+    });
+
+    /** The names of the cocktails shown, in order. */
+    async function shownNames(): Promise<string[]> {
+      const view = await screen.findByTestId('cocktails-grid-view');
+      return within(view)
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent ?? '');
+    }
+
+    it('counts the cocktails of each filter and keeps only those of the picked one', async () => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      const filters = await screen.findByRole('group', { name: 'Availability' });
+      expect(await within(filters).findByRole('button', { name: 'Can be made (1)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Low stock (1)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Cannot be made (2)' })).toBeVisible();
+      expect(within(filters).getByRole('button', { name: 'Withdrawn (1)' })).toBeVisible();
+
+      await user.click(within(filters).getByRole('button', { name: 'Cannot be made (2)' }));
+      expect(await shownNames()).toEqual(['Americano', 'Negroni']);
+      expect(within(filters).getByRole('button', { name: 'Cannot be made (2)' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      await user.click(within(filters).getByRole('button', { name: 'Can be made (1)' }));
+      expect(await shownNames()).toEqual(['Mojito']);
+
+      await user.click(within(filters).getByRole('button', { name: 'All' }));
+      expect(await shownNames()).toHaveLength(5);
+    });
+
+    describe('in the address', () => {
+      afterEach(() => {
+        window.history.replaceState({}, '', '/');
+      });
+
+      it('opens on the filter a link names, such as the dashboard tile', async () => {
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        render(<CocktailsPage />);
+
+        const filters = await screen.findByRole('group', { name: 'Availability' });
+        expect(await shownNames()).toEqual(['Mojito']);
+        expect(within(filters).getByRole('button', { name: /^Can be made/ })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      });
+
+      it('writes the picked filter in the address, and removes it for all', async () => {
+        const user = userEvent.setup();
+        render(<CocktailsPage />);
+        const filters = await screen.findByRole('group', { name: 'Availability' });
+
+        await user.click(within(filters).getByRole('button', { name: /^Withdrawn/ }));
+        expect(window.location.search).toBe('?availability=withdrawn');
+        expect(await shownNames()).toEqual(['Daiquiri']);
+
+        await user.click(within(filters).getByRole('button', { name: 'All' }));
+        expect(window.location.search).toBe('');
+      });
+
+      it('shows every cocktail for a filter it does not know', async () => {
+        window.history.pushState({}, '', '/admin/cocktails?availability=maybe');
+        render(<CocktailsPage />);
+
+        expect(await shownNames()).toHaveLength(5);
+      });
+    });
+
+    it('sorts by servings, the most first, withdrawn cocktails last', async () => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      expect(await shownNames()).toEqual(['Americano', 'Daiquiri', 'Mojito', 'Negroni', 'Spritz']);
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'servings');
+
+      expect(await shownNames()).toEqual(['Mojito', 'Spritz', 'Americano', 'Negroni', 'Daiquiri']);
+    });
   });
 
   it('filters the cocktails by tag, ignoring case', async () => {

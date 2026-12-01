@@ -21,17 +21,21 @@ import type {
   CategoryUpdateInput,
   Cocktail,
   CocktailAvailabilities,
+  CocktailDetail,
   CocktailExportFile,
   CocktailImportInput,
   CocktailInput,
   CocktailRow,
   CodeModeInput,
   CreatedApiToken,
+  DeletionImpact,
   DeletionResponse,
   EntityResolutionAction,
   ImportPreviewResponse,
   Ingredient,
+  IngredientAvailabilityImpact,
   IngredientInput,
+  IngredientListItem,
   IngredientUpdateInput,
   LoginResponse,
   MenuBottle,
@@ -44,6 +48,7 @@ import type {
   MenuSection,
   MenuSectionInput,
   MenuSectionUpdateInput,
+  MenuOverview,
   MenuSummary,
   MenuSyncResponse,
   MenuUpdateInput,
@@ -57,6 +62,7 @@ import type {
   SiteSettingsInput,
   Unit,
   UnitInput,
+  UnitListItem,
   UnitUpdateInput,
   UpdatedMenu,
   UpgradeNotice,
@@ -352,6 +358,8 @@ export const bottles = {
     request<Bottle | Bottle[]>('/bottles', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: BottleUpdateInput) =>
     request<Bottle>(`/bottles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  /** What deleting the bottle would change, without deleting it. */
+  deletionImpact: (id: number) => request<DeletionImpact>(`/bottles/${id}/deletion-impact`),
   delete: (id: number, options: DeleteOptions = {}) =>
     request<DeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
   exportFile: async (
@@ -387,7 +395,7 @@ export const bottles = {
 
 // Ingredients
 export const ingredients = {
-  list: (signal?: AbortSignal) => request<Ingredient[]>('/ingredients', { signal }),
+  list: (signal?: AbortSignal) => request<IngredientListItem[]>('/ingredients', { signal }),
   create: (data: IngredientInput) =>
     request<Ingredient>('/ingredients', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: IngredientUpdateInput) =>
@@ -399,11 +407,17 @@ export const ingredients = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  /** What marking ingredients available or not would change, nothing written; `ids` limits it to them. */
+  availabilityImpact: (available: boolean, ids?: number[]) => {
+    const query = new URLSearchParams({ available: String(available) });
+    if (ids) query.set('ids', ids.join(','));
+    return request<IngredientAvailabilityImpact>(`/ingredients/availability-impact?${query}`);
+  },
 };
 
 // Units
 export const units = {
-  list: (signal?: AbortSignal) => request<Unit[]>('/units', { signal }),
+  list: (signal?: AbortSignal) => request<UnitListItem[]>('/units', { signal }),
   create: (data: UnitInput) =>
     request<Unit>('/units', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: UnitUpdateInput) =>
@@ -414,12 +428,15 @@ export const units = {
 // Cocktails
 export const cocktails = {
   list: (signal?: AbortSignal) => request<Cocktail[]>('/cocktails', { signal }),
-  get: (id: number, signal?: AbortSignal) => request<Cocktail>(`/cocktails/${id}`, { signal }),
+  get: (id: number, signal?: AbortSignal) =>
+    request<CocktailDetail>(`/cocktails/${id}`, { signal }),
   create: (data: CocktailInput) =>
     request<Cocktail>('/cocktails', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: CocktailInput) =>
     request<Cocktail>(`/cocktails/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  delete: (id: number) => request<MessageResponse>(`/cocktails/${id}`, { method: 'DELETE' }),
+  /** What deleting the cocktail would change, without deleting it: the menus that list it. */
+  deletionImpact: (id: number) => request<DeletionImpact>(`/cocktails/${id}/deletion-impact`),
+  delete: (id: number) => request<DeletionResponse>(`/cocktails/${id}`, { method: 'DELETE' }),
   uploadImage: (id: number, file: File) => {
     const formData = new FormData();
     formData.append('image', file);
@@ -452,7 +469,7 @@ export const cocktails = {
 
 // Menus
 export const menus = {
-  list: (signal?: AbortSignal) => request<MenuSummary[]>('/menus', { signal }),
+  list: (signal?: AbortSignal) => request<MenuOverview[]>('/menus', { signal }),
   get: (id: number, signal?: AbortSignal) => request<MenuDetail>(`/menus/${id}`, { signal }),
   create: (data: MenuCreateInput) =>
     request<MenuRow>('/menus', { method: 'POST', body: JSON.stringify(data) }),

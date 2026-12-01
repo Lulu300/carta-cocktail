@@ -92,7 +92,11 @@ describe('useCrudMutations', () => {
     api.delete.mockRejectedValue(
       new ApiError(409, 'Still in use', {
         error: 'Still in use',
-        details: { cocktails: [{ id: 1, name: 'Mojito', removedLines: 1 }], bottles: [] },
+        details: {
+          cocktails: [{ id: 1, name: 'Mojito', removedLines: 1 }],
+          bottles: [],
+          menus: [],
+        },
       }),
     );
     const { result } = renderCrud();
@@ -101,7 +105,7 @@ describe('useCrudMutations', () => {
 
     await waitFor(() => expect(result.current.remove.isError).toBe(true));
     const shown = vi.mocked(toast.error).mock.calls[0]![0]! as Error;
-    expect(shown.message).toBe('Still in use Used by these cocktails: Mojito.');
+    expect(shown.message).toBe('Still in use. Used by these cocktails: Mojito.');
   });
 });
 

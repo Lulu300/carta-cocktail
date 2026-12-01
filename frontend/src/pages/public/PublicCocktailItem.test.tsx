@@ -89,7 +89,8 @@ describe('PublicCocktailItem', () => {
     expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
-  it('greys out the photo of a cocktail switched on but out of stock and does not open it', async () => {
+  // E-69 (U34): the recipe of an unavailable cocktail stays readable, its page says why
+  it('greys out the photo of a cocktail switched on but out of stock and still opens it', async () => {
     const user = userEvent.setup();
     renderItem(
       buildPublicMenuCocktail({
@@ -102,7 +103,7 @@ describe('PublicCocktailItem', () => {
     expect(link.querySelector('img')).toHaveClass('grayscale');
 
     await user.click(link);
-    expect(screen.queryByText(/cocktail page/)).not.toBeInTheDocument();
+    expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
   it('keeps the text of an unavailable cocktail at full opacity, muted', () => {
@@ -168,7 +169,7 @@ describe('PublicCocktailItem', () => {
       </MemoryRouter>,
     );
 
-    const badges = screen.getByText('∞ servings').parentElement;
+    const badges = screen.getByText('No stock limit').parentElement;
     expect(badges).toContainElement(screen.getByText('Currently unavailable'));
     expect(badges).toHaveClass('flex-wrap');
     expect(badges).not.toHaveClass('shrink-0');
@@ -181,7 +182,7 @@ describe('PublicCocktailItem', () => {
 
   it.each([
     [3, '3 servings', 'bg-warning'],
-    [999, '∞ servings', 'bg-success'],
+    [999, 'No stock limit', 'bg-success'],
     [0, '0 servings', 'bg-danger'],
   ])(
     'shows %i servings to a signed-in admin by the shared rule',
@@ -205,6 +206,31 @@ describe('PublicCocktailItem', () => {
     },
   );
 
+  it('shows a signed-in admin no servings for a cocktail switched off, only that it is unavailable (E-66)', () => {
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({
+            id: 1,
+            cocktail: { isAvailable: false, available: false },
+          })}
+          menuSlug="summer"
+          viewMode="grid"
+          showAvailability
+          availability={buildAvailability({
+            cocktailId: 1,
+            maxServings: 14,
+            offered: false,
+            availableToGuests: false,
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('14 servings')).not.toBeInTheDocument();
+    expect(screen.getByText('Currently unavailable')).toBeInTheDocument();
+  });
+
   it('keeps an available cocktail in color', () => {
     renderItem(
       buildPublicMenuCocktail({
@@ -221,14 +247,15 @@ describe('PublicCocktailItem', () => {
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
   });
 
-  it('takes an unavailable cocktail out of the tab order and announces it as disabled', () => {
+  it('keeps an unavailable cocktail in the tab order, as a link like the others', () => {
     renderItem(
       buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
-    expect(link).toHaveAttribute('aria-disabled', 'true');
-    expect(link).toHaveAttribute('tabindex', '-1');
+    expect(link).not.toHaveAttribute('aria-disabled');
+    expect(link).not.toHaveAttribute('tabindex');
+    expect(link).toHaveClass('hover:border-line-strong');
   });
 
   it('treats the photo as decoration: the heading already names the link', () => {

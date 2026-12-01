@@ -9,6 +9,9 @@ import {
   prisma,
   seedCategory,
   seedBottle,
+  seedCocktailUsing,
+  seedIngredient,
+  seedUnit,
 } from '../test/helpers';
 
 beforeAll(async () => {
@@ -160,7 +163,7 @@ describe('GET /api/shortages', () => {
       desiredStock: 2,
       nameTranslations: JSON.stringify({ fr: 'Rhum' }),
     });
-    await seedBottle({ name: 'Rum 1', categoryId: cat.id, remainingPercent: 60 });
+    const bottle = await seedBottle({ name: 'Rum 1', categoryId: cat.id, remainingPercent: 60 });
 
     const res = await request.get('/api/shortages').set(authHeader());
     expect(res.body).toEqual([
@@ -178,7 +181,106 @@ describe('GET /api/shortages', () => {
         requiredPercent: 130,
         totalUsable: 1,
         isShortage: true,
+        bottles: [
+          {
+            id: bottle.id,
+            name: 'Rum 1',
+            capacityMl: 700,
+            remainingPercent: 60,
+            openedAt: null,
+            location: null,
+          },
+        ],
+        cocktails: [],
       },
     ]);
+  });
+
+  it('lists the bottles of the category, the empty ones first, then by level', async () => {
+    const cat = await seedCategory({ name: 'Gin', desiredStock: 3 });
+    const otherCategory = await seedCategory({ name: 'Vodka', desiredStock: 0 });
+    await seedBottle({ name: 'Vodka 1', categoryId: otherCategory.id });
+    await seedBottle({
+      name: 'Opened',
+      categoryId: cat.id,
+      remainingPercent: 40,
+      capacityMl: 500,
+      openedAt: new Date('2026-11-02T00:00:00.000Z'),
+      location: 'Bar',
+    });
+    await seedBottle({ name: 'Sealed', categoryId: cat.id });
+    await seedBottle({ name: 'Empty B', categoryId: cat.id, remainingPercent: 0 });
+    await seedBottle({ name: 'Empty A', categoryId: cat.id, remainingPercent: 0 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    const bottles = res.body[0].bottles;
+    expect(bottles.map((bottle: { name: string }) => bottle.name)).toEqual([
+      'Empty A',
+      'Empty B',
+      'Opened',
+      'Sealed',
+    ]);
+    expect(bottles[2]).toMatchObject({
+      capacityMl: 500,
+      remainingPercent: 40,
+      openedAt: '2026-11-02T00:00:00.000Z',
+      location: 'Bar',
+    });
+    expect(bottles[3]).toMatchObject({ remainingPercent: 100, openedAt: null });
+  });
+
+  it('answers an empty list of bottles for a category that has none', async () => {
+    await seedCategory({ name: 'Cognac', desiredStock: 1 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].bottles).toEqual([]);
+    expect(res.body[0].totalUsable).toBe(0);
+  });
+
+  it('names the cocktails that use the category or one of its bottles, unavailable ones first', async () => {
+    const unit = await seedUnit();
+    const gin = await seedCategory({ name: 'Gin', desiredStock: 2 });
+    const vodka = await seedCategory({ name: 'Vodka', desiredStock: 0 });
+    const ginBottle = await seedBottle({ name: 'Gin 1', categoryId: gin.id, remainingPercent: 40 });
+    const emptyGin = await seedBottle({ name: 'Gin 2', categoryId: gin.id, remainingPercent: 0 });
+    const vodkaBottle = await seedBottle({ name: 'Vodka 1', categoryId: vodka.id });
+    const lime = await seedIngredient({ name: 'Lime' });
+    const negroni = await seedCocktailUsing('Negroni', unit.id, [
+      { sourceType: 'CATEGORY', categoryId: gin.id },
+      { sourceType: 'BOTTLE', bottleId: ginBottle.id },
+    ]);
+    const martinez = await seedCocktailUsing('Martinez', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: ginBottle.id },
+    ]);
+    const gimlet = await seedCocktailUsing('Gimlet', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: emptyGin.id },
+    ]);
+    await seedCocktailUsing('Moscow Mule', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: vodkaBottle.id },
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].cocktails).toEqual([
+      { id: gimlet.id, name: 'Gimlet', isAvailable: false },
+      { id: martinez.id, name: 'Martinez', isAvailable: true },
+      { id: negroni.id, name: 'Negroni', isAvailable: true },
+    ]);
+  });
+
+  it('answers an empty list of cocktails when no recipe uses the category', async () => {
+    await seedCategory({ name: 'Cognac', desiredStock: 1 });
+
+    const res = await request.get('/api/shortages').set(authHeader());
+
+    expect(res.body[0].cocktails).toEqual([]);
   });
 });

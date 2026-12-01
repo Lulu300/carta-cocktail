@@ -39,6 +39,30 @@ describe('GET /api/units', () => {
     expect(res.body[0].name).toBe('Centilitre');
     expect(res.body[1].name).toBe('Ounce');
   });
+
+  it('should list the recipes that use each unit, each once and sorted by name', async () => {
+    const centilitre = await seedUnit({ name: 'Centilitre', abbreviation: 'cl' });
+    const dash = await seedUnit({ name: 'Dash', abbreviation: 'dash' });
+    const lime = await seedIngredient({ name: 'Lime' });
+    const sugar = await seedIngredient({ name: 'Sugar' });
+    const mojito = await seedCocktailUsing('Mojito', centilitre.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+      { sourceType: 'INGREDIENT', ingredientId: sugar.id },
+    ]);
+    const daiquiri = await seedCocktailUsing('Daiquiri', centilitre.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+
+    const res = await request.get('/api/units').set(authHeader());
+
+    const cocktailsOf = (id: number) =>
+      res.body.find((unit: { id: number }) => unit.id === id).cocktails;
+    expect(cocktailsOf(centilitre.id)).toEqual([
+      { id: daiquiri.id, name: 'Daiquiri' },
+      { id: mojito.id, name: 'Mojito' },
+    ]);
+    expect(cocktailsOf(dash.id)).toEqual([]);
+  });
 });
 
 describe('GET /api/units/:id', () => {
@@ -144,6 +168,95 @@ describe('POST /api/units', () => {
       .send({ name: 'Other centilitre', abbreviation: 'CL' });
     expect(res.status).toBe(409);
     expect(await prisma.unit.count()).toBe(1);
+  });
+});
+
+describe('Plural, abbreviation translations and menu display of a unit (E-69)', () => {
+  it('should store the plural, its translations and the translated abbreviations', async () => {
+    const res = await request
+      .post('/api/units')
+      .set(authHeader())
+      .send({
+        name: 'Feuille',
+        abbreviation: 'feuille',
+        pluralName: ' Feuilles ',
+        pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+        abbreviationTranslations: { en: 'leaf', fr: ' ' },
+        menuDisplay: 'NAME',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+      menuDisplay: 'NAME',
+    });
+  });
+
+  it.each([
+    ['converted to ml', 10, 'ABBREVIATION'],
+    ['not converted', null, 'NAME'],
+  ])(
+    'should write a unit %s on the menu by default as %s',
+    async (_label, conversionFactorToMl, menuDisplay) => {
+      const res = await request
+        .post('/api/units')
+        .set(authHeader())
+        .send({ name: 'Unit', abbreviation: 'u', conversionFactorToMl });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({
+        menuDisplay,
+        pluralName: null,
+        pluralNameTranslations: null,
+        abbreviationTranslations: null,
+      });
+    },
+  );
+
+  it('should return 400 for an unknown menu display', async () => {
+    const res = await request
+      .post('/api/units')
+      .set(authHeader())
+      .send({ name: 'Unit', abbreviation: 'u', menuDisplay: 'SYMBOL' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('body.menuDisplay');
+  });
+
+  it('should change the new fields, clear a blank plural and leave absent fields untouched', async () => {
+    const unit = await seedUnit({
+      name: 'Pièce',
+      abbreviation: 'pce',
+      conversionFactorToMl: null,
+      pluralName: 'Pièces',
+      pluralNameTranslations: JSON.stringify({ en: 'Pieces' }),
+      abbreviationTranslations: JSON.stringify({ en: 'pc' }),
+    });
+
+    const res = await request
+      .put(`/api/units/${unit.id}`)
+      .set(authHeader())
+      .send({ pluralName: '', menuDisplay: 'NONE' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      pluralName: null,
+      pluralNameTranslations: { en: 'Pieces' },
+      abbreviationTranslations: { en: 'pc' },
+      menuDisplay: 'NONE',
+    });
+
+    const cleared = await request
+      .put(`/api/units/${unit.id}`)
+      .set(authHeader())
+      .send({ pluralNameTranslations: null, abbreviationTranslations: { en: 'piece' } });
+    expect(cleared.body).toMatchObject({
+      pluralNameTranslations: null,
+      abbreviationTranslations: { en: 'piece' },
+      menuDisplay: 'NONE',
+    });
   });
 });
 

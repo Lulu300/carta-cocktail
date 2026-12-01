@@ -27,6 +27,18 @@ export function getBaseLanguage(locale: string): string {
 }
 
 /**
+ * The translation in `locale`, or in its base language: browsers report regional locales
+ * ("fr-FR") while translations are keyed by base language. No other language stands in.
+ */
+export function translationIn(
+  translations: Record<string, string> | null | undefined,
+  locale: string,
+): string | undefined {
+  if (!translations || typeof translations !== 'object') return undefined;
+  return translations[locale] || translations[getBaseLanguage(locale)] || undefined;
+}
+
+/**
  * Get the localized name for an entity with nameTranslations.
  * Fallback chain: locale -> base language -> fallback language -> any available -> entity.name
  */
@@ -36,10 +48,8 @@ export function getLocalizedName(
 ): string {
   const t = entity.nameTranslations;
   if (!t || typeof t !== 'object') return entity.name;
-  // Browsers report regional locales ("fr-FR") while translations are keyed by base language.
   return (
-    t[locale] ||
-    t[getBaseLanguage(locale)] ||
+    translationIn(t, locale) ||
     t[FALLBACK_LANGUAGE] ||
     Object.values(t).find((v) => v) ||
     entity.name

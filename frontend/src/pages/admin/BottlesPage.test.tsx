@@ -20,7 +20,13 @@ import {
   mockNetworkError,
 } from '../../test/msw/utils';
 import type { Bottle } from '../../types';
+import {
+  bottleEditPath,
+  bottlesInCategoryPath,
+  newBottlePath,
+} from '../../components/admin/bottles/bottleLinks';
 import BottlesPage from './BottlesPage';
+import i18n from '../../i18n';
 
 // The wizard has its own tests: here it only has to report an import or a close.
 vi.mock('../../components/import/ImportBottlesWizard', () => ({
@@ -96,10 +102,10 @@ function nameInput() {
   return within(dialog()).getByLabelText(/Name \(brand\)/);
 }
 
-async function confirmDeletion(user: User, index = 0) {
-  await user.click(screen.getAllByRole('button', { name: 'Delete' })[index]!);
-  const confirmation = screen.getByRole('alertdialog');
-  expect(confirmation).toHaveAccessibleDescription('Delete this bottle?');
+async function confirmDeletion(user: User, question = 'Delete the bottle “Absolut”?') {
+  await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+  const confirmation = await screen.findByRole('alertdialog');
+  expect(confirmation).toHaveAccessibleDescription(question);
   await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 }
 
@@ -129,9 +135,47 @@ describe('BottlesPage', () => {
       expect(screen.getByText('700 ml')).toBeInTheDocument();
       expect(screen.getByText('€25.00')).toBeInTheDocument();
       expect(screen.getByText('40% vol.')).toBeInTheDocument();
-      expect(screen.getByText('Opened')).toBeInTheDocument();
+      expect(screen.getByText('Opened 06/01/2024')).toBeInTheDocument();
       expect(screen.getByText('Sealed')).toBeInTheDocument();
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
+    });
+
+    it('shows where each bottle is and the menu types it is offered on', async () => {
+      mockBottles([absolut, { ...hendricks, isDigestif: true }]);
+      await renderLoadedPage();
+
+      expect(screen.getByRole('columnheader', { name: /Location/ })).toBeInTheDocument();
+      expect(screen.getByText('Bar')).toHaveClass('px-4', 'py-3');
+      expect(screen.getByText('Aperitif · Digestif')).toBeInTheDocument();
+      expect(screen.getByText('Hendricks').closest('td')).toHaveTextContent(
+        'HendricksAperitif · Digestif',
+      );
+      expect(screen.getByText('Absolut').closest('td')).toHaveTextContent(/^Absolut$/);
+    });
+
+    it('shows the places of a group and the menu types all its bottles share', async () => {
+      mockBottles([
+        { ...absolut, isApero: true, isDigestif: true },
+        { ...absolut, id: 3, location: 'Cellar', isApero: true },
+        { ...absolut, id: 4, location: null, isApero: true },
+        hendricks,
+      ]);
+      renderPage();
+
+      const toggle = await screen.findByRole('button', { name: /×3/ });
+
+      expect(toggle).toHaveTextContent('AbsolutAperitif×3');
+      expect(screen.getByText('Bar · Cellar')).toBeInTheDocument();
+    });
+
+    it('shows a price of 0, a gift, and a dash for a missing price', async () => {
+      mockBottles([{ ...absolut, purchasePrice: 0 }, hendricks]);
+      await renderLoadedPage();
+
+      expect(screen.getByText('€0.00')).toBeInTheDocument();
+      expect(
+        screen.getAllByText('-').some((cell) => cell.classList.contains('max-2xl:hidden')),
+      ).toBe(true);
     });
 
     it('keeps each number and its unit on one line, digits aligned', async () => {
@@ -155,7 +199,7 @@ describe('BottlesPage', () => {
         expect(screen.getByRole('columnheader', { name: header })).toHaveClass('max-2xl:hidden');
       }
       expect(screen.getAllByText('€25.00')[0]).toHaveClass('max-2xl:hidden');
-      expect(screen.getByText('Opened').closest('td')).toHaveClass('max-2xl:hidden');
+      expect(screen.getByText('Opened 06/01/2024').closest('td')).toHaveClass('max-2xl:hidden');
       expect(screen.getByRole('columnheader', { name: /Name/ })).not.toHaveClass('max-2xl:hidden');
     });
 
@@ -243,7 +287,9 @@ describe('BottlesPage', () => {
 
       await user.click(screen.getByText('Category'));
 
-      const names = screen.getAllByText(/Absolut|Hendricks/).map((cell) => cell.textContent);
+      const names = screen
+        .getAllByText(/Absolut|Hendricks/)
+        .map((cell) => cell.textContent?.match(/Absolut|Hendricks/)?.[0]);
       expect(names).toEqual(['Hendricks', 'Absolut']);
     });
 
@@ -341,6 +387,16 @@ describe('BottlesPage', () => {
       expect(screen.getByText('Finished rum')).toBeInTheDocument();
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
     });
+
+    it('shows the price of 0 of an empty bottle in the history', async () => {
+      const user = userEvent.setup();
+      mockBottles([absolut, { ...emptyBottle, purchasePrice: 0 }]);
+      await renderLoadedPage();
+
+      await user.click(screen.getByRole('button', { name: /History \(empty\)/ }));
+
+      expect(screen.getByText('Finished rum').closest('tr')).toHaveTextContent('€0.00');
+    });
   });
 
   describe('form', () => {
@@ -390,7 +446,7 @@ describe('BottlesPage', () => {
       await user.type(nameInput(), 'Tanqueray');
       await user.selectOptions(form.getByLabelText('Category'), '2');
       fireEvent.change(form.getByLabelText('Capacity (ml)'), { target: { value: '1000' } });
-      await user.type(form.getByLabelText('Purchase Price'), '32.5');
+      await user.type(form.getByLabelText('Purchase price (€)'), '32.5');
       fireEvent.change(form.getByLabelText(/Remaining \(%\)/), { target: { value: '60' } });
       await user.type(form.getByLabelText('Opened On'), '10/01/2026');
       await user.type(form.getByLabelText('Alcohol (% vol.)'), '43.1');
@@ -576,7 +632,7 @@ describe('BottlesPage', () => {
       renderPage();
       await user.click(await screen.findByRole('button', { name: /History \(empty\)/ }));
 
-      await confirmDeletion(user);
+      await confirmDeletion(user, 'Delete the bottle “Finished rum”?');
 
       expect((await deleted.url).pathname).toBe('/api/bottles/9');
     });
@@ -588,9 +644,66 @@ describe('BottlesPage', () => {
 
       await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
       await user.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
       );
 
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(deleted.count()).toBe(0);
+    });
+
+    it('names the menus the deletion removes the bottle from before asking', async () => {
+      const user = userEvent.setup();
+      mockApiResponse('get', '/api/bottles/:id/deletion-impact', {
+        cocktails: [],
+        bottles: [],
+        menus: [
+          { id: 2, name: 'Winter menu', isPublic: true },
+          { id: 3, name: 'Terrace', isPublic: false },
+        ],
+      });
+      const impact = captureRequest('get', '/api/bottles/:id/deletion-impact');
+      await renderLoadedPage();
+
+      await confirmDeletion(
+        user,
+        'Delete the bottle “Absolut”? It will be removed from 2 menus: Winter menu (published), Terrace.',
+      );
+
+      expect((await impact.url).pathname).toBe('/api/bottles/1/deletion-impact');
+      expect(await screen.findByText('Bottle deleted')).toBeInTheDocument();
+    });
+
+    it('names the menus in French, with the plural and the gender of a bottle', async () => {
+      const user = userEvent.setup();
+      await i18n.changeLanguage('fr');
+      mockApiResponse('get', '/api/bottles/:id/deletion-impact', {
+        cocktails: [],
+        bottles: [],
+        menus: [
+          { id: 2, name: 'Carte d’hiver', isPublic: true },
+          { id: 3, name: 'Apéro terrasse', isPublic: false },
+        ],
+      });
+      await renderLoadedPage();
+
+      await user.click(screen.getAllByRole('button', { name: 'Supprimer' })[0]!);
+
+      expect(await screen.findByRole('alertdialog')).toHaveAccessibleDescription(
+        'Supprimer la bouteille « Absolut » ? Elle sera retirée de 2 cartes : Carte d’hiver (publiée), Apéro terrasse.',
+      );
+    });
+
+    it('asks nothing and deletes nothing when the menus of the bottle cannot be read', async () => {
+      const user = userEvent.setup();
+      mockApiError('get', '/api/bottles/:id/deletion-impact', 404, 'Resource not found');
+      const deleted = captureRequest('delete', '/api/bottles/:id');
+      await renderLoadedPage();
+
+      await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent('Resource not found'),
+      );
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(deleted.count()).toBe(0);
     });
@@ -600,13 +713,14 @@ describe('BottlesPage', () => {
       const requests = mockItemInUse('/api/bottles/:id', {
         cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
         bottles: [],
+        menus: [],
       });
       await renderLoadedPage();
       const reloaded = captureRequest('get', '/api/bottles');
 
       await confirmDeletion(user);
 
-      const forced = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+      const forced = await screen.findByRole('alertdialog', { name: 'Delete “Absolut” anyway?' });
       expect(forced).toHaveTextContent('Moscow Mule: 1 line removed');
       const deleteAnyway = within(forced).getByRole('button', { name: 'Delete anyway' });
       expect(deleteAnyway).toBeDisabled();
@@ -632,6 +746,7 @@ describe('BottlesPage', () => {
         {
           cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
           bottles: [],
+          menus: [],
         },
         'This bottle is used by cocktails',
       );
@@ -643,9 +758,11 @@ describe('BottlesPage', () => {
       );
 
       await waitFor(() =>
-        expect(screen.getByRole('alert')).toHaveTextContent('This bottle is used by cocktails'),
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Nothing was deleted. Used by these cocktails: Moscow Mule.',
+        ),
       );
-      expect(screen.getByRole('alert')).toHaveTextContent(/Used by these cocktails: .+\./);
+      expect(screen.getByRole('alert')).toBeEmptyDOMElement();
       expect(requests).toHaveLength(1);
       expect(screen.getByText('Absolut')).toBeInTheDocument();
     });
@@ -763,6 +880,109 @@ describe('BottlesPage', () => {
       await user.click(screen.getByText('Export (JSON)'));
 
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Export failed'));
+    });
+  });
+
+  describe('links from other pages', () => {
+    function visit(path: string) {
+      window.history.pushState({}, '', path);
+    }
+
+    afterEach(() => {
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('opens the form of the bottle a link names, then forgets the request', async () => {
+      const user = userEvent.setup();
+      visit(bottleEditPath(2));
+      renderPage();
+
+      expect(await screen.findByText('Edit Bottle')).toBeInTheDocument();
+      expect(nameInput()).toHaveValue('Hendricks');
+      await waitFor(() => expect(window.location.search).toBe(''));
+      expect(window.location.pathname).toBe('/admin/bottles');
+
+      await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('opens the form of a new bottle in the category a link names', async () => {
+      visit(newBottlePath(2));
+      renderPage();
+
+      const category = await within(await screen.findByRole('dialog')).findByLabelText('Category');
+      expect(category).toHaveValue('2');
+      expect(nameInput()).toHaveValue('');
+      await waitFor(() => expect(window.location.search).toBe(''));
+    });
+
+    function categoryFilter() {
+      return screen.getByRole('combobox', { name: 'Filter by category' });
+    }
+
+    it('lists only the bottles of the category a link names, with its name in the filter', async () => {
+      visit(bottlesInCategoryPath(2));
+      renderPage();
+
+      expect(await screen.findByText('Hendricks')).toBeInTheDocument();
+      expect(screen.queryByText('Absolut')).not.toBeInTheDocument();
+      await waitFor(() => expect(categoryFilter()).toHaveValue('Gin'));
+      expect(window.location.search).toBe('?categoryId=2');
+    });
+
+    it('keeps the category filter when a link also opens a bottle', async () => {
+      visit('/admin/bottles?categoryId=2&edit=2');
+      renderPage();
+
+      expect(await screen.findByText('Edit Bottle')).toBeInTheDocument();
+      await waitFor(() => expect(window.location.search).toBe('?categoryId=2'));
+    });
+
+    it('writes the picked category in the address, and removes it when the filter is cleared', async () => {
+      const user = userEvent.setup();
+      await renderLoadedPage();
+
+      await user.type(categoryFilter(), 'vod');
+      await user.click(screen.getByRole('option', { name: 'Vodka' }));
+
+      expect(window.location.search).toBe('?categoryId=1');
+      expect(categoryFilter()).toHaveValue('Vodka');
+      expect(screen.queryByText('Hendricks')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+      expect(window.location.search).toBe('');
+      expect(categoryFilter()).toHaveValue('');
+      expect(screen.getByText('Hendricks')).toBeInTheDocument();
+    });
+
+    it('drops the picked category from the address once the admin types another name', async () => {
+      const user = userEvent.setup();
+      visit(bottlesInCategoryPath(1));
+      renderPage();
+      await waitFor(() => expect(categoryFilter()).toHaveValue('Vodka'));
+
+      await user.type(categoryFilter(), 'x');
+
+      expect(window.location.search).toBe('');
+      expect(categoryFilter()).toHaveValue('Vodkax');
+    });
+
+    it('filters nothing for a category id that names no category', async () => {
+      visit(bottlesInCategoryPath(99));
+      renderPage();
+
+      expect(await screen.findByText('Hendricks')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText('Absolut')).toBeInTheDocument());
+      expect(categoryFilter()).toHaveValue('');
+    });
+
+    it('opens nothing for a bottle or a category that does not exist', async () => {
+      visit('/admin/bottles?edit=99&newInCategory=abc');
+      await renderLoadedPage();
+
+      await waitFor(() => expect(window.location.search).toBe(''));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 });

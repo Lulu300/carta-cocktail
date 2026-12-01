@@ -24,6 +24,7 @@ import BottleHistoryTable from '../../components/admin/bottles/BottleHistoryTabl
 import BottleRow from '../../components/admin/bottles/BottleRow';
 import ExportMenu from '../../components/admin/bottles/ExportMenu';
 import { toBottleForm, type BottleInput } from '../../components/admin/bottles/bottleForm';
+import { useOpenBottleFromLink } from '../../components/admin/bottles/bottleLinks';
 import {
   useBottleFilters,
   type ListedBottle,
@@ -44,7 +45,8 @@ export default function BottlesPage() {
   const confirmDelete = useConfirmDelete();
   const invalidateQueries = useInvalidateQueries();
   const bottlesQuery = useBottles();
-  const categories = useCategories().data ?? [];
+  const categoriesQuery = useCategories();
+  const categories = categoriesQuery.data ?? [];
   const {
     create,
     update,
@@ -60,7 +62,12 @@ export default function BottlesPage() {
     },
   });
   const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
-  const filters = useBottleFilters(bottlesQuery.data);
+  useOpenBottleFromLink({
+    bottles: bottlesQuery.data,
+    categories: categoriesQuery.data,
+    bottleForm,
+  });
+  const filters = useBottleFilters(bottlesQuery.data, categoriesQuery.data);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
 
@@ -79,7 +86,10 @@ export default function BottlesPage() {
   };
 
   const handleDelete = async (bottle: Bottle) => {
-    if (await confirmDelete(t('bottles.confirmDelete'))) await deleteBottle(bottle.id);
+    const loadImpact = () => bottlesApi.deletionImpact(bottle.id);
+    if (await confirmDelete({ kind: 'bottle', name: bottle.name, loadImpact })) {
+      await deleteBottle(bottle);
+    }
   };
 
   const toggleGroup = (groupKey: string) => {
@@ -108,6 +118,7 @@ export default function BottlesPage() {
   const columns: Column<BottleListItem>[] = [
     { key: 'name', header: t('bottles.name'), sortable: true },
     { key: 'categoryName', header: t('bottles.category'), sortable: true },
+    { key: 'location', header: t('bottles.location'), sortable: true },
     { key: 'capacityMl', header: t('bottles.capacityMl'), sortable: true },
     { key: 'remainingPercent', header: t('bottles.remainingPercent'), sortable: true },
     { key: 'alcoholPercentage', header: t('bottles.alcoholPercentage'), sortable: true },

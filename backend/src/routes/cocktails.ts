@@ -5,10 +5,11 @@ import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, NotFoundError } from '../errors';
 import { parseNameTranslations } from '../utils/translations';
 import { valid, validate } from '../validation/validate';
-import { IdParams, idRequest, MessageResponse } from '../validation/common';
+import { DeletionImpact, DeletionResponse, IdParams, idRequest } from '../validation/common';
 import {
   Cocktail,
   CocktailCreate,
+  CocktailDetail,
   CocktailExportBatch,
   CocktailRow,
   CocktailUpdate,
@@ -21,7 +22,7 @@ import {
   ImportRecipeV1,
 } from '../validation/cocktailImport';
 import { apiDocs } from '../openapi/routeDoc';
-import { cocktailInclude } from '../services/cocktail/includes';
+import { cocktailDetailInclude, cocktailInclude } from '../services/cocktail/includes';
 import { exportCocktail, exportCocktails } from '../services/cocktail/cocktailExport';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -35,6 +36,7 @@ import {
   removeCocktail,
   updateCocktail,
 } from '../services/cocktail/cocktailService';
+import { previewCocktailDeletion } from '../services/deletionService';
 
 const router = Router();
 const doc = apiDocs('Cocktails');
@@ -155,17 +157,20 @@ router.get(
   doc({
     operationId: 'getCocktail',
     summary: 'Get a cocktail',
-    responses: { 200: Cocktail },
+    description: 'With its recipe and the menus that list it.',
+    responses: { 200: CocktailDetail },
     errors: { 404: NOT_FOUND },
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
     const cocktail = await prisma.cocktail.findUnique({
       where: { id: valid<typeof idRequest>(res).params.id },
-      include: cocktailInclude,
+      include: cocktailDetailInclude,
     });
     if (!cocktail) throw new NotFoundError();
-    res.json(parseNameTranslations(cocktail));
+    const { menuCocktails, ...recipe } = cocktail;
+    const menus = menuCocktails.map(({ isHidden, menu }) => ({ ...menu, isHidden }));
+    res.json(parseNameTranslations({ ...recipe, menus }));
   },
 );
 
@@ -208,18 +213,37 @@ router.put(
   },
 );
 
+router.get(
+  '/:id/deletion-impact',
+  doc({
+    operationId: 'getCocktailDeletionImpact',
+    summary: 'What deleting a cocktail would change',
+    description:
+      'Nothing is deleted. `menus` lists the menus the deletion would remove the cocktail from; nothing blocks it.',
+    responses: { 200: DeletionImpact },
+    errors: { 404: NOT_FOUND },
+  }),
+  validate(idRequest),
+  async (_req: AuthRequest, res: Response) => {
+    res.json(await previewCocktailDeletion(valid<typeof idRequest>(res).params.id));
+  },
+);
+
 router.delete(
   '/:id',
   doc({
     operationId: 'deleteCocktail',
     summary: 'Delete a cocktail',
-    responses: { 200: MessageResponse },
+    description: 'Also removes it from the menus that list it, as `impact.menus` reports.',
+    responses: { 200: DeletionResponse },
     errors: { 404: NOT_FOUND },
   }),
   validate(idRequest),
   async (req: AuthRequest, res: Response) => {
-    await removeCocktail(valid<typeof idRequest>(res).params.id);
-    res.json({ message: req.t('cocktails.deleted') });
+    const { id } = valid<typeof idRequest>(res).params;
+    const impact = await previewCocktailDeletion(id);
+    await removeCocktail(id);
+    res.json({ message: req.t('cocktails.deleted'), deleted: true, impact });
   },
 );
 

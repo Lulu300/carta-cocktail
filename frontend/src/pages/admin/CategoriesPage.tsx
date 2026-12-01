@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useCategoryTypeName } from '../../hooks/useCategoryTypeName';
 import { useSort } from '../../hooks/useSort';
@@ -9,8 +10,10 @@ import type { CategoryListItem } from '../../types';
 import { qk } from '../../queries/keys';
 import { useCategories } from '../../queries/categories';
 import { useCategoryTypes } from '../../queries/categoryTypes';
+import { useShortages } from '../../queries/shortages';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { getBadgeClasses } from '../../utils/colors';
+import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import IconButton from '../../components/ui/IconButton';
 import SearchInput from '../../components/ui/SearchInput';
@@ -20,6 +23,8 @@ import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import CategoryFormModal from '../../components/admin/categories/CategoryFormModal';
 import CategoryTypesManager from '../../components/admin/categories/CategoryTypesManager';
+import EmptyBottleCount from '../../components/admin/bottles/EmptyBottleCount';
+import { bottlesInCategoryPath } from '../../components/admin/bottles/bottleLinks';
 import { toCategoryForm, type CategoryInput } from '../../components/admin/categories/categoryForm';
 import PageContainer from '../../components/admin/PageContainer';
 import PageTitle from '../../components/admin/PageTitle';
@@ -31,6 +36,11 @@ export default function CategoriesPage() {
   const confirmDelete = useConfirmDelete();
   const categoriesQuery = useCategories();
   const categoryTypes = useCategoryTypes().data ?? [];
+  const shortages = useShortages().data;
+  const shortCategoryIds = useMemo(
+    () => new Set((shortages ?? []).map((shortage) => shortage.category.id)),
+    [shortages],
+  );
   // Bottles, shortages and availability all depend on the category of a bottle.
   const refreshedKeys = [qk.categoryTypes, qk.bottles, qk.shortages, qk.availability];
   const {
@@ -70,7 +80,10 @@ export default function CategoriesPage() {
   };
 
   const handleDelete = async (category: CategoryListItem) => {
-    if (await confirmDelete(t('categories.confirmDelete'))) await deleteCategory(category.id);
+    const name = localize(category);
+    if (await confirmDelete({ kind: 'category', name })) {
+      await deleteCategory({ id: category.id, name });
+    }
   };
 
   const columns: Column<CategoryListItem>[] = [
@@ -78,8 +91,21 @@ export default function CategoriesPage() {
       key: 'name',
       header: t('categories.name'),
       sortable: true,
-      className: 'font-medium',
-      render: (category) => localize(category),
+      render: (category) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to={bottlesInCategoryPath(category.id)}
+            className="font-medium text-fg underline-offset-4 hover:underline"
+          >
+            {localize(category)}
+          </Link>
+          {shortCategoryIds.has(category.id) && (
+            <Link to="/admin/shortages" className="rounded-full">
+              <Badge tone="danger">{t('categories.shortage')}</Badge>
+            </Link>
+          )}
+        </div>
+      ),
     },
     {
       key: 'type',
@@ -109,10 +135,16 @@ export default function CategoriesPage() {
       render: (category) => `${category.minimumPercent}%`,
     },
     {
-      key: '_count.bottles',
+      // Empty bottles are no stock: counted apart, as on the shortages page.
+      key: 'usableBottleCount',
       header: t('categories.bottleCount'),
       sortable: true,
-      render: (category) => category._count?.bottles ?? 0,
+      render: (category) => (
+        <>
+          {category.usableBottleCount}{' '}
+          <EmptyBottleCount count={category._count.bottles - category.usableBottleCount} />
+        </>
+      ),
     },
     {
       key: 'actions',

@@ -532,6 +532,27 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByText('4 doses')).toBeInTheDocument();
     });
 
+    it('tells the signed-in admin that an unpublished menu is a preview (U25)', async () => {
+      signIn(true);
+      mockMenu(cocktailMenu(mojitoMenu.cocktails, { isPublic: false }));
+      renderMenu('cocktails');
+
+      expect(
+        await screen.findByText(
+          'Aperçu : cette carte n’est pas publiée, les invités ne la voient pas.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('shows no preview banner on a published menu', async () => {
+      signIn(true);
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      await screen.findByText('Mojito');
+      expect(screen.queryByText(/^Aperçu/)).not.toBeInTheDocument();
+    });
+
     it('does not request the stock for a guest', async () => {
       const stockRequests = captureRequest('get', '/api/availability/cocktails');
       mockMenu(mojitoMenu);

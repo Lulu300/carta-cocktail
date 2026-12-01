@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { Cocktail, MenuCocktail, MenuDetail } from '../../types';
+import { useCocktailsAvailability } from '../../queries/availability';
+import Alert from '../../components/ui/Alert';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import AddCocktailModal from '../../components/admin/menus/AddCocktailModal';
+import MenuCocktailLabel from '../../components/admin/menus/MenuCocktailLabel';
 import MenuComposition from '../../components/admin/menus/MenuComposition';
 import MenuEditorLayout from '../../components/admin/menus/MenuEditorLayout';
 import MenuItemRow from '../../components/admin/menus/MenuItemRow';
+import { countUnavailableToGuests } from '../../components/admin/menus/guestAvailability';
 import { groupBySection } from '../../components/admin/menus/groupBySection';
 import {
   cocktailsEdits,
@@ -19,9 +23,28 @@ export default function MenuEditPage() {
   const menuId = Number(useParams().id);
 
   return (
-    <MenuEditorLayout menuId={menuId} itemLabel="cocktails" title={() => t('menus.edit')}>
+    <MenuEditorLayout
+      menuId={menuId}
+      itemLabel="cocktails"
+      title={() => t('menus.edit')}
+      header={(menu) => <UnavailableSummary menu={menu} />}
+    >
       {(menu) => <MenuCocktails menu={menu} />}
     </MenuEditorLayout>
+  );
+}
+
+/** How many cocktails guests see on the menu without being able to order them. */
+function UnavailableSummary({ menu }: { menu: MenuDetail }) {
+  const { t } = useTranslation();
+  const { data: availabilities } = useCocktailsAvailability();
+  const count = countUnavailableToGuests(menu.cocktails, availabilities);
+  if (count === 0) return null;
+  return (
+    <Alert tone="warning" size="md" className="mb-6">
+      {/* Quotes the label of the public menu itself, so both texts never drift apart. */}
+      {t('menus.unavailableSummary', { count, label: t('public.unavailable') })}
+    </Alert>
   );
 }
 
@@ -29,6 +52,7 @@ export default function MenuEditPage() {
 function MenuCocktails({ menu }: { menu: MenuDetail }) {
   const { t } = useTranslation();
   const save = useSaveMenuCocktails(menu.id);
+  const availabilityQuery = useCocktailsAvailability();
   const [isAdding, setIsAdding] = useState(false);
   const { cocktails, sections } = menu;
 
@@ -82,7 +106,12 @@ function MenuCocktails({ menu }: { menu: MenuDetail }) {
               move={move}
               onRemove={() => save.mutate(cocktailsEdits.remove(item.cocktailId))}
             >
-              <span className="font-medium">{nameOf(item)}</span>
+              <MenuCocktailLabel
+                cocktailId={item.cocktailId}
+                name={nameOf(item)}
+                availability={availabilityQuery.data?.[item.cocktailId]}
+                availabilityLoading={availabilityQuery.isFetching}
+              />
             </MenuItemRow>
           )}
         />

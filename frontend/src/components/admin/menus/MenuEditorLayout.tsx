@@ -11,6 +11,7 @@ import { cx, focusRingClasses } from '../../ui/classNames';
 import { isSystemMenu } from './isSystemMenu';
 import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
+import { sectionContents } from './sectionContents';
 import { updateMenu, useMenuMutation } from './useMenuMutation';
 import PageTitle from '../PageTitle';
 
@@ -19,6 +20,8 @@ interface MenuEditorLayoutProps {
   /** What the menu holds, for the texts of the sections. */
   itemLabel: 'cocktails' | 'bottles';
   title: (menu: MenuDetail) => string;
+  /** What the admin should know first, under the title. */
+  header?: (menu: MenuDetail) => ReactNode;
   /** The composition of the menu. */
   children: (menu: MenuDetail) => ReactNode;
 }
@@ -40,6 +43,7 @@ export default function MenuEditorLayout({
   menuId,
   itemLabel,
   title,
+  header,
   children,
 }: MenuEditorLayoutProps) {
   const { t } = useTranslation();
@@ -89,6 +93,7 @@ export default function MenuEditorLayout({
   return (
     <PageContainer width="form">
       <PageTitle className="mb-6">{title(menu)}</PageTitle>
+      {header?.(menu)}
       <MenuInfoForm
         key={menu.id}
         menu={menu}
@@ -96,7 +101,12 @@ export default function MenuEditorLayout({
         onSave={submitInfo}
         isSaving={saveInfo.isPending}
       />
-      <MenuSectionsManager menuId={menu.id} sections={menu.sections} itemLabel={itemLabel} />
+      <MenuSectionsManager
+        menuId={menu.id}
+        sections={menu.sections}
+        contents={sectionContents(menu)}
+        itemLabel={itemLabel}
+      />
       {children(menu)}
       <div className="mt-6">
         <BackToList />

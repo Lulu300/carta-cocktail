@@ -7,8 +7,8 @@ import { menus as menusApi } from '../../services/api';
 import {
   MENU_TYPES,
   type MenuCreateInput,
+  type MenuOverview,
   type MenuRow,
-  type MenuSummary,
   type MenuType,
 } from '../../types';
 import { qk } from '../../queries/keys';
@@ -64,6 +64,22 @@ function isMenuType(value: string): value is MenuType {
   return (MENU_TYPES as readonly string[]).includes(value);
 }
 
+/** What a menu holds, as guests count it on the home page, then what they do not see. */
+function MenuContent({ menu }: { menu: MenuOverview }) {
+  const { t } = useTranslation();
+  const kind = isBottleMenu(menu) ? 'bottles' : 'cocktails';
+  const visible = menu.visibleCount[kind];
+  const notShown = menu._count[kind] - visible;
+  return (
+    <>
+      {kind === 'bottles'
+        ? t('menus.bottleCount', { count: visible })
+        : t('menus.cocktailCount', { count: visible })}
+      {notShown > 0 && ` · ${t(`menus.notShown.${kind}`, { count: notShown })}`}
+    </>
+  );
+}
+
 export default function MenusPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -72,9 +88,11 @@ export default function MenusPage() {
   const { create, remove } = useCrudMutations<MenuCreateInput, MenuRow>({
     key: qk.menus,
     api: menusApi,
+    // The cocktail editor lists the menus of its cocktail.
+    invalidates: [qk.cocktails],
     messages: { created: 'menus.created', deleted: 'menus.deleted' },
   });
-  const menuForm = useEntityForm<MenuSummary, MenuForm>(() => EMPTY_MENU_FORM);
+  const menuForm = useEntityForm<MenuOverview, MenuForm>(() => EMPTY_MENU_FORM);
   const { form, setField } = menuForm;
   const [search, setSearch] = useState('');
 
@@ -85,7 +103,7 @@ export default function MenusPage() {
     );
   }, [menusQuery.data, search]);
 
-  const sort = useSort<MenuSummary>(filteredMenus);
+  const sort = useSort<MenuOverview>(filteredMenus);
   const pagination = usePagination(sort.sortedItems);
 
   // A slug already taken comes back as a 409, shown in the error toast; the form stays open.
@@ -100,11 +118,11 @@ export default function MenusPage() {
     });
   };
 
-  const handleDelete = async (menu: MenuSummary) => {
-    if (await confirmDelete(t('menus.confirmDelete'))) remove.mutate(menu.id);
+  const handleDelete = async (menu: MenuOverview) => {
+    if (await confirmDelete({ kind: 'menu', name: menu.name })) remove.mutate(menu.id);
   };
 
-  const columns: Column<MenuSummary>[] = [
+  const columns: Column<MenuOverview>[] = [
     {
       key: 'name',
       header: t('menus.name'),
@@ -112,17 +130,14 @@ export default function MenusPage() {
       className: 'font-medium',
       render: (menu) => (
         <>
-          <a
-            href={`/menu/${menu.slug}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-fg underline-offset-4 hover:underline"
-            title={menu.isPublic ? t('menus.publicUrl') : t('menus.edit')}
+          <Link
+            to={menuEditorPath(menu)}
+            className={cx('text-fg underline-offset-4 hover:underline', focusRingClasses)}
           >
             {menu.name}
-          </a>
+          </Link>
           {isSystemMenu(menu) && (
-            <span className="ml-2 text-xs text-fg-muted">{t('menus.default')}</span>
+            <span className="block text-xs font-normal text-fg-muted">{t('menus.default')}</span>
           )}
         </>
       ),
@@ -147,7 +162,18 @@ export default function MenusPage() {
       header: t('menus.slug'),
       sortable: true,
       className: 'text-fg-muted',
-      render: (menu) => `/menu/${menu.slug}`,
+      // An unpublished menu opens as a preview, which only the admin can see.
+      render: (menu) => (
+        <a
+          href={`/menu/${menu.slug}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cx('underline underline-offset-4 hover:text-fg', focusRingClasses)}
+          title={menu.isPublic ? t('menus.publicUrl') : t('menus.preview.title')}
+        >
+          {`/menu/${menu.slug}`}
+        </a>
+      ),
     },
     {
       key: 'isPublic',
@@ -164,10 +190,7 @@ export default function MenusPage() {
       key: 'content',
       header: t('menus.content'),
       className: 'text-fg-muted',
-      render: (menu) =>
-        isBottleMenu(menu)
-          ? t('menus.bottleCount', { count: menu._count?.bottles ?? 0 })
-          : t('menus.cocktailCount', { count: menu._count?.cocktails ?? 0 }),
+      render: (menu) => <MenuContent menu={menu} />,
     },
     {
       key: 'actions',

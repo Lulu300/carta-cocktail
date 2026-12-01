@@ -12,6 +12,8 @@ interface TranslationFieldsProps {
   /** Shown in empty fields, usually the base name the entity falls back to. */
   placeholder?: string;
   defaultOpen?: boolean;
+  /** Names the fields when a form has several sets of them (a unit's name, plural, abbreviation). */
+  label?: string;
 }
 
 /** Collapsible French and English names of an entity. */
@@ -20,15 +22,18 @@ export default function TranslationFields({
   onChange,
   placeholder,
   defaultOpen = false,
+  label,
 }: TranslationFieldsProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const panelId = useId();
+  const toggleId = useId();
   const placeholderText = placeholder || '...';
 
   return (
     <div className="border border-line-strong rounded-control p-3 space-y-2">
       <button
+        id={toggleId}
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
@@ -46,10 +51,11 @@ export default function TranslationFields({
         >
           <path d="M6 6L14 10L6 14V6Z" />
         </svg>
-        {t('common.translations')}
+        {label ?? t('common.translations')}
       </button>
       {isOpen && (
-        <div id={panelId} className="space-y-2 pt-1">
+        // Named after the button: a form with several sets of fields tells their "Français" apart
+        <div id={panelId} role="group" aria-labelledby={toggleId} className="space-y-2 pt-1">
           <Field label={CONTENT_LANGUAGE_NAMES.fr}>
             <Input
               value={value.fr}

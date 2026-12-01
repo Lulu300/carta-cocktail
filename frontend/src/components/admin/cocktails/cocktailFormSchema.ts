@@ -6,7 +6,6 @@ import {
   type CocktailIngredient,
   type CocktailIngredientInput,
   type CocktailInput,
-  type Ingredient,
   type Unit,
 } from '../../../types';
 import { parseTags } from '../../../utils/parseTags';
@@ -17,15 +16,22 @@ import { parseTags } from '../../../utils/parseTags';
 
 // A select left on its empty option holds null.
 const OptionalId = z.number().int().positive().nullable();
-const RequiredId = z
+const UnitId = z
   .number()
   .nullable()
   .pipe(
-    z.number({ error: 'validation.required' }).int().positive({ error: 'validation.required' }),
+    z
+      .number({ error: 'validation.unitRequired' })
+      .int()
+      .positive({ error: 'validation.unitRequired' }),
   );
-// An emptied number input holds NaN, which z.number() refuses as a wrong type.
+// A new line starts without quantity (null), an emptied number input holds NaN:
+// z.number() refuses both as a wrong type.
 // A quantity of 0 is a number: the row refinement refuses it, unless the line already had it.
-const Quantity = z.number({ error: 'validation.positive' });
+const Quantity = z
+  .number({ error: 'validation.quantityRequired' })
+  .nullable()
+  .pipe(z.number({ error: 'validation.quantityRequired' }));
 
 /** The fields of a recipe line, as the form holds them. */
 const StoredLine = z.object({
@@ -34,7 +40,7 @@ const StoredLine = z.object({
   categoryId: z.number().nullable(),
   ingredientId: z.number().nullable(),
   preferredBottleIds: z.array(z.number()),
-  quantity: z.number(),
+  quantity: z.number().nullable(),
   unitId: z.number().nullable(),
 });
 type StoredLineValues = z.infer<typeof StoredLine>;
@@ -51,7 +57,7 @@ const ingredientRow = z
     ingredientId: OptionalId,
     preferredBottleIds: z.array(z.number().int().positive()),
     quantity: Quantity,
-    unitId: RequiredId,
+    unitId: UnitId,
     /** The line as loaded, kept only when it already had a defect in the database. */
     storedLine: StoredLine.nullable(),
   })
@@ -63,7 +69,8 @@ const ingredientRow = z
       if (sourceKey && row[sourceKey] == null) {
         ctx.addIssue({ code: 'custom', path: [sourceKey], message: 'validation.sourceRequired' });
       }
-      if (row.quantity <= 0) {
+      // A missing quantity already has its error: null <= 0 would add a second one.
+      if (typeof row.quantity === 'number' && row.quantity <= 0) {
         ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'validation.positive' });
       }
     },
@@ -124,16 +131,24 @@ export const EMPTY_COCKTAIL_FORM: CocktailFormValues = {
   instructions: [{ text: '' }],
 };
 
-/** A new row starts on the first free ingredient and the first unit, as most lines use them. */
-export function newIngredientRow(ingredients: Ingredient[], units: Unit[]): IngredientRowValues {
+// Most recipe lines are measured in centilitres.
+const DEFAULT_UNIT = 'cl';
+
+/**
+ * A new row names no ingredient and no quantity: the admin picks them, and the
+ * schema refuses the row until then. A row prefilled with the first ingredient
+ * was saved as is when forgotten, and made the cocktail unavailable (U19).
+ */
+export function newIngredientRow(units: Unit[]): IngredientRowValues {
+  const defaultUnit = units.find((unit) => unit.abbreviation.toLowerCase() === DEFAULT_UNIT);
   return {
     sourceType: 'INGREDIENT',
     bottleId: null,
     categoryId: null,
-    ingredientId: ingredients[0]?.id ?? null,
+    ingredientId: null,
     preferredBottleIds: [],
-    quantity: 1,
-    unitId: units[0]?.id ?? null,
+    quantity: null,
+    unitId: defaultUnit?.id ?? null,
     storedLine: null,
   };
 }

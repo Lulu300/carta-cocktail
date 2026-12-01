@@ -39,6 +39,116 @@ describe('GET /api/ingredients', () => {
     expect(res.body[0].name).toBe('Lime');
     expect(res.body[1].name).toBe('Sugar');
   });
+
+  it('should list the cocktails that use each ingredient, each once and sorted by name', async () => {
+    const unit = await seedUnit();
+    const mint = await seedIngredient({ name: 'Mint' });
+    const sugar = await seedIngredient({ name: 'Sugar' });
+    const mojito = await seedCocktailUsing('Mojito', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+    ]);
+    const julep = await seedCocktailUsing('Julep', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+    ]);
+
+    const res = await request.get('/api/ingredients').set(authHeader());
+
+    expect(res.status).toBe(200);
+    const cocktailsOf = (id: number) =>
+      res.body.find((ingredient: { id: number }) => ingredient.id === id).cocktails;
+    expect(cocktailsOf(mint.id)).toEqual([
+      { id: julep.id, name: 'Julep' },
+      { id: mojito.id, name: 'Mojito' },
+    ]);
+    expect(cocktailsOf(sugar.id)).toEqual([]);
+  });
+});
+
+describe('GET /api/ingredients/availability-impact', () => {
+  async function seedBar() {
+    const unit = await seedUnit();
+    const lime = await seedIngredient({ name: 'Lime' });
+    const mint = await seedIngredient({ name: 'Mint' });
+    const cherry = await seedIngredient({ name: 'Cherry', isAvailable: false });
+    const mojito = await seedCocktailUsing('Mojito', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+    ]);
+    const gimlet = await seedCocktailUsing('Gimlet', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+    const manhattan = await seedCocktailUsing('Manhattan', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: cherry.id },
+    ]);
+    return { lime, mint, cherry, mojito, gimlet, manhattan };
+  }
+
+  it('should count the ingredients to switch and the cocktails that become unavailable', async () => {
+    const { lime, mint, mojito, gimlet } = await seedBar();
+
+    const res = await request
+      .get('/api/ingredients/availability-impact?available=false')
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      ingredientIds: [lime.id, mint.id],
+      cocktails: [
+        { id: gimlet.id, name: 'Gimlet' },
+        { id: mojito.id, name: 'Mojito' },
+      ],
+    });
+    // Nothing is written
+    expect(await prisma.ingredient.count({ where: { isAvailable: true } })).toBe(2);
+  });
+
+  it('should limit the preview to the given ingredients', async () => {
+    const { mint, mojito } = await seedBar();
+
+    const res = await request
+      .get(`/api/ingredients/availability-impact?available=false&ids=${mint.id}`)
+      .set(authHeader());
+
+    expect(res.body).toEqual({
+      ingredientIds: [mint.id],
+      cocktails: [{ id: mojito.id, name: 'Mojito' }],
+    });
+  });
+
+  it('should name the cocktails that become available again', async () => {
+    const { cherry, manhattan } = await seedBar();
+
+    const res = await request
+      .get('/api/ingredients/availability-impact?available=true')
+      .set(authHeader());
+
+    expect(res.body).toEqual({
+      ingredientIds: [cherry.id],
+      cocktails: [{ id: manhattan.id, name: 'Manhattan' }],
+    });
+  });
+
+  it('should leave out the cocktails whose own switch is off', async () => {
+    const { gimlet, mojito } = await seedBar();
+    await prisma.cocktail.update({ where: { id: gimlet.id }, data: { isAvailable: false } });
+
+    const res = await request
+      .get('/api/ingredients/availability-impact?available=false')
+      .set(authHeader());
+
+    expect(res.body.cocktails).toEqual([{ id: mojito.id, name: 'Mojito' }]);
+  });
+
+  it('should return 400 for a state or ids it cannot read', async () => {
+    const noState = await request.get('/api/ingredients/availability-impact').set(authHeader());
+    const badIds = await request
+      .get('/api/ingredients/availability-impact?available=false&ids=1,x')
+      .set(authHeader());
+
+    expect(noState.status).toBe(400);
+    expect(badIds.status).toBe(400);
+  });
 });
 
 describe('GET /api/ingredients/:id', () => {
@@ -134,7 +244,11 @@ describe('POST /api/ingredients/bulk-availability', () => {
       .set(authHeader())
       .send({ available: true });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ message: 'Availability of every ingredient updated', updated: 2 });
+    expect(res.body).toEqual({
+      message: 'Availability of every ingredient updated',
+      updated: 2,
+      ids: [expect.any(Number), expect.any(Number)],
+    });
 
     const ings = await prisma.ingredient.findMany();
     expect(ings.every((i) => i.isAvailable)).toBe(true);
@@ -150,6 +264,31 @@ describe('POST /api/ingredients/bulk-availability', () => {
 
     const ings = await prisma.ingredient.findMany();
     expect(ings.every((i) => !i.isAvailable)).toBe(true);
+  });
+
+  it('should return only the ingredients it changed, so that switching them back undoes it', async () => {
+    const lime = await seedIngredient({ name: 'Lime' });
+    const mint = await seedIngredient({ name: 'Mint' });
+    const cherry = await seedIngredient({ name: 'Cherry', isAvailable: false });
+
+    const res = await request
+      .post('/api/ingredients/bulk-availability')
+      .set(authHeader())
+      .send({ available: false });
+    expect(res.body.ids).toEqual([lime.id, mint.id]);
+
+    const undo = await request
+      .post('/api/ingredients/bulk-availability')
+      .set(authHeader())
+      .send({ available: true, ids: res.body.ids });
+
+    expect(undo.body.updated).toBe(2);
+    const stored = await prisma.ingredient.findMany({ orderBy: { id: 'asc' } });
+    expect(stored.map(({ id, isAvailable }) => ({ id, isAvailable }))).toEqual([
+      { id: lime.id, isAvailable: true },
+      { id: mint.id, isAvailable: true },
+      { id: cherry.id, isAvailable: false },
+    ]);
   });
 });
 
@@ -178,6 +317,7 @@ describe('DELETE /api/ingredients/:id', () => {
     expect(res.body.details).toEqual({
       cocktails: [{ id: cocktail.id, name: 'Mojito', removedLines: 1 }],
       bottles: [],
+      menus: [],
     });
     expect(await prisma.ingredient.findUnique({ where: { id: mint.id } })).not.toBeNull();
   });

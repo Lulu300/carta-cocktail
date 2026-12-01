@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
-import { buildIngredient } from '../../test/factories';
+import { buildIngredientListItem } from '../../test/factories';
 import {
   captureRequest,
   mockApiError,
@@ -13,8 +13,17 @@ import {
 } from '../../test/msw/utils';
 import IngredientsPage from './IngredientsPage';
 
-const lime = buildIngredient({ id: 1, name: 'Lime', icon: '🍋', isAvailable: true });
-const sugar = buildIngredient({
+const lime = buildIngredientListItem({
+  id: 1,
+  name: 'Lime',
+  icon: '🍋',
+  isAvailable: true,
+  cocktails: [
+    { id: 10, name: 'Mojito' },
+    { id: 11, name: 'Daiquiri' },
+  ],
+});
+const sugar = buildIngredientListItem({
   id: 2,
   name: 'Sugar',
   nameTranslations: { fr: 'Sucre', en: 'Sugar' },
@@ -37,7 +46,9 @@ function dialog() {
 
 async function confirmDeletion(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
-  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  const confirmation = await screen.findByRole('alertdialog');
+  expect(confirmation).toHaveAccessibleDescription('Delete the ingredient “Lime”?');
+  await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 }
 
 beforeEach(() => {
@@ -110,33 +121,171 @@ describe('IngredientsPage', () => {
     expect(screen.queryByText('Sugar')).not.toBeInTheDocument();
   });
 
-  it('marks every ingredient available or unavailable, then reloads the list', async () => {
-    const user = userEvent.setup();
+  it('says in how many cocktails each ingredient is used, and what its switch does', async () => {
     await renderLoadedPage();
-    const reloaded = captureRequest('get', '/api/ingredients');
 
-    const allAvailable = captureRequest('post', '/api/ingredients/bulk-availability');
-    await user.click(screen.getByRole('button', { name: 'All available' }));
-    expect(await allAvailable.body).toEqual({ available: true });
-    await waitFor(() => expect(reloaded.count()).toBe(1));
-
-    const allUnavailable = captureRequest('post', '/api/ingredients/bulk-availability');
-    await user.click(screen.getByRole('button', { name: 'All unavailable' }));
-    expect(await allUnavailable.body).toEqual({ available: false });
-    await waitFor(() => expect(reloaded.count()).toBe(2));
+    expect(screen.getByText('In 2 cocktails')).toBeInTheDocument();
+    expect(screen.getByText('In no cocktail')).toBeInTheDocument();
+    expect(
+      screen.getByText(/An unavailable ingredient makes the cocktails that use it unavailable/),
+    ).toBeInTheDocument();
   });
 
-  it('toggles the availability of an ingredient by clicking its card', async () => {
+  it('asks before making every ingredient unavailable, counting the ingredients and the cocktails', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/ingredients/availability-impact', {
+      ingredientIds: [1],
+      cocktails: [
+        { id: 11, name: 'Daiquiri' },
+        { id: 10, name: 'Mojito' },
+      ],
+    });
+    mockApiResponse('post', '/api/ingredients/bulk-availability', {
+      message: 'OK',
+      updated: 1,
+      ids: [1],
+    });
+    await renderLoadedPage();
+    const preview = captureRequest('get', '/api/ingredients/availability-impact');
+    const switched = captureRequest('post', '/api/ingredients/bulk-availability');
+    const reloaded = captureRequest('get', '/api/ingredients');
+
+    await user.click(screen.getByRole('button', { name: 'All unavailable' }));
+
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Make 1 ingredient unavailable?',
+    });
+    expect((await preview.url).searchParams.get('available')).toBe('false');
+    expect(question).toHaveTextContent('2 cocktails will become unavailable:');
+    expect(question).toHaveTextContent('Daiquiri · Mojito');
+    expect(switched.count()).toBe(0);
+
+    await user.click(within(question).getByRole('button', { name: 'Make it unavailable' }));
+
+    expect(await switched.body).toEqual({ available: false, ids: [1] });
+    expect(await screen.findByText('1 ingredient made unavailable')).toBeInTheDocument();
+    await waitFor(() => expect(reloaded.count()).toBe(1));
+  });
+
+  it('undoes "All unavailable" by switching back only the ingredients it changed', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/ingredients/availability-impact', {
+      ingredientIds: [1],
+      cocktails: [],
+    });
+    mockApiResponse('post', '/api/ingredients/bulk-availability', {
+      message: 'OK',
+      updated: 1,
+      ids: [1],
+    });
+    await renderLoadedPage();
+
+    await user.click(screen.getByRole('button', { name: 'All unavailable' }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('No cocktail changes.');
+    await user.click(within(question).getByRole('button', { name: 'Make it unavailable' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    const restored = captureRequest('post', '/api/ingredients/bulk-availability');
+    await user.click(undo);
+
+    expect(await restored.body).toEqual({ available: true, ids: [1] });
+    expect(await screen.findByText('Previous availability restored')).toBeInTheDocument();
+  });
+
+  it('asks before making every ingredient available, in the words of that action', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/ingredients/availability-impact', {
+      ingredientIds: [2, 3],
+      cocktails: [{ id: 12, name: 'Old Fashioned' }],
+    });
+    await renderLoadedPage();
+    const preview = captureRequest('get', '/api/ingredients/availability-impact');
+
+    await user.click(screen.getByRole('button', { name: 'All available' }));
+
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Make 2 ingredients available?',
+    });
+    expect((await preview.url).searchParams.get('available')).toBe('true');
+    expect(question).toHaveTextContent('1 cocktail will become available again:');
+    expect(within(question).getByRole('button', { name: 'Make them available' })).toBeEnabled();
+  });
+
+  it('changes nothing when the confirmation is cancelled', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/ingredients/availability-impact', {
+      ingredientIds: [1],
+      cocktails: [],
+    });
+    await renderLoadedPage();
+    const switched = captureRequest('post', '/api/ingredients/bulk-availability');
+
+    await user.click(screen.getByRole('button', { name: 'All unavailable' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+    );
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(switched.count()).toBe(0);
+  });
+
+  it('says so without asking when every ingredient is already in the state asked', async () => {
     const user = userEvent.setup();
     await renderLoadedPage();
+    const switched = captureRequest('post', '/api/ingredients/bulk-availability');
+
+    await user.click(screen.getByRole('button', { name: 'All available' }));
+
+    expect(await screen.findByText('Every ingredient is already available.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(switched.count()).toBe(0);
+  });
+
+  it('shows an error toast when the preview of a bulk switch fails', async () => {
+    const user = userEvent.setup();
+    mockApiError('get', '/api/ingredients/availability-impact', 500, 'Server down');
+    await renderLoadedPage();
+
+    await user.click(screen.getByRole('button', { name: 'All unavailable' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Server down'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('toggles the availability of an ingredient by clicking its card, then says what it did to the cocktails', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/ingredients/availability-impact', {
+      ingredientIds: [1],
+      cocktails: [
+        { id: 11, name: 'Daiquiri' },
+        { id: 10, name: 'Mojito' },
+      ],
+    });
+    await renderLoadedPage();
+    const preview = captureRequest('get', '/api/ingredients/availability-impact');
     const updated = captureRequest('put', '/api/ingredients/:id');
     const reloaded = captureRequest('get', '/api/ingredients');
 
     await user.click(screen.getByText('Lime'));
 
+    const previewUrl = await preview.url;
+    expect(previewUrl.searchParams.get('available')).toBe('false');
+    expect(previewUrl.searchParams.get('ids')).toBe('1');
     expect((await updated.url).pathname).toBe('/api/ingredients/1');
     expect(await updated.body).toEqual({ isAvailable: false });
+    expect(
+      await screen.findByText('Lime unavailable: 2 cocktails become unavailable.'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(reloaded.count()).toBe(1));
+  });
+
+  it('says when switching an ingredient back on changes no cocktail', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+
+    await user.click(screen.getByText('Sugar'));
+
+    expect(await screen.findByText('Sugar available: no cocktail changes.')).toBeInTheDocument();
   });
 
   it('toggles the availability from the keyboard with a switch named after the ingredient', async () => {
@@ -265,12 +414,13 @@ describe('IngredientsPage', () => {
     const requests = mockItemInUse('/api/ingredients/:id', {
       cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
       bottles: [],
+      menus: [],
     });
     await renderLoadedPage();
     const reloaded = captureRequest('get', '/api/ingredients');
 
     await confirmDeletion(user);
-    const forced = await screen.findByRole('alertdialog', { name: 'Delete an item in use?' });
+    const forced = await screen.findByRole('alertdialog', { name: 'Delete “Lime” anyway?' });
     await user.click(within(forced).getByRole('checkbox'));
     await user.click(within(forced).getByRole('button', { name: 'Delete anyway' }));
 
@@ -282,13 +432,14 @@ describe('IngredientsPage', () => {
     await waitFor(() => expect(reloaded.count()).toBe(1));
   });
 
-  it('shows the backend message when the forced deletion is cancelled', async () => {
+  it('shows no error when the forced deletion is cancelled, only what still uses it', async () => {
     const user = userEvent.setup();
     mockItemInUse(
       '/api/ingredients/:id',
       {
         cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
         bottles: [],
+        menus: [],
       },
       'This ingredient is used by cocktails',
     );
@@ -300,8 +451,11 @@ describe('IngredientsPage', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('This ingredient is used by cocktails'),
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Nothing was deleted. Used by these cocktails: Mojito.',
+      ),
     );
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
   });
 
   it('collapses the translations block again when another ingredient is opened', async () => {

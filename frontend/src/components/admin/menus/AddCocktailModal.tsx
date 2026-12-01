@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import type { Cocktail } from '../../../types';
+import { useCocktailsAvailability } from '../../../queries/availability';
 import { useCocktails } from '../../../queries/cocktails';
-import Badge from '../../ui/Badge';
 import Modal from '../../ui/Modal';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
 import LoadError from '../LoadError';
+import AvailabilityBadge from '../cocktails/AvailabilityBadge';
 
 interface AddCocktailModalProps {
   open: boolean;
@@ -15,7 +16,7 @@ interface AddCocktailModalProps {
   onAdd: (cocktail: Cocktail) => void;
 }
 
-/** Lists the cocktails that are not in the menu yet; a click adds one. */
+/** Lists the cocktails that are not in the menu yet, with what guests would get of each; a click adds one. */
 export default function AddCocktailModal({
   open,
   onClose,
@@ -38,6 +39,7 @@ function CocktailChoices({
 }: Pick<AddCocktailModalProps, 'excludedIds' | 'onAdd'>) {
   const { t } = useTranslation();
   const cocktailsQuery = useCocktails();
+  const availabilityQuery = useCocktailsAvailability();
 
   if (cocktailsQuery.isPending)
     return (
@@ -59,12 +61,15 @@ function CocktailChoices({
             type="button"
             onClick={() => onAdd(cocktail)}
             className={cx(
-              'w-full text-left px-4 py-3 rounded-control bg-surface-2 hover:bg-line flex items-center justify-between',
+              'w-full text-left px-4 py-3 rounded-control bg-surface-2 hover:bg-line flex items-center justify-between gap-3',
               focusRingClasses,
             )}
           >
             <span>{cocktail.name}</span>
-            {!cocktail.isAvailable && <Badge tone="danger">{t('cocktails.unavailable')}</Badge>}
+            <AvailabilityBadge
+              availability={availabilityQuery.data?.[cocktail.id]}
+              loading={availabilityQuery.isFetching}
+            />
           </button>
         </li>
       ))}

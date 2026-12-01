@@ -429,6 +429,7 @@ describe('DELETE /api/bottles/:id', () => {
     expect(res.body.details).toEqual({
       cocktails: [{ id: cocktail.id, name: 'Daiquiri', removedLines: 1 }],
       bottles: [],
+      menus: [],
     });
     expect(await prisma.bottle.findUnique({ where: { id: bottle.id } })).not.toBeNull();
     expect(await prisma.cocktailIngredient.count()).toBe(1);
@@ -445,7 +446,7 @@ describe('DELETE /api/bottles/:id', () => {
     const res = await request.delete(`/api/bottles/${bottle.id}`).set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(res.body.impact).toEqual({ cocktails: [], bottles: [] });
+    expect(res.body.impact).toEqual({ cocktails: [], bottles: [], menus: [] });
     expect(await prisma.cocktailPreferredBottle.count()).toBe(0);
     expect(await prisma.cocktailIngredient.count()).toBe(1);
   });
@@ -485,6 +486,38 @@ describe('DELETE /api/bottles/:id', () => {
     expect(await prisma.menuBottle.count()).toBe(0);
   });
 
+  it('should name the menus it removes the bottle from, published ones included', async () => {
+    const bottle = await seedBottle();
+    const winter = await seedMenu({ name: 'Winter menu', type: 'APEROS', isPublic: true });
+    const terrace = await seedMenu({ name: 'Terrace', type: 'APEROS' });
+    await addBottleToMenu(winter.id, bottle.id);
+    await addBottleToMenu(terrace.id, bottle.id);
+
+    const res = await request.delete(`/api/bottles/${bottle.id}`).set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body.impact.menus).toEqual([
+      { id: terrace.id, name: 'Terrace', isPublic: false },
+      { id: winter.id, name: 'Winter menu', isPublic: true },
+    ]);
+    expect(await prisma.menuBottle.count()).toBe(0);
+  });
+
+  it('should list the menus of a bottle in use with the recipes that block it', async () => {
+    const unit = await seedUnit();
+    const bottle = await seedBottle();
+    const aperitifs = await findSystemMenu('aperitifs');
+    await addBottleToMenu(aperitifs.id, bottle.id);
+    await seedCocktailUsing('Daiquiri', unit.id, [{ sourceType: 'BOTTLE', bottleId: bottle.id }]);
+
+    const res = await request.delete(`/api/bottles/${bottle.id}`).set(authHeader());
+
+    expect(res.status).toBe(409);
+    expect(res.body.details.menus).toEqual([
+      { id: aperitifs.id, name: 'Apéritifs', isPublic: false },
+    ]);
+  });
+
   it('should delete nothing when the forced deletion fails midway', async () => {
     const unit = await seedUnit();
     const category = await seedCategory();
@@ -509,6 +542,34 @@ describe('DELETE /api/bottles/:id', () => {
     expect(await prisma.cocktailIngredient.count()).toBe(2);
     expect(await prisma.cocktailPreferredBottle.count()).toBe(1);
     expect(await prisma.menuBottle.count()).toBe(1);
+  });
+});
+
+describe('GET /api/bottles/:id/deletion-impact', () => {
+  it('should tell what deleting the bottle would change, and delete nothing', async () => {
+    const unit = await seedUnit();
+    const bottle = await seedBottle();
+    const menu = await seedMenu({ name: 'Winter menu', type: 'APEROS', isPublic: true });
+    await addBottleToMenu(menu.id, bottle.id);
+    const cocktail = await seedCocktailUsing('Daiquiri', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: bottle.id },
+    ]);
+
+    const res = await request.get(`/api/bottles/${bottle.id}/deletion-impact`).set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      cocktails: [{ id: cocktail.id, name: 'Daiquiri', removedLines: 1 }],
+      bottles: [],
+      menus: [{ id: menu.id, name: 'Winter menu', isPublic: true }],
+    });
+    expect(await prisma.bottle.count()).toBe(1);
+    expect(await prisma.menuBottle.count()).toBe(1);
+  });
+
+  it('should return 404 for an unknown bottle', async () => {
+    const res = await request.get('/api/bottles/99999/deletion-impact').set(authHeader());
+    expect(res.status).toBe(404);
   });
 });
 
@@ -1112,7 +1173,7 @@ describe('POST /api/bottles/import/preview', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.errors).toEqual([
-      { source: 'bottles', line: 2, field: 'capacityMl', code: 'required' },
+      { source: 'bottles', line: 2, field: 'capacityMl', code: 'required', rowName: 'No capacity' },
     ]);
     expect(res.body.payload.bottles.map((b: { name: string }) => b.name)).toEqual(['Havana']);
     // The errors are not part of the payload sent back to /import/confirm
@@ -1181,7 +1242,14 @@ describe('POST /api/bottles/import/preview', () => {
 
       expect(res.body.payload.bottles).toEqual([]);
       expect(res.body.errors).toEqual([
-        { source: 'bottles', line: 2, field: 'openedAt', code: 'invalidDate' },
+        {
+          source: 'bottles',
+          line: 2,
+          field: 'openedAt',
+          code: 'invalidDate',
+          rowName: 'Havana',
+          value: '31/02/2024',
+        },
       ]);
     });
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { publicApi } from '../../services/api';
-import { isConvertible, getAllConversions, formatQuantity } from '../../utils/unitConverter';
+import { isConvertible, getAllConversions, formatUnitQuantity } from '../../utils/unitConverter';
 import type { Unit } from '../../types';
 import { cx } from './classNames';
 import Icon from './Icon';
@@ -9,38 +9,31 @@ import { useDisclosure } from './useDisclosure';
 
 interface UnitConverterProps {
   quantity: number;
-  unit: string; // abbreviation
+  unit: Unit;
 }
 
-export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverterProps) {
+export default function UnitConverter({ quantity, unit: currentUnit }: UnitConverterProps) {
   const { t, i18n } = useTranslation();
-  const format = (value: number) => formatQuantity(value, i18n.language);
+  const format = (value: number, unit: Unit) => formatUnitQuantity(value, unit, i18n.language);
   const { isOpen, closeAndFocusTrigger, panelId, containerRef, handleKeyDown, triggerProps } =
     useDisclosure();
   const [units, setUnits] = useState<Unit[]>([]);
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
   const [selectedQuantity, setSelectedQuantity] = useState(quantity);
+  const canConvert = isConvertible(currentUnit);
 
-  // Fetch units on mount
+  // The units to convert into: only a unit converted to ml needs them
   useEffect(() => {
+    if (!canConvert) return;
     publicApi
       .listUnits()
       .then(setUnits)
       .catch(() => {});
-  }, []);
+  }, [canConvert]);
 
-  // Find the current unit object
-  const currentUnit = units.find((u) => u.abbreviation === unitAbbr);
-
-  const canConvert = currentUnit && isConvertible(currentUnit);
-
-  if (!currentUnit || !canConvert) {
+  if (!canConvert || units.length === 0) {
     // Non-convertible units or units not loaded yet
-    return (
-      <span>
-        {format(quantity)} {unitAbbr}
-      </span>
-    );
+    return <span>{format(quantity, currentUnit)}</span>;
   }
 
   const conversions = getAllConversions(quantity, currentUnit, units);
@@ -66,9 +59,7 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
         {...triggerProps}
         className="inline-flex items-center gap-1 font-semibold tabular-nums cursor-pointer hover:text-fg-soft transition-colors"
       >
-        <span>
-          {format(selectedQuantity)} {displayUnit.abbreviation}
-        </span>
+        <span>{format(selectedQuantity, displayUnit)}</span>
         <Icon
           name="chevron-down"
           // The chevron alone tells the quantity converts: muted, as the quantities stay in fg.
@@ -96,7 +87,7 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
                 isChanged ? 'text-fg-soft hover:text-fg' : 'text-fg font-semibold',
               )}
             >
-              {format(quantity)} {currentUnit.abbreviation}
+              {format(quantity, currentUnit)}
               {!isChanged && (
                 <span aria-hidden="true" className="ml-2">
                   ✓
@@ -123,9 +114,7 @@ export default function UnitConverter({ quantity, unit: unitAbbr }: UnitConverte
                       : 'text-fg-soft hover:bg-surface-2',
                   )}
                 >
-                  <span>
-                    {format(conv.quantity)} {conv.unit.abbreviation}
-                  </span>
+                  <span>{format(conv.quantity, conv.unit)}</span>
                   {isSelected && (
                     <span aria-hidden="true" className="text-accent">
                       ✓

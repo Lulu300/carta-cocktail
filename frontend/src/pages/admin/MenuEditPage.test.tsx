@@ -2,16 +2,21 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
+  buildAvailability,
   buildCocktail,
+  buildCocktailDetail,
+  buildIngredientAvailability,
   buildMenu,
   buildMenuCocktail,
   buildMenuSection,
 } from '../../test/factories';
 import { server } from '../../test/msw/server';
 import { errorResponse, mockApiResponse, pendingResponse } from '../../test/msw/utils';
+import i18n from '../../i18n';
 import MenuEditPage from './MenuEditPage';
 import type { Cocktail, MenuCocktail, MenuDetail, MenuSection, MenuUpdateInput } from '../../types';
 
@@ -168,11 +173,34 @@ describe('MenuEditPage', () => {
     await user.click(screen.getByRole('button', { name: 'Add Cocktail' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByText('Mojito')).not.toBeInTheDocument();
-    await user.click(await within(dialog).findByRole('button', { name: 'Spritz' }));
+    await user.click(await within(dialog).findByRole('button', { name: /^Spritz/ }));
 
     await waitFor(() => expect(received.updates).toHaveLength(1));
     expect(sentCocktailIds()).toEqual([1, 2, 3]);
     expect(screen.getByText('Spritz')).toBeInTheDocument();
+  });
+
+  it('marks the cached cocktails stale, as their editor lists their menus (E-66)', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(qk.cocktail(3), buildCocktailDetail({ id: 3 }));
+    window.history.pushState({}, '', '/admin/menus/3');
+    renderWithFeedback(
+      <Routes>
+        <Route path="/admin/menus/:id" element={<MenuEditPage />} />
+      </Routes>,
+      { queryClient },
+    );
+    await screen.findByText('Mojito');
+
+    await user.click(screen.getByRole('button', { name: 'Add Cocktail' }));
+    await user.click(
+      await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Spritz/ }),
+    );
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(qk.cocktail(3))?.isInvalidated).toBe(true),
+    );
   });
 
   it('removes a cocktail and hides another', async () => {
@@ -306,6 +334,17 @@ describe('MenuEditPage', () => {
     expect(received.updates).toHaveLength(1);
   });
 
+  it('links to the preview of an unpublished menu (U25)', async () => {
+    renderPage();
+
+    const preview = await screen.findByRole('link', { name: 'Preview' });
+    expect(preview).toHaveAttribute('href', '/menu/summer');
+    expect(preview).toHaveAttribute(
+      'title',
+      'Preview: guests cannot see this menu until it is published',
+    );
+  });
+
   it('links to the public page of a published menu', async () => {
     storedMenu = { ...storedMenu, isPublic: true };
     renderPage();
@@ -323,6 +362,91 @@ describe('MenuEditPage', () => {
     expect(await screen.findByText('This menu could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to the list/ })).toBeInTheDocument();
+  });
+
+  describe('availability to guests (U24)', () => {
+    beforeEach(() => {
+      storedMenu = makeMenu([
+        makeEntry(mojito, 0),
+        makeEntry(negroni, 1),
+        { ...makeEntry(spritz, 2), isHidden: true },
+      ]);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: buildAvailability({
+          cocktailId: 1,
+          isAvailable: false,
+          maxServings: 0,
+          availableToGuests: false,
+          ingredients: [buildIngredientAvailability({ name: 'Mint' })],
+        }),
+        2: buildAvailability({ cocktailId: 2, maxServings: 12 }),
+        3: buildAvailability({ cocktailId: 3, offered: false, availableToGuests: false }),
+      });
+    });
+
+    it('shows on each cocktail what guests get of it, and why, with a link to its recipe', async () => {
+      renderPage();
+      await screen.findByText('Mojito');
+
+      expect(await within(rowOf('Mojito')).findByText('Unavailable')).toBeInTheDocument();
+      expect(within(rowOf('Mojito')).getByRole('link', { name: 'Mint' })).toBeInTheDocument();
+      expect(within(rowOf('Negroni')).getByText('12 servings')).toBeInTheDocument();
+      expect(within(rowOf('Spritz')).getByText('Withdrawn by you')).toBeInTheDocument();
+      expect(within(rowOf('Mojito')).getByRole('link', { name: 'Mojito' })).toHaveAttribute(
+        'href',
+        '/admin/cocktails/1',
+      );
+    });
+
+    it('counts at the top the shown cocktails guests cannot order, not the hidden ones', async () => {
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          '1 cocktail of this menu is unavailable to guests: the menu shows it as “Currently unavailable”.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('quotes the label guests read on the public menu, in French too', async () => {
+      await i18n.changeLanguage('fr');
+      renderPage();
+
+      const summary = await screen.findByText(/^1 cocktail de cette carte est indisponible/);
+      expect(summary).toHaveTextContent(
+        '1 cocktail de cette carte est indisponible pour les invités : la carte l’affiche « Indisponible pour le moment ».',
+      );
+      expect(summary).toHaveTextContent(`« ${i18n.t('public.unavailable')} »`);
+    });
+
+    it('says nothing when guests can order every shown cocktail', async () => {
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: buildAvailability({ cocktailId: 1 }),
+        2: buildAvailability({ cocktailId: 2 }),
+      });
+      renderPage();
+      await screen.findByText('Mojito');
+
+      await within(rowOf('Mojito')).findByText('4 servings');
+      expect(screen.queryByText(/unavailable to guests/)).not.toBeInTheDocument();
+    });
+
+    it('shows what guests would get of each cocktail to add', async () => {
+      const user = userEvent.setup();
+      storedMenu = makeMenu([makeEntry(negroni, 0)]);
+      renderPage();
+      await screen.findByText('Negroni');
+
+      await user.click(screen.getByRole('button', { name: 'Add Cocktail' }));
+      const dialog = await screen.findByRole('dialog');
+
+      expect(
+        await within(dialog).findByRole('button', { name: /^Mojito\s*Unavailable$/ }),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('button', { name: /^Spritz\s*Withdrawn by you$/ }),
+      ).toBeInTheDocument();
+    });
   });
 
   it('shows an empty menu', async () => {

@@ -20,9 +20,13 @@ export const SOURCE_KEYS = {
 
 export const SOURCE_TYPES = ['BOTTLE', 'CATEGORY', 'INGREDIENT'] as const;
 
+export const UNIT_MENU_DISPLAYS = ['ABBREVIATION', 'NAME', 'NONE'] as const;
+
 export type SourceType = 'BOTTLE' | 'CATEGORY' | 'INGREDIENT';
 
 export type MenuType = 'COCKTAILS' | 'APEROS' | 'DIGESTIFS';
+
+export type UnitMenuDisplay = 'ABBREVIATION' | 'NAME' | 'NONE';
 
 export type ApiTokenScope = 'READ_ONLY' | 'READ_WRITE';
 
@@ -54,6 +58,28 @@ export type Unit = {
   nameTranslations: Record<string, string> | null;
   abbreviation: string;
   conversionFactorToMl: number | null;
+  menuDisplay: UnitMenuDisplay;
+  pluralName: string | null;
+  pluralNameTranslations: Record<string, string> | null;
+  abbreviationTranslations: Record<string, string> | null;
+};
+
+export type UnitListItem = {
+  id: number;
+  name: string;
+  nameTranslations: Record<string, string> | null;
+  abbreviation: string;
+  conversionFactorToMl: number | null;
+  menuDisplay: UnitMenuDisplay;
+  pluralName: string | null;
+  pluralNameTranslations: Record<string, string> | null;
+  abbreviationTranslations: Record<string, string> | null;
+  cocktails: CocktailRef[];
+};
+
+export type CocktailRef = {
+  id: number;
+  name: string;
 };
 
 export type CategoryType = {
@@ -90,9 +116,12 @@ export type CategoryListItem = {
   minimumPercent: number;
   createdAt: string;
   categoryType: CategoryType;
+  /** Every bottle of the category, the empty ones included. */
   _count: {
     bottles: number;
   };
+  /** Bottles not empty: the ones the stock and the shortages count. */
+  usableBottleCount: number;
 };
 
 export type PublicCategory = {
@@ -119,6 +148,26 @@ export type Shortage = {
   /** Bottles not empty. */
   totalUsable: number;
   isShortage: boolean;
+  /** Every bottle of the category, the empty ones first, then from the lowest level up. */
+  bottles: ShortageBottle[];
+  /** The cocktails whose recipe uses the category, or one of its bottles: the unavailable ones first, then by name. */
+  cocktails: ShortageCocktail[];
+};
+
+export type ShortageBottle = {
+  id: number;
+  name: string;
+  capacityMl: number;
+  remainingPercent: number;
+  openedAt: string | null;
+  location: string | null;
+};
+
+export type ShortageCocktail = {
+  id: number;
+  name: string;
+  /** The stock allows at least one serving. */
+  isAvailable: boolean;
 };
 
 export type Ingredient = {
@@ -137,9 +186,25 @@ export type PublicIngredient = {
   icon: string | null;
 };
 
+export type IngredientListItem = {
+  id: number;
+  name: string;
+  nameTranslations: Record<string, string> | null;
+  icon: string | null;
+  isAvailable: boolean;
+  createdAt: string;
+  cocktails: CocktailRef[];
+};
+
 export type BulkAvailabilityResponse = {
   message: string;
   updated: number;
+  ids: number[];
+};
+
+export type IngredientAvailabilityImpact = {
+  ingredientIds: number[];
+  cocktails: CocktailRef[];
 };
 
 export type Bottle = {
@@ -219,11 +284,41 @@ export type Cocktail = {
   instructions: CocktailInstruction[];
 };
 
+export type CocktailMenu = {
+  /** Id of the menu. */
+  id: number;
+  name: string;
+  isPublic: boolean;
+  /** Hidden in this menu: guests do not see the cocktail there. */
+  isHidden: boolean;
+};
+
+export type CocktailDetail = {
+  id: number;
+  name: string;
+  description: string | null;
+  notes: string | null;
+  imagePath: string | null;
+  /** Comma-separated, as stored: the routes accept an array or this string. */
+  tags: string;
+  /** Manual switch set by the admin. */
+  isAvailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  ingredients: CocktailIngredient[];
+  instructions: CocktailInstruction[];
+  menus: CocktailMenu[];
+};
+
+export type MissingReason = 'noBottle' | 'emptyBottles' | 'unavailable' | 'notEnough';
+
 export type IngredientAvailability = {
   name: string;
   nameTranslations: Record<string, string> | null;
   cocktailIngredientId: number;
   sourceType: SourceType;
+  /** Id of the bottle, category or ingredient the line names; null for an orphan line. */
+  sourceId: number | null;
   /** The source is gone or unreadable: `name` is empty. */
   orphan: boolean;
   icon: string | null;
@@ -233,6 +328,10 @@ export type IngredientAvailability = {
   isAvailable: boolean;
   /** Servings this line's resource allows; null when unlimited or not measured. */
   availableCount: number | null;
+  /** Why the line is missing; null when it is available, and for an orphan line. */
+  missingReason: 'noBottle' | 'emptyBottles' | 'unavailable' | 'notEnough' | null;
+  /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
+  emptyBottleNames: string[];
   /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
   preferredAvailable?: boolean;
 };
@@ -240,15 +339,23 @@ export type IngredientAvailability = {
 export type LowStockResource = {
   name: string;
   nameTranslations: Record<string, string> | null;
+  sourceType: 'BOTTLE' | 'CATEGORY';
+  sourceId: number;
   servings: number;
 };
 
 export type CocktailAvailability = {
   cocktailId: number;
+  /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
+  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
   maxServings: number;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
+  /** The manual switch of the admin (`isAvailable` of the cocktail). */
+  offered: boolean;
+  /** What guests see on the menus: offered, and at least one serving in stock. */
+  availableToGuests: boolean;
 };
 
 export type CocktailAvailabilities = Record<string, CocktailAvailability>;
@@ -281,6 +388,25 @@ export type MenuSummary = {
   createdAt: string;
   updatedAt: string;
   _count: {
+    cocktails: number;
+    bottles: number;
+  };
+};
+
+export type MenuOverview = {
+  id: number;
+  name: string;
+  description: string | null;
+  slug: string;
+  type: MenuType;
+  isPublic: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count: {
+    cocktails: number;
+    bottles: number;
+  };
+  visibleCount: {
     cocktails: number;
     bottles: number;
   };
@@ -509,6 +635,12 @@ export type DeletionImpact = {
     id: number;
     name: string;
   }[];
+  /** Menus that list the item (or the bottles of a category), sorted by name: the deletion removes it from them, published ones included. They never block a deletion. */
+  menus: {
+    id: number;
+    name: string;
+    isPublic: boolean;
+  }[];
 };
 
 export type DeletionResponse = {
@@ -671,6 +803,13 @@ export type BottleImportRowError = {
   field: string;
   code: BottleImportRowErrorCode;
   column?: number;
+  /** Name of the row, when it has one. */
+  rowName?: string;
+  /** What the file holds in the field, when the cell is not blank. */
+  value?: string;
+  /** The bound the value went past, for `outOfRange`: the lowest or the highest value accepted. */
+  min?: number;
+  max?: number;
 };
 
 export type BottleImportRowWarning = {
@@ -833,6 +972,7 @@ export type IngredientUpdateInput = {
 
 export type BulkAvailabilityInput = {
   available: boolean;
+  ids?: number[];
 };
 
 export type UnitInput = {
@@ -843,6 +983,18 @@ export type UnitInput = {
     fr?: string;
     en?: string;
   } | null;
+  /** Blank or null: the name serves for any quantity. */
+  pluralName?: string | null;
+  pluralNameTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  abbreviationTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  /** Left out: ABBREVIATION for a unit converted to ml, NAME otherwise. */
+  menuDisplay?: UnitMenuDisplay;
 };
 
 export type UnitUpdateInput = {
@@ -853,6 +1005,18 @@ export type UnitUpdateInput = {
     fr?: string;
     en?: string;
   } | null;
+  /** Blank or null: the name serves for any quantity. */
+  pluralName?: string | null;
+  pluralNameTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  abbreviationTranslations?: {
+    fr?: string;
+    en?: string;
+  } | null;
+  /** Left out: ABBREVIATION for a unit converted to ml, NAME otherwise. */
+  menuDisplay?: UnitMenuDisplay;
 };
 
 export type CocktailIngredientInput = {
@@ -1067,8 +1231,8 @@ export type MenuBottleUpdateInput = {
 
 export type MenuBottleGroupUpdateInput = {
   ids: number[];
-  menuSectionId?: number | null;
   isHidden?: boolean;
+  menuSectionId?: number | null;
 };
 
 export type SiteSettingsInput = {

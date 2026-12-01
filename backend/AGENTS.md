@@ -91,7 +91,7 @@ backend/
 │   │   ├── availabilityService.ts  # Stock-based availability calculation
 │   │   ├── backupService.ts  # Backup export snapshot and restore
 │   │   ├── cocktail/         # Cocktail CRUD, image upload and copies (imageVariants.ts), JSON export and import
-│   │   ├── deletionService.ts # Impact and forced deletion of items used by recipes
+│   │   ├── deletionService.ts # Impact (recipes, bottles, menus) and forced deletion of items used by recipes, preview of a deletion
 │   │   ├── menuSyncService.ts # Bottles of the system menus (apero/digestif flags, exclusions)
 │   │   ├── sessionFloor.ts   # Session revocation kept across the restart after a restore
 │   │   ├── sharePreview.ts   # Open Graph page of a shared menu or cocktail (escaped with utils/html.ts)
@@ -378,12 +378,19 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
 - `serializeTranslations(body.nameTranslations)` writes the value the `Translations` schema checked
   (`undefined` leaves the column untouched, blank languages are left out, nothing left clears it);
 - `parseNameTranslations(entity)` turns the strings of an entity and of its relations into objects
-  before `res.json()`: every response sends objects, never strings;
+  before `res.json()` (`nameTranslations`, and the `pluralNameTranslations` and
+  `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are
-written: a new value is stored composed (NFC), a value sent back exactly as stored is kept.
+written: a new value is stored composed (NFC), a value sent back exactly as stored is kept. An
+optional name (a unit's plural) goes through `optionalNameToStore`.
+
+A unit's `menuDisplay` (E-69) tells how the public recipe writes a quantity: `ABBREVIATION`
+("2 cl"), `NAME` ("8 feuilles", with `pluralName` and its translations) or `NONE` ("½ citron vert").
+A unit created without it gets `defaultMenuDisplay()` (`src/utils/unitMenuDisplay.ts`): the
+abbreviation for a unit converted to ml, the name otherwise.
 
 ### File Uploads
 
@@ -468,4 +475,6 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 - `computeAvailability()` is pure: volumes come from `Unit.conversionFactorToMl` (`null` = not measured, the line only needs some stock), lines sharing a bottle or a category add up before dividing
 - A category counts all its non-empty bottles; `preferredAvailable` only warns when no preferred bottle is left
 - An orphan line (known `sourceType` whose source key is NULL or names a missing row, shown "--" in the admin form) stays unavailable with its `reason` and in `missingIngredients`, but does not make the cocktail unavailable. A line with an unknown `sourceType` still does
-- The public endpoints add `available` = manual switch (`Cocktail.isAvailable`) and at least one serving in stock
+- An empty recipe is unavailable, with 0 servings (E-66); a recipe whose lines are all orphans or not measured keeps 999
+- A missing line carries its `sourceId` and its `missingReason` (`noBottle`, `emptyBottles` with the `emptyBottleNames` of a category, `unavailable`, `notEnough`), a low stock resource its `sourceType` and `sourceId`: the admin names the cause and links to the source
+- `withManualSwitch()` adds `offered` (the manual switch, `Cocktail.isAvailable`) and `availableToGuests` (switch on and at least one serving in stock): the admin pages show it and the public endpoints answer it as `available`, one rule for both

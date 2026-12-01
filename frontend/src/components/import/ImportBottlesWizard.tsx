@@ -16,6 +16,7 @@ import WizardModal from './WizardModal';
 import WizardResult from './WizardResult';
 import FileDropzone from './FileDropzone';
 import { exceedsUploadLimit, MAX_BOTTLE_IMPORT_BYTES } from '../../utils/uploadLimits';
+import BottleImportFormat from './BottleImportFormat';
 import BottleImportRowErrors, { BottleImportRowWarnings } from './BottleImportRowErrors';
 import BottleImportCategoryStep from './BottleImportCategoryStep';
 import BottleImportRowsStep from './BottleImportRowsStep';
@@ -176,6 +177,7 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
     >
       {step === 'upload' && (
         <div className="space-y-4">
+          <BottleImportFormat />
           <FileDropzone
             accept=".json,.csv,.zip"
             onFile={selectFile}

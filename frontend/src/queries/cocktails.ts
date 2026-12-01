@@ -1,18 +1,19 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { availability as availabilityApi, cocktails as cocktailsApi } from '../services/api';
-import type { Cocktail, CocktailAvailability, CocktailInput, CocktailRow } from '../types';
+import { cocktails as cocktailsApi } from '../services/api';
+import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
 
 // qk.cocktails is the prefix of every qk.cocktail(id): one key refreshes the list and the recipes.
-const RECIPE_KEYS = [qk.cocktails, qk.availability];
+// Shortages name the cocktails that use each category.
+const RECIPE_KEYS = [qk.cocktails, qk.availability, qk.shortages];
 
 export function useCocktails(): UseQueryResult<Cocktail[], Error> {
   return useQuery({ queryKey: qk.cocktails, queryFn: ({ signal }) => cocktailsApi.list(signal) });
 }
 
 /** One cocktail; nothing is requested without an id, e.g. on the creation form. */
-export function useCocktail(id: number | undefined): UseQueryResult<Cocktail, Error> {
+export function useCocktail(id: number | undefined): UseQueryResult<CocktailDetail, Error> {
   return useQuery({
     queryKey: qk.cocktail(id ?? 0),
     queryFn: ({ signal }) => cocktailsApi.get(id as number, signal),
@@ -20,26 +21,14 @@ export function useCocktail(id: number | undefined): UseQueryResult<Cocktail, Er
   });
 }
 
-/** Caches a cocktail the server just returned, so its page shows it without loading. */
-export function useSetCocktailData(): (cocktail: Cocktail) => void {
+/**
+ * Caches a cocktail the server just created, so its page shows it without loading.
+ * A new cocktail is on no menu yet.
+ */
+export function useSetCreatedCocktailData(): (cocktail: Cocktail) => void {
   const queryClient = useQueryClient();
-  return (cocktail) => queryClient.setQueryData(qk.cocktail(cocktail.id), cocktail);
-}
-
-interface AvailabilityQueryOptions {
-  /** False skips the request, e.g. for a guest who may not read stock levels. */
-  enabled?: boolean;
-}
-
-/** Availability of every cocktail, keyed by cocktail id. */
-export function useCocktailsAvailability({
-  enabled = true,
-}: AvailabilityQueryOptions = {}): UseQueryResult<Record<number, CocktailAvailability>, Error> {
-  return useQuery({
-    queryKey: qk.availability,
-    queryFn: ({ signal }) => availabilityApi.getAllCocktails(signal),
-    enabled,
-  });
+  return (cocktail) =>
+    queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), { ...cocktail, menus: [] });
 }
 
 export function useCreateCocktail(): EntityMutation<CocktailInput, Cocktail> {
@@ -80,8 +69,8 @@ export function useUploadCocktailImage(): EntityMutation<ImageUpload, CocktailRo
 export function useDeleteCocktail(): EntityMutation<number> {
   return useEntityMutation({
     mutationFn: (id: number) => cocktailsApi.delete(id),
-    // Menus list their cocktails and count them.
-    invalidates: [qk.cocktails, qk.menus],
+    // Menus list their cocktails and count them; shortages name the cocktails they touch.
+    invalidates: [qk.cocktails, qk.menus, qk.shortages],
     successMessage: 'cocktails.deleted',
   });
 }

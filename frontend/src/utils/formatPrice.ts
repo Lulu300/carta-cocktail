@@ -5,3 +5,8 @@ const CURRENCY = 'EUR';
 export function formatPrice(amount: number, language: string): string {
   return new Intl.NumberFormat(language, { style: 'currency', currency: CURRENCY }).format(amount);
 }
+
+/** A price of 0 is a gift, still a price: only a missing one shows "-". */
+export function formatOptionalPrice(amount: number | null, language: string): string {
+  return amount !== null ? formatPrice(amount, language) : '-';
+}

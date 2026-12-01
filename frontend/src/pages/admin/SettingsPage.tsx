@@ -519,6 +519,8 @@ export default function SettingsPage() {
               )}
             </div>
 
+            <p className="text-sm text-fg-muted">{t('settings.backup.fileHint')}</p>
+
             {backupFileTooLarge && (
               <p role="alert" className="text-sm text-danger">
                 {t('common.requestTooLarge')}

@@ -30,24 +30,36 @@ import {
   BottleImportPreviewResponse,
   BottlesExport,
 } from '../validation/bottleImport';
-import { Bottle, CategoryDetail } from '../validation/bottles';
-import { Category, CategoryListItem, Shortage } from '../validation/categories';
+import { Bottle, CategoryDetail, Shortage } from '../validation/bottles';
+import { Category, CategoryListItem } from '../validation/categories';
 import { CategoryType, CategoryTypeListItem } from '../validation/categoryTypes';
 import {
   CocktailExportFile,
   CocktailExportFormat,
   ImportPreviewResponse,
 } from '../validation/cocktailImport';
-import { Cocktail, CocktailRow } from '../validation/cocktails';
-import { DeletionResponse, MessageResponse } from '../validation/common';
-import { BulkAvailabilityResponse, Ingredient } from '../validation/ingredients';
+import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
+import { DeletionImpact, DeletionResponse, MessageResponse } from '../validation/common';
+import {
+  BulkAvailabilityResponse,
+  Ingredient,
+  IngredientAvailabilityImpact,
+  IngredientListItem,
+} from '../validation/ingredients';
 import { MenuBottleExclusion, MenuSyncResponse } from '../validation/menuBottles';
-import { MenuBottle, MenuDetail, MenuRow, MenuSummary, UpdatedMenu } from '../validation/menus';
+import {
+  MenuBottle,
+  MenuDetail,
+  MenuOverview,
+  MenuRow,
+  MenuSummary,
+  UpdatedMenu,
+} from '../validation/menus';
 import { MenuSection } from '../validation/menuSections';
 import { PublicCocktail, PublicMenu } from '../validation/public';
 import { AdminSiteSettings, ProfileResponse, SiteSettings } from '../validation/settings';
 import { HealthResponse } from '../validation/system';
-import { Unit } from '../validation/units';
+import { Unit, UnitListItem } from '../validation/units';
 
 /*
  * Contract tests (task F-05): each response is parsed with the strict schema its frontend type
@@ -204,19 +216,24 @@ describe('response contracts of the public routes', () => {
 });
 
 describe('response contracts of the cocktail routes', () => {
-  it('GET /api/cocktails and GET /api/cocktails/:id answer Cocktail', async () => {
+  it('GET /api/cocktails answers Cocktail, GET /api/cocktails/:id CocktailDetail', async () => {
     const { cocktail } = await seedRecipe();
+    const menu = await seedMenu({ name: 'Evening', isPublic: true });
+    await addCocktailToMenu(menu.id, cocktail.id, { isHidden: true });
 
     const list = await request.get('/api/cocktails').set(authHeader());
     const one = await request.get(`/api/cocktails/${cocktail.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
     expectContract(z.array(Cocktail), list.body);
-    const parsed = expectContract(Cocktail, one.body);
+    const parsed = expectContract(CocktailDetail, one.body);
     expect(parsed.ingredients.map((line) => line.sourceType)).toEqual([
       'BOTTLE',
       'CATEGORY',
       'INGREDIENT',
+    ]);
+    expect(parsed.menus).toEqual([
+      { id: menu.id, name: 'Evening', isPublic: true, isHidden: true },
     ]);
   });
 
@@ -254,13 +271,24 @@ describe('response contracts of the cocktail routes', () => {
     expect(expectContract(CocktailRow, res.body).imagePath).toMatch(/\.webp$/);
   });
 
-  it('DELETE /api/cocktails/:id answers MessageResponse', async () => {
-    const { cocktail } = await seedRecipe();
+  it('GET /api/cocktails/:id/deletion-impact answers DeletionImpact', async () => {
+    const { cocktail } = await seedPublishedMenus();
+
+    const res = await request
+      .get(`/api/cocktails/${cocktail.id}/deletion-impact`)
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(expectContract(DeletionImpact, res.body).menus).toHaveLength(1);
+  });
+
+  it('DELETE /api/cocktails/:id answers DeletionResponse, with the menus it leaves', async () => {
+    const { cocktail } = await seedPublishedMenus();
 
     const res = await request.delete(`/api/cocktails/${cocktail.id}`).set(authHeader());
 
     expect(res.status).toBe(200);
-    expectContract(MessageResponse, res.body);
+    expect(expectContract(DeletionResponse, res.body).impact.menus).toHaveLength(1);
   });
 });
 
@@ -304,6 +332,17 @@ describe('response contracts of the bottle routes', () => {
 
     expect(res.status).toBe(200);
     expectContract(Bottle, res.body);
+  });
+
+  it('GET /api/bottles/:id/deletion-impact answers DeletionImpact', async () => {
+    const { bottle } = await seedPublishedMenus();
+
+    const res = await request.get(`/api/bottles/${bottle.id}/deletion-impact`).set(authHeader());
+
+    expect(res.status).toBe(200);
+    const impact = expectContract(DeletionImpact, res.body);
+    expect(impact.cocktails).toHaveLength(1);
+    expect(impact.menus).toHaveLength(1);
   });
 
   it('DELETE /api/bottles/:id answers DeletionResponse, with the impact of a forced deletion', async () => {
@@ -413,7 +452,8 @@ describe('response contracts of the category routes', () => {
     const one = await request.get(`/api/categories/${category.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expect(expectContract(z.array(CategoryListItem), list.body)[0]?._count.bottles).toBe(1);
+    const [listed] = expectContract(z.array(CategoryListItem), list.body);
+    expect([listed?._count.bottles, listed?.usableBottleCount]).toEqual([1, 1]);
     expect(expectContract(CategoryDetail, one.body).bottles).toHaveLength(1);
   });
 
@@ -443,17 +483,19 @@ describe('response contracts of the category routes', () => {
 
   it('GET /api/shortages answers Shortage[]', async () => {
     const category = await seedCategory({ nameTranslations: TRANSLATIONS, desiredStock: 2 });
-    await seedBottle({ categoryId: category.id, remainingPercent: 50 });
+    const bottle = await seedBottle({ categoryId: category.id, remainingPercent: 50 });
+    await seedFullCocktail({ ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id }] });
 
     const res = await request.get('/api/shortages').set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(expectContract(z.array(Shortage), res.body)).toHaveLength(1);
+    const [shortage] = expectContract(z.array(Shortage), res.body);
+    expect(shortage?.cocktails).toHaveLength(1);
   });
 });
 
 describe('response contracts of the ingredient routes', () => {
-  it('GET /api/ingredients and GET /api/ingredients/:id answer Ingredient', async () => {
+  it('GET /api/ingredients answers IngredientListItem, GET /api/ingredients/:id Ingredient', async () => {
     const { ingredient } = await seedRecipe();
     await seedIngredient({ name: 'Mint', nameTranslations: JSON.stringify({ fr: 'Menthe' }) });
 
@@ -461,7 +503,7 @@ describe('response contracts of the ingredient routes', () => {
     const one = await request.get(`/api/ingredients/${ingredient.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expect(expectContract(z.array(Ingredient), list.body)).toHaveLength(2);
+    expect(expectContract(z.array(IngredientListItem), list.body)).toHaveLength(2);
     expectContract(Ingredient, one.body);
   });
 
@@ -492,6 +534,17 @@ describe('response contracts of the ingredient routes', () => {
     expect(expectContract(BulkAvailabilityResponse, res.body).updated).toBe(1);
   });
 
+  it('GET /api/ingredients/availability-impact answers IngredientAvailabilityImpact', async () => {
+    await seedRecipe();
+
+    const res = await request
+      .get('/api/ingredients/availability-impact?available=false')
+      .set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(expectContract(IngredientAvailabilityImpact, res.body).ingredientIds).toHaveLength(1);
+  });
+
   it('DELETE /api/ingredients/:id answers DeletionResponse', async () => {
     const { ingredient } = await seedRecipe();
 
@@ -505,14 +558,15 @@ describe('response contracts of the ingredient routes', () => {
 });
 
 describe('response contracts of the unit routes', () => {
-  it('GET /api/units and GET /api/units/:id answer Unit', async () => {
+  it('GET /api/units answers UnitListItem, GET /api/units/:id Unit', async () => {
     const { unit } = await seedRecipe();
 
     const list = await request.get('/api/units').set(authHeader());
     const one = await request.get(`/api/units/${unit.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expectContract(z.array(Unit), list.body);
+    const listed = expectContract(z.array(UnitListItem), list.body);
+    expect(listed.find(({ id }) => id === unit.id)?.cocktails).toHaveLength(1);
     expectContract(Unit, one.body);
   });
 
@@ -535,7 +589,7 @@ describe('response contracts of the unit routes', () => {
 });
 
 describe('response contracts of the admin menu routes', () => {
-  it('GET /api/menus answers MenuSummary[], GET /api/menus/:id MenuDetail', async () => {
+  it('GET /api/menus answers MenuOverview[], GET /api/menus/:id MenuDetail', async () => {
     const { menu, aperitifs } = await seedPublishedMenus();
 
     const list = await request.get('/api/menus').set(authHeader());
@@ -543,7 +597,7 @@ describe('response contracts of the admin menu routes', () => {
     const bottles = await request.get(`/api/menus/${aperitifs.id}`).set(authHeader());
 
     expect([list.status, cocktails.status, bottles.status]).toEqual([200, 200, 200]);
-    expect(expectContract(z.array(MenuSummary), list.body)).toHaveLength(3);
+    expect(expectContract(z.array(MenuOverview), list.body)).toHaveLength(3);
     const detail = expectContract(MenuDetail, cocktails.body);
     expect(detail.cocktails[0]?.cocktail.ingredients).toHaveLength(3);
     expect(expectContract(MenuDetail, bottles.body).bottles).toHaveLength(1);

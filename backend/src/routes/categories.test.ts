@@ -11,6 +11,8 @@ import {
   seedBottle,
   seedUnit,
   seedCocktailUsing,
+  seedMenu,
+  addBottleToMenu,
 } from '../test/helpers';
 
 beforeAll(async () => {
@@ -47,6 +49,28 @@ describe('GET /api/categories', () => {
     expect(res.body[0].name).toBe('Absinthe');
     expect(res.body[1].name).toBe('Bourbon');
     expect(res.body[1]._count.bottles).toBe(1);
+  });
+
+  it('counts the bottles not empty apart from all the bottles', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    await seedCategory({ name: 'Gin' });
+    await seedBottle({ categoryId: rum.id, remainingPercent: 0 });
+    await seedBottle({ categoryId: rum.id, remainingPercent: 15 });
+    await seedBottle({ categoryId: rum.id });
+
+    const res = await request.get('/api/categories').set(authHeader());
+
+    expect(res.status).toBe(200);
+    expect(
+      res.body.map((category: { name: string; usableBottleCount: number; _count: unknown }) => [
+        category.name,
+        category.usableBottleCount,
+        category._count,
+      ]),
+    ).toEqual([
+      ['Gin', 0, { bottles: 0 }],
+      ['Rum', 2, { bottles: 3 }],
+    ]);
   });
 
   it('should include categoryType metadata', async () => {
@@ -535,7 +559,11 @@ describe('DELETE /api/categories/:id', () => {
     const res = await request.delete(`/api/categories/${cat.id}`).set(authHeader());
     expect(res.status).toBe(409);
     expect(res.body.error).toBe('Cannot delete: this category still contains bottles');
-    expect(res.body.details).toEqual({ cocktails: [], bottles: [{ id: bottle.id, name: 'Kept' }] });
+    expect(res.body.details).toEqual({
+      cocktails: [],
+      bottles: [{ id: bottle.id, name: 'Kept' }],
+      menus: [],
+    });
     expect(await prisma.bottle.count({ where: { categoryId: cat.id } })).toBe(1);
   });
 
@@ -562,6 +590,8 @@ describe('DELETE /api/categories/:id', () => {
     const punch = await seedCocktailUsing('Punch', unit.id, [
       { sourceType: 'BOTTLE', bottleId: bottle.id },
     ]);
+    const menu = await seedMenu({ name: 'Rum night', type: 'APEROS', isPublic: true });
+    await addBottleToMenu(menu.id, bottle.id);
 
     const res = await request.delete(`/api/categories/${cat.id}?force=true`).set(authHeader());
 
@@ -572,6 +602,7 @@ describe('DELETE /api/categories/:id', () => {
         { id: punch.id, name: 'Punch', removedLines: 1 },
       ],
       bottles: [{ id: bottle.id, name: 'Dark rum' }],
+      menus: [{ id: menu.id, name: 'Rum night', isPublic: true }],
     });
     expect(await prisma.category.findUnique({ where: { id: cat.id } })).toBeNull();
     expect(await prisma.bottle.count()).toBe(0);

@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
+import i18n from '../../i18n';
 import {
   buildBottle,
   buildCategory,
   buildPublicCocktail,
   buildCocktailIngredient,
+  buildIngredient,
   buildMenuSection,
   buildPublicMenu,
   buildPublicMenuCocktail,
@@ -361,7 +363,8 @@ describe('CocktailPublicPage', () => {
     });
   });
 
-  it('keeps export and print as secondary actions below the recipe', async () => {
+  // E-69 (U38): a guest has no use for the JSON file of a recipe
+  it('keeps print for every visitor and leaves the export out for a guest', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     const user = userEvent.setup();
     mockUseAuth.mockReturnValue({ user: null });
@@ -370,7 +373,116 @@ describe('CocktailPublicPage', () => {
     await user.click(await screen.findByRole('button', { name: /Print/ }));
 
     expect(print).toHaveBeenCalled();
-    expect(screen.getByTitle('Export')).toBeInTheDocument();
+    expect(screen.queryByTitle('Export')).not.toBeInTheDocument();
+  });
+
+  it('offers the export to the signed-in admin, as a secondary action next to print', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+    render(<CocktailPublicPage />);
+
+    const exportButton = await screen.findByTitle('Export');
+
+    expect(exportButton.parentElement).toContainElement(
+      screen.getByRole('button', { name: /Print/ }),
+    );
+  });
+
+  // E-69 (U34): opened from a shared link or from the menu, the recipe says it cannot be served
+  describe('unavailable cocktail', () => {
+    beforeEach(() => {
+      mockUseAuth.mockReturnValue({ user: null });
+    });
+
+    it('says under the title that the cocktail is unavailable for now, and keeps the recipe', async () => {
+      mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, available: false });
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByText('Currently unavailable')).toBeInTheDocument();
+      expect(screen.getByText('Stir with ice.')).toBeInTheDocument();
+    });
+
+    it('says it in French', async () => {
+      await i18n.changeLanguage('fr');
+      mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, available: false });
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByText('Indisponible pour le moment')).toBeInTheDocument();
+    });
+
+    it('says nothing for an available cocktail', async () => {
+      render(<CocktailPublicPage />);
+
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
+    });
+  });
+
+  // E-69 (U35): units a guest reads, translated and in the plural
+  describe('quantities', () => {
+    const leaf = buildUnit({
+      id: 20,
+      name: 'Feuille',
+      nameTranslations: { fr: 'Feuille', en: 'Leaf' },
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const zest = buildUnit({
+      id: 21,
+      name: 'Zeste',
+      nameTranslations: { fr: 'Zeste', en: 'Zest' },
+      abbreviation: 'zeste',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const piece = buildUnit({
+      id: 22,
+      name: 'Pièce',
+      abbreviation: 'pce',
+      conversionFactorToMl: null,
+      menuDisplay: 'NONE',
+    });
+
+    function line(id: number, quantity: number, unit: typeof leaf, name: string) {
+      return buildCocktailIngredient({
+        id,
+        quantity,
+        unit,
+        unitId: unit.id,
+        ingredient: buildIngredient({ id, name }),
+      });
+    }
+
+    beforeEach(() => {
+      mockUseAuth.mockReturnValue({ user: null });
+      mockApiResponse('get', '/api/public/cocktails/:id', {
+        ...negroni,
+        ingredients: [
+          line(1, 8, leaf, 'Mint'),
+          line(2, 1, zest, 'Lime'),
+          line(3, 0.5, piece, 'Lime'),
+        ],
+      });
+    });
+
+    it('writes the translated name of the unit, in the plural when needed, and nothing for a piece', async () => {
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByText('8 leaves')).toBeInTheDocument();
+      expect(screen.getByText('1 zest')).toBeInTheDocument();
+      expect(screen.getByText('½')).toBeInTheDocument();
+      expect(screen.queryByText(/pce|feuille/)).not.toBeInTheDocument();
+    });
+
+    it('writes them in French', async () => {
+      await i18n.changeLanguage('fr');
+      render(<CocktailPublicPage />);
+
+      expect(await screen.findByText('8 feuilles')).toBeInTheDocument();
+      expect(screen.getByText('1 zeste')).toBeInTheDocument();
+    });
   });
 });
 

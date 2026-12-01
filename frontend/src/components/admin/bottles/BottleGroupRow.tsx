@@ -7,7 +7,7 @@ import {
   SECONDARY_COLUMN_CLASSES,
   TABLE_CELL_CLASSES,
 } from '../../ui/tableClasses';
-import BottleRow, { RemainingBar, type BottleActions } from './BottleRow';
+import BottleRow, { BottleUsage, RemainingBar, type BottleActions } from './BottleRow';
 
 interface BottleGroupRowProps extends BottleActions {
   group: BottleGroup;
@@ -19,6 +19,12 @@ interface BottleGroupRowProps extends BottleActions {
 function averageRemaining(group: BottleGroup): number {
   const total = group.bottles.reduce((sum, bottle) => sum + bottle.remainingPercent, 0);
   return Math.round(total / group.bottles.length);
+}
+
+/** Where the bottles of a group are, each place once: "Bar · Cellar". */
+function groupLocations(group: BottleGroup): string {
+  const locations = new Set(group.bottles.map((bottle) => bottle.location).filter(Boolean));
+  return [...locations].join(' · ') || '-';
 }
 
 /** Row of identical bottles with their count; a click lists each bottle below it. */
@@ -58,7 +64,14 @@ export default function BottleGroupRow({
             >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
-            {group.name}
+            <span>
+              {group.name}
+              {/* Only the menu types every bottle of the group is offered on */}
+              <BottleUsage
+                isApero={group.bottles.every((bottle) => bottle.isApero)}
+                isDigestif={group.bottles.every((bottle) => bottle.isDigestif)}
+              />
+            </span>
             <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{group.bottles.length}
             </span>
@@ -67,6 +80,7 @@ export default function BottleGroupRow({
         <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
           {group.category ? localize(group.category) : ''}
         </td>
+        <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>{groupLocations(group)}</td>
         <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
           {t('units.ml', { value: group.capacityMl })}
         </td>

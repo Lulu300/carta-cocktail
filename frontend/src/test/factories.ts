@@ -8,8 +8,12 @@ import type {
   Cocktail,
   CocktailIngredient,
   CocktailAvailability,
+  CocktailDetail,
   ImportPreviewResponse,
   Ingredient,
+  IngredientAvailability,
+  IngredientListItem,
+  LowStockResource,
   MenuBottle,
   MenuCocktail,
   MenuDetail,
@@ -19,11 +23,14 @@ import type {
   PublicMenu,
   PublicMenuBottle,
   PublicMenuCocktail,
+  MenuOverview,
   MenuSummary,
   Shortage,
+  ShortageBottle,
   SiteSettings,
   AdminSiteSettings,
   Unit,
+  UnitListItem,
 } from '../types';
 import { CATEGORY_TYPE_COLORS } from '../utils/colors';
 
@@ -100,11 +107,14 @@ const COCKTAIL_NAMES: readonly string[] = [
 ];
 const MENU_NAMES: readonly string[] = ['Carte d’été', 'Carte d’hiver', 'Soirée tiki'];
 const SECTION_NAMES: readonly string[] = ['Classiques', 'Signatures', 'Sans alcool'];
-const UNIT_DEFAULTS: readonly Omit<Unit, 'id' | 'nameTranslations'>[] = [
-  { name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 },
-  { name: 'Millilitre', abbreviation: 'ml', conversionFactorToMl: 1 },
-  { name: 'Trait', abbreviation: 'dash', conversionFactorToMl: 0.6 },
-  { name: 'Feuille', abbreviation: 'feuille', conversionFactorToMl: null },
+const UNIT_DEFAULTS: readonly Pick<
+  Unit,
+  'name' | 'abbreviation' | 'conversionFactorToMl' | 'menuDisplay'
+>[] = [
+  { name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10, menuDisplay: 'ABBREVIATION' },
+  { name: 'Millilitre', abbreviation: 'ml', conversionFactorToMl: 1, menuDisplay: 'ABBREVIATION' },
+  { name: 'Trait', abbreviation: 'dash', conversionFactorToMl: 0.6, menuDisplay: 'ABBREVIATION' },
+  { name: 'Feuille', abbreviation: 'feuille', conversionFactorToMl: null, menuDisplay: 'NAME' },
 ];
 const UNIT_NAMES = UNIT_DEFAULTS.map((unit) => unit.name);
 
@@ -151,12 +161,15 @@ export function buildCategory(overrides: Partial<Category> = {}): Category {
 
 /** A category as the list of the categories page sends it, with its type and no bottle by default. */
 export function buildCategoryListItem(overrides: Partial<CategoryListItem> = {}): CategoryListItem {
-  const { categoryType, _count, ...categoryOverrides } = overrides;
+  const { categoryType, _count, usableBottleCount, ...categoryOverrides } = overrides;
   const category = buildCategory(categoryOverrides);
+  const bottleCount = _count ?? { bottles: 0 };
   return {
     ...category,
     categoryType: categoryType ?? buildCategoryType({ name: category.type }),
-    _count: _count ?? { bottles: 0 },
+    _count: bottleCount,
+    // Every bottle is not empty unless the test says otherwise.
+    usableBottleCount: usableBottleCount ?? bottleCount.bottles,
   };
 }
 
@@ -198,6 +211,14 @@ export function buildIngredient(overrides: Partial<Ingredient> = {}): Ingredient
   };
 }
 
+/** An ingredient as the list of the ingredients page sends it, used by no cocktail by default. */
+export function buildIngredientListItem(
+  overrides: Partial<IngredientListItem> = {},
+): IngredientListItem {
+  const { cocktails, ...ingredientOverrides } = overrides;
+  return { ...buildIngredient(ingredientOverrides), cocktails: cocktails ?? [] };
+}
+
 export function buildUnit(overrides: Partial<Unit> = {}): Unit {
   const id = overrides.id ?? nextId('unit');
   const unit = UNIT_DEFAULTS[(id - 1) % UNIT_DEFAULTS.length];
@@ -206,9 +227,19 @@ export function buildUnit(overrides: Partial<Unit> = {}): Unit {
     nameTranslations: null,
     abbreviation: unit!.abbreviation,
     conversionFactorToMl: unit!.conversionFactorToMl,
+    menuDisplay: unit!.menuDisplay,
+    pluralName: null,
+    pluralNameTranslations: null,
+    abbreviationTranslations: null,
     ...overrides,
     id,
   };
+}
+
+/** A unit as the list of the units page sends it, used by no cocktail by default. */
+export function buildUnitListItem(overrides: Partial<UnitListItem> = {}): UnitListItem {
+  const { cocktails, ...unitOverrides } = overrides;
+  return { ...buildUnit(unitOverrides), cocktails: cocktails ?? [] };
 }
 
 /**
@@ -258,6 +289,12 @@ export function buildCocktail(overrides: Partial<Cocktail> = {}): Cocktail {
     ...overrides,
     id,
   };
+}
+
+/** A cocktail as GET /api/cocktails/:id sends it: with the menus that list it, none by default. */
+export function buildCocktailDetail(overrides: Partial<CocktailDetail> = {}): CocktailDetail {
+  const { menus = [], ...cocktail } = overrides;
+  return { ...buildCocktail(cocktail), menus };
 }
 
 /** The stored fields of a published cocktail menu, named after the n-th menu unless `name` is given. */
@@ -447,6 +484,12 @@ export function buildMenuSummary(overrides: Partial<MenuSummary> = {}): MenuSumm
   };
 }
 
+/** A menu of the admin list: every item counted, and the ones guests see (all of them by default). */
+export function buildMenuOverview(overrides: Partial<MenuOverview> = {}): MenuOverview {
+  const summary = buildMenuSummary(overrides);
+  return { ...summary, visibleCount: summary._count, ...overrides, id: summary.id };
+}
+
 // References of the cocktail import preview, with the defaults the backend gives a recipe file
 // that leaves a field out (services/cocktail/importReferences.ts)
 
@@ -473,6 +516,12 @@ export function buildIngredientRef(
   overrides: Partial<PreviewRef<'ingredients'>> = {},
 ): PreviewRef<'ingredients'> {
   return { name: 'Citron vert', icon: null, nameTranslations: null, ...overrides };
+}
+
+/** A bottle as a shortage lists it: full and sealed unless the overrides say otherwise. */
+export function buildShortageBottle(overrides: Partial<ShortageBottle> = {}): ShortageBottle {
+  const { id, name, capacityMl, remainingPercent, openedAt, location } = buildBottle(overrides);
+  return { id, name, capacityMl, remainingPercent, openedAt, location };
 }
 
 type ShortageCategory = Shortage['category'];
@@ -504,11 +553,16 @@ export function buildShortage(
     requiredPercent: 130,
     totalUsable: 1,
     isShortage: true,
+    bottles: [buildShortageBottle({ remainingPercent: 40 })],
+    cocktails: [],
     ...shortageOverrides,
   };
 }
 
-/** A cocktail that can be served, with no ingredient detail. */
+/**
+ * A cocktail that can be served, offered to guests. Its recipe has one free
+ * ingredient in stock, so that it is not taken for an empty recipe.
+ */
 export function buildAvailability(
   overrides: Partial<CocktailAvailability> = {},
 ): CocktailAvailability {
@@ -516,8 +570,45 @@ export function buildAvailability(
     cocktailId: 1,
     isAvailable: true,
     maxServings: 4,
-    ingredients: [],
+    ingredients: [buildIngredientAvailability({ isAvailable: true, availableCount: null })],
     lowStock: [],
+    offered: true,
+    availableToGuests: true,
+    ...overrides,
+  };
+}
+
+/** A recipe line of an availability, missing by default: its free ingredient is marked unavailable. */
+export function buildIngredientAvailability(
+  overrides: Partial<IngredientAvailability> = {},
+): IngredientAvailability {
+  const isAvailable = overrides.isAvailable ?? false;
+  return {
+    cocktailIngredientId: nextId('cocktailIngredient'),
+    sourceType: 'INGREDIENT',
+    sourceId: 1,
+    name: 'Bitters',
+    nameTranslations: null,
+    orphan: false,
+    icon: null,
+    quantity: 1,
+    unit: 'cl',
+    isAvailable,
+    availableCount: isAvailable ? null : 0,
+    missingReason: isAvailable ? null : 'unavailable',
+    emptyBottleNames: [],
+    ...overrides,
+  };
+}
+
+/** A bottle with few servings left. */
+export function buildLowStockResource(overrides: Partial<LowStockResource> = {}): LowStockResource {
+  return {
+    sourceType: 'BOTTLE',
+    sourceId: 1,
+    name: 'Chartreuse',
+    nameTranslations: null,
+    servings: 2,
     ...overrides,
   };
 }

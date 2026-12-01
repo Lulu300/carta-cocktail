@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePublicMenu } from '../../queries/public';
-import { useCocktailsAvailability } from '../../queries/cocktails';
+import { useCocktailsAvailability } from '../../queries/availability';
 import type { PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
@@ -23,6 +23,12 @@ import { initialViewMode, storeViewModeChoice, type MenuViewMode } from '../../u
 import { CARD_GRID, PAGE_CONTAINER, ROW_GRID } from './publicLayout';
 import { useMenuFilter, type BottleGroupEntry, type MenuBlock } from './useMenuFilter';
 import { useScrollRestoration } from './useScrollRestoration';
+import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
+
+// The admin's preview of an unpublished menu: never in the guests' first load.
+const MenuPreviewBanner = lazyWithAdminMessages(
+  () => import('../../components/admin/menus/MenuPreviewBanner'),
+);
 
 export default function MenuPublicPage() {
   const { t } = useTranslation();
@@ -89,6 +95,11 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
 
   return (
     <div className={cx(PAGE_CONTAINER, 'py-8')}>
+      {user && !menu.isPublic && (
+        <Suspense fallback={null}>
+          <MenuPreviewBanner />
+        </Suspense>
+      )}
       <div className="flex flex-col items-center gap-2.5 text-center mb-6">
         <p className="eyebrow max-sm:hidden">{t('public.menuEyebrow')}</p>
         <h1 className="font-serif text-display font-semibold">{menu.name}</h1>

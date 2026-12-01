@@ -39,28 +39,29 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     name: 'get_cocktail',
     operationId: 'getCocktail',
     title: 'Get a cocktail',
-    description: 'One cocktail with its recipe. Example: {"id": 12}',
+    description:
+      'One cocktail with its recipe and the menus that list it (`isHidden` when hidden there). Example: {"id": 12}',
   },
   {
     name: 'list_cocktail_availability',
     operationId: 'listCocktailAvailabilities',
     title: 'Which cocktails can be made',
     description:
-      'For every cocktail, keyed by cocktail id: whether the stock allows it, how many servings, and each ingredient line with `isAvailable` (the missing ones are false) and the resources running low. Example: {}',
+      'For every cocktail, keyed by cocktail id: whether the stock allows it, how many servings, whether guests see it as available (`availableToGuests`: the manual switch `offered` and one serving), and each ingredient line with `isAvailable` (the missing ones are false, with their `missingReason`) and the resources running low. Example: {}',
   },
   {
     name: 'get_cocktail_availability',
     operationId: 'getCocktailAvailability',
     title: 'Can a cocktail be made',
     description:
-      'Whether the stock allows one cocktail, how many servings, and which ingredient lines are missing. Example: {"id": 12}',
+      'Whether the stock allows one cocktail, how many servings, whether guests see it as available, and which ingredient lines are missing and why. Example: {"id": 12}',
   },
   {
     name: 'list_shortages',
     operationId: 'listShortages',
     title: 'List shortages',
     description:
-      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles) and the stock required. Use it to build a shopping list. Example: {}',
+      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first), and the cocktails that use them, the unavailable ones first. Use it to build a shopping list. Example: {}',
   },
   {
     name: 'list_bottles',
@@ -80,28 +81,28 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listCategories',
     title: 'List bottle categories',
     description:
-      'The bottle categories (rum, gin, syrup…) with their type and number of bottles. A recipe line can use any bottle of a category. Example: {}',
+      'The bottle categories (rum, gin, syrup…) with their type, their number of bottles and how many are not empty. A recipe line can use any bottle of a category. Example: {}',
   },
   {
     name: 'list_ingredients',
     operationId: 'listIngredients',
     title: 'List ingredients',
     description:
-      'The ingredients that are not bottles (garnishes, fresh items), with whether they are available. Example: {}',
+      'The ingredients that are not bottles (garnishes, fresh items), with whether they are available and the cocktails that use them. Example: {}',
   },
   {
     name: 'list_units',
     operationId: 'listUnits',
     title: 'List units',
     description:
-      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml. Use it to find the `unitId` of a recipe line. Example: {}',
+      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml, the cocktails that use them, their plural, their translations and how the public menu writes a quantity (`menuDisplay`: ABBREVIATION "2 cl", NAME "2 leaves", NONE "½ lime"). Use it to find the `unitId` of a recipe line. Example: {}',
   },
   {
     name: 'list_menus',
     operationId: 'listMenus',
     title: 'List menus',
     description:
-      'Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`) and its number of cocktails and bottles. Example: {}',
+      'Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`), its number of cocktails and bottles (`_count`) and the number guests see (`visibleCount`: hidden items and empty bottles left out). Example: {}',
   },
   {
     name: 'get_menu',

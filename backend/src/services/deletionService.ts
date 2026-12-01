@@ -4,12 +4,15 @@ import { ConflictError } from '../errors';
 
 /**
  * Deletion of the items that recipes reference (bottles, categories,
- * ingredients, units).
+ * ingredients, units), and what deleting a cocktail or a bottle changes.
  *
  * The schema restricts these deletions: an item used by a recipe is refused
  * with a 409 that lists what it would break. `force` then deletes the recipe
  * lines that use it in the same transaction. The cascade stays in this code,
  * never implicit in the database.
+ *
+ * Menus never block a deletion: the item leaves them, published ones included,
+ * and the impact names them so that the admin is told before and after.
  */
 
 export interface ImpactedCocktail {
@@ -24,10 +27,18 @@ export interface ImpactedBottle {
   name: string;
 }
 
+export interface ImpactedMenu {
+  id: number;
+  name: string;
+  isPublic: boolean;
+}
+
 /** Sent as `details` of the 409, and as `impact` once a deletion is done. */
 export interface DeletionImpact {
   cocktails: ImpactedCocktail[];
   bottles: ImpactedBottle[];
+  /** Menus the deletion removes the item from: those of a cocktail, a bottle or the bottles of a category. */
+  menus: ImpactedMenu[];
 }
 
 type Db = Prisma.TransactionClient;
@@ -55,6 +66,48 @@ async function findImpactedCocktails(
   return [...byCocktail.values()];
 }
 
+const IMPACTED_MENU_SELECT = { id: true, name: true, isPublic: true } satisfies Prisma.MenuSelect;
+
+function findMenusListingBottles(db: Db, bottleIds: number[]): Promise<ImpactedMenu[]> {
+  return db.menu.findMany({
+    where: { bottles: { some: { bottleId: { in: bottleIds } } } },
+    select: IMPACTED_MENU_SELECT,
+    orderBy: { name: 'asc' },
+  });
+}
+
+function findMenusListingCocktail(db: Db, cocktailId: number): Promise<ImpactedMenu[]> {
+  return db.menu.findMany({
+    where: { cocktails: { some: { cocktailId } } },
+    select: IMPACTED_MENU_SELECT,
+    orderBy: { name: 'asc' },
+  });
+}
+
+async function findBottleImpact(db: Db, id: number): Promise<DeletionImpact> {
+  return {
+    // A bottle that is only a preferred bottle is not "in use": the preference goes with it.
+    cocktails: await findImpactedCocktails(db, { bottleId: id }),
+    bottles: [],
+    menus: await findMenusListingBottles(db, [id]),
+  };
+}
+
+/** What deleting the bottle would change, without deleting it. 404 for an unknown bottle. */
+export async function previewBottleDeletion(id: number): Promise<DeletionImpact> {
+  await prisma.bottle.findUniqueOrThrow({ where: { id }, select: { id: true } });
+  return findBottleImpact(prisma, id);
+}
+
+/**
+ * What deleting the cocktail would change: the menus that list it. Nothing blocks
+ * the deletion of a cocktail. 404 for an unknown cocktail.
+ */
+export async function previewCocktailDeletion(id: number): Promise<DeletionImpact> {
+  await prisma.cocktail.findUniqueOrThrow({ where: { id }, select: { id: true } });
+  return { cocktails: [], bottles: [], menus: await findMenusListingCocktail(prisma, id) };
+}
+
 function refuseUnlessForced(impact: DeletionImpact, force: boolean, conflictKey: string): void {
   const isInUse = impact.cocktails.length > 0 || impact.bottles.length > 0;
   if (isInUse && !force) throw new ConflictError(conflictKey, impact);
@@ -70,8 +123,7 @@ async function deleteBottleReferences(tx: Db, bottleIds: number[]): Promise<void
 
 export async function deleteBottle(id: number, force: boolean): Promise<DeletionImpact> {
   return prisma.$transaction(async (tx) => {
-    // A bottle that is only a preferred bottle is not "in use": the preference goes with it.
-    const impact = { cocktails: await findImpactedCocktails(tx, { bottleId: id }), bottles: [] };
+    const impact = await findBottleImpact(tx, id);
     refuseUnlessForced(impact, force, 'errors.inUseByCocktails');
     await deleteBottleReferences(tx, [id]);
     await tx.bottle.delete({ where: { id } });
@@ -84,6 +136,7 @@ export async function deleteIngredient(id: number, force: boolean): Promise<Dele
     const impact = {
       cocktails: await findImpactedCocktails(tx, { ingredientId: id }),
       bottles: [],
+      menus: [],
     };
     refuseUnlessForced(impact, force, 'errors.inUseByCocktails');
     await tx.cocktailIngredient.deleteMany({ where: { ingredientId: id } });
@@ -103,7 +156,7 @@ export async function deleteCategory(id: number, force: boolean): Promise<Deleti
     const cocktails = await findImpactedCocktails(tx, {
       OR: [{ categoryId: id }, { bottleId: { in: bottleIds } }],
     });
-    const impact = { cocktails, bottles };
+    const impact = { cocktails, bottles, menus: await findMenusListingBottles(tx, bottleIds) };
     refuseUnlessForced(
       impact,
       force,
@@ -123,7 +176,11 @@ export async function deleteCategory(id: number, force: boolean): Promise<Deleti
  * so the admin first changes the unit of the lines that use it.
  */
 export async function deleteUnit(id: number): Promise<void> {
-  const impact = { cocktails: await findImpactedCocktails(prisma, { unitId: id }), bottles: [] };
+  const impact = {
+    cocktails: await findImpactedCocktails(prisma, { unitId: id }),
+    bottles: [],
+    menus: [],
+  };
   refuseUnlessForced(impact, false, 'errors.inUseByCocktails');
   await prisma.unit.delete({ where: { id } });
 }

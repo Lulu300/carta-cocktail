@@ -8,16 +8,20 @@ import {
   buildCategoryListItem,
   buildCategoryTypeListItem,
   buildCocktail,
+  buildCocktailDetail,
   buildIngredient,
+  buildIngredientListItem,
   buildMenu,
   buildMenuBottle,
   buildMenuSection,
   buildPublicCocktail,
   buildPublicMenu,
+  buildMenuOverview,
   buildMenuSummary,
   buildSiteSettings,
   buildAdminSiteSettings,
   buildUnit,
+  buildUnitListItem,
 } from '../factories';
 
 /**
@@ -101,9 +105,12 @@ async function echoUpdated({
 }
 
 const deleted = () => HttpResponse.json({ message: 'Deleted' });
-/** DELETE of an item recipes can use (C-07): nothing used it, so nothing else changed. */
+/** What a deletion changes when nothing uses the item and no menu lists it. */
+const NO_IMPACT = { cocktails: [], bottles: [], menus: [] };
+/** DELETE of an item recipes or menus can use (C-07, E-72): nothing used it, so nothing else changed. */
 const deletedUnused = () =>
-  HttpResponse.json({ message: 'Deleted', deleted: true, impact: { cocktails: [], bottles: [] } });
+  HttpResponse.json({ message: 'Deleted', deleted: true, impact: NO_IMPACT });
+const noImpact = () => HttpResponse.json(NO_IMPACT);
 const done = () => HttpResponse.json({ message: 'OK' });
 
 const authHandlers = [
@@ -156,6 +163,7 @@ const bottleHandlers = [
       headers: { 'Content-Disposition': 'attachment; filename="bottles.csv"' },
     }),
   ),
+  http.get('/api/bottles/:id/deletion-impact', noImpact),
   http.get('/api/bottles/:id', ({ params }) =>
     HttpResponse.json(buildBottle({ id: Number(params.id) })),
   ),
@@ -166,13 +174,16 @@ const bottleHandlers = [
 
 const ingredientHandlers = [
   http.get('/api/ingredients', () =>
-    HttpResponse.json([buildIngredient({ id: 1 }), buildIngredient({ id: 2 })]),
+    HttpResponse.json([buildIngredientListItem({ id: 1 }), buildIngredientListItem({ id: 2 })]),
+  ),
+  http.get('/api/ingredients/availability-impact', () =>
+    HttpResponse.json({ ingredientIds: [], cocktails: [] }),
   ),
   http.get('/api/ingredients/:id', ({ params }) =>
     HttpResponse.json(buildIngredient({ id: Number(params.id) })),
   ),
   http.post('/api/ingredients/bulk-availability', () =>
-    HttpResponse.json({ message: 'OK', updated: 0 }),
+    HttpResponse.json({ message: 'OK', updated: 0, ids: [] }),
   ),
   http.post('/api/ingredients', echoCreated),
   http.put('/api/ingredients/:id', echoUpdated),
@@ -180,7 +191,9 @@ const ingredientHandlers = [
 ];
 
 const unitHandlers = [
-  http.get('/api/units', () => HttpResponse.json([buildUnit({ id: 1 }), buildUnit({ id: 2 })])),
+  http.get('/api/units', () =>
+    HttpResponse.json([buildUnitListItem({ id: 1 }), buildUnitListItem({ id: 2 })]),
+  ),
   http.get('/api/units/:id', ({ params }) =>
     HttpResponse.json(buildUnit({ id: Number(params.id) })),
   ),
@@ -194,9 +207,10 @@ const cocktailHandlers = [
     HttpResponse.json([buildCocktail({ id: 1 }), buildCocktail({ id: 2 })]),
   ),
   http.get('/api/cocktails/:id', ({ params }) =>
-    HttpResponse.json(buildCocktail({ id: Number(params.id) })),
+    HttpResponse.json(buildCocktailDetail({ id: Number(params.id) })),
   ),
   http.get('/api/cocktails/:id/export', ({ params }) => exportAttachment(Number(params.id))),
+  http.get('/api/cocktails/:id/deletion-impact', noImpact),
   http.post('/api/cocktails/export', async ({ request }) => {
     const { ids } = await readJsonObject(request);
     return HttpResponse.json(
@@ -205,7 +219,7 @@ const cocktailHandlers = [
   }),
   http.post('/api/cocktails', echoCreated),
   http.put('/api/cocktails/:id', echoUpdated),
-  http.delete('/api/cocktails/:id', deleted),
+  http.delete('/api/cocktails/:id', deletedUnused),
   http.post('/api/cocktails/:id/image', ({ params }) =>
     HttpResponse.json(
       buildCocktail({
@@ -217,7 +231,9 @@ const cocktailHandlers = [
 ];
 
 const menuHandlers = [
-  http.get('/api/menus', () => HttpResponse.json([buildMenu({ id: 1 }), buildMenu({ id: 2 })])),
+  http.get('/api/menus', () =>
+    HttpResponse.json([buildMenuOverview({ id: 1 }), buildMenuOverview({ id: 2 })]),
+  ),
   http.get('/api/menus/:id', ({ params }) =>
     HttpResponse.json(buildMenu({ id: Number(params.id) })),
   ),

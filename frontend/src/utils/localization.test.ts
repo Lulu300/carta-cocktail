@@ -5,7 +5,20 @@ import {
   LANGUAGE_NAMES,
   getBaseLanguage,
   getLocalizedName,
+  translationIn,
 } from './localization';
+
+describe('translationIn', () => {
+  it('should read the language, then its base language, and no other one', () => {
+    const translations = { fr: 'Feuilles', 'en-GB': 'Leaves (UK)' };
+
+    expect(translationIn(translations, 'fr-FR')).toBe('Feuilles');
+    expect(translationIn(translations, 'en-GB')).toBe('Leaves (UK)');
+    expect(translationIn(translations, 'en')).toBeUndefined();
+    expect(translationIn({ en: '' }, 'en')).toBeUndefined();
+    expect(translationIn(null, 'en')).toBeUndefined();
+  });
+});
 
 describe('getBaseLanguage', () => {
   it('should strip the region from a regional locale', () => {
