@@ -12,6 +12,35 @@ import Select from '../../ui/Select';
 import type { EntityForm } from '../useEntityForm';
 import { clampQuantity, toBottleInput, type BottleForm, type BottleInput } from './bottleForm';
 
+interface UsageCheckboxProps {
+  label: string;
+  /** What checking it does, read with the box. */
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function UsageCheckbox({ label, hint, checked, onChange }: UsageCheckboxProps) {
+  const hintId = useId();
+  return (
+    <div>
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          aria-describedby={hintId}
+          className="size-4 accent-accent"
+        />
+        <span className="text-sm">{label}</span>
+      </label>
+      <p id={hintId} className="mt-1 ml-6 text-xs text-fg-muted">
+        {hint}
+      </p>
+    </div>
+  );
+}
+
 interface BottleFormModalProps {
   entityForm: EntityForm<Bottle, BottleForm>;
   categories: CategoryListItem[];
@@ -85,7 +114,7 @@ export default function BottleFormModal({
               onChange={(event) => setField('capacityMl', parseInt(event.target.value) || 0)}
             />
           </Field>
-          <Field label={t('bottles.purchasePrice')}>
+          <Field label={t('bottles.purchasePriceInEuros')}>
             <Input
               type="number"
               step="0.01"
@@ -135,24 +164,18 @@ export default function BottleFormModal({
         </Field>
         <fieldset className="space-y-2">
           <legend className="block text-sm text-fg-muted mb-2">{t('bottles.usage')}</legend>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.isApero}
-              onChange={(event) => setField('isApero', event.target.checked)}
-              className="size-4 accent-accent"
-            />
-            <span className="text-sm">{t('bottles.usableAsApero')}</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.isDigestif}
-              onChange={(event) => setField('isDigestif', event.target.checked)}
-              className="size-4 accent-accent"
-            />
-            <span className="text-sm">{t('bottles.usableAsDigestif')}</span>
-          </label>
+          <UsageCheckbox
+            label={t('bottles.usableAsApero')}
+            hint={t('bottles.aperoHint')}
+            checked={form.isApero}
+            onChange={(checked) => setField('isApero', checked)}
+          />
+          <UsageCheckbox
+            label={t('bottles.usableAsDigestif')}
+            hint={t('bottles.digestifHint')}
+            checked={form.isDigestif}
+            onChange={(checked) => setField('isDigestif', checked)}
+          />
         </fieldset>
         {!editing && (
           <Field

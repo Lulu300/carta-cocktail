@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { Bottle } from '../../../types';
-import { formatPrice } from '../../../utils/formatPrice';
+import { formatDate } from '../../../utils/dates';
+import { formatOptionalPrice } from '../../../utils/formatPrice';
 import Badge from '../../ui/Badge';
 import IconButton from '../../ui/IconButton';
 import { cx } from '../../ui/classNames';
@@ -35,6 +36,17 @@ export function RemainingBar({ percent, label }: { percent: number; label: strin
       <span className="text-sm tabular-nums">{label}</span>
     </div>
   );
+}
+
+/** The menu types a bottle is offered on, under its name: "Aperitif · Digestif". */
+export function BottleUsage({ isApero, isDigestif }: Pick<Bottle, 'isApero' | 'isDigestif'>) {
+  const { t } = useTranslation();
+  const labels = [
+    isApero && t('bottles.usageApero'),
+    isDigestif && t('bottles.usageDigestif'),
+  ].filter(Boolean);
+  if (labels.length === 0) return null;
+  return <span className="block text-meta font-normal text-fg-muted">{labels.join(' · ')}</span>;
 }
 
 export function BottleRowActions({ bottle, onEdit, onDelete }: BottleActions & { bottle: Bottle }) {
@@ -72,10 +84,12 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
           </span>
         )}
         {bottle.name}
+        <BottleUsage isApero={bottle.isApero} isDigestif={bottle.isDigestif} />
       </td>
       <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
         {bottle.category ? localize(bottle.category) : ''}
       </td>
+      <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>{bottle.location || '-'}</td>
       <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
         {t('units.ml', { value: bottle.capacityMl })}
       </td>
@@ -87,7 +101,9 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
       </td>
       <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'whitespace-nowrap')}>
         <Badge tone={bottle.openedAt ? 'warning' : 'neutral'}>
-          {bottle.openedAt ? t('bottles.opened') : t('bottles.unopened')}
+          {bottle.openedAt
+            ? t('bottles.openedOn', { date: formatDate(bottle.openedAt, i18n.language) })
+            : t('bottles.unopened')}
         </Badge>
       </td>
       <td
@@ -98,7 +114,7 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
           'text-fg-muted',
         )}
       >
-        {bottle.purchasePrice ? formatPrice(bottle.purchasePrice, i18n.language) : '-'}
+        {formatOptionalPrice(bottle.purchasePrice, i18n.language)}
       </td>
       <td className={cx(TABLE_CELL_CLASSES, 'text-right')}>
         <BottleRowActions bottle={bottle} onEdit={onEdit} onDelete={onDelete} />

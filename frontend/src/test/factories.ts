@@ -10,6 +10,7 @@ import type {
   CocktailAvailability,
   ImportPreviewResponse,
   Ingredient,
+  IngredientListItem,
   MenuBottle,
   MenuCocktail,
   MenuDetail,
@@ -24,6 +25,7 @@ import type {
   SiteSettings,
   AdminSiteSettings,
   Unit,
+  UnitListItem,
 } from '../types';
 import { CATEGORY_TYPE_COLORS } from '../utils/colors';
 
@@ -198,6 +200,14 @@ export function buildIngredient(overrides: Partial<Ingredient> = {}): Ingredient
   };
 }
 
+/** An ingredient as the list of the ingredients page sends it, used by no cocktail by default. */
+export function buildIngredientListItem(
+  overrides: Partial<IngredientListItem> = {},
+): IngredientListItem {
+  const { cocktails, ...ingredientOverrides } = overrides;
+  return { ...buildIngredient(ingredientOverrides), cocktails: cocktails ?? [] };
+}
+
 export function buildUnit(overrides: Partial<Unit> = {}): Unit {
   const id = overrides.id ?? nextId('unit');
   const unit = UNIT_DEFAULTS[(id - 1) % UNIT_DEFAULTS.length];
@@ -209,6 +219,12 @@ export function buildUnit(overrides: Partial<Unit> = {}): Unit {
     ...overrides,
     id,
   };
+}
+
+/** A unit as the list of the units page sends it, used by no cocktail by default. */
+export function buildUnitListItem(overrides: Partial<UnitListItem> = {}): UnitListItem {
+  const { cocktails, ...unitOverrides } = overrides;
+  return { ...buildUnit(unitOverrides), cocktails: cocktails ?? [] };
 }
 
 /**

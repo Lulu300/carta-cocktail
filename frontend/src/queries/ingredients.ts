@@ -1,10 +1,11 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { ingredients as ingredientsApi } from '../services/api';
-import type { Ingredient } from '../types';
+import type { Ingredient, IngredientListItem } from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
 
-export function useIngredients(): UseQueryResult<Ingredient[], Error> {
+/** The ingredients, each with the cocktails that use it. */
+export function useIngredients(): UseQueryResult<IngredientListItem[], Error> {
   return useQuery({
     queryKey: qk.ingredients,
     queryFn: ({ signal }) => ingredientsApi.list(signal),

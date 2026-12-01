@@ -4,11 +4,11 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useSort } from '../../hooks/useSort';
 import { usePagination } from '../../hooks/usePagination';
 import { ingredients as ingredientsApi } from '../../services/api';
-import type { Ingredient } from '../../types';
+import type { Ingredient, IngredientListItem } from '../../types';
 import { qk } from '../../queries/keys';
 import { useIngredients } from '../../queries/ingredients';
-import { useEntityMutation } from '../../queries/crud';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
+import { useIngredientAvailability } from '../../components/admin/ingredients/useIngredientAvailability';
 import {
   buildNameTranslations,
   toTranslationForm,
@@ -68,8 +68,6 @@ function matchesAvailability(ingredient: Ingredient, filter: AvailabilityFilter)
   return true;
 }
 
-// An ingredient's availability decides whether the cocktails using it can be made.
-const REFRESHED_KEYS = [qk.ingredients, qk.availability];
 const SKELETON_CARDS = 10;
 
 export default function IngredientsPage() {
@@ -92,15 +90,7 @@ export default function IngredientsPage() {
       deleted: 'ingredients.deleted',
     },
   });
-  const toggleAvailability = useEntityMutation<Ingredient>({
-    mutationFn: (ingredient) =>
-      ingredientsApi.update(ingredient.id, { isAvailable: !ingredient.isAvailable }),
-    invalidates: REFRESHED_KEYS,
-  });
-  const setAllAvailability = useEntityMutation<boolean>({
-    mutationFn: (available) => ingredientsApi.bulkAvailability({ available }),
-    invalidates: REFRESHED_KEYS,
-  });
+  const availability = useIngredientAvailability();
   const ingredientForm = useEntityForm(toIngredientForm);
   const { form, setField, editing } = ingredientForm;
   const [filter, setFilter] = useState<AvailabilityFilter>('all');
@@ -116,7 +106,7 @@ export default function IngredientsPage() {
     );
   }, [ingredients, filter, search, localize]);
 
-  const { sortedItems } = useSort<Ingredient>(filteredIngredients, 'name');
+  const { sortedItems } = useSort<IngredientListItem>(filteredIngredients, 'name');
   const pagination = usePagination(sortedItems);
   const isSaving = create.isPending || update.isPending;
 
@@ -172,7 +162,7 @@ export default function IngredientsPage() {
                 type="button"
                 role="switch"
                 aria-checked={ingredient.isAvailable}
-                onClick={() => toggleAvailability.mutate(ingredient)}
+                onClick={() => availability.toggleOne(ingredient)}
                 className="block w-full rounded-control cursor-pointer"
               >
                 <span
@@ -191,13 +181,18 @@ export default function IngredientsPage() {
                 >
                   {ingredient.icon || '📦'}
                 </span>
-                <span className="block text-center mb-3">
+                <span className="block text-center mb-1">
                   <span className="block font-medium text-fg truncate">{localize(ingredient)}</span>
                   <span aria-hidden="true" className="block text-xs text-fg-muted mt-1">
                     {ingredient.isAvailable ? t('cocktails.available') : t('cocktails.unavailable')}
                   </span>
                 </span>
               </button>
+              <p className="text-center text-meta text-fg-muted mb-3">
+                {ingredient.cocktails.length > 0
+                  ? t('ingredients.usedIn', { count: ingredient.cocktails.length })
+                  : t('ingredients.unused')}
+              </p>
               <div className="flex justify-center gap-1 pt-2 border-t border-line">
                 <IconButton
                   icon="edit"
@@ -233,15 +228,27 @@ export default function IngredientsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <PageTitle>{t('ingredients.title')}</PageTitle>
         <div className="flex flex-wrap gap-3">
-          <Button variant="secondary" size="sm" onClick={() => setAllAvailability.mutate(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={availability.isSettingAll}
+            onClick={() => availability.setAll(true)}
+          >
             {t('ingredients.allAvailable')}
           </Button>
-          <Button variant="danger" size="sm" onClick={() => setAllAvailability.mutate(false)}>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={availability.isSettingAll}
+            onClick={() => availability.setAll(false)}
+          >
             {t('ingredients.allUnavailable')}
           </Button>
           <Button onClick={() => ingredientForm.open()}>{t('ingredients.add')}</Button>
         </div>
       </div>
+
+      <p className="text-small text-fg-muted mb-4">{t('ingredients.switchHint')}</p>
 
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <SearchInput

@@ -94,6 +94,18 @@ describe('BottleFormModal', () => {
     expect(dialog().getByText(/^Saisissez une date valide au format .+$/)).toBeInTheDocument();
   });
 
+  it('says what the aperitif and digestif boxes do, and that the price is in euros', async () => {
+    await renderOpenForm({ categories, onSubmit: vi.fn() });
+
+    expect(dialog().getByLabelText('Utilisable comme apéritif')).toHaveAccessibleDescription(
+      "L'ajoute à la carte Apéritifs et permet de la choisir dans vos cartes d'apéritifs. La décocher la retire de toutes les cartes d'apéritifs.",
+    );
+    expect(dialog().getByLabelText('Utilisable comme digestif')).toHaveAccessibleDescription(
+      /^L'ajoute à la carte Digestifs/,
+    );
+    expect(dialog().getByLabelText("Prix d'achat (€)")).toHaveAttribute('type', 'number');
+  });
+
   describe('category list, with type names HTML would hide', () => {
     // Data older than v1.9.0 can hold ' SPIRIT ' next to 'SPIRIT', and a type with an empty name.
     const categoryOfType = (

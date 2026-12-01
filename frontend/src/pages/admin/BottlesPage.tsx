@@ -108,6 +108,7 @@ export default function BottlesPage() {
   const columns: Column<BottleListItem>[] = [
     { key: 'name', header: t('bottles.name'), sortable: true },
     { key: 'categoryName', header: t('bottles.category'), sortable: true },
+    { key: 'location', header: t('bottles.location'), sortable: true },
     { key: 'capacityMl', header: t('bottles.capacityMl'), sortable: true },
     { key: 'remainingPercent', header: t('bottles.remainingPercent'), sortable: true },
     { key: 'alcoholPercentage', header: t('bottles.alcoholPercentage'), sortable: true },
