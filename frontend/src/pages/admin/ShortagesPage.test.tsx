@@ -17,6 +17,10 @@ const vodka = buildShortage({
   totalPercent: 100,
   requiredPercent: 230,
   bottles: [buildShortageBottle({ id: 11, name: 'Absolut', remainingPercent: 100 })],
+  cocktails: [
+    { id: 31, name: 'Moscow Mule', isAvailable: false },
+    { id: 32, name: 'Cosmopolitan', isAvailable: true },
+  ],
 });
 const gin = buildShortage({
   category: {
@@ -124,21 +128,23 @@ describe('ShortagesPage', () => {
     });
   });
 
-  it('shows the stock, the requirement, the deficit and the threshold of each category', async () => {
-    mockShortages();
+  /** The figure that follows a label in a card. */
+  const figureOf = (card: HTMLElement, label: string) =>
+    within(card).getByText(label).nextElementSibling?.textContent;
+
+  it('shows the stock and the requirement in bottles, then the settings of the category', async () => {
+    mockShortages([vodka, { ...rum, totalPercent: 115 }]);
     render(<ShortagesPage />);
 
     await screen.findByRole('heading', { name: 'Vodka' });
     const card = getCard('Vodka');
-    // Each figure follows its label
-    const figure = (label: string) => within(card).getByText(label).nextElementSibling?.textContent;
-    expect(figure('Stock left')).toBe('100%');
-    expect(figure('Stock needed')).toBe('230%');
-    // Deficit: 230 - 100
-    expect(figure('Missing')).toBe('-130%');
-    expect(figure('Bottles not empty')).toBe('1');
-    expect(figure('Desired bottles')).toBe('3');
-    expect(figure('Alert threshold')).toBe('30%');
+    expect(figureOf(card, 'Stock left')).toBe('1 bottle');
+    expect(figureOf(card, 'Stock needed')).toBe('2.3 bottles');
+    expect(figureOf(card, 'Bottles not empty')).toBe('1');
+    expect(figureOf(card, 'Desired stock')).toBe('3');
+    expect(figureOf(card, 'Threshold of the last bottle')).toBe('30%');
+    // 115% is a bottle and 15% of the next one, not a percentage of anything
+    expect(figureOf(getCard('Rum'), 'Stock left')).toBe('1.15 bottles');
   });
 
   describe('summary in words', () => {
@@ -154,7 +160,7 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
       expect(
         within(getCard('Vodka')).getByText(
-          'Alert when the stock falls below 230%: the equivalent of 2 full bottles plus a last one at 30%.',
+          'Alert when the stock falls below 2.3 bottles: 2 full bottles and a last one at 30%.',
         ),
       ).toBeInTheDocument();
       expect(
@@ -163,7 +169,9 @@ describe('ShortagesPage', () => {
         ),
       ).toBeInTheDocument();
       expect(
-        within(getCard('Dry gin')).getByText('Alert when the stock falls below 30% of a bottle.'),
+        within(getCard('Dry gin')).getByText(
+          'Alert when the stock falls below 0.3 bottles: a single bottle at 30%.',
+        ),
       ).toBeInTheDocument();
     });
 
@@ -179,7 +187,7 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Alert when the stock falls below 130%: the equivalent of 1 full bottle plus a last one at 30%.',
+          'Alert when the stock falls below 1.3 bottles: 1 full bottle and a last one at 30%.',
         ),
       ).toBeInTheDocument();
     });
@@ -270,12 +278,62 @@ describe('ShortagesPage', () => {
       expect(within(getCard('Vodka')).queryByText('No bottles in this category.')).toBeNull();
     });
 
+    it('links to the bottles of the category, filtered on it', async () => {
+      const user = userEvent.setup();
+      mockShortages([rum]);
+      render(<ShortagesPage />);
+
+      await screen.findByRole('heading', { name: 'Rum' });
+      const link = within(getCard('Rum')).getByRole('link', {
+        name: 'See the bottles of this category',
+      });
+      expect(link).toHaveAttribute('href', '/admin/bottles?categoryId=3');
+
+      await user.click(link);
+      expect(`${window.location.pathname}${window.location.search}`).toBe(
+        '/admin/bottles?categoryId=3',
+      );
+    });
+
     it('has no accessibility violation', async () => {
       mockShortages([vodka, gin, rum]);
       const { container } = render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Rum' });
       expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('cocktails that use each category', () => {
+    it('names them with a link to each one, and says which ones are unavailable', async () => {
+      mockShortages();
+      render(<ShortagesPage />);
+
+      await screen.findByRole('heading', { name: 'Vodka' });
+      const card = getCard('Vodka');
+      const section = within(card).getByRole('region', { name: 'Cocktails that use it (2)' });
+      const [mule, cosmopolitan] = within(section).getAllByRole('listitem');
+      expect(within(mule!).getByRole('link', { name: 'Moscow Mule' })).toHaveAttribute(
+        'href',
+        '/admin/cocktails/31',
+      );
+      expect(within(mule!).getByText('Unavailable')).toBeInTheDocument();
+      expect(within(cosmopolitan!).getByRole('link', { name: 'Cosmopolitan' })).toHaveAttribute(
+        'href',
+        '/admin/cocktails/32',
+      );
+      expect(within(cosmopolitan!).queryByText('Unavailable')).toBeNull();
+    });
+
+    it('says when no cocktail uses the category', async () => {
+      mockShortages([rum]);
+      render(<ShortagesPage />);
+
+      await screen.findByRole('heading', { name: 'Rum' });
+      const card = getCard('Rum');
+      expect(
+        within(card).getByRole('region', { name: 'Cocktails that use it (0)' }),
+      ).toHaveTextContent('No cocktail uses this category.');
     });
   });
 
@@ -296,7 +354,9 @@ describe('ShortagesPage', () => {
         ),
       ).toBeInTheDocument();
       expect(
-        within(ginCard).getByText("Alerte quand le stock passe sous 30 % d'une bouteille."),
+        within(ginCard).getByText(
+          'Alerte quand le stock passe sous 0,3 bouteille : une seule bouteille à 30 %.',
+        ),
       ).toBeInTheDocument();
       expect(within(ginCard).getByText('Vide')).toBeInTheDocument();
       expect(within(ginCard).getByText('500 ml · Ouverte · Top shelf')).toBeInTheDocument();
@@ -309,7 +369,7 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
       expect(
         within(rumCard).getByText(
-          "Alerte quand le stock passe sous 130 % : l'équivalent de 1 bouteille pleine et d'une dernière à 30 %.",
+          'Alerte quand le stock passe sous 1,3 bouteille : 1 bouteille pleine et une dernière à 30 %.',
         ),
       ).toBeInTheDocument();
       expect(
@@ -317,6 +377,15 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
       expect(
         within(rumCard).getByRole('link', { name: 'Ajouter une bouteille' }),
+      ).toBeInTheDocument();
+      expect(figureOf(rumCard, 'Stock restant')).toBe('0,9 bouteille');
+      expect(figureOf(rumCard, 'Stock nécessaire')).toBe('1,3 bouteille');
+      expect(figureOf(getCard('Gin sec'), 'Seuil de la dernière bouteille')).toBe('30%');
+      expect(
+        within(rumCard).getByRole('link', { name: 'Voir les bouteilles de cette catégorie' }),
+      ).toBeInTheDocument();
+      expect(
+        within(rumCard).getByText("Aucun cocktail n'utilise cette catégorie."),
       ).toBeInTheDocument();
     });
   });

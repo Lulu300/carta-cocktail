@@ -152,12 +152,15 @@ export function buildCategory(overrides: Partial<Category> = {}): Category {
 
 /** A category as the list of the categories page sends it, with its type and no bottle by default. */
 export function buildCategoryListItem(overrides: Partial<CategoryListItem> = {}): CategoryListItem {
-  const { categoryType, _count, ...categoryOverrides } = overrides;
+  const { categoryType, _count, usableBottleCount, ...categoryOverrides } = overrides;
   const category = buildCategory(categoryOverrides);
+  const bottleCount = _count ?? { bottles: 0 };
   return {
     ...category,
     categoryType: categoryType ?? buildCategoryType({ name: category.type }),
-    _count: _count ?? { bottles: 0 },
+    _count: bottleCount,
+    // Every bottle is not empty unless the test says otherwise.
+    usableBottleCount: usableBottleCount ?? bottleCount.bottles,
   };
 }
 
@@ -512,6 +515,7 @@ export function buildShortage(
     totalUsable: 1,
     isShortage: true,
     bottles: [buildShortageBottle({ remainingPercent: 40 })],
+    cocktails: [],
     ...shortageOverrides,
   };
 }

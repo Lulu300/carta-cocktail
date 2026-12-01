@@ -30,8 +30,9 @@
     "stats": {
       "categories": "Catégories",
       "bottles": "Bouteilles",
-      "cocktails": "Cocktails",
-      "menus": "Cartes"
+      "availableCocktails": "Cocktails réalisables",
+      "publishedMenus": "Cartes publiées",
+      "ratio": "{{count}} sur {{total}}"
     },
     "shortageAlert_one": "{{count}} pénurie détectée",
     "shortageAlert_other": "{{count}} pénuries détectées"
@@ -46,8 +47,12 @@
     "customType": "Type personnalisé",
     "typeRequired": "Choisissez ou saisissez un type qui a un nom.",
     "desiredStock": "Stock souhaité",
-    "minimumPercent": "Seuil d'alerte (%)",
+    "desiredStockHint": "Nombre de bouteilles à garder en réserve. 0 : jamais d'alerte pour cette catégorie.",
+    "minimumPercent": "Seuil de la dernière bouteille (%)",
+    "minimumPercentHint": "L'alerte se déclenche quand la dernière bouteille passe sous ce niveau.",
+    "noAlert": "Aucune alerte pour cette catégorie.",
     "bottleCount": "Bouteilles",
+    "shortage": "Pénurie",
     "confirmDelete": "Supprimer cette catégorie ?",
     "created": "Catégorie créée",
     "updated": "Catégorie mise à jour",
@@ -187,7 +192,9 @@
     "alcoholPercentage": "Alcool (% vol.)",
     "usage": "Utilisation",
     "usableAsApero": "Utilisable comme apéritif",
-    "usableAsDigestif": "Utilisable comme digestif"
+    "usableAsDigestif": "Utilisable comme digestif",
+    "emptyCount_one": "({{count}} vide)",
+    "emptyCount_other": "({{count}} vides)"
   },
   "importMatches": {
     "ambiguous": "Plusieurs correspondances",
@@ -311,7 +318,6 @@
       "zipNoRecipes": "Aucun fichier JSON trouvé dans le ZIP",
       "zipNoValidRecipes": "Aucune recette valide trouvée dans le ZIP",
       "zipReadError": "Impossible de lire le fichier ZIP",
-      "desiredStock": "Stock désiré (nb de bouteilles scellées)",
       "steps": {
         "upload": "Choisir un fichier",
         "resolve": "Vérifier les ingrédients",
@@ -436,21 +442,24 @@
     "noShortages": "Tous les niveaux de stock sont suffisants !",
     "currentStock": "Stock restant",
     "required": "Stock nécessaire",
-    "desired": "Bouteilles souhaitées",
-    "deficit": "Manque",
     "totalUsable": "Bouteilles non vides",
-    "threshold": "Seuil d'alerte",
+    "threshold": "Seuil de la dernière bouteille",
     "summary_one": "Il vous manque l'équivalent de {{count, number}} bouteille pour atteindre {{desired}}.",
     "summary_other": "Il vous manque l'équivalent de {{count, number}} bouteilles pour atteindre {{desired}}.",
     "bottleCount_one": "{{count}} bouteille souhaitée",
     "bottleCount_other": "{{count}} bouteilles souhaitées",
-    "thresholdHint_zero": "Alerte quand le stock passe sous {{minimum}} % d'une bouteille.",
-    "thresholdHint_one": "Alerte quand le stock passe sous {{required}} % : l'équivalent de {{count}} bouteille pleine et d'une dernière à {{minimum}} %.",
-    "thresholdHint_other": "Alerte quand le stock passe sous {{required}} % : l'équivalent de {{count}} bouteilles pleines et d'une dernière à {{minimum}} %.",
+    "bottleAmount_one": "{{count, number}} bouteille",
+    "bottleAmount_other": "{{count, number}} bouteilles",
+    "thresholdHint_zero": "Alerte quand le stock passe sous {{required}} : une seule bouteille à {{minimum}} %.",
+    "thresholdHint_one": "Alerte quand le stock passe sous {{required}} : {{count}} bouteille pleine et une dernière à {{minimum}} %.",
+    "thresholdHint_other": "Alerte quand le stock passe sous {{required}} : {{count}} bouteilles pleines et une dernière à {{minimum}} %.",
     "bottlesTitle": "Bouteilles de cette catégorie ({{total}})",
     "noBottles": "Aucune bouteille dans cette catégorie.",
     "emptyBottle": "Vide",
-    "addBottle": "Ajouter une bouteille"
+    "addBottle": "Ajouter une bouteille",
+    "viewBottles": "Voir les bouteilles de cette catégorie",
+    "cocktailsTitle": "Cocktails qui l'utilisent ({{total}})",
+    "noCocktails": "Aucun cocktail n'utilise cette catégorie."
   },
   "settings": {
     "title": "Paramètres",

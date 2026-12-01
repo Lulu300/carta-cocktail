@@ -295,7 +295,12 @@ describe('ImportEntityRow', () => {
     expect(screen.getByRole('option', { name: 'Spirits' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Type/)).toHaveValue('SYRUP');
 
-    await user.clear(screen.getByLabelText(/Desired stock \(sealed bottles\)/));
+    const desiredStock = screen.getByLabelText(/Desired stock/);
+    // Same label and help as the category form: the stock counts every bottle, sealed or not
+    expect(desiredStock).toHaveAccessibleDescription(
+      'Number of bottles to keep in stock. 0: never an alert for this category.',
+    );
+    await user.clear(desiredStock);
     expect(screen.getByText('Enter a whole number, 0 or more')).toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith({
       action: 'create',

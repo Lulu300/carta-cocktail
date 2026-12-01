@@ -20,7 +20,11 @@ import {
   mockNetworkError,
 } from '../../test/msw/utils';
 import type { Bottle } from '../../types';
-import { bottleEditPath, newBottlePath } from '../../components/admin/bottles/bottleLinks';
+import {
+  bottleEditPath,
+  bottlesInCategoryPath,
+  newBottlePath,
+} from '../../components/admin/bottles/bottleLinks';
 import BottlesPage from './BottlesPage';
 
 // The wizard has its own tests: here it only has to report an import or a close.
@@ -798,6 +802,67 @@ describe('BottlesPage', () => {
       expect(category).toHaveValue('2');
       expect(nameInput()).toHaveValue('');
       await waitFor(() => expect(window.location.search).toBe(''));
+    });
+
+    function categoryFilter() {
+      return screen.getByRole('combobox', { name: 'Filter by category' });
+    }
+
+    it('lists only the bottles of the category a link names, with its name in the filter', async () => {
+      visit(bottlesInCategoryPath(2));
+      renderPage();
+
+      expect(await screen.findByText('Hendricks')).toBeInTheDocument();
+      expect(screen.queryByText('Absolut')).not.toBeInTheDocument();
+      await waitFor(() => expect(categoryFilter()).toHaveValue('Gin'));
+      expect(window.location.search).toBe('?categoryId=2');
+    });
+
+    it('keeps the category filter when a link also opens a bottle', async () => {
+      visit('/admin/bottles?categoryId=2&edit=2');
+      renderPage();
+
+      expect(await screen.findByText('Edit Bottle')).toBeInTheDocument();
+      await waitFor(() => expect(window.location.search).toBe('?categoryId=2'));
+    });
+
+    it('writes the picked category in the address, and removes it when the filter is cleared', async () => {
+      const user = userEvent.setup();
+      await renderLoadedPage();
+
+      await user.type(categoryFilter(), 'vod');
+      await user.click(screen.getByRole('option', { name: 'Vodka' }));
+
+      expect(window.location.search).toBe('?categoryId=1');
+      expect(categoryFilter()).toHaveValue('Vodka');
+      expect(screen.queryByText('Hendricks')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+      expect(window.location.search).toBe('');
+      expect(categoryFilter()).toHaveValue('');
+      expect(screen.getByText('Hendricks')).toBeInTheDocument();
+    });
+
+    it('drops the picked category from the address once the admin types another name', async () => {
+      const user = userEvent.setup();
+      visit(bottlesInCategoryPath(1));
+      renderPage();
+      await waitFor(() => expect(categoryFilter()).toHaveValue('Vodka'));
+
+      await user.type(categoryFilter(), 'x');
+
+      expect(window.location.search).toBe('');
+      expect(categoryFilter()).toHaveValue('Vodkax');
+    });
+
+    it('filters nothing for a category id that names no category', async () => {
+      visit(bottlesInCategoryPath(99));
+      renderPage();
+
+      expect(await screen.findByText('Hendricks')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText('Absolut')).toBeInTheDocument());
+      expect(categoryFilter()).toHaveValue('');
     });
 
     it('opens nothing for a bottle or a category that does not exist', async () => {

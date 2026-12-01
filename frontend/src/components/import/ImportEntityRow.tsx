@@ -153,8 +153,13 @@ export default function ImportEntityRow({
     </Field>
   );
 
-  const numberField = (field: 'capacityMl' | 'desiredStock', label: string, min: number) => (
-    <Field label={label} error={errorOf(field)} required>
+  const numberField = (
+    field: 'capacityMl' | 'desiredStock',
+    label: string,
+    min: number,
+    hint?: string,
+  ) => (
+    <Field label={label} hint={hint} error={errorOf(field)} required>
       <Input
         type="number"
         min={min}
@@ -250,7 +255,12 @@ export default function ImportEntityRow({
                       categoryTypes={existingRows.categoryTypes}
                     />
                   </Field>
-                  {numberField('desiredStock', t('cocktails.importWizard.desiredStock'), 0)}
+                  {numberField(
+                    'desiredStock',
+                    t('categories.desiredStock'),
+                    0,
+                    t('categories.desiredStockHint'),
+                  )}
                 </>
               )}
               {type === 'bottles' && numberField('capacityMl', t('bottles.capacityMl'), 1)}
