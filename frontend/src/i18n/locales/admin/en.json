@@ -322,6 +322,7 @@
     "abbreviationTranslations": "Translations of the abbreviation",
     "menuDisplay": "On the menu",
     "menuDisplayHint": "How the public recipe writes a quantity of this unit.",
+    "menuDisplayAutomatic": "Automatic: the abbreviation if converted to ml, the name otherwise",
     "menuDisplays": {
       "ABBREVIATION": "Abbreviation (2 cl)",
       "NAME": "Name, in the plural when needed (2 leaves)",
@@ -475,7 +476,10 @@
       "none": "On no menu yet.",
       "hidden": "hidden there",
       "unpublished": "not published"
-    }
+    },
+    "created": "Cocktail created",
+    "updated": "Cocktail updated",
+    "deleted": "Cocktail deleted"
   },
   "menus": {
     "title": "Menus",
@@ -765,7 +769,11 @@
       "bottlesDeleted_other": "{{count}} bottles deleted",
       "cocktailsChanged_one": "{{count}} cocktail changed",
       "cocktailsChanged_other": "{{count}} cocktails changed"
-    }
+    },
+    "usedByCocktails": "Used by these cocktails: {{names}}.",
+    "usedByBottles": "Bottles in it: {{names}}.",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more"
   },
   "validation": {
     "required": "Required",

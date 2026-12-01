@@ -322,6 +322,7 @@
     "abbreviationTranslations": "Traductions de l'abréviation",
     "menuDisplay": "Sur la carte",
     "menuDisplayHint": "Comment la recette publique écrit une quantité de cette unité.",
+    "menuDisplayAutomatic": "Automatique : l'abréviation si convertie en ml, le nom sinon",
     "menuDisplays": {
       "ABBREVIATION": "Abréviation (2 cl)",
       "NAME": "Nom, au pluriel si besoin (2 feuilles)",
@@ -475,7 +476,10 @@
       "none": "Sur aucune carte pour l'instant.",
       "hidden": "masqué",
       "unpublished": "non publiée"
-    }
+    },
+    "created": "Cocktail créé",
+    "updated": "Cocktail mis à jour",
+    "deleted": "Cocktail supprimé"
   },
   "menus": {
     "title": "Cartes",
@@ -765,7 +769,11 @@
       "bottlesDeleted_other": "{{count}} bouteilles supprimées",
       "cocktailsChanged_one": "{{count}} cocktail modifié",
       "cocktailsChanged_other": "{{count}} cocktails modifiés"
-    }
+    },
+    "usedByCocktails": "Utilisé par ces cocktails : {{names}}.",
+    "usedByBottles": "Bouteilles concernées : {{names}}.",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres"
   },
   "validation": {
     "required": "Obligatoire",

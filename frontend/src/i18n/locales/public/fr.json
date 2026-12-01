@@ -16,9 +16,6 @@
   "cocktails": {
     "notes": "Notes",
     "preferredBottles": "Bouteilles favorites",
-    "created": "Cocktail créé",
-    "updated": "Cocktail mis à jour",
-    "deleted": "Cocktail supprimé",
     "viewGrid": "Vue grille",
     "viewList": "Vue liste"
   },
@@ -67,12 +64,6 @@
     "serverUnavailable": "Le serveur ne répond pas, réessayez dans un instant.",
     "requestTooLarge": "Le fichier ou la requête est trop volumineux",
     "requestFailed": "La requête n'a pas abouti (erreur {{status}})."
-  },
-  "deletion": {
-    "usedByCocktails": "Utilisé par ces cocktails : {{names}}.",
-    "usedByBottles": "Bouteilles concernées : {{names}}.",
-    "more_one": "et {{count}} autre",
-    "more_other": "et {{count}} autres"
   },
   "units": {
     "ml": "{{value, number}} ml",
