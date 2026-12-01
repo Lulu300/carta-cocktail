@@ -7,6 +7,7 @@ import type { BottleForm } from './bottleForm';
 const BOTTLES_PATH = '/admin/bottles';
 const EDIT_PARAM = 'edit';
 const NEW_IN_CATEGORY_PARAM = 'newInCategory';
+const CATEGORY_FILTER_PARAM = 'categoryId';
 
 /** The bottles page with the form of one bottle open: a bottle has no page of its own. */
 export function bottleEditPath(bottleId: number): string {
@@ -18,9 +19,27 @@ export function newBottlePath(categoryId: number): string {
   return `${BOTTLES_PATH}?${NEW_IN_CATEGORY_PARAM}=${categoryId}`;
 }
 
+/** The bottles page filtered on one category. */
+export function bottlesInCategoryPath(categoryId: number): string {
+  return `${BOTTLES_PATH}?${CATEGORY_FILTER_PARAM}=${categoryId}`;
+}
+
 function readId(value: string | null): number | null {
   const id = Number(value);
   return value !== null && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** The category the bottles page is filtered on, read from the query of its address. */
+export function readCategoryFilter(search: string): number | null {
+  return readId(new URLSearchParams(search).get(CATEGORY_FILTER_PARAM));
+}
+
+/** The query of the address with the category filter set, or removed for `null`. */
+export function withCategoryFilter(search: string, categoryId: number | null): string {
+  const params = new URLSearchParams(search);
+  if (categoryId === null) params.delete(CATEGORY_FILTER_PARAM);
+  else params.set(CATEGORY_FILTER_PARAM, String(categoryId));
+  return params.toString();
 }
 
 interface BottleLinkTargets {

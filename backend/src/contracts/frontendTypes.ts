@@ -61,6 +61,7 @@ export type CategoryListItem = z.output<typeof categories.CategoryListItem>;
 export type PublicCategory = z.output<typeof categories.PublicCategory>;
 export type Shortage = z.output<typeof bottles.Shortage>;
 export type ShortageBottle = z.output<typeof bottles.ShortageBottle>;
+export type ShortageCocktail = z.output<typeof bottles.ShortageCocktail>;
 export type Ingredient = z.output<typeof ingredients.Ingredient>;
 export type PublicIngredient = z.output<typeof ingredients.PublicIngredient>;
 export type IngredientListItem = z.output<typeof ingredients.IngredientListItem>;

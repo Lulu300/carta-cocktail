@@ -116,9 +116,12 @@ export type CategoryListItem = {
   minimumPercent: number;
   createdAt: string;
   categoryType: CategoryType;
+  /** Every bottle of the category, the empty ones included. */
   _count: {
     bottles: number;
   };
+  /** Bottles not empty: the ones the stock and the shortages count. */
+  usableBottleCount: number;
 };
 
 export type PublicCategory = {
@@ -147,6 +150,8 @@ export type Shortage = {
   isShortage: boolean;
   /** Every bottle of the category, the empty ones first, then from the lowest level up. */
   bottles: ShortageBottle[];
+  /** The cocktails whose recipe uses the category, or one of its bottles: the unavailable ones first, then by name. */
+  cocktails: ShortageCocktail[];
 };
 
 export type ShortageBottle = {
@@ -156,6 +161,13 @@ export type ShortageBottle = {
   remainingPercent: number;
   openedAt: string | null;
   location: string | null;
+};
+
+export type ShortageCocktail = {
+  id: number;
+  name: string;
+  /** The stock allows at least one serving. */
+  isAvailable: boolean;
 };
 
 export type Ingredient = {

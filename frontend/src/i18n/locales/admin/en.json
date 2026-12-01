@@ -32,8 +32,9 @@
     "stats": {
       "categories": "Categories",
       "bottles": "Bottles",
-      "cocktails": "Cocktails",
-      "menus": "Menus"
+      "availableCocktails": "Cocktails you can make",
+      "publishedMenus": "Published menus",
+      "ratio": "{{count}} of {{total}}"
     },
     "shortageAlert_one": "{{count}} shortage detected",
     "shortageAlert_other": "{{count}} shortages detected"
@@ -47,9 +48,13 @@
     "otherType": "Other...",
     "customType": "Custom type",
     "typeRequired": "Choose or enter a type with a name.",
-    "desiredStock": "Desired Stock",
-    "minimumPercent": "Alert threshold (%)",
+    "desiredStock": "Desired stock",
+    "desiredStockHint": "Number of bottles to keep in stock. 0: never an alert for this category.",
+    "minimumPercent": "Threshold of the last bottle (%)",
+    "minimumPercentHint": "The alert goes off when the last bottle falls below this level.",
+    "noAlert": "No alert for this category.",
     "bottleCount": "Bottles",
+    "shortage": "Shortage",
     "confirmDelete": "Delete this category?",
     "created": "Category created",
     "updated": "Category updated",
@@ -194,7 +199,7 @@
           "isDigestif": "Digestif",
           "type": "Type",
           "desiredStock": "Desired stock",
-          "minimumPercent": "Minimum level (%)",
+          "minimumPercent": "Threshold of the last bottle (%)",
           "nameTranslations": "Translations"
         }
       },
@@ -225,7 +230,9 @@
     "usageDigestif": "Digestif",
     "purchasePriceInEuros": "Purchase price (€)",
     "aperoHint": "Adds it to the Aperitifs menu and lets you pick it for your own aperitif menus. Unchecking it removes it from every aperitif menu.",
-    "digestifHint": "Adds it to the Digestifs menu and lets you pick it for your own digestif menus. Unchecking it removes it from every digestif menu."
+    "digestifHint": "Adds it to the Digestifs menu and lets you pick it for your own digestif menus. Unchecking it removes it from every digestif menu.",
+    "emptyCount_one": "({{count}} empty)",
+    "emptyCount_other": "({{count}} empty)"
   },
   "importMatches": {
     "ambiguous": "Several matches",
@@ -409,7 +416,6 @@
       "zipNoRecipes": "No JSON files found in the ZIP",
       "zipNoValidRecipes": "No valid recipes found in the ZIP",
       "zipReadError": "Unable to read ZIP file",
-      "desiredStock": "Desired stock (sealed bottles)",
       "steps": {
         "upload": "Choose a file",
         "resolve": "Check the ingredients",
@@ -580,21 +586,24 @@
     "noShortages": "All stock levels are sufficient!",
     "currentStock": "Stock left",
     "required": "Stock needed",
-    "desired": "Desired bottles",
-    "deficit": "Missing",
     "totalUsable": "Bottles not empty",
-    "threshold": "Alert threshold",
+    "threshold": "Threshold of the last bottle",
     "summary_one": "You are missing the equivalent of {{count, number}} bottle to reach {{desired}}.",
     "summary_other": "You are missing the equivalent of {{count, number}} bottles to reach {{desired}}.",
     "bottleCount_one": "{{count}} desired bottle",
     "bottleCount_other": "{{count}} desired bottles",
-    "thresholdHint_zero": "Alert when the stock falls below {{minimum}}% of a bottle.",
-    "thresholdHint_one": "Alert when the stock falls below {{required}}%: the equivalent of {{count}} full bottle plus a last one at {{minimum}}%.",
-    "thresholdHint_other": "Alert when the stock falls below {{required}}%: the equivalent of {{count}} full bottles plus a last one at {{minimum}}%.",
+    "bottleAmount_one": "{{count, number}} bottle",
+    "bottleAmount_other": "{{count, number}} bottles",
+    "thresholdHint_zero": "Alert when the stock falls below {{required}}: a single bottle at {{minimum}}%.",
+    "thresholdHint_one": "Alert when the stock falls below {{required}}: {{count}} full bottle and a last one at {{minimum}}%.",
+    "thresholdHint_other": "Alert when the stock falls below {{required}}: {{count}} full bottles and a last one at {{minimum}}%.",
     "bottlesTitle": "Bottles of this category ({{total}})",
     "noBottles": "No bottles in this category.",
     "emptyBottle": "Empty",
-    "addBottle": "Add a bottle"
+    "addBottle": "Add a bottle",
+    "viewBottles": "See the bottles of this category",
+    "cocktailsTitle": "Cocktails that use it ({{total}})",
+    "noCocktails": "No cocktail uses this category."
   },
   "settings": {
     "title": "Settings",
@@ -813,7 +822,7 @@
       "unitId": "Unit",
       "preferredBottleIds": "Preferred bottles",
       "desiredStock": "Desired stock",
-      "minimumPercent": "Alert threshold (%)",
+      "minimumPercent": "Threshold of the last bottle (%)",
       "conversionFactorToMl": "Conversion factor (ml)"
     },
     "codes": {
