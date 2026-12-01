@@ -105,9 +105,11 @@ async function echoUpdated({
 }
 
 const deleted = () => HttpResponse.json({ message: 'Deleted' });
-/** DELETE of an item recipes can use (C-07): nothing used it, so nothing else changed. */
-const deletedUnused = () =>
-  HttpResponse.json({ message: 'Deleted', deleted: true, impact: { cocktails: [], bottles: [] } });
+/** What a deletion changes when nothing uses the item and no menu lists it. */
+const NO_IMPACT = { cocktails: [], bottles: [], menus: [] };
+/** DELETE of an item recipes or menus can use (C-07, E-72): nothing used it, so nothing else changed. */
+const deletedUnused = () => HttpResponse.json({ message: 'Deleted', deleted: true, impact: NO_IMPACT });
+const noImpact = () => HttpResponse.json(NO_IMPACT);
 const done = () => HttpResponse.json({ message: 'OK' });
 
 const authHandlers = [
@@ -160,6 +162,7 @@ const bottleHandlers = [
       headers: { 'Content-Disposition': 'attachment; filename="bottles.csv"' },
     }),
   ),
+  http.get('/api/bottles/:id/deletion-impact', noImpact),
   http.get('/api/bottles/:id', ({ params }) =>
     HttpResponse.json(buildBottle({ id: Number(params.id) })),
   ),
@@ -206,6 +209,7 @@ const cocktailHandlers = [
     HttpResponse.json(buildCocktailDetail({ id: Number(params.id) })),
   ),
   http.get('/api/cocktails/:id/export', ({ params }) => exportAttachment(Number(params.id))),
+  http.get('/api/cocktails/:id/deletion-impact', noImpact),
   http.post('/api/cocktails/export', async ({ request }) => {
     const { ids } = await readJsonObject(request);
     return HttpResponse.json(
@@ -214,7 +218,7 @@ const cocktailHandlers = [
   }),
   http.post('/api/cocktails', echoCreated),
   http.put('/api/cocktails/:id', echoUpdated),
-  http.delete('/api/cocktails/:id', deleted),
+  http.delete('/api/cocktails/:id', deletedUnused),
   http.post('/api/cocktails/:id/image', ({ params }) =>
     HttpResponse.json(
       buildCocktail({

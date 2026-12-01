@@ -36,7 +36,11 @@ describe('fake backend', () => {
   });
 
   it('refuses to delete an item in use unless the deletion is forced', async () => {
-    const impact = { cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }], bottles: [] };
+    const impact = {
+      cocktails: [{ id: 5, name: 'Mojito', removedLines: 1 }],
+      bottles: [],
+      menus: [],
+    };
     const requests = mockItemInUse('/api/categories/:id', impact, 'In use');
 
     await expect(categories.delete(2)).rejects.toMatchObject({
