@@ -9,6 +9,10 @@ import { useCategories } from '../../queries/categories';
 import { useCocktails, useCocktailsAvailability } from '../../queries/cocktails';
 import { useMenus } from '../../queries/menus';
 import { useShortages } from '../../queries/shortages';
+import {
+  cocktailsWithAvailabilityPath,
+  matchesAvailabilityFilter,
+} from '../../components/admin/cocktails/availabilityStatus';
 import PageContainer from '../../components/admin/PageContainer';
 import PageTitle from '../../components/admin/PageTitle';
 
@@ -100,12 +104,15 @@ export default function DashboardPage() {
     {
       label: t('dashboard.stats.availableCocktails'),
       icon: '🍸',
-      path: '/admin/cocktails',
+      // The "Can be made" filter of the cocktail list, and its rule.
+      path: cocktailsWithAvailabilityPath('available'),
       queries: [cocktailsQuery, availabilityQuery],
       value: () => {
         const cocktails = cocktailsQuery.data ?? [];
         const availability = availabilityQuery.data ?? {};
-        const count = cocktails.filter((cocktail) => availability[cocktail.id]?.isAvailable).length;
+        const count = cocktails.filter((cocktail) =>
+          matchesAvailabilityFilter(availability[cocktail.id], 'available'),
+        ).length;
         return <Ratio count={count} total={cocktails.length} />;
       },
     },

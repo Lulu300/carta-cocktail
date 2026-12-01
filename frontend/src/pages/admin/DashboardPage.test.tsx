@@ -89,8 +89,9 @@ describe('DashboardPage', () => {
   });
 
   /**
-   * 3 categories; 3 bottles, one of them empty; 2 of 3 cocktails the stock allows;
-   * 1 of 2 menus published.
+   * 3 categories; 3 bottles, one of them empty; 2 of 5 cocktails that can be made, by the
+   * rule of the "Can be made" filter of the cocktail list (not one out of stock, withdrawn
+   * or low on stock); 1 of 2 menus published.
    */
   function mockStock() {
     mockCounts({ categories: 3, bottles: 0, cocktails: 0, menus: 0 });
@@ -102,12 +103,14 @@ describe('DashboardPage', () => {
     mockApiResponse(
       'get',
       '/api/cocktails',
-      [1, 2, 3].map((id) => buildCocktail({ id })),
+      [1, 2, 3, 4, 5].map((id) => buildCocktail({ id })),
     );
     mockApiResponse('get', '/api/availability/cocktails', {
       1: buildAvailability({ cocktailId: 1 }),
       2: buildAvailability({ cocktailId: 2, isAvailable: false, maxServings: 0 }),
       3: buildAvailability({ cocktailId: 3 }),
+      4: buildAvailability({ cocktailId: 4, maxServings: 30, offered: false }),
+      5: buildAvailability({ cocktailId: 5, maxServings: 2 }),
     });
     mockApiResponse('get', '/api/menus', [
       buildMenuSummary({ isPublic: true }),
@@ -126,7 +129,7 @@ describe('DashboardPage', () => {
       { name: '3 Categories', path: '/admin/categories' },
       // The empty bottle is no stock: counted apart
       { name: '2 (1 empty) Bottles', path: '/admin/bottles' },
-      { name: '2 of 3 Cocktails you can make', path: '/admin/cocktails' },
+      { name: '2 of 5 Cocktails you can make', path: '/admin/cocktails?availability=available' },
       { name: '1 of 2 Published menus', path: '/admin/menus' },
     ];
     for (const card of cards) {
@@ -167,7 +170,7 @@ describe('DashboardPage', () => {
       await waitFor(() => expect(screen.queryAllByRole('status')).toHaveLength(0));
       expect(screen.getByRole('link', { name: '2 (1 vide) Bouteilles' })).toBeInTheDocument();
       expect(
-        screen.getByRole('link', { name: '2 sur 3 Cocktails réalisables' }),
+        screen.getByRole('link', { name: '2 sur 5 Cocktails réalisables' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('link', { name: '1 sur 2 Cartes publiées' })).toBeInTheDocument();
     });

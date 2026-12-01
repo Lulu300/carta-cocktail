@@ -8,7 +8,7 @@ effort: M
 status: done
 owner: mixed
 depends_on: [E-65]
-touches: [backend/src/routes/shortages.ts, backend/src/routes/shortages.test.ts, backend/src/routes/categories.ts, backend/src/routes/categories.test.ts, backend/src/validation/bottles.ts, backend/src/validation/categories.ts, backend/src/contracts/frontendTypes.ts, backend/src/routes/responseContracts.test.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/, frontend/src/components/admin/shortages/, frontend/src/components/admin/bottles/bottleLinks.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/EmptyBottleCount.tsx, frontend/src/components/admin/categories/CategoryFormModal.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/pages/admin/ShortagesPage.test.tsx, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/CategoriesPage.test.tsx, frontend/src/pages/admin/DashboardPage.tsx, frontend/src/pages/admin/DashboardPage.test.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/test/factories.ts, frontend/src/i18n/locales/admin/]
+touches: [backend/src/routes/shortages.ts, backend/src/routes/shortages.test.ts, backend/src/routes/categories.ts, backend/src/routes/categories.test.ts, backend/src/validation/bottles.ts, backend/src/validation/categories.ts, backend/src/contracts/frontendTypes.ts, backend/src/routes/responseContracts.test.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/, frontend/src/components/admin/shortages/, frontend/src/components/admin/bottles/bottleLinks.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/EmptyBottleCount.tsx, frontend/src/components/admin/categories/CategoryFormModal.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/pages/admin/ShortagesPage.test.tsx, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/CategoriesPage.test.tsx, frontend/src/pages/admin/DashboardPage.tsx, frontend/src/pages/admin/DashboardPage.test.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/components/admin/cocktails/availabilityStatus.ts, frontend/src/components/admin/cocktails/useCocktailFilters.ts, frontend/src/pages/admin/CocktailsPage.test.tsx, frontend/src/test/factories.ts, frontend/src/i18n/locales/admin/]
 sources: []
 branch: fix/E-70-readable-stock
 pr: 332
@@ -55,7 +55,7 @@ Ce qu'E-65 laissait de chaque constat :
 - [x] U4 : aides de champ et phrase calculée dans le formulaire de catégorie, reliées aux champs (`aria-describedby`).
 - [x] U5 : « Stock souhaité » et son aide dans l'assistant d'import.
 - [x] U6 : `usableBottleCount` dans `GET /api/categories` (contrat, OpenAPI, types, snapshot MCP) ; liste avec « (n vides) », badge « Pénurie », nom en lien.
-- [x] U7 : tuiles Bouteilles (non vides, « (n vides) »), Cocktails réalisables x/y, Cartes publiées x/y, chacune en lien vers sa liste.
+- [x] U7 : tuiles Bouteilles (non vides, « (n vides) »), Cocktails réalisables x/y (règle et lien du filtre « Réalisables »), Cartes publiées x/y, chacune en lien vers sa liste.
 - [x] Direction « Comptoir » : jetons, `eyebrow`, aucune couleur de palette Tailwind ; textes en et fr ; aucune violation axe.
 
 ## Tests à ajouter ou adapter
@@ -68,16 +68,18 @@ Ce qu'E-65 laissait de chaque constat :
 - `frontend/src/pages/admin/BottlesPage.test.tsx` : `?categoryId=` filtre et remplit le champ, se garde avec `?edit=`, s'écrit au choix, se retire à l'effacement ou à la saisie, id inconnu.
 - `frontend/src/pages/admin/CategoriesPage.test.tsx` : « (n vides) », lien du nom, badge « Pénurie » et axe ; aides et phrase calculée du formulaire (0, 3, curseur).
 - `frontend/src/components/import/ImportEntityRow.test.tsx` : libellé et aide de l'assistant.
-- `frontend/src/pages/admin/DashboardPage.test.tsx` : les quatre tuiles et leurs liens, sans bouteille vide, échec de la disponibilité, français, axe.
+- `frontend/src/pages/admin/CocktailsPage.test.tsx` : `?availability=` ouvre la liste filtrée, le choix d'un filtre s'écrit dans l'adresse, un filtre inconnu ne filtre rien.
+- `frontend/src/pages/admin/DashboardPage.test.tsx` : les quatre tuiles et leurs liens (cocktail retiré et stock faible hors des réalisables), sans bouteille vide, échec de la disponibilité, français, axe.
 
 ## Points d'attention
 
 - **Tuiles remplacées, pas ajoutées.** « Cocktails réalisables 2/3 » et « Cartes publiées 1/2 » donnent aussi le total : elles prennent la place des tuiles « Cocktails » et « Cartes », la grille garde quatre tuiles.
-- **Liens non filtrés.** La page Cocktails n'a pas encore de filtre par disponibilité (U21, E-66) et la page Cartes pas de filtre « publiée » (U26, tâche T3 de l'audit) : les tuiles mènent aux listes entières. À brancher quand ces filtres existeront.
-- **« Réalisable »** = le stock permet au moins une dose (`isAvailable` de `/api/availability/cocktails`), comme « Indisponible » sur la page Pénuries, qui passe par `calculateAvailabilities`. L'interrupteur « Disponible » du cocktail n'entre pas en compte ; si E-66 change la règle du service, les deux pages la suivent.
+- **Tuile « Cocktails réalisables ».** Elle suit la règle du filtre « Réalisables » d'E-66 (`matchesAvailabilityFilter(…, 'available')`, `availabilityStatus.ts`) : ni recette vide, ni cocktail retiré à la main, ni stock épuisé, ni stock faible (3 doses ou moins, qui ont leur filtre). Elle mène à `/admin/cocktails?availability=available` : le filtre de disponibilité de la liste vit maintenant dans l'adresse (`useCocktailFilters`), comme la catégorie de la page Bouteilles.
+- **Cartes non filtrées.** La page Cartes n'a pas de filtre « publiée » (U26, tâche T3 de l'audit) : la tuile mène à la liste entière. À brancher quand ce filtre existera.
+- **« Indisponible » sur la page Pénuries** = le stock ne permet aucune dose (`isAvailable` de `calculateAvailabilities`), sans l'interrupteur manuel : la page parle du stock. Une recette vide n'y apparaît jamais, elle n'utilise aucune catégorie.
 - **Règle du seuil répétée.** `requiredPercent()` (`useStockWording.ts`) reprend la règle de `routes/shortages.ts` pour que le formulaire la formule avant l'enregistrement.
 - **Cache.** Les pénuries nomment des cocktails : créer, modifier ou supprimer un cocktail invalide maintenant `qk.shortages`.
-- **Adresse.** `useBottleFilters` lit `?categoryId=` avec `useLocation`, comme `useOpenBottleFromLink` (E-65), pour ne pas ajouter `useSearchParams` au premier chargement public. Budget mesuré : 139,86 kB sur 140 après la fusion d'E-67 et E-68.
+- **Adresse.** `useBottleFilters` lit `?categoryId=` avec `useLocation`, comme `useOpenBottleFromLink` (E-65), pour ne pas ajouter `useSearchParams` au premier chargement public. Budget mesuré : 139,95 kB sur 140 après la fusion d'E-66, E-67 et E-68.
 - **Pourcentage du seuil.** « 30% » reste sans espace en français, comme les niveaux de bouteille d'E-65.
 - `isShortage` reste dans le contrat ; il vaut toujours `true`, la route ne garde que les catégories en pénurie.
 
@@ -86,4 +88,5 @@ Ce qu'E-65 laissait de chaque constat :
 - 2026-12-01 : tâche créée d'après l'audit d'ergonomie (section A, U1 à U7, tâche T1), après la fusion d'E-65. Décision de l'humain pour U7 reprise ci-dessus.
 - 2026-12-01 : faite. Cocktails touchés dans `GET /api/shortages` (`ShortageCocktail`), `usableBottleCount` dans `GET /api/categories`, chiffres et seuil en bouteilles (`useStockWording`), filtre de catégorie dans l'adresse de la page Bouteilles, aides du formulaire de catégorie, libellés unifiés, tuiles du tableau de bord.
 - 2026-12-01 : relecture approuvée. Fusion de `develop` après E-67 et E-68 (conflits des fichiers i18n, les deux travaux gardés) ; le nom du champ `minimumPercent` des messages de validation et des erreurs d'import de bouteilles devient lui aussi « Seuil de la dernière bouteille (%) ».
+- 2026-12-01 : fusion de `develop` après E-66. La tuile « Cocktails réalisables » reprend la règle du filtre « Réalisables » (`matchesAvailabilityFilter`) et mène à la liste filtrée, le filtre de disponibilité passant dans l'adresse (`?availability=`). Budget : 139,95 kB sur 140.
 - Notes de version : correction visible, `breaking: false`, aucune action requise. La page Pénuries parle en bouteilles plutôt qu'en pourcentages, nomme les cocktails touchés et mène aux bouteilles de la catégorie ; la liste des catégories sépare les bouteilles vides et marque les pénuries ; le formulaire de catégorie explique le stock souhaité et le seuil ; le tableau de bord compte les bouteilles non vides, les cocktails réalisables et les cartes publiées. L'API ajoute `cocktails` à chaque pénurie (`GET /api/shortages`, outil MCP `list_shortages`) et `usableBottleCount` à chaque catégorie (`GET /api/categories`, outil `list_categories`) : ajouts compatibles.

@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { Cocktail, CocktailAvailability } from '../../../types';
 import { matchesCocktailSearch } from '../../../utils/cocktailSearch';
 import { parseTags } from '../../../utils/parseTags';
 import {
   matchesAvailabilityFilter,
+  readAvailabilityFilter,
   servingsRank,
+  withAvailabilityFilter,
   type AvailabilityFilter,
 } from './availabilityStatus';
 
@@ -40,12 +43,18 @@ function sortCocktails(
   return [...cocktails].sort((a, b) => rank(b) - rank(a) || byName(a, b));
 }
 
-/** Text search, tag and availability filters, and sort of the admin cocktail list. */
+/**
+ * Text search, tag and availability filters, and sort of the admin cocktail list. The
+ * availability filter lives in the address (`?availability=`), so that the dashboard can
+ * link to the cocktails that can be made (`cocktailsWithAvailabilityPath`).
+ */
 export function useCocktailFilters(cocktails: Cocktail[], availabilities: Availabilities) {
   const localize = useLocalizedName();
   const [search, setSearch] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('all');
+  const { pathname, search: query } = useLocation();
+  const navigate = useNavigate();
+  const availabilityFilter = readAvailabilityFilter(query);
   const [sort, setSort] = useState<CocktailSort>('name');
 
   const tagOptions = useMemo<TagOption[]>(() => {
@@ -68,6 +77,10 @@ export function useCocktailFilters(cocktails: Cocktail[], availabilities: Availa
     () => sortCocktails(filteredCocktails, sort, availabilities),
     [filteredCocktails, sort, availabilities],
   );
+
+  const setAvailabilityFilter = (filter: AvailabilityFilter) => {
+    void navigate({ pathname, search: withAvailabilityFilter(query, filter) }, { replace: true });
+  };
 
   /** Cocktails of the whole list in each availability filter, for the counts of its chips. */
   const countFor = (filter: AvailabilityFilter) =>
