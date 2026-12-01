@@ -84,6 +84,7 @@
     "remainingPercent": "Remaining (%)",
     "openedAt": "Opened On",
     "unopened": "Sealed",
+    "opened": "Opened",
     "confirmDelete": "Delete this bottle?",
     "created": "Bottle created",
     "updated": "Bottle updated",
