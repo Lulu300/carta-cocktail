@@ -41,6 +41,31 @@ describe('GET /api/menus', () => {
     expect(res.body.length).toBeGreaterThanOrEqual(2);
     expect(res.body[0]._count).toBeDefined();
   });
+
+  it('counts every item, and apart the items guests see, as the public list does', async () => {
+    const menu = await seedMenu({ type: 'COCKTAILS' });
+    await addCocktailToMenu(menu.id, (await seedCocktail({ name: 'Shown' })).id);
+    await addCocktailToMenu(menu.id, (await seedCocktail({ name: 'Hidden' })).id, {
+      isHidden: true,
+    });
+    const bottles = await seedMenu({ type: 'APEROS' });
+    await addBottleToMenu(bottles.id, (await seedBottle({ remainingPercent: 40 })).id);
+    await addBottleToMenu(bottles.id, (await seedBottle({ remainingPercent: 0 })).id);
+    await addBottleToMenu(bottles.id, (await seedBottle()).id, { isHidden: true });
+
+    const res = await request.get('/api/menus').set(authHeader());
+
+    expect(res.status).toBe(200);
+    const byId = new Map(res.body.map((item: { id: number }) => [item.id, item]));
+    expect(byId.get(menu.id)).toMatchObject({
+      _count: { cocktails: 2, bottles: 0 },
+      visibleCount: { cocktails: 1, bottles: 0 },
+    });
+    expect(byId.get(bottles.id)).toMatchObject({
+      _count: { cocktails: 0, bottles: 3 },
+      visibleCount: { cocktails: 0, bottles: 1 },
+    });
+  });
 });
 
 describe('GET /api/menus/:id', () => {

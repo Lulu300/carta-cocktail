@@ -369,6 +369,25 @@ export type MenuSummary = {
   };
 };
 
+export type MenuOverview = {
+  id: number;
+  name: string;
+  description: string | null;
+  slug: string;
+  type: MenuType;
+  isPublic: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count: {
+    cocktails: number;
+    bottles: number;
+  };
+  visibleCount: {
+    cocktails: number;
+    bottles: number;
+  };
+};
+
 export type MenuBottle = {
   id: number;
   menuId: number;

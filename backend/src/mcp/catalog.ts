@@ -102,7 +102,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listMenus',
     title: 'List menus',
     description:
-      'Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`) and its number of cocktails and bottles. Example: {}',
+      'Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`), its number of cocktails and bottles (`_count`) and the number guests see (`visibleCount`: hidden items and empty bottles left out). Example: {}',
   },
   {
     name: 'get_menu',

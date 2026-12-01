@@ -82,6 +82,7 @@ export type CocktailAvailabilities = z.output<typeof availability.CocktailAvaila
 export type MenuSection = z.output<typeof menuSections.MenuSection>;
 export type MenuRow = z.output<typeof menus.MenuRow>;
 export type MenuSummary = z.output<typeof menus.MenuSummary>;
+export type MenuOverview = z.output<typeof menus.MenuOverview>;
 export type MenuBottle = z.output<typeof menus.MenuBottle>;
 export type MenuCocktailIngredient = z.output<typeof menus.MenuCocktailIngredient>;
 export type MenuCocktail = z.output<typeof menus.MenuCocktail>;

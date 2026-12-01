@@ -12,6 +12,11 @@ import { previewImageName } from '../services/cocktail/imageVariants';
 import { getOrCreateSettings } from '../services/settingsService';
 import { EMBED_ORIGINS_HEADER, parseEmbedOrigins } from '../services/embedOrigins';
 import { renderSharePage } from '../services/sharePreview';
+import {
+  VISIBLE_ITEMS_COUNT,
+  VISIBLE_MENU_BOTTLE_WHERE,
+  VISIBLE_MENU_COCKTAIL_WHERE,
+} from '../services/menuVisibility';
 import { config } from '../config';
 import { apiDocs, excludedFromApiDocs } from '../openapi/routeDoc';
 import { IdParams } from '../validation/common';
@@ -41,14 +46,6 @@ const MENU_BOTTLE_PUBLIC_SELECT = {
   location: true,
   category: { select: CATEGORY_PUBLIC_SELECT },
 } satisfies Prisma.BottleSelect;
-
-// Hidden menu items and empty bottles are never served, even in admin preview:
-// the public page does not display them either.
-const VISIBLE_MENU_COCKTAIL_WHERE = { isHidden: false } satisfies Prisma.MenuCocktailWhereInput;
-const VISIBLE_MENU_BOTTLE_WHERE = {
-  isHidden: false,
-  bottle: { remainingPercent: { gt: 0 } },
-} satisfies Prisma.MenuBottleWhereInput;
 
 // A guest only reaches cocktails that are visible in at least one published menu.
 // The admin can preview any cocktail.
@@ -101,14 +98,7 @@ router.get(
   async (_req: Request, res: Response) => {
     const menus = await prisma.menu.findMany({
       where: { isPublic: true },
-      include: {
-        _count: {
-          select: {
-            cocktails: { where: VISIBLE_MENU_COCKTAIL_WHERE },
-            bottles: { where: VISIBLE_MENU_BOTTLE_WHERE },
-          },
-        },
-      },
+      include: { _count: VISIBLE_ITEMS_COUNT },
       orderBy: { updatedAt: 'desc' },
     });
     res.json(menus);

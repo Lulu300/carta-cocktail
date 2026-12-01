@@ -9,8 +9,8 @@ import { IdParams, idRequest, MessageResponse } from '../validation/common';
 import {
   MenuCreate,
   MenuDetail,
+  MenuOverview,
   MenuRow,
-  MenuSummary,
   MenuUpdate,
   UpdatedMenu,
 } from '../validation/menus';
@@ -20,6 +20,7 @@ import {
   assertCocktailsAllowed,
   isSystemMenu,
 } from '../services/menuSyncService';
+import { VISIBLE_ITEMS_COUNT } from '../services/menuVisibility';
 import { parseNameTranslations } from '../utils/translations';
 
 const router = Router();
@@ -67,15 +68,26 @@ router.get(
   doc({
     operationId: 'listMenus',
     summary: 'List the menus',
-    description: 'With their number of cocktails and bottles.',
-    responses: { 200: z.array(MenuSummary) },
+    description:
+      'With their number of cocktails and bottles (`_count`), and the number guests see (`visibleCount`: not hidden, bottles not empty).',
+    responses: { 200: z.array(MenuOverview) },
   }),
   async (_req: AuthRequest, res: Response) => {
-    const menus = await prisma.menu.findMany({
-      include: { _count: { select: { cocktails: true, bottles: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    res.json(menus);
+    // Two counts of the same relations cannot share one `_count`: the visible ones come from a second query.
+    const [menus, visibleCounts] = await Promise.all([
+      prisma.menu.findMany({
+        include: { _count: { select: { cocktails: true, bottles: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.menu.findMany({ select: { id: true, _count: VISIBLE_ITEMS_COUNT } }),
+    ]);
+    const visibleById = new Map(visibleCounts.map((menu) => [menu.id, menu._count]));
+    res.json(
+      menus.map((menu) => ({
+        ...menu,
+        visibleCount: visibleById.get(menu.id) ?? { cocktails: 0, bottles: 0 },
+      })),
+    );
   },
 );
 
