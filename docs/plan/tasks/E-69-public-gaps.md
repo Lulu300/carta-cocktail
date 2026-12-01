@@ -11,7 +11,7 @@ depends_on: []
 touches: [frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/pages/public/PublicCocktailItem.tsx, frontend/src/components/ui/UnitConverter.tsx, frontend/src/utils/unitConverter.ts, frontend/src/utils/localization.ts, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/TranslationFields.tsx, frontend/src/i18n/, frontend/src/App.tsx, frontend/src/types/, frontend/src/test/factories.ts, backend/prisma/schema.prisma, backend/prisma/migrations/, backend/src/validation/units.ts, backend/src/routes/units.ts, backend/src/bootstrap/defaultUnits.ts, backend/src/utils/, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, backend/src/mcp/, backend/src/test/, backend/AGENTS.md, docs/plan/README.md]
 sources: []
 branch: fix/E-69-public-gaps
-pr: PR_NUMBER
+pr: 333
 ---
 
 ## Contexte
