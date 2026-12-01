@@ -10,11 +10,14 @@ import Modal from '../../ui/Modal';
 import { useConfirmDelete } from '../useConfirmDelete';
 import { moveItem } from './moveItem';
 import ReorderButtons from './ReorderButtons';
+import type { SectionContent } from './sectionContents';
 import { useMenuSections, type MenuSectionsMutations } from './useMenuSections';
 
 interface MenuSectionsManagerProps {
   menuId: number;
   sections: MenuSection[];
+  /** What guests get of each section, by id: a section without a visible item is not on the public menu. */
+  contents: Map<number, SectionContent>;
   /** What the menu holds: picks the texts that say where the items of a deleted section go. */
   itemLabel: 'cocktails' | 'bottles';
 }
@@ -23,6 +26,7 @@ interface MenuSectionsManagerProps {
 export default function MenuSectionsManager({
   menuId,
   sections,
+  contents,
   itemLabel,
 }: MenuSectionsManagerProps) {
   const { t } = useTranslation();
@@ -44,12 +48,14 @@ export default function MenuSectionsManager({
 
   return (
     <Card as="section" className="mb-6">
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-semibold">{t('menus.sections.title')}</h2>
         <Button variant="secondary" size="sm" onClick={() => setIsCreating(true)}>
           {t('menus.sections.add')}
         </Button>
       </div>
+      {/* Section names have no translations (decision of 2026-12-01): say so where they are written. */}
+      <p className="mb-4 text-xs text-fg-muted">{t('menus.sections.writtenLanguage')}</p>
       {sections.length === 0 ? (
         <p className="text-center py-4 text-fg-muted text-sm">
           {t(`menus.sections.empty.${itemLabel}`)}
@@ -70,6 +76,7 @@ export default function MenuSectionsManager({
               />
               <SectionName
                 section={section}
+                content={contents.get(section.id)}
                 mutations={mutations}
                 onDelete={() => remove(section)}
               />
@@ -94,16 +101,23 @@ export default function MenuSectionsManager({
   );
 }
 
+const HIDDEN_SECTION_HINTS: Partial<Record<SectionContent, string>> = {
+  empty: 'menus.sections.emptyHint',
+  nothingVisible: 'menus.sections.nothingVisible',
+};
+
 interface SectionNameProps {
   section: MenuSection;
+  content?: SectionContent;
   mutations: MenuSectionsMutations;
   onDelete: () => void;
 }
 
 /** The name of a section, with its edit and delete buttons, or the rename field. */
-function SectionName({ section, mutations, onDelete }: SectionNameProps) {
+function SectionName({ section, content, mutations, onDelete }: SectionNameProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
+  const hiddenHint = content && HIDDEN_SECTION_HINTS[content];
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -115,7 +129,10 @@ function SectionName({ section, mutations, onDelete }: SectionNameProps) {
   if (draft === null) {
     return (
       <>
-        <span className="flex-1 min-w-0 break-words font-medium">{section.name}</span>
+        <div className="flex-1 min-w-0 break-words">
+          <span className="font-medium">{section.name}</span>
+          {hiddenHint && <p className="text-xs text-fg-muted">{t(hiddenHint)}</p>}
+        </div>
         {/* On a phone the actions go to a second line, so the name keeps room. */}
         <div className="flex shrink-0 max-sm:w-full max-sm:justify-end">
           <IconButton

@@ -400,11 +400,15 @@ describe('MenuBottleEditPage', () => {
     const { container } = renderPage();
     await screen.findByText('Hendricks');
 
-    // The shared info Alert, as a standing note rather than a status
+    // The shared info Alert, as a standing note rather than a status: it says when to synchronize (U28)
     expect(screen.getByRole('note')).toHaveTextContent(
-      'Bottles checked as aperitif appear here automatically. Use "Synchronize" to update the list.',
+      'Bottles are added here as soon as they are checked as aperitif. “Synchronize” is only needed if this list ever differs from the checked bottles.',
     );
     expect(screen.getByRole('note')).toHaveClass('bg-info/10', 'border-info/30');
+    // Where the bottles are checked: not a dead end (U28)
+    expect(
+      within(screen.getByRole('note')).getByRole('link', { name: 'Open the bottles' }),
+    ).toHaveAttribute('href', '/admin/bottles');
     expect(screen.getByRole('button', { name: 'Synchronize' })).toBeInTheDocument();
     await waitFor(() =>
       expect(
@@ -421,6 +425,25 @@ describe('MenuBottleEditPage', () => {
 
     expect(await screen.findByText('Lillet')).toBeInTheDocument();
     expect(within(rowOf('Lillet')).getByText('Empty')).toBeInTheDocument();
+    expect(within(rowOf('Lillet')).queryByText(/^Level:/)).not.toBeInTheDocument();
+  });
+
+  it('shows what is left in each bottle, a level under 25 % in the warning color (U28)', async () => {
+    storeMenu({
+      bottles: [
+        makeEntry(
+          10,
+          makeBottle(1, 'Hendricks', { alcoholPercentage: 41.4, remainingPercent: 100 }),
+        ),
+        makeEntry(11, makeBottle(2, 'Hendricks', { alcoholPercentage: 41.4, remainingPercent: 8 })),
+      ],
+    });
+    renderPage();
+
+    await screen.findByText('Hendricks');
+    expect(within(rowOf('Hendricks')).getByText(/^Level:/)).toHaveTextContent('Level: 100% · 8%');
+    expect(within(rowOf('Hendricks')).getByText('8%')).toHaveClass('text-warning');
+    expect(within(rowOf('Hendricks')).getByText('100%')).not.toHaveClass('text-warning');
   });
 
   it('keeps both groups hidden after two quick visibility changes', async () => {
@@ -832,6 +855,11 @@ describe('MenuBottleEditPage', () => {
         ),
       ).toBeInTheDocument();
       expect(within(choicesCard()).queryByRole('searchbox')).not.toBeInTheDocument();
+      // Not a dead end: the bottles page, where more bottles are checked (U28)
+      expect(within(choicesCard()).getByRole('link', { name: 'Open the bottles' })).toHaveAttribute(
+        'href',
+        '/admin/bottles',
+      );
     });
 
     it('filters the bottles to add by name or category', async () => {
@@ -975,7 +1003,7 @@ describe('MenuBottleEditPage', () => {
       await screen.findByRole('heading', { name: 'Manage the digestifs menu' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('No bottles. Check bottles as digestif, then synchronize.'),
+      screen.getByText('No bottles. Check bottles as digestif to add them here.'),
     ).toBeInTheDocument();
   });
 

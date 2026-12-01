@@ -116,7 +116,9 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   return (
     <PageContainer width="form">
-      <PageTitle className="mb-6">{cocktail ? t('cocktails.edit') : t('cocktails.add')}</PageTitle>
+      <PageTitle className="mb-1">{cocktail ? t('cocktails.edit') : t('cocktails.add')}</PageTitle>
+      {/* Recipes have no translations (decision of 2026-12-01): say so where they are written. */}
+      <p className="mb-6 text-sm text-fg-muted">{t('cocktails.writtenLanguage')}</p>
 
       <FormProvider {...form}>
         {/* The schema validates, with messages placed on each field and row. */}

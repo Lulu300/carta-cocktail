@@ -9,6 +9,7 @@ import SearchInput from '../../ui/SearchInput';
 import Spinner from '../../ui/Spinner';
 import LoadError from '../LoadError';
 import BottleGroupActionRow from './BottleGroupActionRow';
+import OpenBottlesLink from './OpenBottlesLink';
 import { isAvailableForMenu } from './bottleMenuType';
 import { groupBottleChoices } from './menuBottleGroups';
 
@@ -51,7 +52,10 @@ export default function BottlesToAdd({ menu, hint, noChoice, onAdd }: BottlesToA
       )}
       {bottlesQuery.isError && <LoadError onRetry={() => bottlesQuery.refetch()} />}
       {bottlesQuery.isSuccess && choices.length === 0 && (
-        <p className="text-center py-4 text-sm text-fg-muted">{noChoice}</p>
+        <div className="space-y-2 py-4 text-center text-sm text-fg-muted">
+          <p>{noChoice}</p>
+          <OpenBottlesLink />
+        </div>
       )}
       {choices.length > 0 && (
         <>
@@ -69,7 +73,7 @@ export default function BottlesToAdd({ menu, hint, noChoice, onAdd }: BottlesToA
               <BottleGroupActionRow
                 key={group.key}
                 bottle={group.bottle}
-                count={group.bottles.length}
+                levels={group.bottles.map((bottle) => bottle.remainingPercent)}
                 isEmpty={group.isEmpty}
                 actionText={t('menus.bottles.add')}
                 actionLabel={t('menus.bottles.addLabel', { name: group.bottle.name })}

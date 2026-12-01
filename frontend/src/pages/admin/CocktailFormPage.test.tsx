@@ -190,6 +190,12 @@ describe('CocktailFormPage, creation', () => {
     expect(screen.getByText('Cocktail created')).toBeInTheDocument();
   });
 
+  it('says that recipes show in the language they are written in (U36)', async () => {
+    await renderNewForm();
+
+    expect(screen.getByText('Recipes show in the language you write them in.')).toBeInTheDocument();
+  });
+
   it('starts a new line without ingredient nor quantity, in cl (U19)', async () => {
     const user = userEvent.setup();
     mockApiResponse('get', '/api/units', [

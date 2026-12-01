@@ -23,6 +23,7 @@ import type {
   PublicMenu,
   PublicMenuBottle,
   PublicMenuCocktail,
+  MenuOverview,
   MenuSummary,
   Shortage,
   ShortageBottle,
@@ -471,6 +472,12 @@ export function buildMenuSummary(overrides: Partial<MenuSummary> = {}): MenuSumm
     ...overrides,
     id,
   };
+}
+
+/** A menu of the admin list: every item counted, and the ones guests see (all of them by default). */
+export function buildMenuOverview(overrides: Partial<MenuOverview> = {}): MenuOverview {
+  const summary = buildMenuSummary(overrides);
+  return { ...summary, visibleCount: summary._count, ...overrides, id: summary.id };
 }
 
 // References of the cocktail import preview, with the defaults the backend gives a recipe file

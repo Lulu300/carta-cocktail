@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './contexts/AuthContext';
@@ -13,14 +13,7 @@ import HomePage from './pages/public/HomePage';
 import MenuPublicPage from './pages/public/MenuPublicPage';
 import CocktailPublicPage from './pages/public/CocktailPublicPage';
 import NotFoundPage from './pages/public/NotFoundPage';
-
-// Guests scanning a menu QR code only need the public pages: everything behind
-// /login and /admin is split into on-demand chunks to keep the first load small.
-// Their messages too: each chunk waits for the admin messages, so they are
-// registered before its first render and no raw key ever shows.
-function lazyWithAdminMessages(load: () => Promise<{ default: ComponentType }>) {
-  return lazy(() => Promise.all([load(), import('./i18n/admin')]).then(([module]) => module));
-}
+import { lazyWithAdminMessages } from './i18n/lazyWithAdminMessages';
 
 const AdminLayout = lazyWithAdminMessages(() => import('./components/layout/AdminLayout'));
 const LoginPage = lazyWithAdminMessages(() => import('./pages/auth/LoginPage'));

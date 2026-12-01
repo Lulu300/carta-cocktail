@@ -78,6 +78,7 @@ export type {
   MenuSection,
   MenuSectionInput,
   MenuSectionUpdateInput,
+  MenuOverview,
   MenuSummary,
   MenuSyncResponse,
   MenuType,

@@ -463,7 +463,8 @@
       "none": "Sur aucune carte pour l'instant.",
       "hidden": "masqué",
       "unpublished": "non publiée"
-    }
+    },
+    "writtenLanguage": "Les recettes s’affichent dans la langue où vous les écrivez."
   },
   "menus": {
     "title": "Cartes",
@@ -471,7 +472,7 @@
     "edit": "Modifier la carte",
     "name": "Nom",
     "description": "Description",
-    "slug": "Slug URL",
+    "slug": "Adresse de la carte",
     "isPublic": "Publique",
     "addCocktail": "Ajouter un cocktail",
     "hidden": "Masqué",
@@ -507,7 +508,10 @@
       "confirmDelete": {
         "cocktails": "Supprimer la section « {{name}} » ? Ses cocktails passent dans « Sans section ».",
         "bottles": "Supprimer la section « {{name}} » ? Ses bouteilles passent dans « Sans section »."
-      }
+      },
+      "writtenLanguage": "Les noms de section s’affichent dans la langue où vous les écrivez.",
+      "emptyHint": "Vide : n’apparaît pas sur la carte",
+      "nothingVisible": "Rien de visible : n’apparaît pas sur la carte"
     },
     "bottles": {
       "title": "Bouteilles",
@@ -527,8 +531,8 @@
       "searchChoices": "Rechercher les bouteilles à ajouter",
       "aperos": {
         "title": "Gérer la carte des apéritifs",
-        "hint": "Les bouteilles cochées comme apéritif apparaissent automatiquement ici. Utilisez « Synchroniser » pour mettre à jour la liste.",
-        "empty": "Aucune bouteille. Cochez des bouteilles comme apéritif, puis synchronisez.",
+        "hint": "Les bouteilles s’ajoutent ici dès qu’elles sont cochées comme apéritif. « Synchroniser » ne sert que si cette liste ne correspond plus aux bouteilles cochées.",
+        "empty": "Aucune bouteille. Cochez des bouteilles comme apéritif pour les ajouter ici.",
         "personalTitle": "Gérer une carte d’apéritifs",
         "personalHint": "Choisissez les bouteilles de cette carte parmi les bouteilles cochées comme apéritif. Décocher une bouteille la retire de cette carte.",
         "personalEmpty": "Aucune bouteille pour l’instant. Ajoutez des bouteilles cochées comme apéritif depuis la liste ci-dessous.",
@@ -538,15 +542,17 @@
       },
       "digestifs": {
         "title": "Gérer la carte des digestifs",
-        "hint": "Les bouteilles cochées comme digestif apparaissent automatiquement ici. Utilisez « Synchroniser » pour mettre à jour la liste.",
-        "empty": "Aucune bouteille. Cochez des bouteilles comme digestif, puis synchronisez.",
+        "hint": "Les bouteilles s’ajoutent ici dès qu’elles sont cochées comme digestif. « Synchroniser » ne sert que si cette liste ne correspond plus aux bouteilles cochées.",
+        "empty": "Aucune bouteille. Cochez des bouteilles comme digestif pour les ajouter ici.",
         "personalTitle": "Gérer une carte de digestifs",
         "personalHint": "Choisissez les bouteilles de cette carte parmi les bouteilles cochées comme digestif. Décocher une bouteille la retire de cette carte.",
         "personalEmpty": "Aucune bouteille pour l’instant. Ajoutez des bouteilles cochées comme digestif depuis la liste ci-dessous.",
         "choices": "Bouteilles cochées comme digestif qui ne sont pas encore dans cette carte. Une bouteille vide reste cachée aux invités jusqu’à son remplacement.",
         "noChoice": "Toutes les bouteilles cochées comme digestif sont déjà dans cette carte. Cochez d’autres bouteilles comme digestif pour les ajouter ici.",
         "unchecked": "N’est plus cochée comme digestif : « Remettre » la retire seulement de cette liste. La carte la reprend dès qu’elle est de nouveau cochée comme digestif."
-      }
+      },
+      "level": "Niveau :",
+      "openBottles": "Ouvrir les bouteilles"
     },
     "search": "Rechercher une carte",
     "type": "Type",
@@ -557,7 +563,20 @@
       "digestifs": "Digestifs"
     },
     "content": "Contenu",
-    "default": "(par défaut)"
+    "default": "(carte système, remplie par les bouteilles cochées)",
+    "notShown": {
+      "cocktails_one": "{{count}} masqué",
+      "cocktails_other": "{{count}} masqués",
+      "bottles_one": "{{count}} masquée ou vide",
+      "bottles_other": "{{count}} masquées ou vides"
+    },
+    "preview": {
+      "open": "Aperçu",
+      "title": "Aperçu : les invités ne voient pas cette carte tant qu’elle n’est pas publiée",
+      "banner": "Aperçu : cette carte n’est pas publiée, les invités ne la voient pas."
+    },
+    "unavailableSummary_one": "{{count}} cocktail de cette carte est indisponible pour les invités : la carte l’affiche « Actuellement indisponible ».",
+    "unavailableSummary_other": "{{count}} cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « Actuellement indisponible »."
   },
   "shortages": {
     "title": "Pénuries",

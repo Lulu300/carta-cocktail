@@ -16,6 +16,7 @@ import {
   buildMenuSection,
   buildPublicCocktail,
   buildPublicMenu,
+  buildMenuOverview,
   buildMenuSummary,
   buildSiteSettings,
   buildAdminSiteSettings,
@@ -225,7 +226,9 @@ const cocktailHandlers = [
 ];
 
 const menuHandlers = [
-  http.get('/api/menus', () => HttpResponse.json([buildMenu({ id: 1 }), buildMenu({ id: 2 })])),
+  http.get('/api/menus', () =>
+    HttpResponse.json([buildMenuOverview({ id: 1 }), buildMenuOverview({ id: 2 })]),
+  ),
   http.get('/api/menus/:id', ({ params }) =>
     HttpResponse.json(buildMenu({ id: Number(params.id) })),
   ),
