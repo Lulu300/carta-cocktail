@@ -31,13 +31,49 @@ describe('GET /api/availability/cocktails/:id', () => {
     expect(res.status).toBe(404);
   });
 
-  it('should return availability for cocktail with no ingredients', async () => {
+  it('makes a cocktail with no ingredients unavailable (U18)', async () => {
     const cocktail = await prisma.cocktail.create({ data: { name: 'Empty' } });
     const res = await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader());
     expect(res.status).toBe(200);
-    expect(res.body.isAvailable).toBe(true);
-    expect(res.body.maxServings).toBe(999);
-    expect(res.body.ingredients).toHaveLength(0);
+    expect(res.body).toMatchObject({
+      isAvailable: false,
+      maxServings: 0,
+      ingredients: [],
+      availableToGuests: false,
+    });
+  });
+
+  it('reports a cocktail switched off by the admin as not available to guests (U17)', async () => {
+    const unit = await seedUnit();
+    const lime = await seedIngredient({ name: 'Lime' });
+    const cocktail = await seedCocktailUsing('Daiquiri', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+    await prisma.cocktail.update({ where: { id: cocktail.id }, data: { isAvailable: false } });
+
+    const res = await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader());
+    expect(res.body).toMatchObject({
+      isAvailable: true,
+      offered: false,
+      availableToGuests: false,
+    });
+  });
+
+  it('says why a line is missing and which source it names (U20)', async () => {
+    const unit = await seedUnit({ abbreviation: 'cl', conversionFactorToMl: 10 });
+    const soda = await seedCategory({ name: 'Soda water' });
+    await seedBottle({ categoryId: soda.id, name: 'Perrier', remainingPercent: 0 });
+    const maraschino = await seedCategory({ name: 'Maraschino' });
+    const cocktail = await seedCocktailUsing('Last Word', unit.id, [
+      { sourceType: 'CATEGORY', categoryId: soda.id },
+      { sourceType: 'CATEGORY', categoryId: maraschino.id },
+    ]);
+
+    const res = await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader());
+    expect(res.body.ingredients).toMatchObject([
+      { sourceId: soda.id, missingReason: 'emptyBottles', emptyBottleNames: ['Perrier'] },
+      { sourceId: maraschino.id, missingReason: 'noBottle', emptyBottleNames: [] },
+    ]);
   });
 
   it('should calculate availability for BOTTLE source', async () => {
@@ -158,7 +194,15 @@ describe('GET /api/availability/cocktails/:id', () => {
     const res = await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader());
     expect(res.status).toBe(200);
     expect(res.body.isAvailable).toBe(true);
-    expect(res.body.lowStock).toEqual([{ name: bottle.name, nameTranslations: null, servings: 2 }]);
+    expect(res.body.lowStock).toEqual([
+      {
+        sourceType: 'BOTTLE',
+        sourceId: bottle.id,
+        name: bottle.name,
+        nameTranslations: null,
+        servings: 2,
+      },
+    ]);
   });
 
   it('should convert a cup with the factor of its unit (250 ml)', async () => {
@@ -237,6 +281,6 @@ describe('GET /api/availability/cocktails', () => {
     expect(res.status).toBe(200);
     expect(res.body[c1.id]).toBeDefined();
     expect(res.body[c2.id]).toBeDefined();
-    expect(res.body[c1.id].isAvailable).toBe(true);
+    expect(res.body[c1.id]).toMatchObject({ cocktailId: c1.id, isAvailable: false });
   });
 });

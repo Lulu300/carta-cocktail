@@ -848,6 +848,15 @@ describe('public availability (manual switch and stock)', () => {
     }
   });
 
+  it('should mark a cocktail with an empty recipe unavailable (U18)', async () => {
+    const cocktail = await prisma.cocktail.create({ data: { name: 'Draft' } });
+    await addCocktailToMenu(cocktail.id);
+
+    for (const served of await fetchPublicCocktail(cocktail.id)) {
+      expect(served).toMatchObject({ isAvailable: true, available: false });
+    }
+  });
+
   it('should still mark a cocktail with a switched-off ingredient unavailable', async () => {
     const mint = await seedIngredient({ name: 'Mint', isAvailable: false });
     const cocktail = await seedMenuCocktail(true, 100, [
