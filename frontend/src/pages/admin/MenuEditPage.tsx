@@ -42,7 +42,8 @@ function UnavailableSummary({ menu }: { menu: MenuDetail }) {
   if (count === 0) return null;
   return (
     <Alert tone="warning" size="md" className="mb-6">
-      {t('menus.unavailableSummary', { count })}
+      {/* Quotes the label of the public menu itself, so both texts never drift apart. */}
+      {t('menus.unavailableSummary', { count, label: t('public.unavailable') })}
     </Alert>
   );
 }

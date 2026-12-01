@@ -597,8 +597,8 @@
       "title": "Preview: guests cannot see this menu until it is published",
       "banner": "Preview: this menu is not published, guests cannot see it."
     },
-    "unavailableSummary_one": "{{count}} cocktail of this menu is unavailable to guests: the menu shows it as “Currently unavailable”.",
-    "unavailableSummary_other": "{{count}} cocktails of this menu are unavailable to guests: the menu shows them as “Currently unavailable”."
+    "unavailableSummary_one": "{{count}} cocktail of this menu is unavailable to guests: the menu shows it as “{{label}}”.",
+    "unavailableSummary_other": "{{count}} cocktails of this menu are unavailable to guests: the menu shows them as “{{label}}”."
   },
   "shortages": {
     "title": "Shortages",

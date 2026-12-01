@@ -16,6 +16,7 @@ import {
 } from '../../test/factories';
 import { server } from '../../test/msw/server';
 import { errorResponse, mockApiResponse, pendingResponse } from '../../test/msw/utils';
+import i18n from '../../i18n';
 import MenuEditPage from './MenuEditPage';
 import type { Cocktail, MenuCocktail, MenuDetail, MenuSection, MenuUpdateInput } from '../../types';
 
@@ -405,6 +406,17 @@ describe('MenuEditPage', () => {
           '1 cocktail of this menu is unavailable to guests: the menu shows it as “Currently unavailable”.',
         ),
       ).toBeInTheDocument();
+    });
+
+    it('quotes the label guests read on the public menu, in French too', async () => {
+      await i18n.changeLanguage('fr');
+      renderPage();
+
+      const summary = await screen.findByText(/^1 cocktail de cette carte est indisponible/);
+      expect(summary).toHaveTextContent(
+        '1 cocktail de cette carte est indisponible pour les invités : la carte l’affiche « Indisponible pour le moment ».',
+      );
+      expect(summary).toHaveTextContent(`« ${i18n.t('public.unavailable')} »`);
     });
 
     it('says nothing when guests can order every shown cocktail', async () => {

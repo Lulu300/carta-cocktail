@@ -45,7 +45,7 @@ Les recettes (description, étapes, tags) et les noms de section ne sont pas tra
 ## Critères d'acceptation
 
 - [x] U24 : chaque cocktail de l'éditeur de carte montre `AvailabilityBadge` (« Indisponible », « Retiré par vous », « Recette vide », doses) et `AvailabilityWarnings` (ce qui manque, pourquoi, lien), son nom mène à sa recette.
-- [x] U24 : un résumé en tête de l'éditeur dit « 3 cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « Actuellement indisponible ». » (pluriel), seulement s'il y en a ; un cocktail masqué n'y compte pas.
+- [x] U24 : un résumé en tête de l'éditeur dit « 3 cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « Indisponible pour le moment ». » (pluriel), le libellé cité étant celui de la carte publique (`public.unavailable`), seulement s'il y en a ; un cocktail masqué n'y compte pas.
 - [x] U24 : la modale « Ajouter un cocktail » montre le même badge pour chaque cocktail proposé.
 - [x] U25 : l'éditeur d'une carte non publiée offre un lien « Aperçu » vers `/menu/<adresse>` ; la page publique d'une carte non publiée montre à l'admin connecté « Aperçu : cette carte n'est pas publiée, les invités ne la voient pas. ».
 - [x] U25 : le bandeau est un chunk chargé à la demande, avec les messages de l'admin ; le premier chargement public reste sous 140 kB gzip (`bundle-budget.mjs`, 137,81 kB).

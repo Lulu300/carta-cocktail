@@ -597,8 +597,8 @@
       "title": "Aperçu : les invités ne voient pas cette carte tant qu’elle n’est pas publiée",
       "banner": "Aperçu : cette carte n’est pas publiée, les invités ne la voient pas."
     },
-    "unavailableSummary_one": "{{count}} cocktail de cette carte est indisponible pour les invités : la carte l’affiche « Actuellement indisponible ».",
-    "unavailableSummary_other": "{{count}} cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « Actuellement indisponible »."
+    "unavailableSummary_one": "{{count}} cocktail de cette carte est indisponible pour les invités : la carte l’affiche « {{label}} ».",
+    "unavailableSummary_other": "{{count}} cocktails de cette carte sont indisponibles pour les invités : la carte les affiche « {{label}} »."
   },
   "shortages": {
     "title": "Pénuries",
