@@ -11,7 +11,7 @@ depends_on: []
 touches: [frontend/src/pages/admin/BottlesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/bottles/, frontend/src/components/admin/ingredients/, frontend/src/components/admin/units/, frontend/src/utils/formatPrice.ts, frontend/src/services/api.ts, frontend/src/queries/ingredients.ts, frontend/src/queries/units.ts, frontend/src/types/, frontend/src/test/factories.ts, frontend/src/test/msw/handlers.ts, frontend/src/i18n/locales/admin/, backend/src/routes/ingredients.ts, backend/src/routes/units.ts, backend/src/services/ingredientAvailabilityService.ts, backend/src/services/recipeUsageService.ts, backend/src/validation/common.ts, backend/src/validation/ingredients.ts, backend/src/validation/units.ts, backend/src/contracts/frontendTypes.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, backend/src/routes/responseContracts.test.ts]
 sources: []
 branch: fix/E-67-inventory-gaps
-pr: null
+pr: 331
 ---
 
 ## Contexte
