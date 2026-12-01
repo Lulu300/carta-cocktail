@@ -322,12 +322,25 @@
     "usageTitle": "Recipes using {{name}}",
     "cannotDeleteTitle": "{{name}} cannot be deleted",
     "usedBy_one": "{{count}} recipe uses this unit:",
-    "usedBy_other": "{{count}} recipes use this unit:"
+    "usedBy_other": "{{count}} recipes use this unit:",
+    "pluralName": "Plural",
+    "pluralNameHint": "E.g. Leaves. Leave empty to use the name for any quantity.",
+    "pluralTranslations": "Translations of the plural",
+    "abbreviationTranslations": "Translations of the abbreviation",
+    "menuDisplay": "On the menu",
+    "menuDisplayHint": "How the public recipe writes a quantity of this unit.",
+    "menuDisplayAutomatic": "Automatic: the abbreviation if converted to ml, the name otherwise",
+    "menuDisplays": {
+      "ABBREVIATION": "Abbreviation (2 cl)",
+      "NAME": "Name, in the plural when needed (2 leaves)",
+      "NONE": "Quantity only, before the ingredient (½ lime)"
+    }
   },
   "cocktails": {
     "title": "Cocktails",
     "add": "Add Cocktail",
     "edit": "Edit Cocktail",
+    "export": "Export",
     "name": "Name",
     "description": "Description",
     "available": "Available",

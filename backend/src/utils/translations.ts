@@ -51,9 +51,12 @@ export function parseTranslations(raw: string | null | undefined): StoredTransla
   return null;
 }
 
+/** Columns that hold translations as a JSON string: the name, and the plural and abbreviation of a unit. */
+const TRANSLATION_KEYS = ['nameTranslations', 'pluralNameTranslations', 'abbreviationTranslations'];
+
 /**
- * Recursively parse the nameTranslations JSON strings of entities and of their
- * relations, for `res.json()`. Returns a copy: the input is left untouched.
+ * Recursively parse the translation JSON strings (TRANSLATION_KEYS) of entities and of
+ * their relations, for `res.json()`. Returns a copy: the input is left untouched.
  *
  * The result's shape is no longer the input's (a string became an object): it is
  * `unknown` rather than the input type.
@@ -64,8 +67,9 @@ export function parseNameTranslations(value: unknown): unknown {
   if (!isRecord(value)) return value;
 
   const copy: Record<string, unknown> = { ...value };
-  if (typeof value.nameTranslations === 'string') {
-    copy.nameTranslations = parseTranslations(value.nameTranslations);
+  for (const key of TRANSLATION_KEYS) {
+    const raw = value[key];
+    if (typeof raw === 'string') copy[key] = parseTranslations(raw);
   }
   for (const key of RELATION_KEYS) {
     if (value[key]) {

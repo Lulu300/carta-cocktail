@@ -69,6 +69,21 @@ describe('parseNameTranslations', () => {
     expect(result).toEqual({ name: 'Vodka', nameTranslations: { fr: 'Vodka', en: 'Vodka' } });
   });
 
+  it('should parse the plural and abbreviation translations of a unit', () => {
+    const unit = {
+      name: 'Feuille',
+      nameTranslations: null,
+      pluralNameTranslations: '{"fr":"Feuilles","en":"Leaves"}',
+      abbreviationTranslations: '{"en":"leaf"}',
+    };
+    expect(parseNameTranslations(unit)).toEqual({
+      name: 'Feuille',
+      nameTranslations: null,
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+    });
+  });
+
   it('should set nameTranslations to null on invalid JSON', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const obj = { name: 'Test', nameTranslations: 'invalid-json' };

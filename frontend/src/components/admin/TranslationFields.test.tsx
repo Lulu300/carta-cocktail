@@ -19,6 +19,23 @@ describe('TranslationFields', () => {
     expect(screen.getByLabelText('English')).toBeInTheDocument();
   });
 
+  it('names its button and its fields after the label it is given', async () => {
+    const user = userEvent.setup();
+    render(
+      <TranslationFields
+        value={{ fr: '', en: '' }}
+        onChange={vi.fn()}
+        label="Translations of the plural"
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Translations of the plural' }));
+
+    expect(screen.getByRole('group', { name: 'Translations of the plural' })).toContainElement(
+      screen.getByLabelText('Français'),
+    );
+  });
+
   it('starts expanded when asked, with the base name as placeholder', () => {
     render(
       <TranslationFields

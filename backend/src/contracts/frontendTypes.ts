@@ -31,6 +31,7 @@ import type * as units from '../validation/units';
 
 export { SOURCE_KEYS, SOURCE_TYPES } from '../validation/cocktails';
 export { MENU_TYPES } from '../validation/menus';
+export { UNIT_MENU_DISPLAYS } from '../validation/units';
 export {
   API_TOKEN_LIFETIME_DAYS,
   API_TOKEN_SCOPES,
@@ -40,6 +41,7 @@ export {
 
 export type SourceType = z.output<typeof cocktails.SourceType>;
 export type MenuType = z.output<typeof menus.MenuType>;
+export type UnitMenuDisplay = z.output<typeof units.UnitMenuDisplay>;
 export type ApiTokenScope = z.output<typeof apiTokens.ApiTokenScope>;
 export type ImportMatchStatus = z.output<typeof common.ImportMatchStatus>;
 

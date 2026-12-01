@@ -12,8 +12,12 @@ import RouteErrorBoundary from './components/layout/RouteErrorBoundary';
 import HomePage from './pages/public/HomePage';
 import MenuPublicPage from './pages/public/MenuPublicPage';
 import CocktailPublicPage from './pages/public/CocktailPublicPage';
-import NotFoundPage from './pages/public/NotFoundPage';
 import { lazyWithAdminMessages } from './i18n/lazyWithAdminMessages';
+import NotFoundPage from './pages/public/NotFoundPage';
+
+// Guests scanning a menu QR code only need the public pages: everything behind
+// /login and /admin is split into on-demand chunks to keep the first load small,
+// their messages too (lazyWithAdminMessages).
 
 const AdminLayout = lazyWithAdminMessages(() => import('./components/layout/AdminLayout'));
 const LoginPage = lazyWithAdminMessages(() => import('./pages/auth/LoginPage'));

@@ -1,15 +1,16 @@
-import { Fragment, type MouseEvent } from 'react';
+import { Fragment, Suspense, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
+import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
 import { useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
 import type { PublicCocktail, PublicCocktailIngredient, PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
 import UnitConverter from '../../components/ui/UnitConverter';
-import ExportCocktailButton from '../../components/ui/ExportCocktailButton';
+import Badge from '../../components/ui/Badge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
 import { parseTags } from '../../utils/parseTags';
@@ -22,6 +23,11 @@ import { RECIPE_CONTAINER, RECIPE_TEXT_CONTAINER } from './publicLayout';
 // Displayed photo width: the whole column below lg, then the left column (5/12 of a
 // container that stops at 72rem, less its gap).
 const PHOTO_SIZES = '(min-width: 72rem) 26rem, (min-width: 64rem) 36vw, 92vw';
+
+// Only the signed-in admin exports a recipe (E-69): out of the first load of the guests
+const ExportCocktailButton = lazyWithAdminMessages(
+  () => import('../../components/ui/ExportCocktailButton'),
+);
 
 // Small capitals in the muted color, followed by a brass rule (index.css)
 const SECTION_TITLE_CLASSES = 'eyebrow rule-after';
@@ -139,6 +145,12 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
           <div className="flex flex-col gap-3">
             {section && <p className="eyebrow">{section}</p>}
             <h1 className="font-serif text-display font-semibold">{cocktail.name}</h1>
+            {/* A shared link or an address still opens the recipe: it says the bar cannot make it now */}
+            {!cocktail.available && (
+              <Badge tone="danger" className="self-start">
+                {t('public.unavailable')}
+              </Badge>
+            )}
             {cocktail.description && (
               <p className="font-serif italic font-medium text-xl sm:text-2xl leading-snug text-fg-soft">
                 {cocktail.description}
@@ -162,7 +174,7 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
                 {cocktail.ingredients.map((ing) => (
                   <Fragment key={ing.id}>
                     <dt className="font-semibold tabular-nums">
-                      <UnitConverter quantity={ing.quantity} unit={ing.unit?.abbreviation || ''} />
+                      <UnitConverter quantity={ing.quantity} unit={ing.unit} />
                     </dt>
                     <dd className="text-fg-soft">
                       {ingredientName(ing)}
@@ -203,11 +215,15 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
       {/* Secondary actions: guests come to read the recipe, not to export it */}
       <div className="flex justify-center gap-3 mt-10 print:hidden">
-        <ExportCocktailButton
-          cocktailId={cocktail.id}
-          isPublic
-          className={buttonClasses({ variant: 'secondary', size: 'sm' })}
-        />
+        {user && (
+          <Suspense fallback={null}>
+            <ExportCocktailButton
+              cocktailId={cocktail.id}
+              isPublic
+              className={buttonClasses({ variant: 'secondary', size: 'sm' })}
+            />
+          </Suspense>
+        )}
         <Button variant="secondary" size="sm" onClick={() => window.print()}>
           <span aria-hidden="true">🖨️</span> {t('public.print')}
         </Button>

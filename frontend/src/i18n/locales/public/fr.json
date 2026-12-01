@@ -16,7 +16,6 @@
   "cocktails": {
     "notes": "Notes",
     "preferredBottles": "Bouteilles favorites",
-    "export": "Exporter",
     "viewGrid": "Vue grille",
     "viewList": "Vue liste"
   },
@@ -24,7 +23,7 @@
     "menuEyebrow": "La carte",
     "menuNotFound": "Carte introuvable",
     "cocktailNotFound": "Cocktail introuvable",
-    "unavailable": "Actuellement indisponible",
+    "unavailable": "Indisponible pour le moment",
     "bottleSearchPlaceholder": "Rechercher une bouteille...",
     "cocktailSearchPlaceholder": "Rechercher dans les recettes...",
     "servings_one": "{{servings}} dose",

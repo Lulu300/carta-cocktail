@@ -89,7 +89,8 @@ describe('PublicCocktailItem', () => {
     expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
-  it('greys out the photo of a cocktail switched on but out of stock and does not open it', async () => {
+  // E-69 (U34): the recipe of an unavailable cocktail stays readable, its page says why
+  it('greys out the photo of a cocktail switched on but out of stock and still opens it', async () => {
     const user = userEvent.setup();
     renderItem(
       buildPublicMenuCocktail({
@@ -102,7 +103,7 @@ describe('PublicCocktailItem', () => {
     expect(link.querySelector('img')).toHaveClass('grayscale');
 
     await user.click(link);
-    expect(screen.queryByText(/cocktail page/)).not.toBeInTheDocument();
+    expect(screen.getByText('cocktail page, state: {"fromMenu":true}')).toBeInTheDocument();
   });
 
   it('keeps the text of an unavailable cocktail at full opacity, muted', () => {
@@ -246,14 +247,15 @@ describe('PublicCocktailItem', () => {
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
   });
 
-  it('takes an unavailable cocktail out of the tab order and announces it as disabled', () => {
+  it('keeps an unavailable cocktail in the tab order, as a link like the others', () => {
     renderItem(
       buildPublicMenuCocktail({ id: 1, cocktail: { isAvailable: true, available: false } }),
     );
 
     const link = screen.getByRole('link', { name: /Mojito/ });
-    expect(link).toHaveAttribute('aria-disabled', 'true');
-    expect(link).toHaveAttribute('tabindex', '-1');
+    expect(link).not.toHaveAttribute('aria-disabled');
+    expect(link).not.toHaveAttribute('tabindex');
+    expect(link).toHaveClass('hover:border-line-strong');
   });
 
   it('treats the photo as decoration: the heading already names the link', () => {

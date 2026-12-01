@@ -16,7 +16,6 @@
   "cocktails": {
     "notes": "Notes",
     "preferredBottles": "Preferred Bottles",
-    "export": "Export",
     "viewGrid": "Grid view",
     "viewList": "List view"
   },

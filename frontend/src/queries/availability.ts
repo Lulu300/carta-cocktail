@@ -3,8 +3,8 @@ import { availability as availabilityApi } from '../services/api';
 import type { CocktailAvailability } from '../types';
 import { qk } from './keys';
 
-// Apart from queries/cocktails.ts: the public menu shows the stock to a signed-in admin, and
-// this read alone keeps the cocktail mutations (and their toasts) out of the guests' first load.
+// A module of its own: the public menu reads it, and must not load the mutations of
+// queries/cocktails.ts (useMutation and the deletion messages) with it.
 
 interface AvailabilityQueryOptions {
   /** False skips the request, e.g. for a guest who may not read stock levels. */

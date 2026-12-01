@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Unit } from '../types';
+import { buildUnit } from '../test/factories';
 import {
   isConvertible,
   toMilliliters,
@@ -8,43 +9,39 @@ import {
   roundQuantity,
   formatQuantity,
   getAllConversions,
+  formatUnitQuantity,
 } from './unitConverter';
 
-const mlUnit: Unit = {
+const mlUnit = buildUnit({
   id: 1,
   name: 'Millilitre',
-  nameTranslations: null,
   abbreviation: 'ml',
   conversionFactorToMl: 1,
-};
-const clUnit: Unit = {
+});
+const clUnit = buildUnit({
   id: 2,
   name: 'Centilitre',
-  nameTranslations: null,
   abbreviation: 'cl',
   conversionFactorToMl: 10,
-};
-const ozUnit: Unit = {
+});
+const ozUnit = buildUnit({
   id: 3,
   name: 'Ounce',
-  nameTranslations: null,
   abbreviation: 'oz',
   conversionFactorToMl: 29.5735,
-};
-const pieceUnit: Unit = {
+});
+const pieceUnit = buildUnit({
   id: 4,
   name: 'Piece',
-  nameTranslations: null,
   abbreviation: 'pce',
   conversionFactorToMl: null,
-};
-const dashUnit: Unit = {
+});
+const dashUnit = buildUnit({
   id: 5,
   name: 'Dash',
-  nameTranslations: null,
   abbreviation: 'dash',
   conversionFactorToMl: 0.6,
-};
+});
 
 describe('isConvertible', () => {
   it('should return true for unit with conversionFactorToMl', () => {
@@ -161,5 +158,112 @@ describe('getAllConversions', () => {
   it('should not include the source unit', () => {
     const result = getAllConversions(5, clUnit, [mlUnit, clUnit]);
     expect(result.every((r) => r.unit.id !== clUnit.id)).toBe(true);
+  });
+});
+
+// E-69 (U35): what a guest reads next to an ingredient
+describe('formatUnitQuantity', () => {
+  const leaf = buildUnit({
+    name: 'Feuille',
+    nameTranslations: { fr: 'Feuille', en: 'Leaf' },
+    pluralName: 'Feuilles',
+    pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+    abbreviation: 'feuille',
+    conversionFactorToMl: null,
+    menuDisplay: 'NAME',
+  });
+  const tablespoon = buildUnit({
+    name: 'Cuillère à soupe',
+    abbreviation: 'cs',
+    abbreviationTranslations: { en: 'tbsp' },
+    conversionFactorToMl: 15,
+    menuDisplay: 'ABBREVIATION',
+  });
+  const piece = buildUnit({
+    name: 'Pièce',
+    abbreviation: 'pce',
+    conversionFactorToMl: null,
+    menuDisplay: 'NONE',
+  });
+
+  it.each([
+    [8, 'fr', '8 feuilles'],
+    [8, 'en', '8 leaves'],
+    [1, 'en', '1 leaf'],
+    [0.5, 'en', '½ leaf'],
+    [1.5, 'fr', '1½ feuille'],
+    [1.5, 'en', '1½ leaves'],
+    [2.2, 'fr', '2,2 feuilles'],
+    [8, 'fr-FR', '8 feuilles'],
+  ])('should write %s of a unit shown by its name in %s as "%s"', (quantity, language, text) => {
+    expect(formatUnitQuantity(quantity, leaf, language)).toBe(text);
+  });
+
+  it('should write a unit shown by its abbreviation with the abbreviation of the language', () => {
+    expect(formatUnitQuantity(1.5, tablespoon, 'en')).toBe('1.5 tbsp');
+    expect(formatUnitQuantity(1.5, tablespoon, 'fr')).toBe('1,5 cs');
+  });
+
+  it('should write the quantity alone for a unit that counts the ingredient itself', () => {
+    expect(formatUnitQuantity(0.5, piece, 'fr')).toBe('½');
+    expect(formatUnitQuantity(0.25, piece, 'fr')).toBe('¼');
+    expect(formatUnitQuantity(0.33, piece, 'fr')).toBe('⅓');
+    expect(formatUnitQuantity(2.75, piece, 'en')).toBe('2¾');
+    expect(formatUnitQuantity(6, piece, 'en')).toBe('6');
+  });
+
+  it('should use the stored plural only in the language of the stored name', () => {
+    const zest = buildUnit({
+      name: 'Zeste',
+      nameTranslations: { fr: 'Zeste', en: 'Zest' },
+      pluralName: 'Zestes',
+      abbreviation: 'zeste',
+      abbreviationTranslations: { en: 'zest' },
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+
+    expect(formatUnitQuantity(2, zest, 'fr')).toBe('2 zestes');
+    expect(formatUnitQuantity(1, zest, 'en')).toBe('1 zest');
+    // No English plural: the abbreviation, not a French plural or a wrong singular
+    expect(formatUnitQuantity(2, zest, 'en')).toBe('2 zest');
+  });
+
+  it('should use the stored plural of a unit without translations', () => {
+    const sprig = buildUnit({
+      name: 'Brin',
+      pluralName: 'Brins',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+
+    expect(formatUnitQuantity(2, sprig, 'en')).toBe('2 brins');
+  });
+
+  // A custom unit the migration did not know: "6 botte" would be a wrong singular
+  it.each([
+    ['fr', '6 bt'],
+    ['en', '6 bt'],
+  ])(
+    'should write the abbreviation when the plural it needs is missing, in %s',
+    (language, text) => {
+      const bunch = buildUnit({
+        name: 'Botte',
+        abbreviation: 'bt',
+        conversionFactorToMl: null,
+        menuDisplay: 'NAME',
+      });
+
+      expect(formatUnitQuantity(6, bunch, language)).toBe(text);
+      expect(formatUnitQuantity(1, bunch, language)).toBe('1 botte');
+    },
+  );
+
+  // An offline menu may hold a unit cached before the migration, without menuDisplay
+  it('should write the abbreviation of a unit that has no menu display', () => {
+    const cached = buildUnit({ name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 });
+    delete (cached as Partial<Unit>).menuDisplay;
+
+    expect(formatUnitQuantity(2, cached, 'fr')).toBe('2 cl');
   });
 });

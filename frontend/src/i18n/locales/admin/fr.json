@@ -322,12 +322,25 @@
     "usageTitle": "Recettes utilisant {{name}}",
     "cannotDeleteTitle": "Impossible de supprimer {{name}}",
     "usedBy_one": "{{count}} recette utilise cette unité :",
-    "usedBy_other": "{{count}} recettes utilisent cette unité :"
+    "usedBy_other": "{{count}} recettes utilisent cette unité :",
+    "pluralName": "Pluriel",
+    "pluralNameHint": "Ex. : Feuilles. Laisser vide pour garder le nom quelle que soit la quantité.",
+    "pluralTranslations": "Traductions du pluriel",
+    "abbreviationTranslations": "Traductions de l'abréviation",
+    "menuDisplay": "Sur la carte",
+    "menuDisplayHint": "Comment la recette publique écrit une quantité de cette unité.",
+    "menuDisplayAutomatic": "Automatique : l'abréviation si convertie en ml, le nom sinon",
+    "menuDisplays": {
+      "ABBREVIATION": "Abréviation (2 cl)",
+      "NAME": "Nom, au pluriel si besoin (2 feuilles)",
+      "NONE": "Quantité seule, devant l'ingrédient (½ citron vert)"
+    }
   },
   "cocktails": {
     "title": "Cocktails",
     "add": "Ajouter un cocktail",
     "edit": "Modifier le cocktail",
+    "export": "Exporter",
     "name": "Nom",
     "description": "Description",
     "available": "Disponible",

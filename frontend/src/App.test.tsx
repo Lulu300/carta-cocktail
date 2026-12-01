@@ -7,7 +7,7 @@ import App from './App';
 import { ApiError } from './services/api';
 import { axe } from './test/axe';
 import appSource from './App.tsx?raw';
-import lazyHelperSource from './i18n/lazyWithAdminMessages.ts?raw';
+import lazyWithAdminMessagesSource from './i18n/lazyWithAdminMessages.ts?raw';
 
 const mockUseAuth = vi.fn();
 
@@ -301,9 +301,9 @@ describe('admin messages', () => {
   // The load-order tests below only see the first lazy route of this file to render: the
   // mocked ./i18n/admin module runs once. This check covers every route, from the source.
   it('are awaited by every lazy chunk behind /login and /admin', () => {
-    // No lazy() call of its own: every chunk goes through lazyWithAdminMessages
+    // App.tsx calls lazy() only through lazyWithAdminMessages, which waits for the messages
     expect(appSource).not.toMatch(/\blazy\(/);
-    expect(lazyHelperSource).toContain(
+    expect(lazyWithAdminMessagesSource).toContain(
       "return lazy(() => Promise.all([load(), import('./admin')])",
     );
 

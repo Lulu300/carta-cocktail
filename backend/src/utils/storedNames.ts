@@ -13,6 +13,18 @@ export function nameToStore(sent: string, stored?: string | null): string {
 }
 
 /**
+ * An optional name (the plural of a unit) as `nameToStore` stores it. `undefined` (field absent)
+ * leaves the column untouched, a blank value or `null` clears it.
+ */
+export function optionalNameToStore(
+  sent: string | null | undefined,
+  stored?: string | null,
+): string | null | undefined {
+  if (sent === undefined) return undefined;
+  return sent ? nameToStore(sent, stored) : null;
+}
+
+/**
  * The translated names the admin sent, each one as `nameToStore` stores it, against the translation
  * of the same language in `stored` (the `nameTranslations` column). `undefined` (field absent) and
  * `null` (translations cleared) are passed through for `serializeTranslations`.

@@ -10,6 +10,7 @@ export {
   MENU_TYPES,
   SOURCE_KEYS,
   SOURCE_TYPES,
+  UNIT_MENU_DISPLAYS,
 } from './generated';
 export type {
   AdminSiteSettings,
@@ -104,6 +105,7 @@ export type {
   Unit,
   UnitInput,
   UnitListItem,
+  UnitMenuDisplay,
   UnitUpdateInput,
   UpdatedMenu,
   UpgradeNotice,

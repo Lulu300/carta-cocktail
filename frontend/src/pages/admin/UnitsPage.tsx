@@ -4,7 +4,12 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useSort } from '../../hooks/useSort';
 import { usePagination } from '../../hooks/usePagination';
 import { units as unitsApi } from '../../services/api';
-import type { Unit, UnitListItem } from '../../types';
+import {
+  UNIT_MENU_DISPLAYS,
+  type Unit,
+  type UnitListItem,
+  type UnitMenuDisplay,
+} from '../../types';
 import { qk } from '../../queries/keys';
 import { useUnits } from '../../queries/units';
 import { useCrudMutations } from '../../queries/crud';
@@ -18,6 +23,7 @@ import Field from '../../components/ui/Field';
 import IconButton from '../../components/ui/IconButton';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
+import Select from '../../components/ui/Select';
 import SearchInput from '../../components/ui/SearchInput';
 import DataTable, { type Column } from '../../components/admin/DataTable';
 import TranslationFields from '../../components/admin/TranslationFields';
@@ -35,6 +41,15 @@ interface UnitForm {
   /** Kept as typed: empty means the unit cannot be converted to ml. */
   conversionFactorToMl: string;
   translations: TranslationForm;
+  /** Empty: the name serves for any quantity. */
+  pluralName: string;
+  pluralTranslations: TranslationForm;
+  abbreviationTranslations: TranslationForm;
+  /**
+   * Empty (a new unit, until the admin picks one): left to the API, which keeps the abbreviation
+   * of a unit converted to ml and writes the name of the others (defaultMenuDisplay).
+   */
+  menuDisplay: UnitMenuDisplay | '';
 }
 
 interface UnitInput {
@@ -42,6 +57,10 @@ interface UnitInput {
   abbreviation: string;
   conversionFactorToMl: number | null;
   nameTranslations: Record<string, string> | null;
+  pluralName: string | null;
+  pluralNameTranslations: Record<string, string> | null;
+  abbreviationTranslations: Record<string, string> | null;
+  menuDisplay?: UnitMenuDisplay;
 }
 
 function toUnitForm(unit?: Unit): UnitForm {
@@ -51,6 +70,10 @@ function toUnitForm(unit?: Unit): UnitForm {
     conversionFactorToMl:
       unit?.conversionFactorToMl != null ? String(unit.conversionFactorToMl) : '',
     translations: toTranslationForm(unit?.nameTranslations),
+    pluralName: unit?.pluralName ?? '',
+    pluralTranslations: toTranslationForm(unit?.pluralNameTranslations),
+    abbreviationTranslations: toTranslationForm(unit?.abbreviationTranslations),
+    menuDisplay: unit?.menuDisplay ?? '',
   };
 }
 
@@ -61,6 +84,10 @@ function toUnitInput(form: UnitForm): UnitInput {
     conversionFactorToMl:
       form.conversionFactorToMl === '' ? null : parseFloat(form.conversionFactorToMl),
     nameTranslations: buildNameTranslations(form.translations),
+    pluralName: form.pluralName.trim() || null,
+    pluralNameTranslations: buildNameTranslations(form.pluralTranslations),
+    abbreviationTranslations: buildNameTranslations(form.abbreviationTranslations),
+    menuDisplay: form.menuDisplay || undefined,
   };
 }
 
@@ -231,11 +258,44 @@ export default function UnitsPage() {
             onChange={(translations) => setField('translations', translations)}
             placeholder={form.name}
           />
+          <Field label={t('units.pluralName')} hint={t('units.pluralNameHint')}>
+            <Input
+              value={form.pluralName}
+              onChange={(event) => setField('pluralName', event.target.value)}
+            />
+          </Field>
+          <TranslationFields
+            label={t('units.pluralTranslations')}
+            value={form.pluralTranslations}
+            onChange={(translations) => setField('pluralTranslations', translations)}
+            placeholder={form.pluralName}
+          />
           <Field label={t('units.abbreviation')} required>
             <Input
               value={form.abbreviation}
               onChange={(event) => setField('abbreviation', event.target.value)}
             />
+          </Field>
+          <TranslationFields
+            label={t('units.abbreviationTranslations')}
+            value={form.abbreviationTranslations}
+            onChange={(translations) => setField('abbreviationTranslations', translations)}
+            placeholder={form.abbreviation}
+          />
+          <Field label={t('units.menuDisplay')} hint={t('units.menuDisplayHint')}>
+            <Select
+              value={form.menuDisplay}
+              onChange={(event) =>
+                setField('menuDisplay', event.target.value as UnitForm['menuDisplay'])
+              }
+            >
+              {!editing && <option value="">{t('units.menuDisplayAutomatic')}</option>}
+              {UNIT_MENU_DISPLAYS.map((display) => (
+                <option key={display} value={display}>
+                  {t(`units.menuDisplays.${display}`)}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field label={t('units.conversionFactor')} hint={t('units.conversionFactorHint')}>
             <Input
