@@ -130,9 +130,47 @@ describe('BottlesPage', () => {
       expect(screen.getByText('700 ml')).toBeInTheDocument();
       expect(screen.getByText('€25.00')).toBeInTheDocument();
       expect(screen.getByText('40% vol.')).toBeInTheDocument();
-      expect(screen.getByText('Opened')).toBeInTheDocument();
+      expect(screen.getByText('Opened 06/01/2024')).toBeInTheDocument();
       expect(screen.getByText('Sealed')).toBeInTheDocument();
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
+    });
+
+    it('shows where each bottle is and the menu types it is offered on', async () => {
+      mockBottles([absolut, { ...hendricks, isDigestif: true }]);
+      await renderLoadedPage();
+
+      expect(screen.getByRole('columnheader', { name: /Location/ })).toBeInTheDocument();
+      expect(screen.getByText('Bar')).toHaveClass('px-4', 'py-3');
+      expect(screen.getByText('Aperitif · Digestif')).toBeInTheDocument();
+      expect(screen.getByText('Hendricks').closest('td')).toHaveTextContent(
+        'HendricksAperitif · Digestif',
+      );
+      expect(screen.getByText('Absolut').closest('td')).toHaveTextContent(/^Absolut$/);
+    });
+
+    it('shows the places of a group and the menu types all its bottles share', async () => {
+      mockBottles([
+        { ...absolut, isApero: true, isDigestif: true },
+        { ...absolut, id: 3, location: 'Cellar', isApero: true },
+        { ...absolut, id: 4, location: null, isApero: true },
+        hendricks,
+      ]);
+      renderPage();
+
+      const toggle = await screen.findByRole('button', { name: /×3/ });
+
+      expect(toggle).toHaveTextContent('AbsolutAperitif×3');
+      expect(screen.getByText('Bar · Cellar')).toBeInTheDocument();
+    });
+
+    it('shows a price of 0, a gift, and a dash for a missing price', async () => {
+      mockBottles([{ ...absolut, purchasePrice: 0 }, hendricks]);
+      await renderLoadedPage();
+
+      expect(screen.getByText('€0.00')).toBeInTheDocument();
+      expect(
+        screen.getAllByText('-').some((cell) => cell.classList.contains('max-2xl:hidden')),
+      ).toBe(true);
     });
 
     it('keeps each number and its unit on one line, digits aligned', async () => {
@@ -156,7 +194,7 @@ describe('BottlesPage', () => {
         expect(screen.getByRole('columnheader', { name: header })).toHaveClass('max-2xl:hidden');
       }
       expect(screen.getAllByText('€25.00')[0]).toHaveClass('max-2xl:hidden');
-      expect(screen.getByText('Opened').closest('td')).toHaveClass('max-2xl:hidden');
+      expect(screen.getByText('Opened 06/01/2024').closest('td')).toHaveClass('max-2xl:hidden');
       expect(screen.getByRole('columnheader', { name: /Name/ })).not.toHaveClass('max-2xl:hidden');
     });
 
@@ -244,7 +282,9 @@ describe('BottlesPage', () => {
 
       await user.click(screen.getByText('Category'));
 
-      const names = screen.getAllByText(/Absolut|Hendricks/).map((cell) => cell.textContent);
+      const names = screen
+        .getAllByText(/Absolut|Hendricks/)
+        .map((cell) => cell.textContent?.match(/Absolut|Hendricks/)?.[0]);
       expect(names).toEqual(['Hendricks', 'Absolut']);
     });
 
@@ -342,6 +382,16 @@ describe('BottlesPage', () => {
       expect(screen.getByText('Finished rum')).toBeInTheDocument();
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
     });
+
+    it('shows the price of 0 of an empty bottle in the history', async () => {
+      const user = userEvent.setup();
+      mockBottles([absolut, { ...emptyBottle, purchasePrice: 0 }]);
+      await renderLoadedPage();
+
+      await user.click(screen.getByRole('button', { name: /History \(empty\)/ }));
+
+      expect(screen.getByText('Finished rum').closest('tr')).toHaveTextContent('€0.00');
+    });
   });
 
   describe('form', () => {
@@ -391,7 +441,7 @@ describe('BottlesPage', () => {
       await user.type(nameInput(), 'Tanqueray');
       await user.selectOptions(form.getByLabelText('Category'), '2');
       fireEvent.change(form.getByLabelText('Capacity (ml)'), { target: { value: '1000' } });
-      await user.type(form.getByLabelText('Purchase Price'), '32.5');
+      await user.type(form.getByLabelText('Purchase price (€)'), '32.5');
       fireEvent.change(form.getByLabelText(/Remaining \(%\)/), { target: { value: '60' } });
       await user.type(form.getByLabelText('Opened On'), '10/01/2026');
       await user.type(form.getByLabelText('Alcohol (% vol.)'), '43.1');

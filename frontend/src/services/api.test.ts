@@ -777,10 +777,25 @@ describe('ingredients API', () => {
     await api.ingredients.update(1, { name: 'Lemon' });
     mockOk({ message: 'ok' });
     await api.ingredients.delete(1);
-    mockOk({ message: 'OK', updated: 5 });
+    mockOk({ message: 'OK', updated: 5, ids: [] });
     await api.ingredients.bulkAvailability({ available: true });
     expect(mockFetch.mock.calls[4]![0]!).toBe('/api/ingredients/bulk-availability');
     expect(mockFetch.mock.calls[4]![1]!.method).toBe('POST');
+  });
+
+  it('should preview a switch of every ingredient, or of the given ones', async () => {
+    const api = await getApi();
+    mockOk({ ingredientIds: [], cocktails: [] });
+    await api.ingredients.availabilityImpact(false);
+    mockOk({ ingredientIds: [], cocktails: [] });
+    await api.ingredients.availabilityImpact(true, [3, 8]);
+
+    expect(mockFetch.mock.calls[0]![0]!).toBe(
+      '/api/ingredients/availability-impact?available=false',
+    );
+    expect(mockFetch.mock.calls[1]![0]!).toBe(
+      '/api/ingredients/availability-impact?available=true&ids=3%2C8',
+    );
   });
 });
 

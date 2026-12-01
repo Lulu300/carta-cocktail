@@ -8,10 +8,11 @@ import { assertUniqueIgnoringCase } from '../utils/uniqueness';
 import { nameToStore, optionalNameToStore, translationsToStore } from '../utils/storedNames';
 import { defaultMenuDisplay } from '../utils/unitMenuDisplay';
 import { deleteUnit } from '../services/deletionService';
+import { cocktailsUsing } from '../services/recipeUsageService';
 import { apiDocs } from '../openapi/routeDoc';
 import { valid, validate } from '../validation/validate';
 import { IdParams, idRequest, MessageResponse } from '../validation/common';
-import { Unit, UnitCreate, UnitUpdate } from '../validation/units';
+import { Unit, UnitCreate, UnitListItem, UnitUpdate } from '../validation/units';
 
 const router = Router();
 const doc = apiDocs('Units');
@@ -30,10 +31,23 @@ async function assertAbbreviationIsFree(abbreviation: string, ownId?: number) {
 
 router.get(
   '/',
-  doc({ operationId: 'listUnits', summary: 'List the units', responses: { 200: z.array(Unit) } }),
+  doc({
+    operationId: 'listUnits',
+    summary: 'List the units',
+    description:
+      'Each unit lists the cocktails whose recipe uses it: a unit in use cannot be deleted.',
+    responses: { 200: z.array(UnitListItem) },
+  }),
   async (_req: AuthRequest, res: Response) => {
-    const units = await prisma.unit.findMany({ orderBy: { name: 'asc' } });
-    res.json(parseNameTranslations(units));
+    const [units, cocktailsByUnit] = await Promise.all([
+      prisma.unit.findMany({ orderBy: { name: 'asc' } }),
+      cocktailsUsing('unitId'),
+    ]);
+    const listed = units.map((unit) => ({
+      ...unit,
+      cocktails: cocktailsByUnit.get(unit.id) ?? [],
+    }));
+    res.json(parseNameTranslations(listed));
   },
 );
 

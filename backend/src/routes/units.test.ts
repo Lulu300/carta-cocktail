@@ -39,6 +39,30 @@ describe('GET /api/units', () => {
     expect(res.body[0].name).toBe('Centilitre');
     expect(res.body[1].name).toBe('Ounce');
   });
+
+  it('should list the recipes that use each unit, each once and sorted by name', async () => {
+    const centilitre = await seedUnit({ name: 'Centilitre', abbreviation: 'cl' });
+    const dash = await seedUnit({ name: 'Dash', abbreviation: 'dash' });
+    const lime = await seedIngredient({ name: 'Lime' });
+    const sugar = await seedIngredient({ name: 'Sugar' });
+    const mojito = await seedCocktailUsing('Mojito', centilitre.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+      { sourceType: 'INGREDIENT', ingredientId: sugar.id },
+    ]);
+    const daiquiri = await seedCocktailUsing('Daiquiri', centilitre.id, [
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+
+    const res = await request.get('/api/units').set(authHeader());
+
+    const cocktailsOf = (id: number) =>
+      res.body.find((unit: { id: number }) => unit.id === id).cocktails;
+    expect(cocktailsOf(centilitre.id)).toEqual([
+      { id: daiquiri.id, name: 'Daiquiri' },
+      { id: mojito.id, name: 'Mojito' },
+    ]);
+    expect(cocktailsOf(dash.id)).toEqual([]);
+  });
 });
 
 describe('GET /api/units/:id', () => {

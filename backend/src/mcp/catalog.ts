@@ -87,14 +87,14 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listIngredients',
     title: 'List ingredients',
     description:
-      'The ingredients that are not bottles (garnishes, fresh items), with whether they are available. Example: {}',
+      'The ingredients that are not bottles (garnishes, fresh items), with whether they are available and the cocktails that use them. Example: {}',
   },
   {
     name: 'list_units',
     operationId: 'listUnits',
     title: 'List units',
     description:
-      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml, their plural, their translations and how the public menu writes a quantity (`menuDisplay`: ABBREVIATION "2 cl", NAME "2 leaves", NONE "½ lime"). Use it to find the `unitId` of a recipe line. Example: {}',
+      'The measurement units of recipe lines (cl, ml, dash…) with their conversion to ml, the cocktails that use them, their plural, their translations and how the public menu writes a quantity (`menuDisplay`: ABBREVIATION "2 cl", NAME "2 leaves", NONE "½ lime"). Use it to find the `unitId` of a recipe line. Example: {}',
   },
   {
     name: 'list_menus',

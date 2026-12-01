@@ -86,6 +86,9 @@ export const DeletionResponse = z.strictObject({
   impact: DeletionImpact,
 });
 
+/** A cocktail named in a list, e.g. a recipe that uses a unit: its id opens its editor. */
+export const CocktailRef = z.strictObject({ id: Id, name: z.string() });
+
 export const ImportMatchStatus = z.enum(['matched', 'missing', 'ambiguous']);
 
 /**

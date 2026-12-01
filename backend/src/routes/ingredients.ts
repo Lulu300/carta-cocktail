@@ -6,14 +6,22 @@ import { NotFoundError } from '../errors';
 import { parseNameTranslations, serializeTranslations } from '../utils/translations';
 import { nameToStore, translationsToStore } from '../utils/storedNames';
 import { deleteIngredient, isForceRequested } from '../services/deletionService';
+import {
+  previewIngredientAvailability,
+  setIngredientsAvailability,
+} from '../services/ingredientAvailabilityService';
+import { cocktailsUsing } from '../services/recipeUsageService';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { valid, validate } from '../validation/validate';
 import { deleteRequest, DeletionResponse, IdParams, idRequest } from '../validation/common';
 import {
+  AvailabilityImpactQuery,
   BulkAvailability,
   BulkAvailabilityResponse,
   Ingredient,
+  IngredientAvailabilityImpact,
   IngredientCreate,
+  IngredientListItem,
   IngredientUpdate,
 } from '../validation/ingredients';
 
@@ -27,12 +35,38 @@ router.get(
   doc({
     operationId: 'listIngredients',
     summary: 'List the ingredients',
-    description: 'The ingredients that are not bottles: garnishes, fresh items.',
-    responses: { 200: z.array(Ingredient) },
+    description:
+      'The ingredients that are not bottles: garnishes, fresh items. Each one lists the cocktails whose recipe uses it.',
+    responses: { 200: z.array(IngredientListItem) },
   }),
   async (_req: AuthRequest, res: Response) => {
-    const ingredients = await prisma.ingredient.findMany({ orderBy: { name: 'asc' } });
-    res.json(parseNameTranslations(ingredients));
+    const [ingredients, cocktailsByIngredient] = await Promise.all([
+      prisma.ingredient.findMany({ orderBy: { name: 'asc' } }),
+      cocktailsUsing('ingredientId'),
+    ]);
+    const listed = ingredients.map((ingredient) => ({
+      ...ingredient,
+      cocktails: cocktailsByIngredient.get(ingredient.id) ?? [],
+    }));
+    res.json(parseNameTranslations(listed));
+  },
+);
+
+const impactSchemas = { query: AvailabilityImpactQuery };
+
+router.get(
+  '/availability-impact',
+  doc({
+    operationId: 'previewIngredientsAvailability',
+    summary: 'Preview what marking ingredients available or not would change',
+    description:
+      'Nothing is written. `ingredientIds` are the ingredients not in the state asked yet (among `ids`, or all of them), `cocktails` the cocktails offered to guests whose availability would change.',
+    responses: { 200: IngredientAvailabilityImpact },
+  }),
+  validate(impactSchemas),
+  async (_req: AuthRequest, res: Response) => {
+    const { available, ids } = valid<typeof impactSchemas>(res).query;
+    res.json(await previewIngredientAvailability(available, ids));
   },
 );
 
@@ -43,15 +77,19 @@ router.post(
   doc({
     operationId: 'setAllIngredientsAvailability',
     summary: 'Mark every ingredient available or not',
+    description:
+      '`ids` limits it to these ingredients. `ids` in the answer are the ingredients that changed: sending them back with the opposite state undoes the action.',
     responses: { 200: BulkAvailabilityResponse },
   }),
   validate(bulkSchemas),
   async (req: AuthRequest, res: Response) => {
-    const { available } = valid<typeof bulkSchemas>(res).body;
-    const result = await prisma.ingredient.updateMany({
-      data: { isAvailable: available },
+    const { available, ids } = valid<typeof bulkSchemas>(res).body;
+    const changedIds = await setIngredientsAvailability(available, ids);
+    res.json({
+      message: req.t('ingredients.availabilityUpdated'),
+      updated: changedIds.length,
+      ids: changedIds,
     });
-    res.json({ message: req.t('ingredients.availabilityUpdated'), updated: result.count });
   },
 );
 

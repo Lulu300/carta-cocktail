@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, RequiredText, StoredTranslations, Translations } from './common';
+import { CocktailRef, Id, RequiredText, StoredTranslations, Translations } from './common';
 
 // null: the unit cannot be converted to ml (piece, leaf...)
 export const ConversionFactorToMl = z.number().nonnegative().nullable();
@@ -38,3 +38,6 @@ export const Unit = z.strictObject({
   pluralNameTranslations: StoredTranslations,
   abbreviationTranslations: StoredTranslations,
 });
+
+/** A unit in the list of the units page, with the recipes that use it, sorted by name. */
+export const UnitListItem = Unit.extend({ cocktails: z.array(CocktailRef) });
