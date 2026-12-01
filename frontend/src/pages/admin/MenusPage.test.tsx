@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
 import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
-import { buildCocktailDetail, buildMenuSummary } from '../../test/factories';
+import { buildCocktailDetail, buildMenuOverview } from '../../test/factories';
 import {
   captureRequest,
   mockApiError,
@@ -12,14 +12,14 @@ import {
 } from '../../test/msw/utils';
 import MenusPage from './MenusPage';
 
-const aperitifs = buildMenuSummary({
+const aperitifs = buildMenuOverview({
   id: 1,
   name: 'Apéritifs',
   slug: 'aperitifs',
   type: 'APEROS',
   _count: { cocktails: 0, bottles: 5 },
 });
-const digestifs = buildMenuSummary({
+const digestifs = buildMenuOverview({
   id: 2,
   name: 'Digestifs',
   slug: 'digestifs',
@@ -27,19 +27,21 @@ const digestifs = buildMenuSummary({
   isPublic: false,
   _count: { cocktails: 0, bottles: 2 },
 });
-const summer = buildMenuSummary({
+const summer = buildMenuOverview({
   id: 3,
   name: 'Summer Menu',
   slug: 'summer',
   description: 'Summer cocktails',
   _count: { cocktails: 8, bottles: 0 },
+  visibleCount: { cocktails: 7, bottles: 0 },
 });
-const summerAperos = buildMenuSummary({
+const summerAperos = buildMenuOverview({
   id: 4,
   name: 'Summer Aperos',
   slug: 'summer-aperos',
   type: 'APEROS',
   _count: { cocktails: 0, bottles: 3 },
+  visibleCount: { cocktails: 0, bottles: 1 },
 });
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -60,7 +62,7 @@ function dialog() {
 async function fillCreateForm(user: User, name: string, slug: string) {
   await user.click(screen.getByRole('button', { name: 'Add Menu' }));
   await user.type(within(dialog()).getByLabelText(/Name/), name);
-  await user.type(within(dialog()).getByLabelText(/URL Slug/), slug);
+  await user.type(within(dialog()).getByLabelText(/Menu address/), slug);
 }
 
 beforeEach(() => {
@@ -80,7 +82,29 @@ describe('MenusPage', () => {
     expect(screen.getAllByText('Yes')).toHaveLength(3);
     expect(screen.getAllByText('No')).toHaveLength(1);
     expect(screen.getByText('5 bottles')).toBeInTheDocument();
-    expect(screen.getByText('8 cocktails')).toBeInTheDocument();
+  });
+
+  it('counts the items guests see, as the home page does, then the others (U26)', async () => {
+    await renderLoadedPage();
+
+    expect(screen.getByRole('cell', { name: '7 cocktails · 1 hidden' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '1 bottle · 2 hidden or empty' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '5 bottles' })).toBeInTheDocument();
+  });
+
+  it('links each address to the public page, a preview for an unpublished menu (U26)', async () => {
+    await renderLoadedPage();
+
+    expect(screen.getByRole('columnheader', { name: /Menu address/ })).toBeInTheDocument();
+    const published = screen.getByRole('link', { name: '/menu/summer' });
+    expect(published).toHaveAttribute('href', '/menu/summer');
+    expect(published).toHaveAttribute('title', 'Public URL');
+    const unpublished = screen.getByRole('link', { name: '/menu/digestifs' });
+    expect(unpublished).toHaveAttribute('href', '/menu/digestifs');
+    expect(unpublished).toHaveAttribute(
+      'title',
+      'Preview: guests cannot see this menu until it is published',
+    );
   });
 
   it('links each menu to its editor, the bottle editor for a bottle menu', async () => {
@@ -92,11 +116,15 @@ describe('MenusPage', () => {
       '/admin/menus/3',
       '/admin/menus/4/bottles',
     ]);
+    expect(screen.getByRole('link', { name: 'Summer Menu' })).toHaveAttribute(
+      'href',
+      '/admin/menus/3',
+    );
   });
 
   it('marks the system menus and offers no deletion for them, unlike a personal bottle menu', async () => {
     await renderLoadedPage();
-    expect(screen.getAllByText('(default)')).toHaveLength(2);
+    expect(screen.getAllByText('(system menu, filled by the checked bottles)')).toHaveLength(2);
     const rows = screen.getAllByRole('row').slice(1);
     const deletable = rows.filter((row) => within(row).queryByRole('button', { name: 'Delete' }));
     expect(deletable.map((row) => within(row).getAllByRole('link')[0]!.textContent)).toEqual([
@@ -125,7 +153,9 @@ describe('MenusPage', () => {
     await user.type(screen.getByPlaceholderText('Search...'), 'summ');
 
     expect(screen.getByText('Summer Menu')).toBeInTheDocument();
-    expect(screen.queryByText('(default)')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('(system menu, filled by the checked bottles)'),
+    ).not.toBeInTheDocument();
   });
 
   it('creates a cocktail menu by default with a cleaned slug, confirms with a toast and opens its editor', async () => {
@@ -133,7 +163,7 @@ describe('MenusPage', () => {
     mockApiResponse(
       'post',
       '/api/menus',
-      buildMenuSummary({ id: 9, name: 'Winter', slug: 'winter-menu-' }),
+      buildMenuOverview({ id: 9, name: 'Winter', slug: 'winter-menu-' }),
       201,
     );
     await renderLoadedPage();
@@ -161,7 +191,12 @@ describe('MenusPage', () => {
     mockApiResponse(
       'post',
       '/api/menus',
-      buildMenuSummary({ id: 9, name: 'Summer aperitif', slug: 'summer-aperitif', type: 'APEROS' }),
+      buildMenuOverview({
+        id: 9,
+        name: 'Summer aperitif',
+        slug: 'summer-aperitif',
+        type: 'APEROS',
+      }),
       201,
     );
     await renderLoadedPage();

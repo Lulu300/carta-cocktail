@@ -153,6 +153,18 @@ export default defineConfig({
   ],
   build: {
     target: BROWSER_TARGETS,
+    modulePreload: {
+      // A lazy chunk (an admin page) lists the chunks to preload with it in the entry chunk, which
+      // guests download. Those of the public shell are loaded already (index.html preloads them, and
+      // the service worker registration follows the page): listing them again only weighs on the
+      // first load (E-71). The links of index.html keep them all.
+      // shell.files is ready here: the public-shell plugin's generateBundle runs before Vite writes
+      // the preload lists.
+      resolveDependencies: (_filename, dependencies, { hostType }) =>
+        hostType === 'html'
+          ? dependencies
+          : dependencies.filter((dependency) => !shell.files.has(dependency)),
+    },
     rolldownOptions: {
       output: {
         // Stable vendor code in its own chunks keeps its long-term cache across app releases.

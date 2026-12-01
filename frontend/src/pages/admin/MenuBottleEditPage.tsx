@@ -13,6 +13,7 @@ import ExcludedBottles from '../../components/admin/menus/ExcludedBottles';
 import MenuComposition from '../../components/admin/menus/MenuComposition';
 import MenuEditorLayout from '../../components/admin/menus/MenuEditorLayout';
 import MenuItemRow from '../../components/admin/menus/MenuItemRow';
+import OpenBottlesLink from '../../components/admin/menus/OpenBottlesLink';
 import { groupBySection } from '../../components/admin/menus/groupBySection';
 import { menuEditorPath } from '../../components/admin/menus/bottleMenuType';
 import { isSystemMenu } from '../../components/admin/menus/isSystemMenu';
@@ -170,7 +171,8 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
         </div>
         {/* A standing hint, not news: a note rather than a status the reader would hear */}
         <Alert tone="info" role="note" className="mb-4">
-          {t(texts.hint)}
+          <p>{t(texts.hint)}</p>
+          <OpenBottlesLink />
         </Alert>
         {groups.length === 0 ? (
           <p className="text-center py-8 text-fg-muted">{t(texts.empty)}</p>
@@ -204,7 +206,7 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
               >
                 <BottleGroupLabel
                   bottle={group.bottle}
-                  count={group.entries.length}
+                  levels={group.entries.map((entry) => entry.bottle.remainingPercent)}
                   isEmpty={group.isEmpty}
                 />
               </MenuItemRow>

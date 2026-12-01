@@ -2964,7 +2964,7 @@
   {
     "name": "list_menus",
     "title": "List menus",
-    "description": "Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`) and its number of cocktails and bottles. Example: {}\n\nAPI operation: GET /api/menus (listMenus). Errors carry the status, message and details of the API.",
+    "description": "Every menu with its type (COCKTAILS, APEROS, DIGESTIFS), whether it is published (`isPublic`), its number of cocktails and bottles (`_count`) and the number guests see (`visibleCount`: hidden items and empty bottles left out). Example: {}\n\nAPI operation: GET /api/menus (listMenus). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -3035,6 +3035,26 @@
                   "bottles"
                 ],
                 "additionalProperties": false
+              },
+              "visibleCount": {
+                "type": "object",
+                "properties": {
+                  "cocktails": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "bottles": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "cocktails",
+                  "bottles"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -3046,7 +3066,8 @@
               "isPublic",
               "createdAt",
               "updatedAt",
-              "_count"
+              "_count",
+              "visibleCount"
             ],
             "additionalProperties": false
           }

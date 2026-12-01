@@ -483,6 +483,7 @@
       "hidden": "hidden there",
       "unpublished": "not published"
     },
+    "writtenLanguage": "Recipes show in the language you write them in.",
     "created": "Cocktail created",
     "updated": "Cocktail updated",
     "deleted": "Cocktail deleted"
@@ -493,7 +494,7 @@
     "edit": "Edit Menu",
     "name": "Name",
     "description": "Description",
-    "slug": "URL Slug",
+    "slug": "Menu address",
     "isPublic": "Public",
     "addCocktail": "Add Cocktail",
     "hidden": "Hidden",
@@ -529,7 +530,10 @@
       "confirmDelete": {
         "cocktails": "Delete the section \"{{name}}\"? Its cocktails move to \"No section\".",
         "bottles": "Delete the section \"{{name}}\"? Its bottles move to \"No section\"."
-      }
+      },
+      "writtenLanguage": "Section names show in the language you write them in.",
+      "emptyHint": "Empty: not shown on the menu",
+      "nothingVisible": "Nothing visible: not shown on the menu"
     },
     "bottles": {
       "title": "Bottles",
@@ -549,8 +553,8 @@
       "searchChoices": "Search the bottles to add",
       "aperos": {
         "title": "Manage the aperitifs menu",
-        "hint": "Bottles checked as aperitif appear here automatically. Use \"Synchronize\" to update the list.",
-        "empty": "No bottles. Check bottles as aperitif, then synchronize.",
+        "hint": "Bottles are added here as soon as they are checked as aperitif. “Synchronize” is only needed if this list ever differs from the checked bottles.",
+        "empty": "No bottles. Check bottles as aperitif to add them here.",
         "personalTitle": "Manage an aperitifs menu",
         "personalHint": "Choose the bottles of this menu among the bottles checked as aperitif. Unchecking a bottle removes it from this menu.",
         "personalEmpty": "No bottles yet. Add bottles checked as aperitif from the list below.",
@@ -560,15 +564,17 @@
       },
       "digestifs": {
         "title": "Manage the digestifs menu",
-        "hint": "Bottles checked as digestif appear here automatically. Use \"Synchronize\" to update the list.",
-        "empty": "No bottles. Check bottles as digestif, then synchronize.",
+        "hint": "Bottles are added here as soon as they are checked as digestif. “Synchronize” is only needed if this list ever differs from the checked bottles.",
+        "empty": "No bottles. Check bottles as digestif to add them here.",
         "personalTitle": "Manage a digestifs menu",
         "personalHint": "Choose the bottles of this menu among the bottles checked as digestif. Unchecking a bottle removes it from this menu.",
         "personalEmpty": "No bottles yet. Add bottles checked as digestif from the list below.",
         "choices": "Bottles checked as digestif that are not in this menu yet. An empty bottle stays hidden from guests until it is refilled.",
         "noChoice": "Every bottle checked as digestif is already in this menu. Check more bottles as digestif to add them here.",
         "unchecked": "No longer checked as digestif: \"Put back\" only takes it off this list. The menu gets it back once it is checked as digestif again."
-      }
+      },
+      "level": "Level:",
+      "openBottles": "Open the bottles"
     },
     "search": "Search menus",
     "type": "Type",
@@ -579,7 +585,20 @@
       "digestifs": "Digestifs"
     },
     "content": "Content",
-    "default": "(default)"
+    "default": "(system menu, filled by the checked bottles)",
+    "notShown": {
+      "cocktails_one": "{{count}} hidden",
+      "cocktails_other": "{{count}} hidden",
+      "bottles_one": "{{count}} hidden or empty",
+      "bottles_other": "{{count}} hidden or empty"
+    },
+    "preview": {
+      "open": "Preview",
+      "title": "Preview: guests cannot see this menu until it is published",
+      "banner": "Preview: this menu is not published, guests cannot see it."
+    },
+    "unavailableSummary_one": "{{count}} cocktail of this menu is unavailable to guests: the menu shows it as “{{label}}”.",
+    "unavailableSummary_other": "{{count}} cocktails of this menu are unavailable to guests: the menu shows them as “{{label}}”."
   },
   "shortages": {
     "title": "Shortages",

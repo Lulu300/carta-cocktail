@@ -7,6 +7,7 @@ import { buildMenu, buildMenuCocktail, buildMenuSection } from '../../../test/fa
 import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
 import type { MenuDetail, MenuSection } from '../../../types';
 import MenuSectionsManager from './MenuSectionsManager';
+import type { SectionContent } from './sectionContents';
 
 const starters = buildMenuSection({ id: 1, menuId: 3, name: 'Starters', position: 0 });
 const classics = buildMenuSection({ id: 2, menuId: 3, name: 'Classics', position: 1 });
@@ -22,12 +23,21 @@ const menu = buildMenu({
   ],
 });
 
-function renderManager(sections: MenuSection[] = [starters, classics]) {
+function renderManager(
+  sections: MenuSection[] = [starters, classics],
+  contents = new Map<number, SectionContent>(),
+) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(qk.menu(3), menu);
-  renderWithFeedback(<MenuSectionsManager menuId={3} sections={sections} itemLabel="cocktails" />, {
-    queryClient,
-  });
+  renderWithFeedback(
+    <MenuSectionsManager
+      menuId={3}
+      sections={sections}
+      contents={contents}
+      itemLabel="cocktails"
+    />,
+    { queryClient },
+  );
   return queryClient;
 }
 
@@ -70,7 +80,33 @@ describe('MenuSectionsManager', () => {
     expect(actions).toContainElement(
       within(row).getByRole('button', { name: `Delete ${starters.name}` }),
     );
-    expect(screen.getByText(starters.name)).toHaveClass('min-w-0', 'break-words');
+    expect(screen.getByText(starters.name).parentElement).toHaveClass('min-w-0', 'break-words');
+  });
+
+  it('says that section names are not translated (U36)', () => {
+    renderManager();
+
+    expect(
+      screen.getByText('Section names show in the language you write them in.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says which sections guests do not see: empty, or with nothing visible (U27)', () => {
+    const tiki = buildMenuSection({ id: 5, menuId: 3, name: 'Tiki', position: 2 });
+    renderManager(
+      [starters, classics, tiki],
+      new Map<number, SectionContent>([
+        [starters.id, 'visible'],
+        [classics.id, 'empty'],
+        [tiki.id, 'nothingVisible'],
+      ]),
+    );
+
+    expect(within(rowOf('Starters')).queryByText(/not shown on the menu/)).not.toBeInTheDocument();
+    expect(within(rowOf('Classics')).getByText('Empty: not shown on the menu')).toBeInTheDocument();
+    expect(
+      within(rowOf('Tiki')).getByText('Nothing visible: not shown on the menu'),
+    ).toBeInTheDocument();
   });
 
   it('creates a section from the modal', async () => {

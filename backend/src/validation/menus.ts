@@ -49,9 +49,19 @@ export const MenuItemRow = z.strictObject({
   isHidden: z.boolean(),
 });
 
-/** A menu in a list, with its items counted: all of them for the admin, the visible ones for a guest. */
+const MenuItemCounts = z.strictObject({ cocktails: z.number().int(), bottles: z.number().int() });
+
+/** A published menu in the public list, with the items guests see counted. */
 export const MenuSummary = MenuRow.extend({
-  _count: z.strictObject({ cocktails: z.number().int(), bottles: z.number().int() }),
+  _count: MenuItemCounts,
+});
+
+/**
+ * A menu in the admin list: every item counted (`_count`), and the items guests
+ * see (`visibleCount`: not hidden, bottles not empty), as the public list counts them.
+ */
+export const MenuOverview = MenuSummary.extend({
+  visibleCount: MenuItemCounts,
 });
 
 /** A bottle of a menu, with its category (menu editor and /menu-bottles routes). */

@@ -99,16 +99,16 @@ export default function MenuInfoForm({
               onChange={(isPublic) => setField('isPublic', isPublic)}
               label={t('menus.isPublic')}
             />
-            {menu.isPublic && (
-              <a
-                href={`/menu/${menu.slug}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-info hover:underline"
-              >
-                {`/menu/${menu.slug}`}
-              </a>
-            )}
+            {/* An unpublished menu opens as a preview, which only the admin can see. */}
+            <a
+              href={`/menu/${menu.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-info hover:underline"
+              title={menu.isPublic ? undefined : t('menus.preview.title')}
+            >
+              {menu.isPublic ? `/menu/${menu.slug}` : t('menus.preview.open')}
+            </a>
           </div>
           <Button type="submit" loading={isSaving}>
             {t('common.save')}

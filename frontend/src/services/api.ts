@@ -47,6 +47,7 @@ import type {
   MenuSection,
   MenuSectionInput,
   MenuSectionUpdateInput,
+  MenuOverview,
   MenuSummary,
   MenuSyncResponse,
   MenuUpdateInput,
@@ -463,7 +464,7 @@ export const cocktails = {
 
 // Menus
 export const menus = {
-  list: (signal?: AbortSignal) => request<MenuSummary[]>('/menus', { signal }),
+  list: (signal?: AbortSignal) => request<MenuOverview[]>('/menus', { signal }),
   get: (id: number, signal?: AbortSignal) => request<MenuDetail>(`/menus/${id}`, { signal }),
   create: (data: MenuCreateInput) =>
     request<MenuRow>('/menus', { method: 'POST', body: JSON.stringify(data) }),

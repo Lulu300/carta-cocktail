@@ -18,7 +18,7 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
   await page.getByRole('button', { name: 'Add Menu' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox', { name: /^Name/ }).fill(menuName);
-  await dialog.getByRole('textbox', { name: /^URL Slug/ }).fill(toSlug(menuName));
+  await dialog.getByRole('textbox', { name: /^Menu address/ }).fill(toSlug(menuName));
   await dialog.getByLabel('Type').selectOption({ label: 'Aperitifs' });
   await dialog.getByRole('switch', { name: 'Public' }).check();
   await dialog.getByRole('button', { name: 'Save' }).click();

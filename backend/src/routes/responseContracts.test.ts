@@ -47,7 +47,14 @@ import {
   IngredientListItem,
 } from '../validation/ingredients';
 import { MenuBottleExclusion, MenuSyncResponse } from '../validation/menuBottles';
-import { MenuBottle, MenuDetail, MenuRow, MenuSummary, UpdatedMenu } from '../validation/menus';
+import {
+  MenuBottle,
+  MenuDetail,
+  MenuOverview,
+  MenuRow,
+  MenuSummary,
+  UpdatedMenu,
+} from '../validation/menus';
 import { MenuSection } from '../validation/menuSections';
 import { PublicCocktail, PublicMenu } from '../validation/public';
 import { AdminSiteSettings, ProfileResponse, SiteSettings } from '../validation/settings';
@@ -560,7 +567,7 @@ describe('response contracts of the unit routes', () => {
 });
 
 describe('response contracts of the admin menu routes', () => {
-  it('GET /api/menus answers MenuSummary[], GET /api/menus/:id MenuDetail', async () => {
+  it('GET /api/menus answers MenuOverview[], GET /api/menus/:id MenuDetail', async () => {
     const { menu, aperitifs } = await seedPublishedMenus();
 
     const list = await request.get('/api/menus').set(authHeader());
@@ -568,7 +575,7 @@ describe('response contracts of the admin menu routes', () => {
     const bottles = await request.get(`/api/menus/${aperitifs.id}`).set(authHeader());
 
     expect([list.status, cocktails.status, bottles.status]).toEqual([200, 200, 200]);
-    expect(expectContract(z.array(MenuSummary), list.body)).toHaveLength(3);
+    expect(expectContract(z.array(MenuOverview), list.body)).toHaveLength(3);
     const detail = expectContract(MenuDetail, cocktails.body);
     expect(detail.cocktails[0]?.cocktail.ingredients).toHaveLength(3);
     expect(expectContract(MenuDetail, bottles.body).bottles).toHaveLength(1);

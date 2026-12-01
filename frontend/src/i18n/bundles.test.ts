@@ -252,6 +252,7 @@ describe('translation keys used in the code', () => {
     'cocktails.availabilityFilter.${filter}',
     'menus.sections.confirmDelete.${itemLabel}',
     'menus.sections.empty.${itemLabel}',
+    'menus.notShown.${kind}',
     'cocktails.importWizard.${type}',
     '${type}.name',
     'bottles.importWizard.rowErrors.source.${source}',

@@ -1,9 +1,9 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { menus as menusApi } from '../services/api';
-import type { MenuDetail, MenuSummary } from '../types';
+import type { MenuDetail, MenuOverview } from '../types';
 import { qk } from './keys';
 
-export function useMenus(): UseQueryResult<MenuSummary[], Error> {
+export function useMenus(): UseQueryResult<MenuOverview[], Error> {
   return useQuery({ queryKey: qk.menus, queryFn: ({ signal }) => menusApi.list(signal) });
 }
 

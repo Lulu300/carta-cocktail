@@ -47,7 +47,7 @@ export default function ExcludedBottles({ menu, uncheckedNote, onRestore }: Excl
               <BottleGroupActionRow
                 key={group.key}
                 bottle={group.bottle}
-                count={group.exclusions.length}
+                levels={group.exclusions.map((exclusion) => exclusion.bottle.remainingPercent)}
                 isEmpty={group.isEmpty}
                 note={isAvailableForMenu(group.bottle, menu) ? undefined : uncheckedNote}
                 actionText={t('menus.bottles.restore')}
