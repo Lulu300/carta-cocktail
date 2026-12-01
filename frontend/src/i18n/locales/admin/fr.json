@@ -219,7 +219,13 @@
     "alcoholPercentage": "Alcool (% vol.)",
     "usage": "Utilisation",
     "usableAsApero": "Utilisable comme apéritif",
-    "usableAsDigestif": "Utilisable comme digestif"
+    "usableAsDigestif": "Utilisable comme digestif",
+    "openedOn": "Ouverte le {{date}}",
+    "usageApero": "Apéritif",
+    "usageDigestif": "Digestif",
+    "purchasePriceInEuros": "Prix d'achat (€)",
+    "aperoHint": "L'ajoute à la carte Apéritifs et permet de la choisir dans vos cartes d'apéritifs. La décocher la retire de toutes les cartes d'apéritifs.",
+    "digestifHint": "L'ajoute à la carte Digestifs et permet de la choisir dans vos cartes de digestifs. La décocher la retire de toutes les cartes de digestifs."
   },
   "importMatches": {
     "ambiguous": "Plusieurs correspondances",
@@ -246,7 +252,44 @@
     "updated": "Ingrédient mis à jour",
     "deleted": "Ingrédient supprimé",
     "search": "Rechercher un ingrédient",
-    "icon": "Icône (optionnel)"
+    "icon": "Icône (optionnel)",
+    "switchHint": "Cliquez sur un ingrédient pour le rendre disponible ou non. Un ingrédient indisponible rend indisponibles sur les cartes les cocktails qui l'utilisent.",
+    "usedIn_one": "Dans {{count}} cocktail",
+    "usedIn_other": "Dans {{count}} cocktails",
+    "unused": "Dans aucun cocktail",
+    "switchedOff_one": "{{name}} indisponible : {{count}} cocktail devient indisponible.",
+    "switchedOff_other": "{{name}} indisponible : {{count}} cocktails deviennent indisponibles.",
+    "switchedOffNoEffect": "{{name}} indisponible : aucun cocktail ne change.",
+    "switchedOn_one": "{{name}} disponible : {{count}} cocktail redevient disponible.",
+    "switchedOn_other": "{{name}} disponible : {{count}} cocktails redeviennent disponibles.",
+    "switchedOnNoEffect": "{{name}} disponible : aucun cocktail ne change.",
+    "bulk": {
+      "unavailable": {
+        "title_one": "Rendre {{count}} ingrédient indisponible ?",
+        "title_other": "Rendre {{count}} ingrédients indisponibles ?",
+        "cocktails_one": "{{count}} cocktail deviendra indisponible :",
+        "cocktails_other": "{{count}} cocktails deviendront indisponibles :",
+        "confirm_one": "Le rendre indisponible",
+        "confirm_other": "Les rendre indisponibles",
+        "done_one": "{{count}} ingrédient rendu indisponible",
+        "done_other": "{{count}} ingrédients rendus indisponibles",
+        "nothing": "Tous les ingrédients sont déjà indisponibles."
+      },
+      "available": {
+        "title_one": "Rendre {{count}} ingrédient disponible ?",
+        "title_other": "Rendre {{count}} ingrédients disponibles ?",
+        "cocktails_one": "{{count}} cocktail redeviendra disponible :",
+        "cocktails_other": "{{count}} cocktails redeviendront disponibles :",
+        "confirm_one": "Le rendre disponible",
+        "confirm_other": "Les rendre disponibles",
+        "done_one": "{{count}} ingrédient rendu disponible",
+        "done_other": "{{count}} ingrédients rendus disponibles",
+        "nothing": "Tous les ingrédients sont déjà disponibles."
+      },
+      "noCocktailChanges": "Aucun cocktail ne change.",
+      "undo": "Annuler",
+      "undone": "Disponibilité précédente rétablie"
+    }
   },
   "units": {
     "title": "Unités",
@@ -262,7 +305,17 @@
     "search": "Rechercher une unité",
     "conversionFactor": "Facteur de conversion (ml)",
     "conversionFactorHint": "Ex. : 1 cl = 10 ml, donc facteur = 10. Laisser vide pour les unités de pièce.",
-    "notConvertible": "Non convertible"
+    "notConvertible": "Non convertible",
+    "usage": "Recettes",
+    "usedIn_one": "{{count}} recette",
+    "usedIn_other": "{{count}} recettes",
+    "unused": "Inutilisée",
+    "showUsage_one": "Voir la recette qui utilise {{name}}",
+    "showUsage_other": "Voir les {{count}} recettes qui utilisent {{name}}",
+    "usageTitle": "Recettes utilisant {{name}}",
+    "cannotDeleteTitle": "Impossible de supprimer {{name}}",
+    "usedBy_one": "{{count}} recette utilise cette unité :",
+    "usedBy_other": "{{count}} recettes utilisent cette unité :"
   },
   "cocktails": {
     "title": "Cocktails",

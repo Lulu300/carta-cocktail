@@ -32,7 +32,9 @@ import type {
   EntityResolutionAction,
   ImportPreviewResponse,
   Ingredient,
+  IngredientAvailabilityImpact,
   IngredientInput,
+  IngredientListItem,
   IngredientUpdateInput,
   LoginResponse,
   MenuBottle,
@@ -58,6 +60,7 @@ import type {
   SiteSettingsInput,
   Unit,
   UnitInput,
+  UnitListItem,
   UnitUpdateInput,
   UpdatedMenu,
   UpgradeNotice,
@@ -388,7 +391,7 @@ export const bottles = {
 
 // Ingredients
 export const ingredients = {
-  list: (signal?: AbortSignal) => request<Ingredient[]>('/ingredients', { signal }),
+  list: (signal?: AbortSignal) => request<IngredientListItem[]>('/ingredients', { signal }),
   create: (data: IngredientInput) =>
     request<Ingredient>('/ingredients', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: IngredientUpdateInput) =>
@@ -400,11 +403,17 @@ export const ingredients = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  /** What marking ingredients available or not would change, nothing written; `ids` limits it to them. */
+  availabilityImpact: (available: boolean, ids?: number[]) => {
+    const query = new URLSearchParams({ available: String(available) });
+    if (ids) query.set('ids', ids.join(','));
+    return request<IngredientAvailabilityImpact>(`/ingredients/availability-impact?${query}`);
+  },
 };
 
 // Units
 export const units = {
-  list: (signal?: AbortSignal) => request<Unit[]>('/units', { signal }),
+  list: (signal?: AbortSignal) => request<UnitListItem[]>('/units', { signal }),
   create: (data: UnitInput) =>
     request<Unit>('/units', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: UnitUpdateInput) =>

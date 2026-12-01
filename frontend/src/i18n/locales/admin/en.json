@@ -219,7 +219,13 @@
     "alcoholPercentage": "Alcohol (% vol.)",
     "usage": "Use",
     "usableAsApero": "Can be served as an aperitif",
-    "usableAsDigestif": "Can be served as a digestif"
+    "usableAsDigestif": "Can be served as a digestif",
+    "openedOn": "Opened {{date}}",
+    "usageApero": "Aperitif",
+    "usageDigestif": "Digestif",
+    "purchasePriceInEuros": "Purchase price (€)",
+    "aperoHint": "Adds it to the Aperitifs menu and lets you pick it for your own aperitif menus. Unchecking it removes it from every aperitif menu.",
+    "digestifHint": "Adds it to the Digestifs menu and lets you pick it for your own digestif menus. Unchecking it removes it from every digestif menu."
   },
   "importMatches": {
     "ambiguous": "Several matches",
@@ -246,7 +252,44 @@
     "updated": "Ingredient updated",
     "deleted": "Ingredient deleted",
     "search": "Search ingredients",
-    "icon": "Icon (optional)"
+    "icon": "Icon (optional)",
+    "switchHint": "Click an ingredient to mark it available or not. An unavailable ingredient makes the cocktails that use it unavailable on the menus.",
+    "usedIn_one": "In {{count}} cocktail",
+    "usedIn_other": "In {{count}} cocktails",
+    "unused": "In no cocktail",
+    "switchedOff_one": "{{name}} unavailable: {{count}} cocktail becomes unavailable.",
+    "switchedOff_other": "{{name}} unavailable: {{count}} cocktails become unavailable.",
+    "switchedOffNoEffect": "{{name}} unavailable: no cocktail changes.",
+    "switchedOn_one": "{{name}} available: {{count}} cocktail becomes available again.",
+    "switchedOn_other": "{{name}} available: {{count}} cocktails become available again.",
+    "switchedOnNoEffect": "{{name}} available: no cocktail changes.",
+    "bulk": {
+      "unavailable": {
+        "title_one": "Make {{count}} ingredient unavailable?",
+        "title_other": "Make {{count}} ingredients unavailable?",
+        "cocktails_one": "{{count}} cocktail will become unavailable:",
+        "cocktails_other": "{{count}} cocktails will become unavailable:",
+        "confirm_one": "Make it unavailable",
+        "confirm_other": "Make them unavailable",
+        "done_one": "{{count}} ingredient made unavailable",
+        "done_other": "{{count}} ingredients made unavailable",
+        "nothing": "Every ingredient is already unavailable."
+      },
+      "available": {
+        "title_one": "Make {{count}} ingredient available?",
+        "title_other": "Make {{count}} ingredients available?",
+        "cocktails_one": "{{count}} cocktail will become available again:",
+        "cocktails_other": "{{count}} cocktails will become available again:",
+        "confirm_one": "Make it available",
+        "confirm_other": "Make them available",
+        "done_one": "{{count}} ingredient made available",
+        "done_other": "{{count}} ingredients made available",
+        "nothing": "Every ingredient is already available."
+      },
+      "noCocktailChanges": "No cocktail changes.",
+      "undo": "Undo",
+      "undone": "Previous availability restored"
+    }
   },
   "units": {
     "title": "Units",
@@ -262,7 +305,17 @@
     "search": "Search units",
     "conversionFactor": "Conversion factor (ml)",
     "conversionFactorHint": "E.g. 1 cl = 10 ml, so the factor is 10. Leave empty for units counted by the piece.",
-    "notConvertible": "Not convertible"
+    "notConvertible": "Not convertible",
+    "usage": "Recipes",
+    "usedIn_one": "{{count}} recipe",
+    "usedIn_other": "{{count}} recipes",
+    "unused": "Unused",
+    "showUsage_one": "Show the {{count}} recipe that uses {{name}}",
+    "showUsage_other": "Show the {{count}} recipes that use {{name}}",
+    "usageTitle": "Recipes using {{name}}",
+    "cannotDeleteTitle": "{{name}} cannot be deleted",
+    "usedBy_one": "{{count}} recipe uses this unit:",
+    "usedBy_other": "{{count}} recipes use this unit:"
   },
   "cocktails": {
     "title": "Cocktails",
