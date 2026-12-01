@@ -423,7 +423,8 @@ describe('response contracts of the category routes', () => {
     const one = await request.get(`/api/categories/${category.id}`).set(authHeader());
 
     expect([list.status, one.status]).toEqual([200, 200]);
-    expect(expectContract(z.array(CategoryListItem), list.body)[0]?._count.bottles).toBe(1);
+    const [listed] = expectContract(z.array(CategoryListItem), list.body);
+    expect([listed?._count.bottles, listed?.usableBottleCount]).toEqual([1, 1]);
     expect(expectContract(CategoryDetail, one.body).bottles).toHaveLength(1);
   });
 
@@ -453,12 +454,14 @@ describe('response contracts of the category routes', () => {
 
   it('GET /api/shortages answers Shortage[]', async () => {
     const category = await seedCategory({ nameTranslations: TRANSLATIONS, desiredStock: 2 });
-    await seedBottle({ categoryId: category.id, remainingPercent: 50 });
+    const bottle = await seedBottle({ categoryId: category.id, remainingPercent: 50 });
+    await seedFullCocktail({ ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id }] });
 
     const res = await request.get('/api/shortages').set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(expectContract(z.array(Shortage), res.body)).toHaveLength(1);
+    const [shortage] = expectContract(z.array(Shortage), res.body);
+    expect(shortage?.cocktails).toHaveLength(1);
   });
 });
 

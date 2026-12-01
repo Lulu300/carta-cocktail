@@ -1,14 +1,18 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { render, screen, waitFor, within } from '../../test/test-utils';
+import i18n from '../../i18n';
+import { axe } from '../../test/axe';
 import AdminLayout from '../../components/layout/AdminLayout';
 import { AppProviders } from '../../test/appProviders';
 import { createQueryClient } from '../../queries/queryClient';
 import {
+  buildAvailability,
   buildBottle,
   buildCategory,
   buildCocktail,
   buildMenu,
+  buildMenuSummary,
   buildShortage,
 } from '../../test/factories';
 import {
@@ -84,22 +88,92 @@ describe('DashboardPage', () => {
     queryClient.clear();
   });
 
+  /**
+   * 3 categories; 3 bottles, one of them empty; 2 of 5 cocktails that can be made, by the
+   * rule of the "Can be made" filter of the cocktail list (not one out of stock, withdrawn
+   * or low on stock); 1 of 2 menus published.
+   */
+  function mockStock() {
+    mockCounts({ categories: 3, bottles: 0, cocktails: 0, menus: 0 });
+    mockApiResponse('get', '/api/bottles', [
+      buildBottle({ remainingPercent: 40 }),
+      buildBottle({ remainingPercent: 0 }),
+      buildBottle({ remainingPercent: 100 }),
+    ]);
+    mockApiResponse(
+      'get',
+      '/api/cocktails',
+      [1, 2, 3, 4, 5].map((id) => buildCocktail({ id })),
+    );
+    mockApiResponse('get', '/api/availability/cocktails', {
+      1: buildAvailability({ cocktailId: 1 }),
+      2: buildAvailability({ cocktailId: 2, isAvailable: false, maxServings: 0 }),
+      3: buildAvailability({ cocktailId: 3 }),
+      4: buildAvailability({ cocktailId: 4, maxServings: 30, offered: false }),
+      5: buildAvailability({ cocktailId: 5, maxServings: 2 }),
+    });
+    mockApiResponse('get', '/api/menus', [
+      buildMenuSummary({ isPublic: true }),
+      buildMenuSummary({ isPublic: false }),
+    ]);
+  }
+
   it('shows the count of each list on its card, linked to its admin page', async () => {
-    mockCounts({ categories: 3, bottles: 2, cocktails: 4, menus: 1 });
+    mockStock();
+
+    const { container } = render(<DashboardPage />);
+
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByRole('status')).toHaveLength(0));
+    const cards = [
+      { name: '3 Categories', path: '/admin/categories' },
+      // The empty bottle is no stock: counted apart
+      { name: '2 (1 empty) Bottles', path: '/admin/bottles' },
+      { name: '2 of 5 Cocktails you can make', path: '/admin/cocktails?availability=available' },
+      { name: '1 of 2 Published menus', path: '/admin/menus' },
+    ];
+    for (const card of cards) {
+      expect(screen.getByRole('link', { name: card.name })).toHaveAttribute('href', card.path);
+    }
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('counts every bottle when none is empty', async () => {
+    mockCounts({ categories: 0, bottles: 2, cocktails: 0, menus: 0 });
 
     render(<DashboardPage />);
 
-    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    const cards = [
-      { label: /Categories/, count: '3', path: '/admin/categories' },
-      { label: /Bottles/, count: '2', path: '/admin/bottles' },
-      { label: /Cocktails/, count: '4', path: '/admin/cocktails' },
-      { label: /Menus/, count: '1', path: '/admin/menus' },
-    ];
-    for (const card of cards) {
-      expect(await within(getCard(card.label)).findByText(card.count)).toBeInTheDocument();
-      expect(getCard(card.label)).toHaveAttribute('href', card.path);
-    }
+    expect(await screen.findByRole('link', { name: '2 Bottles' })).toBeInTheDocument();
+  });
+
+  it('shows an error on the cocktails card when the availability fails', async () => {
+    mockStock();
+    mockApiError('get', '/api/availability/cocktails', 500, 'Database unavailable');
+
+    render(<DashboardPage />);
+
+    const cocktailsCard = getCard(/Cocktails you can make/);
+    expect(await within(cocktailsCard).findByText('An error occurred')).toBeInTheDocument();
+    expect(within(cocktailsCard).getByText('–')).toBeInTheDocument();
+  });
+
+  describe('in French', () => {
+    beforeEach(async () => {
+      await i18n.changeLanguage('fr');
+    });
+
+    it('words the counts in French', async () => {
+      mockStock();
+
+      render(<DashboardPage />);
+
+      await waitFor(() => expect(screen.queryAllByRole('status')).toHaveLength(0));
+      expect(screen.getByRole('link', { name: '2 (1 vide) Bouteilles' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: '2 sur 5 Cocktails réalisables' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '1 sur 2 Cartes publiées' })).toBeInTheDocument();
+    });
   });
 
   it('links to the shortages page when some categories are short', async () => {

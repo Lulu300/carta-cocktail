@@ -3,12 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import { useCategoryTypeName } from '../../../hooks/useCategoryTypeName';
-import type { Shortage, ShortageBottle } from '../../../types';
+import type { Shortage, ShortageBottle, ShortageCocktail } from '../../../types';
 import { getBadgeClasses } from '../../../utils/colors';
 import Badge from '../../ui/Badge';
-import { cx } from '../../ui/classNames';
 import { RemainingBar } from '../bottles/BottleRow';
-import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
+import { bottleEditPath, bottlesInCategoryPath, newBottlePath } from '../bottles/bottleLinks';
+import { useStockWording } from './useStockWording';
+
+const LINK_CLASSES =
+  'inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
 
 /**
  * The stock missing, in bottles, rounded up to a tenth: a deficit of 1% still asks for
@@ -60,21 +63,38 @@ function ShortageBottleList({ bottles }: { bottles: ShortageBottle[] }) {
   );
 }
 
-function StockRow({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-}) {
+/** The cocktails the shortage touches: the unavailable ones already cannot be made. */
+function ShortageCocktailList({ cocktails }: { cocktails: ShortageCocktail[] }) {
+  const { t } = useTranslation();
+  if (cocktails.length === 0) {
+    return <p className="text-small text-fg-soft py-2.5">{t('shortages.noCocktails')}</p>;
+  }
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 py-2.5">
+      {cocktails.map((cocktail) => (
+        <li key={cocktail.id} className="flex items-center gap-2">
+          <Link
+            to={`/admin/cocktails/${cocktail.id}`}
+            className="font-medium text-fg underline-offset-4 hover:underline"
+          >
+            {cocktail.name}
+          </Link>
+          {!cocktail.isAvailable && (
+            <Badge tone="danger" bare>
+              {t('cocktails.unavailable')}
+            </Badge>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StockRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-fg-muted">{label}</dt>
-      <dd className={cx('font-semibold tabular-nums', strong ? 'text-danger' : 'text-fg')}>
-        {value}
-      </dd>
+      <dd className="font-semibold tabular-nums text-fg">{value}</dd>
     </div>
   );
 }
@@ -84,8 +104,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   const { t } = useTranslation();
   const localize = useLocalizedName();
   const { categoryTypeLabel } = useCategoryTypeName();
+  const { bottleAmount, thresholdHint } = useStockWording();
   const titleId = useId();
-  const { category, totalPercent, requiredPercent, totalUsable, bottles } = shortage;
+  const { category, totalPercent, requiredPercent, totalUsable, bottles, cocktails } = shortage;
   const deficit = requiredPercent - totalPercent;
   const fillPercent =
     requiredPercent > 0 ? Math.min(100, (totalPercent / requiredPercent) * 100) : 100;
@@ -114,11 +135,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
           })}
         </p>
         <p className="text-small text-fg-muted">
-          {t('shortages.thresholdHint', {
-            count: category.desiredStock - 1,
-            required: requiredPercent,
-            minimum: category.minimumPercent,
-          })}
+          {thresholdHint(category.desiredStock, category.minimumPercent)}
         </p>
       </div>
 
@@ -130,11 +147,10 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         />
       </div>
       <dl className="space-y-2 text-sm">
-        <StockRow label={t('shortages.currentStock')} value={`${totalPercent}%`} />
-        <StockRow label={t('shortages.required')} value={`${requiredPercent}%`} />
-        <StockRow label={t('shortages.deficit')} value={`-${deficit}%`} strong />
+        <StockRow label={t('shortages.currentStock')} value={bottleAmount(totalPercent)} />
+        <StockRow label={t('shortages.required')} value={bottleAmount(requiredPercent)} />
         <StockRow label={t('shortages.totalUsable')} value={String(totalUsable)} />
-        <StockRow label={t('shortages.desired')} value={String(category.desiredStock)} />
+        <StockRow label={t('categories.desiredStock')} value={String(category.desiredStock)} />
         <StockRow label={t('shortages.threshold')} value={`${category.minimumPercent}%`} />
       </dl>
 
@@ -143,13 +159,22 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
           {t('shortages.bottlesTitle', { total: bottles.length })}
         </h3>
         <ShortageBottleList bottles={bottles} />
-        <Link
-          to={newBottlePath(category.id)}
-          className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline"
-        >
-          <span aria-hidden="true">+</span>
-          {t('shortages.addBottle')}
-        </Link>
+        <div className="mt-1 flex flex-wrap gap-x-6">
+          <Link to={newBottlePath(category.id)} className={LINK_CLASSES}>
+            <span aria-hidden="true">+</span>
+            {t('shortages.addBottle')}
+          </Link>
+          <Link to={bottlesInCategoryPath(category.id)} className={LINK_CLASSES}>
+            {t('shortages.viewBottles')}
+          </Link>
+        </div>
+      </section>
+
+      <section aria-labelledby={`${titleId}-cocktails`} className="border-t border-line pt-4">
+        <h3 id={`${titleId}-cocktails`} className="eyebrow">
+          {t('shortages.cocktailsTitle', { total: cocktails.length })}
+        </h3>
+        <ShortageCocktailList cocktails={cocktails} />
       </section>
     </article>
   );

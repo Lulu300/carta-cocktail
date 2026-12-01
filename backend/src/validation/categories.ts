@@ -51,5 +51,8 @@ export const PublicCategory = Category.pick({
 /** A category in the list of the categories page, with its type and its number of bottles. */
 export const CategoryListItem = Category.extend({
   categoryType: CategoryType,
+  /** Every bottle of the category, the empty ones included. */
   _count: z.strictObject({ bottles: z.number().int() }),
+  /** Bottles not empty: the ones the stock and the shortages count. */
+  usableBottleCount: z.number().int(),
 });

@@ -39,15 +39,27 @@ router.get(
   doc({
     operationId: 'listCategories',
     summary: 'List the categories',
-    description: 'With their type and their number of bottles.',
+    description: 'With their type, their number of bottles and how many of them are not empty.',
     responses: { 200: z.array(CategoryListItem) },
   }),
   async (_req: AuthRequest, res: Response) => {
-    const categories = await prisma.category.findMany({
-      include: { _count: { select: { bottles: true } }, categoryType: true },
-      orderBy: { name: 'asc' },
-    });
-    res.json(parseNameTranslations(categories));
+    const [categories, usableCounts] = await Promise.all([
+      prisma.category.findMany({
+        include: { _count: { select: { bottles: true } }, categoryType: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.bottle.groupBy({
+        by: ['categoryId'],
+        where: { remainingPercent: { gt: 0 } },
+        _count: { _all: true },
+      }),
+    ]);
+    const usableByCategory = new Map(usableCounts.map((row) => [row.categoryId, row._count._all]));
+    const listed = categories.map((category) => ({
+      ...category,
+      usableBottleCount: usableByCategory.get(category.id) ?? 0,
+    }));
+    res.json(parseNameTranslations(listed));
   },
 );
 

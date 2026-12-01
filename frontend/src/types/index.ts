@@ -96,6 +96,7 @@ export type {
   RequiredAction,
   Shortage,
   ShortageBottle,
+  ShortageCocktail,
   SiteSettings,
   SiteSettingsInput,
   SourceType,

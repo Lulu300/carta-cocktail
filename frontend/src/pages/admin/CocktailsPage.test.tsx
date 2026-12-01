@@ -3,6 +3,7 @@ import { screen, waitFor, within, createTestQueryClient } from '../../test/test-
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
+import { cocktailsWithAvailabilityPath } from '../../components/admin/cocktails/availabilityStatus';
 import { qk } from '../../queries/keys';
 import {
   buildAvailability,
@@ -485,6 +486,44 @@ describe('CocktailsPage', () => {
 
       await user.click(within(filters).getByRole('button', { name: 'All' }));
       expect(await shownNames()).toHaveLength(5);
+    });
+
+    describe('in the address', () => {
+      afterEach(() => {
+        window.history.replaceState({}, '', '/');
+      });
+
+      it('opens on the filter a link names, such as the dashboard tile', async () => {
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        render(<CocktailsPage />);
+
+        const filters = await screen.findByRole('group', { name: 'Availability' });
+        expect(await shownNames()).toEqual(['Mojito']);
+        expect(within(filters).getByRole('button', { name: /^Can be made/ })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      });
+
+      it('writes the picked filter in the address, and removes it for all', async () => {
+        const user = userEvent.setup();
+        render(<CocktailsPage />);
+        const filters = await screen.findByRole('group', { name: 'Availability' });
+
+        await user.click(within(filters).getByRole('button', { name: /^Withdrawn/ }));
+        expect(window.location.search).toBe('?availability=withdrawn');
+        expect(await shownNames()).toEqual(['Daiquiri']);
+
+        await user.click(within(filters).getByRole('button', { name: 'All' }));
+        expect(window.location.search).toBe('');
+      });
+
+      it('shows every cocktail for a filter it does not know', async () => {
+        window.history.pushState({}, '', '/admin/cocktails?availability=maybe');
+        render(<CocktailsPage />);
+
+        expect(await shownNames()).toHaveLength(5);
+      });
     });
 
     it('sorts by servings, the most first, withdrawn cocktails last', async () => {

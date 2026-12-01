@@ -61,7 +61,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listShortages',
     title: 'List shortages',
     description:
-      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first). Use it to build a shopping list. Example: {}',
+      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first), and the cocktails that use them, the unavailable ones first. Use it to build a shopping list. Example: {}',
   },
   {
     name: 'list_bottles',
@@ -81,7 +81,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listCategories',
     title: 'List bottle categories',
     description:
-      'The bottle categories (rum, gin, syrup…) with their type and number of bottles. A recipe line can use any bottle of a category. Example: {}',
+      'The bottle categories (rum, gin, syrup…) with their type, their number of bottles and how many are not empty. A recipe line can use any bottle of a category. Example: {}',
   },
   {
     name: 'list_ingredients',
