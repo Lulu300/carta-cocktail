@@ -67,7 +67,7 @@ export default function BottlesPage() {
     categories: categoriesQuery.data,
     bottleForm,
   });
-  const filters = useBottleFilters(bottlesQuery.data);
+  const filters = useBottleFilters(bottlesQuery.data, categoriesQuery.data);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
 

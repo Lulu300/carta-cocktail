@@ -3,6 +3,8 @@ import { isLowServings } from '../../../utils/servings';
 import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
 
 const INGREDIENTS_PATH = '/admin/ingredients';
+const COCKTAILS_PATH = '/admin/cocktails';
+const AVAILABILITY_PARAM = 'availability';
 
 /**
  * What the admin sees of a cocktail, by the rule guests see:
@@ -32,6 +34,29 @@ export const AVAILABILITY_FILTERS = [
   'withdrawn',
 ] as const;
 export type AvailabilityFilter = (typeof AVAILABILITY_FILTERS)[number];
+
+function isAvailabilityFilter(value: string | null): value is AvailabilityFilter {
+  return AVAILABILITY_FILTERS.some((filter) => filter === value);
+}
+
+/** The cocktail list with one availability filter on (`?availability=`). */
+export function cocktailsWithAvailabilityPath(filter: AvailabilityFilter): string {
+  return `${COCKTAILS_PATH}?${AVAILABILITY_PARAM}=${filter}`;
+}
+
+/** The availability filter of the address: `all` when it names none. */
+export function readAvailabilityFilter(search: string): AvailabilityFilter {
+  const value = new URLSearchParams(search).get(AVAILABILITY_PARAM);
+  return isAvailabilityFilter(value) ? value : 'all';
+}
+
+/** The query of the address with the availability filter set, or removed for `all`. */
+export function withAvailabilityFilter(search: string, filter: AvailabilityFilter): string {
+  const params = new URLSearchParams(search);
+  if (filter === 'all') params.delete(AVAILABILITY_PARAM);
+  else params.set(AVAILABILITY_PARAM, filter);
+  return params.toString();
+}
 
 export function matchesAvailabilityFilter(
   availability: CocktailAvailability | undefined,

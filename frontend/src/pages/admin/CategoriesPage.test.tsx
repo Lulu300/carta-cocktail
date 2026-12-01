@@ -4,7 +4,11 @@ import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../..
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { qk } from '../../queries/keys';
 import { axe } from '../../test/axe';
-import { buildCategoryListItem, buildCategoryTypeListItem } from '../../test/factories';
+import {
+  buildCategoryListItem,
+  buildCategoryTypeListItem,
+  buildShortage,
+} from '../../test/factories';
 import type { CategoryType } from '../../types';
 import {
   captureRequest,
@@ -148,6 +152,59 @@ describe('CategoriesPage', () => {
     expect(screen.queryByText('Grenadine')).not.toBeInTheDocument();
   });
 
+  describe('bottles and shortages of each category', () => {
+    afterEach(() => {
+      window.history.replaceState({}, '', '/');
+    });
+
+    /** The bottles cell of a category's row. */
+    async function bottlesCell(categoryName: string) {
+      const row = (await screen.findByText(categoryName)).closest('tr');
+      if (!row) throw new Error(`No row for ${categoryName}`);
+      return within(row).getAllByRole('cell')[4];
+    }
+
+    it('counts the bottles not empty, and the empty ones apart', async () => {
+      mockApiResponse('get', '/api/categories', [
+        { ...vodka, usableBottleCount: 1 },
+        { ...grenadine, usableBottleCount: 0 },
+      ]);
+      renderPage();
+
+      expect(await bottlesCell('Vodka')).toHaveTextContent('1 (2 empty)');
+      expect(await bottlesCell('Grenadine')).toHaveTextContent('0 (1 empty)');
+    });
+
+    it('shows a plain count when no bottle is empty', async () => {
+      renderPage();
+
+      expect(await bottlesCell('Vodka')).toHaveTextContent(/^3$/);
+    });
+
+    it('links each name to the bottles of its category', async () => {
+      const user = userEvent.setup();
+      await renderLoadedPage();
+
+      const link = screen.getByRole('link', { name: 'Vodka' });
+      expect(link).toHaveAttribute('href', '/admin/bottles?categoryId=1');
+      await user.click(link);
+      expect(`${window.location.pathname}${window.location.search}`).toBe(
+        '/admin/bottles?categoryId=1',
+      );
+    });
+
+    it('marks the categories short of stock, with a link to the shortages', async () => {
+      mockApiResponse('get', '/api/shortages', [buildShortage({ category: { id: 1 } })]);
+      const { container } = renderPage();
+
+      const badge = await screen.findByRole('link', { name: 'Shortage' });
+      expect(badge).toHaveAttribute('href', '/admin/shortages');
+      expect(badge.closest('tr')).toHaveTextContent(/Vodka/);
+      expect(screen.getAllByRole('link', { name: 'Shortage' })).toHaveLength(1);
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
   describe('type badge of a category whose type name HTML would hide', () => {
     /** The type cell of a category's row: its accessible name is what a screen reader reads. */
     async function typeCell(categoryName: string) {
@@ -198,7 +255,7 @@ describe('CategoriesPage', () => {
       await user.click(screen.getByRole('button', { name: 'Add Category' }));
 
       await user.type(within(categoryDialog()).getByLabelText(/Name/), 'Rum');
-      const desiredStock = within(categoryDialog()).getByLabelText('Desired Stock');
+      const desiredStock = within(categoryDialog()).getByLabelText('Desired stock');
       await user.clear(desiredStock);
       await user.type(desiredStock, '3');
       await user.click(within(categoryDialog()).getByRole('button', { name: 'Save' }));
@@ -212,6 +269,42 @@ describe('CategoriesPage', () => {
       });
       expect(await screen.findByText('Category created')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('explains the desired stock and the threshold, with the rule worked out', async () => {
+      const user = userEvent.setup();
+      await renderLoadedPage();
+      await user.click(screen.getByRole('button', { name: 'Add Category' }));
+
+      const desiredStock = within(categoryDialog()).getByLabelText('Desired stock');
+      expect(desiredStock).toHaveAccessibleDescription(
+        'Number of bottles to keep in stock. 0: never an alert for this category.',
+      );
+      const threshold = within(categoryDialog()).getByRole('slider', {
+        name: 'Threshold of the last bottle (%): 30%',
+      });
+      expect(threshold).toHaveAccessibleDescription(
+        'The alert goes off when the last bottle falls below this level. ' +
+          'Alert when the stock falls below 0.3 bottles: a single bottle at 30%.',
+      );
+
+      await user.clear(desiredStock);
+      await user.type(desiredStock, '3');
+      expect(
+        within(categoryDialog()).getByText(
+          'Alert when the stock falls below 2.3 bottles: 2 full bottles and a last one at 30%.',
+        ),
+      ).toBeInTheDocument();
+
+      fireEvent.change(threshold, { target: { value: '50' } });
+      expect(
+        within(categoryDialog()).getByText(
+          'Alert when the stock falls below 2.5 bottles: 2 full bottles and a last one at 50%.',
+        ),
+      ).toBeInTheDocument();
+
+      await user.clear(desiredStock);
+      expect(within(categoryDialog()).getByText('No alert for this category.')).toBeInTheDocument();
     });
 
     it('creates a category of a custom type, trimmed and upper-cased', async () => {
