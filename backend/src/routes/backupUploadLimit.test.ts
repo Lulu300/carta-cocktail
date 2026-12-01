@@ -44,7 +44,9 @@ describe('POST /api/backup/import - upload limit', () => {
     const res = await importArchiveOf(size);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid backup file');
+    expect(res.body.error).toBe(
+      'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
+    );
   });
 
   it('should answer 413 for an archive one byte over the limit', async () => {

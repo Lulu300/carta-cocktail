@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { Bottle } from '../../../types';
-import { formatPrice } from '../../../utils/formatPrice';
+import { formatOptionalPrice } from '../../../utils/formatPrice';
 import { cx } from '../../ui/classNames';
 import ScrollableTable from '../../ui/ScrollableTable';
 import {
@@ -77,9 +77,7 @@ export default function BottleHistoryTable({ bottles, onEdit, onDelete }: Bottle
                       {t('units.ml', { value: bottle.capacityMl })}
                     </td>
                     <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES)}>
-                      {bottle.purchasePrice
-                        ? formatPrice(bottle.purchasePrice, i18n.language)
-                        : '-'}
+                      {formatOptionalPrice(bottle.purchasePrice, i18n.language)}
                     </td>
                     <td className={cx(TABLE_CELL_CLASSES, 'text-right')}>
                       <BottleRowActions bottle={bottle} onEdit={onEdit} onDelete={onDelete} />

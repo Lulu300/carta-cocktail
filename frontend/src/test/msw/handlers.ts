@@ -9,6 +9,7 @@ import {
   buildCategoryTypeListItem,
   buildCocktail,
   buildIngredient,
+  buildIngredientListItem,
   buildMenu,
   buildMenuBottle,
   buildMenuSection,
@@ -18,6 +19,7 @@ import {
   buildSiteSettings,
   buildAdminSiteSettings,
   buildUnit,
+  buildUnitListItem,
 } from '../factories';
 
 /**
@@ -166,13 +168,16 @@ const bottleHandlers = [
 
 const ingredientHandlers = [
   http.get('/api/ingredients', () =>
-    HttpResponse.json([buildIngredient({ id: 1 }), buildIngredient({ id: 2 })]),
+    HttpResponse.json([buildIngredientListItem({ id: 1 }), buildIngredientListItem({ id: 2 })]),
+  ),
+  http.get('/api/ingredients/availability-impact', () =>
+    HttpResponse.json({ ingredientIds: [], cocktails: [] }),
   ),
   http.get('/api/ingredients/:id', ({ params }) =>
     HttpResponse.json(buildIngredient({ id: Number(params.id) })),
   ),
   http.post('/api/ingredients/bulk-availability', () =>
-    HttpResponse.json({ message: 'OK', updated: 0 }),
+    HttpResponse.json({ message: 'OK', updated: 0, ids: [] }),
   ),
   http.post('/api/ingredients', echoCreated),
   http.put('/api/ingredients/:id', echoUpdated),
@@ -180,7 +185,9 @@ const ingredientHandlers = [
 ];
 
 const unitHandlers = [
-  http.get('/api/units', () => HttpResponse.json([buildUnit({ id: 1 }), buildUnit({ id: 2 })])),
+  http.get('/api/units', () =>
+    HttpResponse.json([buildUnitListItem({ id: 1 }), buildUnitListItem({ id: 2 })]),
+  ),
   http.get('/api/units/:id', ({ params }) =>
     HttpResponse.json(buildUnit({ id: Number(params.id) })),
   ),

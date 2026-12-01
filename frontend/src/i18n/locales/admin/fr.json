@@ -23,7 +23,9 @@
     "loginButton": "Se connecter",
     "loginError": "Email ou mot de passe invalide",
     "backupRestored": "Sauvegarde restaurée. Connectez-vous avec l'email et le mot de passe en vigueur à la date de la sauvegarde.",
-    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer."
+    "loggedOutEverywhere": "Déconnecté de tous les appareils. Connectez-vous à nouveau pour continuer.",
+    "forgotPassword": "Mot de passe oublié ?",
+    "backToMenu": "Retour à la carte"
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -175,7 +177,30 @@
           "invalidDate": "{{field}} n'est pas une date valide (attendu : {{pattern}} ou {{isoPattern}})",
           "invalidNumber": "{{field}} n'est pas un nombre valide",
           "malformedQuotes": "{{field}} contient un guillemet mal placé",
-          "unknown": "{{field}} invalide"
+          "unknown": "{{field}} invalide",
+          "outOfRangeMin": "{{field}} doit valoir au moins {{min}}",
+          "outOfRangeMax": "{{field}} doit valoir au plus {{max}}"
+        },
+        "hint": "Corrigez ces lignes dans le fichier et importez-le de nouveau. Les autres lignes sont importées.",
+        "positionNamed": "{{source}}, ligne {{line}} ({{name}}) :",
+        "valueRead": "(dans le fichier : « {{value}} »)",
+        "field": {
+          "name": "Nom",
+          "categoryName": "Catégorie",
+          "categoryType": "Type de catégorie",
+          "capacityMl": "Contenance (ml)",
+          "quantity": "Quantité",
+          "remainingPercent": "Restant (%)",
+          "alcoholPercentage": "Alcool (% vol.)",
+          "purchasePrice": "Prix d'achat",
+          "location": "Localisation",
+          "openedAt": "Ouverte le",
+          "isApero": "Apéritif",
+          "isDigestif": "Digestif",
+          "type": "Type",
+          "desiredStock": "Stock désiré",
+          "minimumPercent": "Seuil de la dernière bouteille (%)",
+          "nameTranslations": "Traductions"
         }
       },
       "rowWarnings": {
@@ -186,6 +211,13 @@
           "lineBreak": "{{field}} s'étend sur plusieurs lignes",
           "unknown": "{{field}} à vérifier"
         }
+      },
+      "format": {
+        "title": "Format attendu",
+        "intro": "Une ligne par bouteille, dans un fichier CSV (virgule ou point-virgule), JSON ou ZIP. Colonnes :",
+        "required": "obligatoire",
+        "notes": "Dates : {{pattern}} ou {{isoPattern}}. Colonnes oui/non (isApero, isDigestif) : oui ou non.",
+        "template": "Télécharger un modèle CSV"
       }
     },
     "search": "Rechercher une bouteille",
@@ -193,6 +225,12 @@
     "usage": "Utilisation",
     "usableAsApero": "Utilisable comme apéritif",
     "usableAsDigestif": "Utilisable comme digestif",
+    "openedOn": "Ouverte le {{date}}",
+    "usageApero": "Apéritif",
+    "usageDigestif": "Digestif",
+    "purchasePriceInEuros": "Prix d'achat (€)",
+    "aperoHint": "L'ajoute à la carte Apéritifs et permet de la choisir dans vos cartes d'apéritifs. La décocher la retire de toutes les cartes d'apéritifs.",
+    "digestifHint": "L'ajoute à la carte Digestifs et permet de la choisir dans vos cartes de digestifs. La décocher la retire de toutes les cartes de digestifs.",
     "emptyCount_one": "({{count}} vide)",
     "emptyCount_other": "({{count}} vides)"
   },
@@ -221,7 +259,44 @@
     "updated": "Ingrédient mis à jour",
     "deleted": "Ingrédient supprimé",
     "search": "Rechercher un ingrédient",
-    "icon": "Icône (optionnel)"
+    "icon": "Icône (optionnel)",
+    "switchHint": "Cliquez sur un ingrédient pour le rendre disponible ou non. Un ingrédient indisponible rend indisponibles sur les cartes les cocktails qui l'utilisent.",
+    "usedIn_one": "Dans {{count}} cocktail",
+    "usedIn_other": "Dans {{count}} cocktails",
+    "unused": "Dans aucun cocktail",
+    "switchedOff_one": "{{name}} indisponible : {{count}} cocktail devient indisponible.",
+    "switchedOff_other": "{{name}} indisponible : {{count}} cocktails deviennent indisponibles.",
+    "switchedOffNoEffect": "{{name}} indisponible : aucun cocktail ne change.",
+    "switchedOn_one": "{{name}} disponible : {{count}} cocktail redevient disponible.",
+    "switchedOn_other": "{{name}} disponible : {{count}} cocktails redeviennent disponibles.",
+    "switchedOnNoEffect": "{{name}} disponible : aucun cocktail ne change.",
+    "bulk": {
+      "unavailable": {
+        "title_one": "Rendre {{count}} ingrédient indisponible ?",
+        "title_other": "Rendre {{count}} ingrédients indisponibles ?",
+        "cocktails_one": "{{count}} cocktail deviendra indisponible :",
+        "cocktails_other": "{{count}} cocktails deviendront indisponibles :",
+        "confirm_one": "Le rendre indisponible",
+        "confirm_other": "Les rendre indisponibles",
+        "done_one": "{{count}} ingrédient rendu indisponible",
+        "done_other": "{{count}} ingrédients rendus indisponibles",
+        "nothing": "Tous les ingrédients sont déjà indisponibles."
+      },
+      "available": {
+        "title_one": "Rendre {{count}} ingrédient disponible ?",
+        "title_other": "Rendre {{count}} ingrédients disponibles ?",
+        "cocktails_one": "{{count}} cocktail redeviendra disponible :",
+        "cocktails_other": "{{count}} cocktails redeviendront disponibles :",
+        "confirm_one": "Le rendre disponible",
+        "confirm_other": "Les rendre disponibles",
+        "done_one": "{{count}} ingrédient rendu disponible",
+        "done_other": "{{count}} ingrédients rendus disponibles",
+        "nothing": "Tous les ingrédients sont déjà disponibles."
+      },
+      "noCocktailChanges": "Aucun cocktail ne change.",
+      "undo": "Annuler",
+      "undone": "Disponibilité précédente rétablie"
+    }
   },
   "units": {
     "title": "Unités",
@@ -237,7 +312,17 @@
     "search": "Rechercher une unité",
     "conversionFactor": "Facteur de conversion (ml)",
     "conversionFactorHint": "Ex. : 1 cl = 10 ml, donc facteur = 10. Laisser vide pour les unités de pièce.",
-    "notConvertible": "Non convertible"
+    "notConvertible": "Non convertible",
+    "usage": "Recettes",
+    "usedIn_one": "{{count}} recette",
+    "usedIn_other": "{{count}} recettes",
+    "unused": "Inutilisée",
+    "showUsage_one": "Voir la recette qui utilise {{name}}",
+    "showUsage_other": "Voir les {{count}} recettes qui utilisent {{name}}",
+    "usageTitle": "Recettes utilisant {{name}}",
+    "cannotDeleteTitle": "Impossible de supprimer {{name}}",
+    "usedBy_one": "{{count}} recette utilise cette unité :",
+    "usedBy_other": "{{count}} recettes utilisent cette unité :"
   },
   "cocktails": {
     "title": "Cocktails",
@@ -577,7 +662,8 @@
       "skippedFiles_one": "{{count}} fichier du dossier uploads n'a pas été restauré : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "skippedFiles_other": "{{count}} fichiers du dossier uploads n'ont pas été restaurés : seules les images JPG, PNG et WebP sont restaurées, une fois par nom de fichier.",
       "signInAfterRestart": "Se reconnecter une fois le backend redémarré",
-      "fileSelected": "Fichier : {{name}}"
+      "fileSelected": "Fichier : {{name}}",
+      "fileHint": "Fichier attendu : l’archive ZIP téléchargée avec « Exporter la sauvegarde » depuis cette application."
     },
     "noIcon": "Aucune icône"
   },
@@ -673,7 +759,7 @@
       "unitId": "Unité",
       "preferredBottleIds": "Bouteilles préférées",
       "desiredStock": "Stock souhaité",
-      "minimumPercent": "Seuil d'alerte (%)",
+      "minimumPercent": "Seuil de la dernière bouteille (%)",
       "conversionFactorToMl": "Facteur de conversion (ml)"
     },
     "codes": {

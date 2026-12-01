@@ -1585,7 +1585,9 @@ describe('backup import validation', () => {
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid backup file');
+    expect(res.body.error).toBe(
+      'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
+    );
     expect(await cocktailNames()).toEqual(['Mojito']);
     expect(uploadDirContent()).toEqual(['kept.jpg']);
     expect(restoreLeftovers()).toEqual([]);

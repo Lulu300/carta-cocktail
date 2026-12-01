@@ -39,7 +39,7 @@ Ce qu'E-65 laissait de chaque constat :
 
 ## Ce qu'il faut faire
 
-1. **U1** : sur la carte de pénurie, le stock restant et le stock nécessaire en bouteilles (« 1,15 bouteille », « 2,3 bouteilles ») ; la phrase de seuil en bouteilles (« Alerte quand le stock passe sous 1,3 bouteille : 1 bouteille pleine et une dernière à 30 % ») ; un seul nom pour le seuil, « Seuil de la dernière bouteille », sur la carte, dans la liste et dans le formulaire ; la ligne « Manque » retirée, la phrase de résumé le dit déjà.
+1. **U1** : sur la carte de pénurie, le stock restant et le stock nécessaire en bouteilles (« 1,15 bouteille », « 2,3 bouteilles ») ; la phrase de seuil en bouteilles (« Alerte quand le stock passe sous 1,3 bouteille : 1 bouteille pleine et une dernière à 30 % ») ; un seul nom pour le seuil, « Seuil de la dernière bouteille », sur la carte, dans la liste, dans le formulaire et dans les messages de validation ; la ligne « Manque » retirée, la phrase de résumé le dit déjà.
 2. **U2** : un lien « Voir les bouteilles de cette catégorie » vers `/admin/bottles?categoryId=<id>` ; `useBottleFilters` lit et écrit ce paramètre.
 3. **U3** : `GET /api/shortages` renvoie pour chaque pénurie les cocktails qui ont une ligne `CATEGORY` de la catégorie ou une ligne `BOTTLE` d'une de ses bouteilles, avec leur disponibilité, les indisponibles en premier ; la carte les liste, chacun en lien vers son cocktail, avec « Indisponible ».
 4. **U4** : des aides de champ (stock souhaité et sens de 0, seuil) et la phrase de seuil calculée avec les valeurs du formulaire.
@@ -77,7 +77,7 @@ Ce qu'E-65 laissait de chaque constat :
 - **« Réalisable »** = le stock permet au moins une dose (`isAvailable` de `/api/availability/cocktails`), comme « Indisponible » sur la page Pénuries, qui passe par `calculateAvailabilities`. L'interrupteur « Disponible » du cocktail n'entre pas en compte ; si E-66 change la règle du service, les deux pages la suivent.
 - **Règle du seuil répétée.** `requiredPercent()` (`useStockWording.ts`) reprend la règle de `routes/shortages.ts` pour que le formulaire la formule avant l'enregistrement.
 - **Cache.** Les pénuries nomment des cocktails : créer, modifier ou supprimer un cocktail invalide maintenant `qk.shortages`.
-- **Adresse.** `useBottleFilters` lit `?categoryId=` avec `useLocation`, comme `useOpenBottleFromLink` (E-65), pour ne pas ajouter `useSearchParams` au premier chargement public. Budget mesuré : 139,83 kB sur 140.
+- **Adresse.** `useBottleFilters` lit `?categoryId=` avec `useLocation`, comme `useOpenBottleFromLink` (E-65), pour ne pas ajouter `useSearchParams` au premier chargement public. Budget mesuré : 139,86 kB sur 140 après la fusion d'E-67 et E-68.
 - **Pourcentage du seuil.** « 30% » reste sans espace en français, comme les niveaux de bouteille d'E-65.
 - `isShortage` reste dans le contrat ; il vaut toujours `true`, la route ne garde que les catégories en pénurie.
 
@@ -85,4 +85,5 @@ Ce qu'E-65 laissait de chaque constat :
 
 - 2026-12-01 : tâche créée d'après l'audit d'ergonomie (section A, U1 à U7, tâche T1), après la fusion d'E-65. Décision de l'humain pour U7 reprise ci-dessus.
 - 2026-12-01 : faite. Cocktails touchés dans `GET /api/shortages` (`ShortageCocktail`), `usableBottleCount` dans `GET /api/categories`, chiffres et seuil en bouteilles (`useStockWording`), filtre de catégorie dans l'adresse de la page Bouteilles, aides du formulaire de catégorie, libellés unifiés, tuiles du tableau de bord.
+- 2026-12-01 : relecture approuvée. Fusion de `develop` après E-67 et E-68 (conflits des fichiers i18n, les deux travaux gardés) ; le nom du champ `minimumPercent` des messages de validation et des erreurs d'import de bouteilles devient lui aussi « Seuil de la dernière bouteille (%) ».
 - Notes de version : correction visible, `breaking: false`, aucune action requise. La page Pénuries parle en bouteilles plutôt qu'en pourcentages, nomme les cocktails touchés et mène aux bouteilles de la catégorie ; la liste des catégories sépare les bouteilles vides et marque les pénuries ; le formulaire de catégorie explique le stock souhaité et le seuil ; le tableau de bord compte les bouteilles non vides, les cocktails réalisables et les cartes publiées. L'API ajoute `cocktails` à chaque pénurie (`GET /api/shortages`, outil MCP `list_shortages`) et `usableBottleCount` à chaque catégorie (`GET /api/categories`, outil `list_categories`) : ajouts compatibles.

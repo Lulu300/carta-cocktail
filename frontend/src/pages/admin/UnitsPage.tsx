@@ -4,7 +4,7 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useSort } from '../../hooks/useSort';
 import { usePagination } from '../../hooks/usePagination';
 import { units as unitsApi } from '../../services/api';
-import type { Unit } from '../../types';
+import type { Unit, UnitListItem } from '../../types';
 import { qk } from '../../queries/keys';
 import { useUnits } from '../../queries/units';
 import { useCrudMutations } from '../../queries/crud';
@@ -25,6 +25,9 @@ import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import PageContainer from '../../components/admin/PageContainer';
 import PageTitle from '../../components/admin/PageTitle';
+import UnitUsageDialog, {
+  type UnitUsageReason,
+} from '../../components/admin/units/UnitUsageDialog';
 
 interface UnitForm {
   name: string;
@@ -82,6 +85,7 @@ export default function UnitsPage() {
   const unitForm = useEntityForm(toUnitForm);
   const { form, setField, editing } = unitForm;
   const [search, setSearch] = useState('');
+  const [usage, setUsage] = useState<{ unit: UnitListItem; reason: UnitUsageReason } | null>(null);
 
   const filteredUnits = useMemo(() => {
     const units = unitsQuery.data ?? [];
@@ -94,7 +98,7 @@ export default function UnitsPage() {
     );
   }, [unitsQuery.data, search, localize]);
 
-  const sort = useSort<Unit>(filteredUnits);
+  const sort = useSort<UnitListItem>(filteredUnits);
   const pagination = usePagination(sort.sortedItems);
   const isSaving = create.isPending || update.isPending;
 
@@ -106,11 +110,16 @@ export default function UnitsPage() {
     else create.mutate(data, options);
   };
 
-  const handleDelete = async (unit: Unit) => {
+  // A unit in use cannot be deleted: list its recipes instead of a request bound to fail.
+  const handleDelete = async (unit: UnitListItem) => {
+    if (unit.cocktails.length > 0) {
+      setUsage({ unit, reason: 'deletion' });
+      return;
+    }
     if (await confirmDelete(t('units.confirmDelete'))) remove.mutate(unit.id);
   };
 
-  const columns: Column<Unit>[] = [
+  const columns: Column<UnitListItem>[] = [
     {
       key: 'name',
       header: t('units.name'),
@@ -137,6 +146,27 @@ export default function UnitsPage() {
           </span>
         ) : (
           <span className="italic">{t('units.notConvertible')}</span>
+        ),
+    },
+    {
+      key: 'cocktails',
+      header: t('units.usage'),
+      className: 'text-fg-muted',
+      render: (unit) =>
+        unit.cocktails.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setUsage({ unit, reason: 'usage' })}
+            aria-label={t('units.showUsage', {
+              count: unit.cocktails.length,
+              name: localize(unit),
+            })}
+            className="min-h-11 rounded-control text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+          >
+            {t('units.usedIn', { count: unit.cocktails.length })}
+          </button>
+        ) : (
+          t('units.unused')
         ),
     },
     {
@@ -180,6 +210,12 @@ export default function UnitsPage() {
         onRetry={() => unitsQuery.refetch()}
         emptyLabel={t('common.noResults')}
         isFiltered={search.trim() !== ''}
+      />
+      <UnitUsageDialog
+        unit={usage?.unit ?? null}
+        unitName={usage ? localize(usage.unit) : ''}
+        reason={usage?.reason ?? 'usage'}
+        onClose={() => setUsage(null)}
       />
       <Modal
         open={unitForm.isOpen}

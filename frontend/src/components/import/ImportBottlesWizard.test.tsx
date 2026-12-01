@@ -7,6 +7,7 @@ import {
   fireEvent,
   within,
 } from '../../test/test-utils';
+import { mockDownload } from '../../test/download';
 import { qk } from '../../queries/keys';
 import userEvent from '@testing-library/user-event';
 import ImportBottlesWizard from './ImportBottlesWizard';
@@ -348,6 +349,36 @@ describe('ImportBottlesWizard', () => {
 
     await user.click(restoreButton);
     expect(screen.getByText('Skip')).toBeInTheDocument();
+  });
+
+  it('says which columns and date formats the file can have, before a file is chosen', () => {
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+
+    const format = screen.getByRole('region', { name: 'Expected format' });
+    expect(within(format).getByText('capacityMl')).toBeInTheDocument();
+    expect(within(format).getAllByText('(required)')).toHaveLength(2);
+    expect(within(format).getByText(/Dates: mm\/dd\/yyyy or yyyy-mm-dd/)).toBeInTheDocument();
+  });
+
+  it('downloads a CSV template from the upload step', async () => {
+    const downloads = mockDownload();
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download a CSV template' }));
+
+    expect(downloads).toEqual(['carta-bottles-template.csv']);
+  });
+
+  it('names every step of the wizard, the current one in bold', () => {
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+
+    const steps = screen.getByText('Choose a file').closest('ol')!;
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((step) => step.textContent),
+    ).toEqual(['1Choose a file', '2Check the rows', '3Confirm']);
+    expect(screen.getByText('Choose a file')).toHaveClass('font-medium');
   });
 
   it('lists the rows the backend left out, with their line and reason', async () => {
