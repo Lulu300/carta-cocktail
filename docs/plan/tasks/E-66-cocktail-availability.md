@@ -8,7 +8,7 @@ effort: M
 status: done
 owner: agent
 depends_on: []
-touches: [backend/src/services/availabilityService.ts, backend/src/validation/availability.ts, backend/src/validation/cocktails.ts, backend/src/routes/cocktails.ts, backend/src/routes/public.ts, backend/src/services/cocktail/includes.ts, backend/src/contracts/frontendTypes.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, backend/AGENTS.md, frontend/src/components/admin/cocktails/, frontend/src/components/ui/ServingsBadge.tsx, frontend/src/components/ui/FilterChips.tsx, frontend/src/utils/servings.ts, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/queries/cocktails.ts, frontend/src/services/api.ts, frontend/src/types/, frontend/src/test/, frontend/src/i18n/, frontend/AGENTS.md]
+touches: [backend/src/services/availabilityService.ts, backend/src/validation/availability.ts, backend/src/validation/cocktails.ts, backend/src/routes/cocktails.ts, backend/src/routes/public.ts, backend/src/services/cocktail/includes.ts, backend/src/contracts/frontendTypes.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, backend/AGENTS.md, frontend/src/components/admin/cocktails/, frontend/src/components/ui/ServingsBadge.tsx, frontend/src/components/ui/FilterChips.tsx, frontend/src/utils/servings.ts, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/queries/cocktails.ts, frontend/src/services/api.ts, frontend/src/types/, frontend/src/test/, frontend/src/i18n/, frontend/AGENTS.md, e2e/support/api.ts]
 sources: []
 branch: fix/E-66-cocktail-availability
 pr: 330
@@ -64,6 +64,7 @@ D'autres tâches tournent en parallèle sur d'autres zones : E-65 puis T1 (stock
 - **Filtres** : une recette vide compte parmi les « Impossibles » ; « Réalisables » et « Stock faible » sont disjoints (plus de 3 doses, de 1 à 3).
 - **`FilterChips`** (`components/ui/`) reprend les puces de `IngredientsPage` ; cette page, dans la zone de T5, peut l'adopter.
 - **`GET /api/cocktails/:id`** répond `CocktailDetail` (`Cocktail` et `menus`) ; la création, la mise à jour et la liste répondent toujours `Cocktail`. Un cocktail créé est mis en cache avec `menus: []`.
+- **E2E** : une recette vide n'est plus disponible, et un cocktail indisponible ne s'ouvre pas sur la carte publique. `AdminApi.createCocktail()` (`e2e/support/api.ts`) donne donc à chaque cocktail une ligne d'ingrédient libre en stock, sans quoi le parcours de mise en page, qui ouvre le cocktail, échouerait.
 - Premier chargement public : 139,78 kB gzip (budget 140 kB), une clé publique de plus (`public.unlimitedServings`).
 
 ## Journal

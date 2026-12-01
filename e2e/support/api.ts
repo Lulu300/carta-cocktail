@@ -88,8 +88,22 @@ export class AdminApi {
     });
   }
 
-  createCocktail(name: string): Promise<Entity> {
-    return this.send('post', '/api/cocktails', { name });
+  /**
+   * A cocktail guests can open: an empty recipe is unavailable (E-66), so it gets one line
+   * of a free ingredient in stock, in the first unit.
+   */
+  async createCocktail(name: string): Promise<Entity> {
+    const [unit] = await this.send<Entity[]>('get', '/api/units');
+    expect(unit, 'the seed creates the units').toBeDefined();
+    const ingredient = await this.send<Entity>('post', '/api/ingredients', {
+      name: uniqueName('Lime'),
+    });
+    return this.send('post', '/api/cocktails', {
+      name,
+      ingredients: [
+        { sourceType: 'INGREDIENT', ingredientId: ingredient.id, quantity: 1, unitId: unit!.id },
+      ],
+    });
   }
 
   async listCocktailNames(): Promise<string[]> {
