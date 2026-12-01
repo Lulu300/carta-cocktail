@@ -106,11 +106,14 @@ const COCKTAIL_NAMES: readonly string[] = [
 ];
 const MENU_NAMES: readonly string[] = ['Carte d’été', 'Carte d’hiver', 'Soirée tiki'];
 const SECTION_NAMES: readonly string[] = ['Classiques', 'Signatures', 'Sans alcool'];
-const UNIT_DEFAULTS: readonly Omit<Unit, 'id' | 'nameTranslations'>[] = [
-  { name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 },
-  { name: 'Millilitre', abbreviation: 'ml', conversionFactorToMl: 1 },
-  { name: 'Trait', abbreviation: 'dash', conversionFactorToMl: 0.6 },
-  { name: 'Feuille', abbreviation: 'feuille', conversionFactorToMl: null },
+const UNIT_DEFAULTS: readonly Pick<
+  Unit,
+  'name' | 'abbreviation' | 'conversionFactorToMl' | 'menuDisplay'
+>[] = [
+  { name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10, menuDisplay: 'ABBREVIATION' },
+  { name: 'Millilitre', abbreviation: 'ml', conversionFactorToMl: 1, menuDisplay: 'ABBREVIATION' },
+  { name: 'Trait', abbreviation: 'dash', conversionFactorToMl: 0.6, menuDisplay: 'ABBREVIATION' },
+  { name: 'Feuille', abbreviation: 'feuille', conversionFactorToMl: null, menuDisplay: 'NAME' },
 ];
 const UNIT_NAMES = UNIT_DEFAULTS.map((unit) => unit.name);
 
@@ -223,6 +226,10 @@ export function buildUnit(overrides: Partial<Unit> = {}): Unit {
     nameTranslations: null,
     abbreviation: unit!.abbreviation,
     conversionFactorToMl: unit!.conversionFactorToMl,
+    menuDisplay: unit!.menuDisplay,
+    pluralName: null,
+    pluralNameTranslations: null,
+    abbreviationTranslations: null,
     ...overrides,
     id,
   };

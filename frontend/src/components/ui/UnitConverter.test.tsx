@@ -7,8 +7,16 @@ import { mockApiResponse, mockNetworkError } from '../../test/msw/utils';
 import UnitConverter from './UnitConverter';
 
 function unit(id: number, abbreviation: string, conversionFactorToMl: number | null) {
-  return buildUnit({ id, name: abbreviation, abbreviation, conversionFactorToMl });
+  return buildUnit({
+    id,
+    name: abbreviation,
+    abbreviation,
+    conversionFactorToMl,
+    menuDisplay: conversionFactorToMl === null ? 'NAME' : 'ABBREVIATION',
+  });
 }
+
+const CENTILITER = unit(1, 'cl', 10);
 
 beforeEach(() => {
   mockApiResponse('get', '/api/public/units', [
@@ -21,16 +29,36 @@ beforeEach(() => {
 describe('UnitConverter', () => {
   it('shows a plain quantity for a unit it cannot convert', async () => {
     mockApiResponse('get', '/api/public/units', [unit(1, 'cl', 10), unit(4, 'pinch', null)]);
-    render(<UnitConverter quantity={2} unit="pinch" />);
+    render(<UnitConverter quantity={2} unit={unit(4, 'pinch', null)} />);
     expect(await screen.findByText('2 pinch')).toBeInTheDocument();
     // Still plain once the units have loaded
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  // E-69 (U35): the trigger and the conversions follow the menu display of each unit
+  it('writes each unit as the menu does: its translated name or its abbreviation', async () => {
+    const user = userEvent.setup();
+    const tablespoon = buildUnit({
+      id: 5,
+      name: 'Cuillère à soupe',
+      nameTranslations: { en: 'Tablespoon' },
+      pluralNameTranslations: { en: 'Tablespoons' },
+      abbreviation: 'cs',
+      conversionFactorToMl: 15,
+      menuDisplay: 'NAME',
+    });
+    mockApiResponse('get', '/api/public/units', [CENTILITER, tablespoon]);
+    render(<UnitConverter quantity={2} unit={tablespoon} />);
+
+    await user.click(await screen.findByRole('button', { name: '2 tablespoons' }));
+
+    expect(screen.getByRole('button', { name: '3 cl' })).toBeInTheDocument();
+  });
+
   it('shows a plain quantity when the units cannot be loaded', async () => {
     mockNetworkError('get', '/api/public/units');
-    render(<UnitConverter quantity={3} unit="cl" />);
+    render(<UnitConverter quantity={3} unit={CENTILITER} />);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getByText('3 cl')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
@@ -38,7 +66,7 @@ describe('UnitConverter', () => {
 
   it('opens the conversions from a button that reports its state', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit="cl" />);
+    render(<UnitConverter quantity={3} unit={CENTILITER} />);
     const button = await screen.findByRole('button', { name: '3 cl' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
@@ -51,7 +79,7 @@ describe('UnitConverter', () => {
 
   it('converts to the chosen unit and marks it as selected', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit="cl" />);
+    render(<UnitConverter quantity={3} unit={CENTILITER} />);
     await user.click(await screen.findByRole('button', { name: '3 cl' }));
 
     await user.click(screen.getByRole('button', { name: /30 ml/ }));
@@ -65,7 +93,7 @@ describe('UnitConverter', () => {
 
   it('closes on Escape and gives the focus back to its button', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit="cl" />);
+    render(<UnitConverter quantity={3} unit={CENTILITER} />);
     const button = await screen.findByRole('button', { name: '3 cl' });
     await user.click(button);
 
@@ -88,7 +116,7 @@ describe('UnitConverter', () => {
         unit(3, 'oz', 29.5735),
       ]);
       const user = userEvent.setup();
-      render(<UnitConverter quantity={1.5} unit="cl" />);
+      render(<UnitConverter quantity={1.5} unit={CENTILITER} />);
       await user.click(await screen.findByRole('button', { name: original }));
       expect(screen.getByRole('button', { name: ounces })).toBeInTheDocument();
 

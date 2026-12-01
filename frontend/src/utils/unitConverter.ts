@@ -1,4 +1,5 @@
 import type { Unit } from '../types';
+import { getLocalizedName, translationIn } from './localization';
 
 /**
  * Check if a unit can be converted based on its conversion factor
@@ -57,6 +58,69 @@ export function roundQuantity(quantity: number, unit: Unit): number {
  */
 export function formatQuantity(quantity: number, language: string): string {
   return new Intl.NumberFormat(language, { maximumFractionDigits: 3 }).format(quantity);
+}
+
+// Fractions a recipe writes with a glyph: "½ citron vert" reads better than "0,5 citron vert".
+const FRACTION_GLYPHS: [number, string][] = [
+  [1 / 4, '¼'],
+  [1 / 3, '⅓'],
+  [1 / 2, '½'],
+  [2 / 3, '⅔'],
+  [3 / 4, '¾'],
+];
+
+/** A counted quantity, with its fraction as a glyph when it is a common one: "½", "1½", "2,2". */
+function formatCount(quantity: number, language: string): string {
+  const whole = Math.floor(quantity);
+  const glyph = FRACTION_GLYPHS.find(([value]) => Math.abs(quantity - whole - value) < 0.01)?.[1];
+  if (!glyph) return formatQuantity(quantity, language);
+  return whole > 0 ? formatQuantity(whole, language) + glyph : glyph;
+}
+
+/** The abbreviation in the interface language: "tbsp" for "cs" in English. */
+export function unitAbbreviation(unit: Unit, language: string): string {
+  return translationIn(unit.abbreviationTranslations, language) || unit.abbreviation;
+}
+
+// "½ feuille", "1 feuille", "2 feuilles": a fraction of one thing reads in the singular, in
+// English too, where the plural rules would ask for "0.5 leaves".
+function isSingular(quantity: number, language: string): boolean {
+  return quantity <= 1 || new Intl.PluralRules(language).select(quantity) === 'one';
+}
+
+/** The plural in the reader's language, if the unit has one. */
+function pluralName(unit: Unit, language: string): string | undefined {
+  const plural = translationIn(unit.pluralNameTranslations, language);
+  if (plural) return plural;
+  // The stored plural goes with the stored name: it is in this language when the name is
+  const singular = translationIn(unit.nameTranslations, language);
+  if (!singular || singular === unit.name) return unit.pluralName ?? undefined;
+  return undefined;
+}
+
+/**
+ * The name for this quantity, in the plural when it needs one. Undefined when it needs a
+ * plural the unit does not have in this language: "6 botte" would be wrong.
+ */
+function unitName(unit: Unit, quantity: number, language: string): string | undefined {
+  const name = isSingular(quantity, language)
+    ? getLocalizedName(unit, language)
+    : pluralName(unit, language);
+  // Names are stored capitalized ("Feuille"), and follow a number here: "8 feuilles"
+  return name && name.charAt(0).toLocaleLowerCase(language) + name.slice(1);
+}
+
+/**
+ * A quantity as the public recipe writes it, after the unit's `menuDisplay`: "8 feuilles",
+ * "½" alone for a unit that counts the ingredient itself ("½ citron vert"), or "2 cl". The
+ * abbreviation is also what a name without the plural it needs falls back on ("6 bt"), and
+ * what a unit cached before E-69 gets, without `menuDisplay` (offline menu).
+ */
+export function formatUnitQuantity(quantity: number, unit: Unit, language: string): string {
+  if (unit.menuDisplay === 'NONE') return formatCount(quantity, language);
+  const name = unit.menuDisplay === 'NAME' && unitName(unit, quantity, language);
+  if (name) return `${formatCount(quantity, language)} ${name}`;
+  return `${formatQuantity(quantity, language)} ${unitAbbreviation(unit, language)}`;
 }
 
 /**

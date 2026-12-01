@@ -258,6 +258,7 @@ describe('translation keys used in the code', () => {
     'validation.fields.${field}',
     'validation.codes.${code}',
     'validation.unresolved.${kind}',
+    'units.menuDisplays.${display}',
   ];
 
   /** "colors.${color}" matches "colors.blue": each placeholder stands for one key segment. */

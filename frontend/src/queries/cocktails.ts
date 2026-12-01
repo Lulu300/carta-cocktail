@@ -1,12 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { availability as availabilityApi, cocktails as cocktailsApi } from '../services/api';
-import type {
-  Cocktail,
-  CocktailAvailability,
-  CocktailDetail,
-  CocktailInput,
-  CocktailRow,
-} from '../types';
+import { cocktails as cocktailsApi } from '../services/api';
+import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
 
@@ -35,22 +29,6 @@ export function useSetCreatedCocktailData(): (cocktail: Cocktail) => void {
   const queryClient = useQueryClient();
   return (cocktail) =>
     queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), { ...cocktail, menus: [] });
-}
-
-interface AvailabilityQueryOptions {
-  /** False skips the request, e.g. for a guest who may not read stock levels. */
-  enabled?: boolean;
-}
-
-/** Availability of every cocktail, keyed by cocktail id. */
-export function useCocktailsAvailability({
-  enabled = true,
-}: AvailabilityQueryOptions = {}): UseQueryResult<Record<number, CocktailAvailability>, Error> {
-  return useQuery({
-    queryKey: qk.availability,
-    queryFn: ({ signal }) => availabilityApi.getAllCocktails(signal),
-    enabled,
-  });
 }
 
 export function useCreateCocktail(): EntityMutation<CocktailInput, Cocktail> {

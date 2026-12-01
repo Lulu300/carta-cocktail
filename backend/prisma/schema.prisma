@@ -108,6 +108,12 @@ model Unit {
   nameTranslations     String? // JSON: {"fr": "...", "en": "..."}
   abbreviation         String  @unique
   conversionFactorToMl Float?  // Factor to convert this unit to ml (null = non-convertible)
+  // How the public recipe writes a quantity: ABBREVIATION ("2 cl"), NAME ("2 feuilles", with
+  // the plural) or NONE ("½ citron vert": the quantity alone, for a unit that counts pieces)
+  menuDisplay              String  @default("NAME")
+  pluralName               String? // Plural of `name` (null: `name` for any quantity)
+  pluralNameTranslations   String? // JSON: {"fr": "...", "en": "..."}
+  abbreviationTranslations String? // JSON: {"fr": "...", "en": "..."}
 
   cocktailIngredients CocktailIngredient[]
 }

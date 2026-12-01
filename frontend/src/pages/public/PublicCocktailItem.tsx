@@ -80,15 +80,10 @@ function PublicCocktailItem({
       className={cx(
         'group bg-surface border border-line rounded-card overflow-hidden shadow-card transition duration-200 motion-reduce:transition-none',
         isList ? 'flex items-center gap-3 p-2.5' : 'flex flex-col',
-        // One hover effect: a stronger border and a lift of 2 px.
-        isUnavailable
-          ? 'cursor-default'
-          : 'hover:border-line-strong motion-safe:hover:-translate-y-0.5',
+        // One hover effect: a stronger border and a lift of 2 px. An unavailable cocktail
+        // opens too: its page shows the recipe and says the bar cannot make it now (E-69).
+        'hover:border-line-strong motion-safe:hover:-translate-y-0.5',
       )}
-      onClick={(event) => isUnavailable && event.preventDefault()}
-      // An unavailable cocktail does not open: out of the tab order, announced as disabled.
-      aria-disabled={isUnavailable || undefined}
-      tabIndex={isUnavailable ? -1 : undefined}
     >
       <div
         className={cx(

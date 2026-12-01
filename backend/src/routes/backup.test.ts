@@ -22,6 +22,7 @@ import {
   seedAppState,
   expectContract,
   seedApiToken,
+  seedUnit,
 } from '../test/helpers';
 import app from '../app';
 import { configureSqlite, createPrismaClient } from '../lib/prisma';
@@ -1498,6 +1499,104 @@ describe('backup and the Code Mode setting', () => {
     // Next start: the migration adds the column, off
     await applyCodeModeMigration();
     expect(await codeModeEnabled()).toBe(false);
+  });
+});
+
+describe('backup and the plurals of units (E-69)', () => {
+  const UNIT_MIGRATION = path.resolve(
+    __dirname,
+    '../../prisma/migrations/20261201120000_unit_plural_menu_display/migration.sql',
+  );
+  const NEW_COLUMNS = [
+    'menuDisplay',
+    'pluralName',
+    'pluralNameTranslations',
+    'abbreviationTranslations',
+  ];
+
+  async function newUnitColumns(): Promise<number> {
+    const columns = await prisma.$queryRawUnsafe<{ name: string }[]>(
+      `SELECT name FROM pragma_table_info('Unit') WHERE name IN (${NEW_COLUMNS.map((name) => `'${name}'`).join(', ')})`,
+    );
+    return columns.length;
+  }
+
+  /** What the next start does: the migration adds the columns and fills those of the default units. */
+  async function applyUnitMigration(): Promise<void> {
+    const statements = fs.readFileSync(UNIT_MIGRATION, 'utf8').split(';');
+    for (const statement of statements.filter((sql) => sql.trim())) {
+      await prisma.$executeRawUnsafe(statement);
+    }
+  }
+
+  async function unitByAbbreviation(abbreviation: string) {
+    const res = await request.get('/api/public/units');
+    expect(res.status).toBe(200);
+    return (res.body as { abbreviation: string }[]).find(
+      (unit) => unit.abbreviation === abbreviation,
+    );
+  }
+
+  afterEach(async () => {
+    // The next tests need the columns, even when an assertion failed before the migration
+    if ((await newUnitColumns()) === 0) await applyUnitMigration();
+  });
+
+  it('should bring back the plural, the translations and the menu display of a unit', async () => {
+    await seedUnit({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      pluralName: 'Feuilles',
+      pluralNameTranslations: JSON.stringify({ en: 'Leaves' }),
+      abbreviationTranslations: JSON.stringify({ en: 'leaf' }),
+    });
+    const backup = await exportBackup();
+    await prisma.unit.update({
+      where: { abbreviation: 'feuille' },
+      data: { pluralName: null, pluralNameTranslations: null, menuDisplay: 'NONE' },
+    });
+
+    expect((await importBackup(backup)).status).toBe(200);
+
+    expect(await unitByAbbreviation('feuille')).toMatchObject({
+      menuDisplay: 'NAME',
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+    });
+  });
+
+  it('should fill the plurals of the default units at the next start after restoring a backup made before them', async () => {
+    await seedUnit({
+      name: 'Pièce',
+      abbreviation: 'pce',
+      conversionFactorToMl: null,
+      nameTranslations: JSON.stringify({ fr: 'Pièce', en: 'Piece' }),
+    });
+    await seedUnit({ name: 'Dose', abbreviation: 'dose', conversionFactorToMl: 40 });
+    const backup = await withDatabaseChanged(
+      await exportBackup(),
+      NEW_COLUMNS.map((column) => `ALTER TABLE "Unit" DROP COLUMN "${column}"`),
+    );
+
+    const res = await importBackup(backup);
+
+    expect(res.status).toBe(200);
+    expect(res.body.restartRecommended).toBe(true);
+    expect(await newUnitColumns()).toBe(0);
+    // Next start: the migration adds the columns
+    await applyUnitMigration();
+    expect(await unitByAbbreviation('pce')).toMatchObject({
+      menuDisplay: 'NONE',
+      pluralName: 'Pièces',
+      pluralNameTranslations: { fr: 'Pièces', en: 'Pieces' },
+      abbreviationTranslations: { en: 'pc' },
+    });
+    expect(await unitByAbbreviation('dose')).toMatchObject({
+      menuDisplay: 'ABBREVIATION',
+      pluralName: null,
+    });
   });
 });
 

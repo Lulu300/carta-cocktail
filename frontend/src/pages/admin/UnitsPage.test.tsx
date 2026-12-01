@@ -33,6 +33,13 @@ const piece = buildUnitListItem({
   ],
 });
 
+// What the form sends for a unit without a plural or a translated abbreviation
+const NO_PLURAL = {
+  pluralName: null,
+  pluralNameTranslations: null,
+  abbreviationTranslations: null,
+};
+
 function renderPage() {
   return renderWithFeedback(<UnitsPage />);
 }
@@ -114,6 +121,7 @@ describe('UnitsPage', () => {
       abbreviation: 'ml',
       conversionFactorToMl: 1,
       nameTranslations: null,
+      ...NO_PLURAL,
     });
     expect(screen.getByText('Unit created')).toBeInTheDocument();
     // The list reloads once after the creation
@@ -133,6 +141,7 @@ describe('UnitsPage', () => {
       abbreviation: 'pinch',
       conversionFactorToMl: null,
       nameTranslations: null,
+      ...NO_PLURAL,
     });
   });
 
@@ -208,6 +217,8 @@ describe('UnitsPage', () => {
       abbreviation: 'cl',
       conversionFactorToMl: 10,
       nameTranslations: null,
+      ...NO_PLURAL,
+      menuDisplay: 'ABBREVIATION',
     });
     expect(await screen.findByText('Unit updated')).toBeInTheDocument();
   });
@@ -342,7 +353,92 @@ describe('UnitsPage', () => {
       abbreviation: 'g',
       conversionFactorToMl: null,
       nameTranslations: { fr: 'Gramme', en: 'Gram' },
+      ...NO_PLURAL,
     });
+  });
+
+  // E-69 (U35): what the public recipe writes for a quantity of the unit
+  // The API decides, with the same rule as for any client: no copy of it here
+  it('leaves the menu display of a new unit to the API until the admin picks one', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    await fillCreateForm(user, 'Deciliter', 'dl');
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('');
+    expect(within(display).getByRole('option', { selected: true })).toHaveTextContent(
+      'Automatic: the abbreviation if converted to ml, the name otherwise',
+    );
+  });
+
+  it('offers no automatic menu display for a unit that exists', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+
+    const display = within(dialog()).getByLabelText('On the menu');
+    expect(display).toHaveValue('ABBREVIATION');
+    expect(within(display).queryByRole('option', { name: /Automatic/ })).not.toBeInTheDocument();
+  });
+
+  it('sends the plural, its translations, the translated abbreviation and the menu display', async () => {
+    const user = userEvent.setup();
+    await renderLoadedPage();
+    const created = captureRequest('post', '/api/units');
+    await fillCreateForm(user, 'Feuille', 'feuille');
+
+    await user.type(within(dialog()).getByLabelText('Plural'), 'Feuilles');
+    await user.click(within(dialog()).getByRole('button', { name: 'Translations of the plural' }));
+    const plurals = within(dialog()).getByRole('group', { name: 'Translations of the plural' });
+    await user.type(within(plurals).getByLabelText('English'), 'Leaves');
+    await user.click(
+      within(dialog()).getByRole('button', { name: 'Translations of the abbreviation' }),
+    );
+    const abbreviations = within(dialog()).getByRole('group', {
+      name: 'Translations of the abbreviation',
+    });
+    await user.type(within(abbreviations).getByLabelText('English'), 'leaf');
+    await user.selectOptions(
+      within(dialog()).getByLabelText('On the menu'),
+      'Quantity only, before the ingredient (½ lime)',
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    expect(await created.body).toEqual({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      nameTranslations: null,
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { en: 'Leaves' },
+      abbreviationTranslations: { en: 'leaf' },
+      menuDisplay: 'NONE',
+    });
+  });
+
+  it('fills the plural and the menu display of the unit being edited', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/units', [
+      buildUnitListItem({
+        name: 'Tablespoon',
+        abbreviation: 'tbsp',
+        pluralName: 'Tablespoons',
+        abbreviationTranslations: { fr: 'c. à s.' },
+        menuDisplay: 'NAME',
+      }),
+    ]);
+    renderPage();
+    await screen.findByText('Tablespoon');
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(
+      within(dialog()).getByRole('button', { name: 'Translations of the abbreviation' }),
+    );
+
+    expect(within(dialog()).getByLabelText('Plural')).toHaveValue('Tablespoons');
+    expect(within(dialog()).getByLabelText('Français')).toHaveValue('c. à s.');
+    expect(within(dialog()).getByLabelText('On the menu')).toHaveValue('NAME');
   });
 
   it('fills the translations of the unit being edited', async () => {

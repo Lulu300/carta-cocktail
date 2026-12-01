@@ -26,7 +26,8 @@ import {
 } from '../../components/admin/cocktails/useCocktailFilters';
 import { AVAILABILITY_FILTERS } from '../../components/admin/cocktails/availabilityStatus';
 import { useSelection } from '../../components/admin/cocktails/useSelection';
-import { useCocktails, useCocktailsAvailability, useDeleteCocktail } from '../../queries/cocktails';
+import { useCocktails, useDeleteCocktail } from '../../queries/cocktails';
+import { useCocktailsAvailability } from '../../queries/availability';
 import { useInvalidateQueries } from '../../queries/invalidate';
 import { qk } from '../../queries/keys';
 import PageContainer from '../../components/admin/PageContainer';
