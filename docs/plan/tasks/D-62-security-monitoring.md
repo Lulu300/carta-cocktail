@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [.github/workflows/security.yml, .github/workflows/release.yml, .github/scripts/, docs/agents/security.md]
 sources: ["10-workflow.md §Sécurité"]
-branch:
-pr:
+branch: chore/D-62-security-monitoring
+pr: 360
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ La CI de production peut rester verte lorsqu’un avis concerne un outil de buil
 
 ## Critères d'acceptation
 
-- [ ] L’audit de production reste bloquant au seuil actuel. Les nouveaux contrôles sont informatifs et distinguent absence de résultat et absence d’alerte.
-- [ ] Un avis partagé par deux paquets conserve ses deux périmètres. Les exceptions expirées réapparaissent.
-- [ ] Les actions sont épinglées par empreinte. Les analyses de PR ne reçoivent aucun secret de diffusion.
+- [x] L’audit de production reste bloquant au seuil actuel. Les nouveaux contrôles sont informatifs et distinguent absence de résultat et absence d’alerte.
+- [x] Un avis partagé par deux paquets conserve ses deux périmètres. Les exceptions expirées réapparaissent.
+- [x] Les actions sont épinglées par empreinte. Les analyses de PR ne reçoivent aucun secret de diffusion.
 
 ## Tests à ajouter ou adapter
 
@@ -45,3 +45,6 @@ Pas de bascule de CodeQL, de modification des règles ou de publication de déta
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · [PR #360](https://github.com/Lulu300/carta-cocktail/pull/360). Les trois audits complets distinguent production, développement et nouveaux noms de dépendances. Seule la comparaison sur `main`, planifiée ou manuelle, lit les alertes Dependabot. La PR a bien ignoré ce job. Les seuils bloquants de la CI restent inchangés.
+- 2026-12-13 · La diffusion attend le bilan informatif des images de test `linux/amd64` exportées depuis le cache CI. Le contrôle compare la plateforme et le digest du manifeste OCI à ceux lus par Grype. Les exceptions privées expirent à minuit UTC. Les résultats absents sont signalés sans exposer de détail sensible.
+- 2026-12-13 · Les neuf tests hors ligne et la vérification ciblée passent. Le rapprochement privé des trois paquets et le contrôle de deux archives locales `linux/arm64` confirment les parcours réels sans publication. Le bilan complet et la relecture du dernier commit seront consignés dans la PR.
