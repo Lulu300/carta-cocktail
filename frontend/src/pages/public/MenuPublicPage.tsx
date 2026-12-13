@@ -15,6 +15,7 @@ import BottleGroupRow from './BottleGroupRow';
 import MenuSearchBar from './MenuSearchBar';
 import MenuSkeleton from './MenuSkeleton';
 import PublicCocktailItem from './PublicCocktailItem';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import SectionBlock from './SectionBlock';
 import SectionNav, { type SectionNavItem } from './SectionNav';
@@ -34,16 +35,18 @@ export default function MenuPublicPage() {
   const { t } = useTranslation();
   const { slug = '' } = useParams();
   const { data: menu, error, refetch, isFetching } = usePublicMenu(slug);
-  usePageTitle(menu?.name);
+  const notFoundTitle = t('public.menuNotFound');
+  usePageTitle(menu === null ? notFoundTitle : menu?.name);
   useScrollRestoration(Boolean(menu));
 
+  if (menu === null) {
+    return <NotFoundState title={notFoundTitle} linkTo="/" linkLabel={t('public.backHome')} />;
+  }
   if (menu) return <MenuContent key={slug} menu={menu} slug={slug} />;
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.menuLoadError')}
-        notFound={{ title: t('public.menuNotFound'), linkTo: '/', linkLabel: t('public.backHome') }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />
