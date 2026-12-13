@@ -127,6 +127,22 @@ Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 
 Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par `POST /api/auth/login`. Appelez `GET /api/backup/export` pour l'export et `POST /api/backup/import` (champ multipart `backup`) pour la restauration. Les jetons d'API ne donnent pas accès à ces routes, car la sauvegarde contient le hash du mot de passe admin.
 
+### Photos principales manquantes
+
+L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au ZIP. La restauration fait le même contrôle sur la base et les fichiers extraits, avant tout remplacement. Chaque nom doit correspondre à un fichier JPG, JPEG, PNG ou WebP directement dans `uploads/`. Une miniature, un lien symbolique ou un homonyme dans un sous-dossier ne suffit pas. Le contrôle vérifie la présence des fichiers, sans garantir la qualité de chaque image.
+
+En cas de photo manquante, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
+
+1. **Si l'export reste impossible**, préservez le dernier ZIP sain et faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes). Vérifiez le montage du dossier des photos et les avertissements `[uploads]` au démarrage. Recherchez les originaux dans les copies précédentes.
+2. **Si le seul ZIP disponible est incomplet**, conservez-le intact. Sur une machine isolée et uniquement pour une archive de provenance sûre, vérifiez une copie avec `unzip -t` et extrayez-la hors ligne dans un dossier vide et privé. Dans ce dossier, comparez les noms renvoyés par la commande suivante aux fichiers de `uploads/`. Si ce dossier est absent, toutes les photos référencées manquent.
+
+   ```sh
+   sqlite3 -readonly database.db 'SELECT DISTINCT imagePath FROM Cocktail WHERE length(imagePath) > 0 ORDER BY imagePath'
+   ```
+
+3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. Testez sa restauration sur une installation isolée et vierge, puis vérifiez les recettes et les images.
+4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
+
 ### Limites et récupération
 
 Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs indiquées sont incluses.
@@ -149,7 +165,7 @@ En cas de dépassement, l'application indique le plafond atteint (HTTP 400 pour 
 
 ### Export automatique par cron
 
-**Suspendez la planification avant une mise à jour ou un retour arrière.** Une ancienne version peut répondre HTTP 200 avec un ZIP intègre qui dépasse pourtant les limites de restauration. Le contrôle `unzip` du script vérifie l’intégrité du fichier. Seul le backend mis à jour applique les trois plafonds à l’export. Ne relancez le cron qu’après avoir vérifié la version du backend et testé la restauration d’un export sur une instance isolée. Si vous revenez à une version sans ces contrôles, gardez le cron suspendu et utilisez les [copies à froid](#sauvegarde-à-froid-des-volumes).
+**Suspendez la planification avant une mise à jour ou un retour arrière.** Une ancienne version peut répondre HTTP 200 avec un ZIP intègre qui dépasse les limites de restauration ou auquel il manque des photos principales. Le contrôle `unzip` du script vérifie l’intégrité du fichier. Seul le backend mis à jour vérifie aussi les trois plafonds et la présence des photos à l’export. Ne relancez le cron qu’après avoir vérifié la version du backend et testé la restauration d’un export sur une instance isolée. Si vous revenez à une version sans ces contrôles, gardez le cron suspendu et utilisez les [copies à froid](#sauvegarde-à-froid-des-volumes).
 
 Remplacez tout ancien script qui écrit directement dans le ZIP du jour. Le script ci-dessous demande `curl`, `jq`, `mktemp` et `unzip`. Placez-le sur l'hôte, par exemple dans `/usr/local/bin/carta-backup.sh`. Le téléchargement est vérifié puis renommé dans le même dossier. Un refus ou une interruption laisse intacte la dernière sauvegarde et empêche la purge. Surveillez le code de sortie et les messages du cron.
 

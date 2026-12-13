@@ -22,6 +22,8 @@
     "backupTooManyEntries": "This backup exceeds the restore limit of 5,000 ZIP entries. See docs/operations.md for volume backup and recovery.",
     "backupExtractedTooLarge": "This backup exceeds the restore limit of 500 MiB after extraction. See docs/operations.md for volume backup and recovery.",
     "backupZipTooLarge": "The ZIP exceeds the restore limit of 200 MiB. See docs/operations.md for volume backup and recovery.",
+    "backupMissingPhotos": "Incomplete backup. Missing main photos: {{missingPhotos}}. No data was replaced. If photos changed during export, try exporting again. See docs/operations.md for recovery.",
+    "backupUploadsChanged": "A file disappeared from the photos folder during export. Wait until photo changes finish and export again.",
     "backupSchemaTooNew": "This backup comes from a newer version of Carta Cocktail: update the application before restoring it",
     "restoreInProgress": "A backup restore is already in progress: wait for it to finish, then reload the page and sign in again (the restore ends every session)",
     "exportInProgress": "A backup is being exported: wait for its download to finish, then start the restore again",

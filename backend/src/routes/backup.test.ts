@@ -569,7 +569,7 @@ describe('shared backup limits', () => {
     );
   });
 
-  it('keeps possible originals, including a referenced copy and copies without an archived source', async () => {
+  it('keeps a referenced copy and orphan copies whose source is not referenced', async () => {
     const jpeg = await testImage();
     const modern = await storeUploadedImage(jpeg);
     const [referenced] = derivedVariantNames(modern);
@@ -577,12 +577,107 @@ describe('shared backup limits', () => {
     const [survivor] = derivedVariantNames(missing);
     await seedCocktail({ imagePath: modern });
     await seedCocktail({ imagePath: referenced });
-    await seedCocktail({ imagePath: missing });
     await writeStoredPhoto(survivor, jpeg);
     await writeStoredPhoto('unknown-og.jpg', jpeg);
     expect(uploadEntries(await exportBackup())).toEqual(
       [modern, referenced, survivor, 'unknown-og.jpg'].map((name) => `uploads/${name}`).sort(),
     );
+  });
+});
+
+describe('backup photo integrity', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('refuses to export a missing main photo even with all its variants and a nested namesake', async () => {
+    const photo = await storeUploadedImage(await testImage());
+    await seedCocktail({ imagePath: photo });
+    await seedCocktail({ imagePath: photo });
+    fs.mkdirSync(uploadedFile('nested'));
+    fs.renameSync(uploadedFile(photo), uploadedFile(`nested/${photo}`));
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
+
+    const res = await requestExport({ 'Accept-Language': 'fr' });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['content-disposition']).toBeUndefined();
+    expect(JSON.parse(String(res.body))).toEqual({
+      error: expect.stringContaining('photos principales manquantes : 1'),
+      details: { missingPhotos: 1 },
+    });
+    expect(fs.existsSync(createDir.mock.results[0].value)).toBe(false);
+    expect(uploadDirContent()).toEqual([...derivedVariantNames(photo), 'nested'].sort());
+  });
+
+  it('rejects a missing original before the switch even when the live folder has it', async () => {
+    const photo = 'legacy.jpg';
+    const jpeg = await writeStoredPhoto(photo);
+    await seedCocktail({ name: 'Archived', imagePath: photo });
+    const zip = new AdmZip(await exportBackup());
+    zip.deleteFile(`uploads/${photo}`);
+    for (const copy of derivedVariantNames(photo)) zip.addFile(`uploads/${copy}`, jpeg);
+    const session = await currentSessionHeader();
+    const { header } = await seedApiToken();
+    await seedCocktail({ name: 'Live' });
+    const copiesBefore = preRestoreCopies();
+    const disconnect = vi.spyOn(prisma, '$disconnect');
+
+    const res = await importBackup(zip.toBuffer());
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: expect.stringContaining('Missing main photos: 1'),
+      details: { missingPhotos: 1 },
+    });
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(await cocktailNames()).toEqual(['Archived', 'Live']);
+    expect(uploadDirContent()).toEqual([photo]);
+    expect(fs.readFileSync(uploadedFile(photo))).toEqual(jpeg);
+    expect((await request.get('/api/units').set(session)).status).toBe(200);
+    expect((await request.get('/api/units').set(header)).status).toBe(200);
+    expect(restoreLeftovers()).toEqual([]);
+    expect(preRestoreCopies()).toEqual(copiesBefore);
+    expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+  });
+
+  it('does not count a symbolic link as a photo on export or restore', async () => {
+    await writeStoredPhoto('source.jpg');
+    fs.symlinkSync('source.jpg', uploadedFile('link.jpg'));
+    await seedCocktail({ imagePath: 'source.jpg' });
+    const archive = await exportBackup();
+    await seedCocktail({ imagePath: 'link.jpg' });
+    const withLink = await withDatabaseChanged(archive, [
+      'UPDATE "Cocktail" SET "imagePath" = \'link.jpg\'',
+    ]);
+
+    expect((await requestExport()).status).toBe(400);
+    const res = await importBackup(withLink);
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual({ missingPhotos: 1 });
+    expect(fs.lstatSync(uploadedFile('link.jpg')).isSymbolicLink()).toBe(true);
+  });
+
+  it('does not let a nested file or a skipped extension stand in for the main photo', async () => {
+    const photo = 'secret.jpg';
+    await seedCocktail({ imagePath: photo });
+    const jpeg = await writeStoredPhoto(photo);
+    const zip = new AdmZip(await exportBackup());
+    zip.deleteFile(`uploads/${photo}`);
+    zip.addFile(`uploads/sub/${photo}`, jpeg);
+
+    const nested = await importBackup(zip.toBuffer());
+    expect(nested.status).toBe(400);
+    expect(nested.body.details).toEqual({ missingPhotos: 1 });
+
+    zip.addFile('uploads/secret.html', jpeg);
+    const skipped = await withDatabaseChanged(zip.toBuffer(), [
+      'UPDATE "Cocktail" SET "imagePath" = \'secret.html\'',
+    ]);
+    const res = await importBackup(skipped);
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual({ missingPhotos: 1 });
+    expect(uploadDirContent()).toEqual([photo]);
   });
 });
 
@@ -969,15 +1064,18 @@ describe('concurrent backup restores and exports', () => {
     return { held, release };
   }
 
-  /** Holds the next export while it copies the database, before it sends anything. */
-  function holdNextSnapshot(): Hold {
+  /** Pause just before or just after SQLite writes the snapshot, before any photo lookup. */
+  function holdNextSnapshot(when: 'before' | 'after' = 'before'): Hold {
     const { held, release, wait } = gate();
     const executeRawUnsafe = prisma.$executeRawUnsafe.bind(prisma);
+    async function snapshot(...args: Parameters<typeof executeRawUnsafe>) {
+      if (when === 'before') await wait();
+      const rows = await executeRawUnsafe(...args);
+      if (when === 'after') await wait();
+      return rows;
+    }
     vi.spyOn(prisma, '$executeRawUnsafe').mockImplementationOnce(
-      (query, ...values) =>
-        wait().then(() => executeRawUnsafe(query, ...values)) as ReturnType<
-          typeof executeRawUnsafe
-        >,
+      snapshot as typeof executeRawUnsafe,
     );
     return { held, release };
   }
@@ -1032,6 +1130,47 @@ describe('concurrent backup restores and exports', () => {
       nextToDatabase: fs.readdirSync(path.dirname(dbPath)).sort(),
     };
   }
+
+  it('compares the ZIP against the snapshot when a real upload replaces a photo after VACUUM', async () => {
+    const photo = await storeUploadedImage(await testImage());
+    const cocktail = await seedCocktail({ imagePath: photo });
+    const { held, release } = holdNextSnapshot('after');
+    const exporting = requestExport();
+    try {
+      await held;
+      const replacement = await request
+        .post(`/api/cocktails/${cocktail.id}/image`)
+        .set(await currentSessionHeader())
+        .attach('image', await testImage({ width: 120 }), 'new.jpg');
+      expect(replacement.status).toBe(200);
+      expect(replacement.body.imagePath).not.toBe(photo);
+      expect(fs.existsSync(uploadedFile(photo))).toBe(false);
+    } finally {
+      release();
+    }
+
+    const res = await exporting;
+    expect(res.status).toBe(400);
+    expect(res.headers['content-disposition']).toBeUndefined();
+    expect(JSON.parse(String(res.body)).details).toEqual({ missingPhotos: 1 });
+    const current = await prisma.cocktail.findUniqueOrThrow({ where: { id: cocktail.id } });
+    expect(uploadEntries(await exportBackup())).toEqual([`uploads/${current.imagePath}`]);
+  });
+
+  it('explains a file disappearing between listing the uploads and opening it', async () => {
+    await writeStoredPhoto('gone.jpg');
+    await seedCocktail({ imagePath: 'gone.jpg' });
+    const open = fs.promises.open;
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      if (args[0] === uploadedFile('gone.jpg')) fs.unlinkSync(args[0]);
+      return open(...args);
+    });
+
+    const res = await requestExport();
+    expect(res.status).toBe(409);
+    expect(res.headers['content-disposition']).toBeUndefined();
+    expect(JSON.parse(String(res.body)).error).toMatch(/disappeared/);
+  });
 
   it('should refuse a second restore with a translated 409 that touches nothing, and let the first one finish', async () => {
     await seedCocktail({ name: 'Restored' });

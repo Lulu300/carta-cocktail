@@ -14,6 +14,7 @@ import { checkpointWal, configureSqlite, createPrismaClient, prisma } from '../l
 import { BadRequestError, ConflictError } from '../errors';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
+import { countMissingPhotos, referencedPhotos } from './uploadsCheck';
 import { APP_STATE_ID } from './upgradeNoticeService';
 import { BACKUP_LIMITS, BackupBudget } from '../validation/backup';
 import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
@@ -84,17 +85,11 @@ async function removeApiTokens(client: PrismaClient): Promise<void> {
  * Only modern uploads have an unambiguous UUID.webp name. Keep every other file,
  * including old originals and any copy that is itself a referenced photo.
  */
-async function modernPhotoCopies(client: PrismaClient): Promise<Map<string, string>> {
-  const photos = await client.cocktail.findMany({
-    where: { imagePath: { not: null } },
-    select: { imagePath: true },
-    distinct: ['imagePath'],
-  });
-  const originals = new Set(photos.map(({ imagePath }) => imagePath));
+function modernPhotoCopies(originals: ReadonlySet<string>): Map<string, string> {
   const copies = new Map<string, string>();
   const uuid = z.uuidv4();
   for (const name of originals) {
-    if (!name?.endsWith('.webp') || !uuid.safeParse(name.slice(0, -5)).success) continue;
+    if (!name.endsWith('.webp') || !uuid.safeParse(name.slice(0, -5)).success) continue;
     for (const copy of derivedVariantNames(name)) {
       if (!originals.has(copy)) copies.set(copy, name);
     }
@@ -103,13 +98,13 @@ async function modernPhotoCopies(client: PrismaClient): Promise<Map<string, stri
 }
 
 /** VACUUM INTO includes the WAL and reads one consistent transaction snapshot. */
-async function createSnapshot(snapshotPath: string): Promise<Map<string, string>> {
+async function createSnapshot(snapshotPath: string): Promise<Set<string>> {
   const quotedPath = snapshotPath.replace(/'/g, "''");
   await prisma.$executeRawUnsafe(`VACUUM INTO '${quotedPath}'`);
   const client = createPrismaClient(`file:${snapshotPath}`);
   try {
     await removeApiTokens(client);
-    return await modernPhotoCopies(client);
+    return new Set(await referencedPhotos(client));
   } finally {
     await client.$disconnect();
     removeSqliteSideFiles(snapshotPath);
@@ -212,9 +207,9 @@ function removeSqliteSideFiles(dbPath: string): void {
 
 /**
  * Checks that the extracted file is a sound Carta Cocktail database this version
- * can run, and returns its schema version.
+ * can run. Read the photo references here while this database is open.
  */
-async function validateDatabase(dbPath: string): Promise<string | null> {
+async function validateDatabase(dbPath: string) {
   if (!hasSqliteHeader(dbPath)) throw new BadRequestError('errors.invalidBackup');
 
   const client = createPrismaClient(`file:${dbPath}`);
@@ -233,7 +228,7 @@ async function validateDatabase(dbPath: string): Promise<string | null> {
     if (schemaVersion && appSchemaVersion && schemaVersion > appSchemaVersion) {
       throw new BadRequestError('errors.backupSchemaTooNew');
     }
-    return schemaVersion;
+    return { schemaVersion, originals: new Set(await referencedPhotos(client)) };
   } catch (err) {
     // A file with a valid header can still be unreadable (truncated, encrypted)
     if (err instanceof BadRequestError) throw err;
@@ -327,26 +322,41 @@ async function prepareRestoredDatabase(restoredDbPath: string, live: LiveState):
   }
 }
 
+function isRestorablePhoto(name: string): boolean {
+  // Archiver normalises backslashes to ZIP path separators.
+  return !name.includes('\\') && RESTORABLE_UPLOAD_EXTENSIONS.has(path.extname(name).toLowerCase());
+}
+
+/** Match names only. A path from an uploaded database must never reach the file system. */
+function requireOriginals(originals: ReadonlySet<string>, available: ReadonlySet<string>): void {
+  const missingPhotos = countMissingPhotos(originals, (name) => available.has(name));
+  if (missingPhotos) throw new BadRequestError('errors.backupMissingPhotos', { missingPhotos });
+}
+
 /**
  * Extracts the image files of uploads/ to a flat folder; returns how many were
  * skipped. Two entries with the same name in different sub-folders would
  * overwrite each other once flattened: the first one is kept, the others skipped.
  */
-function extractUploads(zip: AdmZip, targetDir: string): number {
+function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<string>): number {
   const writtenNames = new Set<string>();
   let skippedFiles = 0;
   for (const entry of zip.getEntries()) {
     if (entry.isDirectory || !entry.entryName.startsWith('uploads/')) continue;
     // basename: an entry named uploads/../../x cannot leave the target folder
     const fileName = path.basename(entry.entryName);
-    const isImage = RESTORABLE_UPLOAD_EXTENSIONS.has(path.extname(fileName).toLowerCase());
-    if (!isImage || writtenNames.has(fileName)) {
+    // A ZIP symlink contains the target path as text. It cannot replace a photo.
+    const isLink = ((entry.attr >>> 16) & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
+    // A nested namesake must not be flattened over the photo the cocktail references.
+    const shadowsOriginal = originals.has(fileName) && entry.entryName !== `uploads/${fileName}`;
+    if (!isRestorablePhoto(fileName) || isLink || shadowsOriginal || writtenNames.has(fileName)) {
       skippedFiles++;
       continue;
     }
     fs.writeFileSync(path.join(targetDir, fileName), readEntry(entry));
     writtenNames.add(fileName);
   }
+  requireOriginals(originals, writtenNames);
   return skippedFiles;
 }
 
@@ -372,10 +382,12 @@ async function writeEntries(
   archive: ZipArchive,
   snapshotPath: string,
   metadata: string,
-  copies: Map<string, string>,
+  originals: ReadonlySet<string>,
   budget: BackupBudget,
   signal: AbortSignal,
 ): Promise<void> {
+  const archived = new Set<string>();
+  const copies = modernPhotoCopies(originals);
   const sources = new Set(copies.values());
   const decodable = new Set<string>();
 
@@ -433,6 +445,7 @@ async function writeEntries(
         else {
           const verify = dir === config.uploadDir && sources.has(entry.name);
           await addFile(file, name, verify ? entry.name : undefined);
+          if (dir === config.uploadDir && isRestorablePhoto(entry.name)) archived.add(entry.name);
         }
       }
     }
@@ -442,11 +455,19 @@ async function writeEntries(
   archive.append(metadata, { name: 'metadata.json' });
   await once(archive, 'entry', { signal });
   await addFile(snapshotPath, 'database.db');
-  if (fs.existsSync(config.uploadDir)) await addUploads(config.uploadDir, 'uploads');
-  // Without a decodable original, these could be the last usable photos.
-  for (const [name, original] of deferred) {
-    if (!decodable.has(original))
-      await addFile(path.join(config.uploadDir, name), `uploads/${name}`);
+  try {
+    if (fs.existsSync(config.uploadDir)) await addUploads(config.uploadDir, 'uploads');
+    requireOriginals(originals, archived);
+    // Without a decodable original, these could be the last usable photos.
+    for (const [name, original] of deferred) {
+      if (!decodable.has(original))
+        await addFile(path.join(config.uploadDir, name), `uploads/${name}`);
+    }
+  } catch (error) {
+    // A concurrent replacement can unlink an upload between opendir and open.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      throw new ConflictError('errors.backupUploadsChanged');
+    throw error;
   }
   await archive.finalize();
 }
@@ -462,7 +483,7 @@ export async function withBackupArchive(
   try {
     const metadata = JSON.stringify(await buildMetadata());
     signal.throwIfAborted();
-    const copies = await createSnapshot(snapshotPath);
+    const originals = await createSnapshot(snapshotPath);
     signal.throwIfAborted();
     const archive = new ZipArchive({ zlib: { level: 6 } });
     const budget = new BackupBudget();
@@ -476,7 +497,7 @@ export async function withBackupArchive(
     );
     try {
       await Promise.all([
-        writeEntries(archive, snapshotPath, metadata, copies, budget, writing),
+        writeEntries(archive, snapshotPath, metadata, originals, budget, writing),
         output,
       ]);
     } catch (error) {
@@ -613,10 +634,10 @@ async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
   let result: RestoreResult;
   try {
     fs.writeFileSync(restoredDbPath, readEntry(databaseEntry));
-    const schemaVersion = await validateDatabase(restoredDbPath);
+    const { schemaVersion, originals } = await validateDatabase(restoredDbPath);
 
     fs.mkdirSync(uploadsSwap.stagingDir, { recursive: true });
-    const skippedFiles = extractUploads(zip, uploadsSwap.stagingDir);
+    const skippedFiles = extractUploads(zip, uploadsSwap.stagingDir, originals);
 
     // Open connections would keep reading the old WAL and later checkpoint its
     // pages over the restored file: flush it and close them all first.
