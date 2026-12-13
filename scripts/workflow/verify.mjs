@@ -104,6 +104,7 @@ async function verify(report) {
     options: {
       targeted: { type: 'boolean' },
       full: { type: 'boolean' },
+      'frontend-workers': { type: 'string' },
       'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -111,16 +112,23 @@ async function verify(report) {
   });
   if (positionals.length !== 1 || (values.targeted && values.full)) {
     throw new Error(
-      'Usage: node scripts/workflow/verify.mjs ID [--targeted|--full] [--dry-run] [--json]',
+      'Usage: node scripts/workflow/verify.mjs ID [--targeted|--full] [--dry-run] [--json] [--frontend-workers N]',
     );
   }
   report.id = positionals[0];
   report.mode = values.full ? 'full' : 'targeted';
+  const workers = values['frontend-workers'];
+  if (workers !== undefined) {
+    if (!/^[1-9]\d*$/.test(workers) || !Number.isSafeInteger(Number(workers))) {
+      throw new Error('--frontend-workers requires a positive integer');
+    }
+    report.frontendWorkers = Number(workers);
+  }
   const { task } = findTask(report.id);
   if (task.exclusion) throw new Error(`${task.exclusion.reason}. ${task.exclusion.action}`);
   if (task.effStatus === 'dropped') throw new Error('Task was dropped');
   const state = snapshot(task);
-  Object.assign(report, state, planChecks(state, values.full));
+  Object.assign(report, state, planChecks(state, values.full, report.frontendWorkers));
   if (values['dry-run']) {
     report.status = 'dry-run';
     return;

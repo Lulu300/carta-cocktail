@@ -26,6 +26,11 @@ worktree exists, use `verify` there, including after marking the task done.
   Linux libraries for headless Chromium. The browser defaults to the worktree
   install. Each selected package runs `npm ci`, replacing its local dependencies.
 
+On a busy shared machine, add `--frontend-workers 4` to cap parallel Vitest
+workers in the frontend. The optional positive integer is recorded in the
+report and command arguments. Test selection, timeouts, thresholds and remote
+CI remain unchanged. The backend already runs one test file at a time.
+
 Both modes compare the merge base with HEAD, then inspect the index, working
 files and untracked paths. Review paths outside `touches`, including both sides
 of renames. Associated tests are allowed. Add any other necessary extension to

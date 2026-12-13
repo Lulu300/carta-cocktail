@@ -38,7 +38,7 @@ function journeys(files, full) {
   };
 }
 
-export function planChecks({ files, base, mergeBase }, full) {
+export function planChecks({ files, base, mergeBase }, full, frontendWorkers) {
   const commands = [];
   const exclusions = [];
   const add = (cwd, ...argv) => commands.push({ cwd, argv, status: 'pending' });
@@ -65,8 +65,10 @@ export function planChecks({ files, base, mergeBase }, full) {
     }
     run('lint');
     run('format:check');
+    const vitest =
+      pkg === 'frontend' && frontendWorkers ? ['--', `--maxWorkers=${frontendWorkers}`] : [];
     if (!full) {
-      add(pkg, 'npm', 'test');
+      add(pkg, 'npm', 'test', ...vitest);
       skip(`${pkg} audit, build, budgets and coverage`, 'targeted checks only');
       continue;
     }
@@ -77,7 +79,7 @@ export function planChecks({ files, base, mergeBase }, full) {
     } else {
       run('build');
     }
-    run('test:coverage');
+    run('test:coverage', ...vitest);
     add(pkg, 'node', ...deltaArgs(pkg, base));
   }
 

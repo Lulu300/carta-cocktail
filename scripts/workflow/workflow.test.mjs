@@ -278,3 +278,20 @@ fi
   assert.equal(result.complete, true);
   assert.ok(result.commands.every(({ status }) => status === 'passed'));
 });
+
+test('the optional worker limit only changes the frontend Vitest command', (t) => {
+  const { write, verify } = fixture(t);
+  write('frontend/src/pages/public/Menu.tsx');
+  for (const mode of ['--targeted', '--full']) {
+    const report = verify(0, mode, '--dry-run', '--frontend-workers', '4');
+    assert.equal(report.frontendWorkers, 4);
+    const limited = report.commands.filter(({ argv }) => argv.includes('--maxWorkers=4'));
+    assert.equal(limited.length, 1);
+    assert.equal(limited[0].cwd, 'frontend');
+    const tests = mode === '--full' ? ['run', 'test:coverage'] : ['test'];
+    assert.deepEqual(limited[0].argv, ['npm', ...tests, '--', '--maxWorkers=4']);
+  }
+  for (const value of ['0', '1.5', '4 --testNamePattern filter']) {
+    assert.match(verify(1, '--dry-run', '--frontend-workers', value).error, /positive integer/);
+  }
+});
