@@ -35,24 +35,30 @@ function saveEntry(key: string, value: EntryValue) {
   }
 }
 
-// React Router reuses "default" for every fresh document (pasted link, QR
-// code). A reload keeps the same entry. Pushed entries already have unique
-// keys in history.state, so their searches and positions stay valid.
-const DOCUMENT_START_KEY = 'default';
-
-function isReload(): boolean {
+/**
+ * BrowserRouter reads history.state.key on startup. A new document can have
+ * no key ("default" on every visit) or inherit one when the user pastes the
+ * current URL. Give each direct visit a key without erasing any older entry.
+ * Reloads and history traversals still belong to the original visit.
+ */
+export function prepareHistoryEntry() {
+  const { pathname } = window.location;
+  if (pathname !== '/' && !pathname.startsWith('/menu/')) return;
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  return navigation?.type === 'reload';
+  const state = window.history.state;
+  if (state?.key && navigation?.type !== 'navigate') return;
+
+  // getRandomValues also works on a local HTTP network without a secure context.
+  const key = crypto.getRandomValues(new Uint32Array(2)).join('-');
+  const next = { ...state, key };
+  // A directly reopened recipe must use its real menu link, even if Chrome
+  // retained the state that originally let that recipe go back one entry.
+  if (navigation?.type === 'navigate' && state?.usr?.fromMenu) next.usr = null;
+  window.history.replaceState(next, '');
 }
 
-export function forgetStaleEntry() {
-  if (isReload()) return;
-  saveEntry(SCROLL_PREFIX + DOCUMENT_START_KEY, null);
-  saveEntry(SEARCH_PREFIX + DOCUMENT_START_KEY, null);
-}
-
-// Once per page load, when this module is evaluated.
-forgetStaleEntry();
+// Run once, before BrowserRouter reads the initial location.
+prepareHistoryEntry();
 
 /**
  * MenuContent remounts per entry. Seed the first render so useDeferredValue
@@ -87,7 +93,16 @@ export function useScrollRestoration(ready: boolean) {
 
   // A layout cleanup runs before the page is removed from the DOM: the document
   // still has its full height, so the browser has not clamped the position yet.
-  useLayoutEffect(() => () => saveEntry(SCROLL_PREFIX + key, window.scrollY), [key]);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const save = () => saveEntry(SCROLL_PREFIX + key, window.scrollY);
+    // A cross-document navigation or reload does not unmount the React tree.
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [key, ready]);
 
   useLayoutEffect(() => {
     if (handledKey.current === key) return;

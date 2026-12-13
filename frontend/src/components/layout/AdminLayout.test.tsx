@@ -165,7 +165,12 @@ describe('AdminLayout accessibility', () => {
 
     const skipLink = screen.getByRole('link', { name: 'Skip to content' });
     expect(skipLink).toHaveFocus();
-    expect(skipLink).toHaveAttribute('href', `#${screen.getByRole('main').id}`);
+    const main = screen.getByRole('main');
+    expect(skipLink).toHaveAttribute('href', `#${main.id}`);
+    main.scrollIntoView = vi.fn();
+    await user.keyboard('{Enter}');
+    expect(main).toHaveFocus();
+    expect(main.scrollIntoView).toHaveBeenCalledOnce();
     await waitForLayoutData();
   });
 

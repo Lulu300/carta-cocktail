@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { forgetStaleEntry, useScrollRestoration } from './useScrollRestoration';
+import { prepareHistoryEntry, useScrollRestoration } from './useScrollRestoration';
 
 // The page under test: `ready` stays false until "load" is clicked when
 // `startsLoading` is set, like a menu that is not in the cache.
@@ -29,7 +29,7 @@ function Page({ startsLoading = false }: { startsLoading?: boolean }) {
 
 function renderPages({ menuStartsLoading = false } = {}) {
   return render(
-    <MemoryRouter initialEntries={['/menu']}>
+    <MemoryRouter initialEntries={[{ pathname: '/menu', key: window.history.state.key }]}>
       <Routes>
         <Route path="/menu" element={<Page key="menu" startsLoading={menuStartsLoading} />} />
         <Route path="/other" element={<Page key="other" />} />
@@ -47,13 +47,15 @@ describe('useScrollRestoration', () => {
 
   beforeEach(() => {
     sessionStorage.clear();
-    forgetStaleEntry();
+    window.history.replaceState(null, '', '/menu/summer');
+    prepareHistoryEntry();
     scrollPageTo(0);
     scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
   });
 
   it('opens a new page at the top', async () => {
@@ -93,33 +95,48 @@ describe('useScrollRestoration', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 640);
   });
 
-  it('ignores a position left on the first entry by an earlier page load in the tab', async () => {
-    // First load: leave the first entry (key "default") scrolled down.
-    const user = userEvent.setup();
-    const firstLoad = renderPages();
-    scrollPageTo(800);
-    await user.click(screen.getByRole('button', { name: 'forward' }));
-    firstLoad.unmount();
-    expect(sessionStorage.getItem('carta:scroll:default')).toBe('800');
-    scrollTo.mockClear();
-
-    // A new page load in the same tab (pasted link, QR code) starts again on "default".
-    forgetStaleEntry();
-    renderPages();
-
-    expect(scrollTo).not.toHaveBeenCalled();
-  });
-
-  it('keeps the position of the first entry when the page is reloaded', () => {
-    sessionStorage.setItem('carta:scroll:default', '800');
+  it('separates direct visits even when the browser keeps a pushed key', () => {
+    const firstKey = window.history.state.key;
+    sessionStorage.setItem(`carta:scroll:${firstKey}`, '800');
+    window.history.replaceState({ key: firstKey, idx: 2, usr: { fromMenu: true } }, '');
     vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
-      { type: 'reload' } as PerformanceNavigationTiming,
+      { type: 'navigate' } as PerformanceNavigationTiming,
     ]);
 
-    forgetStaleEntry();
+    prepareHistoryEntry();
     renderPages();
 
+    expect(window.history.state.key).not.toBe(firstKey);
+    expect(window.history.state).toMatchObject({ idx: 2, usr: null });
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(`carta:scroll:${firstKey}`)).toBe('800');
+  });
+
+  it.each(['reload', 'back_forward'])('keeps state and position after %s', (type) => {
+    const state = { key: window.history.state.key, idx: 1, usr: { fromMenu: true } };
+    window.history.replaceState(state, '');
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type } as PerformanceNavigationTiming,
+    ]);
+    const firstLoad = renderPages();
+    scrollPageTo(800);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sessionStorage.getItem(`carta:scroll:${state.key}`)).toBe('800');
+    firstLoad.unmount();
+    scrollPageTo(0);
+
+    prepareHistoryEntry();
+    renderPages();
+
+    expect(window.history.state).toEqual(state);
     expect(scrollTo).toHaveBeenCalledWith(0, 800);
+  });
+
+  it('does not change the history state on admin pages', () => {
+    const state = { idx: 2, usr: { from: '/admin' } };
+    window.history.replaceState(state, '', '/admin/settings');
+    prepareHistoryEntry();
+    expect(window.history.state).toEqual(state);
   });
 
   it('leaves the position alone on a first visit without saved position', () => {

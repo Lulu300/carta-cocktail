@@ -9,7 +9,6 @@ import { mockApiResponse } from '../../test/msw/utils';
 import { createTestQueryClient } from '../../test/test-utils';
 import CocktailPublicPage from './CocktailPublicPage';
 import MenuPublicPage from './MenuPublicPage';
-import { forgetStaleEntry } from './useScrollRestoration';
 
 const dessert = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Crème Brûlée Martini' } });
 const classic = buildPublicMenuCocktail({ id: 2, cocktail: { name: 'Mojito' } });
@@ -22,7 +21,7 @@ function visitMenu() {
       { path: '/menu/:slug', element: <MenuPublicPage /> },
       { path: '/menu/:slug/cocktail/:id', element: <CocktailPublicPage /> },
     ],
-    { initialEntries: ['/menu/summer'] },
+    { initialEntries: ['/', '/menu/summer'] },
   );
   render(
     <QueryClientProvider client={client}>
@@ -37,7 +36,6 @@ function visitMenu() {
 describe('public menu history', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    forgetStaleEntry();
     vi.stubGlobal('scrollTo', vi.fn());
     mockApiResponse('get', '/api/public/menus/summer', menu);
     mockApiResponse('get', '/api/public/cocktails/1', dessert.cocktail);
