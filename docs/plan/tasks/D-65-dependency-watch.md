@@ -8,7 +8,7 @@ effort: S
 status: done
 owner: agent
 depends_on: [D-54]
-touches: [scripts/workflow/, .github/workflows/dependency-watch.yml, .github/workflows/ci.yml, docs/agents/dependencies.md]
+touches: [scripts/workflow/, .github/workflows/dependency-watch.yml, .github/workflows/ci.yml, docs/agents/dependencies.md, docs/plan/tasks/D-69-frontend-coverage-diagnosis.md]
 sources: ["10-workflow.md §Sélection"]
 branch: chore/D-65-dependency-watch
 pr: 361
@@ -47,3 +47,4 @@ La veille lit les métadonnées sans installer les paquets distants. La correcti
 - 2026-12-13 · PR #361. Veille manuelle et hebdomadaire sur la branche par défaut, active dès son arrivée sur `main`. Les trois surcharges de B-22, le trio Prisma 8 avec une version de `better-sqlite3` acceptée par l’adaptateur et le compilateur TypeScript 7.1 ou ultérieur en 7.x avec API publique et pair compatible sont suivis séparément. Chaque échec de lecture est signalé sans écraser le dernier résultat valide de la condition. Le coordinateur décide des reprises, avec accord humain pour D-47. B-26 reste indépendante.
 - 2026-12-13 · Deux lectures des métadonnées publiques, sans installation, ont confirmé les cinq blocages sans alerte. Huit tests hors ligne passent, ainsi que `actionlint` sur les deux workflows et la vérification ciblée. Le [guide de veille](../../agents/dependencies.md) détaille les contrôles manuels et la reprise de l’historique.
 - 2026-12-13 · Après relecture, une version aux données incomplètes laisse la recherche continuer sur les autres versions stables. La plage déclarée par l’adaptateur détermine la version native commune, y compris si elle reste en 12.x. L’historique compare aussi les tentatives antérieures réussies d’une exécution relancée. Douze tests hors ligne, vérification ciblée et `actionlint` passent. La lecture publique confirme toujours les cinq blocages.
+- 2026-12-13 · Ajout de la seule fiche [D-69](D-69-frontend-coverage-diagnosis.md) à `touches` pour isoler le diagnostic de la durée inhabituelle de la couverture frontend après fusion de la PR #358. Aucun changement de test ou de workflow pour cet incident.
