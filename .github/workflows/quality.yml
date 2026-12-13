@@ -1,0 +1,44 @@
+name: Maintainability
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - backend/**
+      - frontend/**
+      - e2e/**
+      - scripts/quality/**
+      - .github/workflows/quality.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Maintainability (informational)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - run: npm --prefix scripts/quality ci --ignore-scripts
+      - run: npm --prefix scripts/quality test
+
+      - name: Summarize new findings
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/quality/report.mjs "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
