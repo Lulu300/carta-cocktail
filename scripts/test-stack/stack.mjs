@@ -16,7 +16,7 @@ export function composeArgs(...args) {
 
 // Check names as well as Compose labels: even an unlabelled volume with the right
 // name could otherwise be reused. A failed listing is never an empty inventory.
-export function inventory(project, owner) {
+export function inventory(project, owner, runDocker = docker) {
   const resources = [];
   for (const kind of ['container', 'volume', 'network']) {
     const format = [
@@ -26,7 +26,7 @@ export function inventory(project, owner) {
       kind === 'container' ? '{{.State}}' : '',
     ].join('|');
     const options = kind === 'container' ? ['--all'] : [];
-    const rows = docker([kind, 'ls', ...options, '--format', format]).stdout.split('\n');
+    const rows = runDocker([kind, 'ls', ...options, '--format', format]).stdout.split('\n');
     for (const row of rows) {
       const [name, label, id, state] = row.split('|');
       if (label !== project && !name.startsWith(project)) continue;
@@ -37,7 +37,7 @@ export function inventory(project, owner) {
     }
   }
 
-  const images = docker([
+  const images = runDocker([
     'image',
     'ls',
     '--filter',
@@ -47,7 +47,7 @@ export function inventory(project, owner) {
   ]).stdout;
   for (const name of images.split('\n').filter(Boolean)) {
     const format = `{{index .Config.Labels "${ownerLabel}"}}`;
-    if (!owner || docker(['image', 'inspect', '--format', format, name]).stdout.trim() !== owner) {
+    if (!owner || runDocker(['image', 'inspect', '--format', format, name]).stdout.trim() !== owner) {
       throw new Error(`Refusing existing image ${name}`);
     }
     resources.push({ kind: 'image', name });

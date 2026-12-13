@@ -64,20 +64,26 @@ function prepare(suite, project, owner) {
   });
 }
 
+// A terminal Ctrl+C also reaches synchronous Docker children in our process
+// group. Keep all teardown commands, including ownership checks, outside it.
+function cleanupDocker(args, options) {
+  return docker(args, { ...options, detached: true });
+}
+
 function collectLogs() {
   if (!process.exitCode || !env.GITHUB_ACTIONS || !env.RUNNER_TEMP) return;
   const logs = [
     ['ps', '--all'],
     ['logs', '--no-color', '--timestamps'],
   ].map((args) => {
-    const { stdout, stderr } = docker(composeArgs(...args), { allowFailure: true });
+    const { stdout, stderr } = cleanupDocker(composeArgs(...args), { allowFailure: true });
     return stdout + stderr;
   });
   writeFileSync(join(env.RUNNER_TEMP, 'compose.log'), logs.join('\n'));
 }
 
 function cleanup(project, owner, dir) {
-  const resources = inventory(project, owner);
+  const resources = inventory(project, owner, cleanupDocker);
   if (resources.length) {
     try {
       collectLogs();
@@ -86,12 +92,12 @@ function cleanup(project, owner, dir) {
     }
     try {
       if (resources.some(({ state }) => state === 'paused')) {
-        docker(composeArgs('unpause', BACKEND_SERVICE));
+        cleanupDocker(composeArgs('unpause', BACKEND_SERVICE));
       }
     } finally {
-      docker(composeArgs('down', '-v', '--remove-orphans', '--rmi', 'local'));
+      cleanupDocker(composeArgs('down', '-v', '--remove-orphans', '--rmi', 'local'));
     }
-    const remaining = inventory(project, owner);
+    const remaining = inventory(project, owner, cleanupDocker);
     if (remaining.length) throw new Error(`Resources still present: ${JSON.stringify(remaining)}`);
   }
   rmSync(dir, { recursive: true, force: true });

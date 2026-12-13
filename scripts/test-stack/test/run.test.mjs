@@ -15,9 +15,9 @@ if [[ "$SCENARIO" == wrong-url ]]; then export BASE_URL=http://localhost; fi
 node scripts/test-stack/stack.mjs e2e
 echo verified >> "$TMPDIR/calls"
 case "$SCENARIO" in
-  fail|interrupt)
+  fail|interrupt|group-*)
     docker compose -p "$COMPOSE_PROJECT_NAME" pause carta-cocktail-backend
-    if [[ "$SCENARIO" == fail ]]; then exit 31; fi
+    if [[ "$SCENARIO" != interrupt ]]; then exit 31; fi
     kill -INT "$PPID"
     kill -TERM "$PPID"
     exec sleep 5 ;;
@@ -36,6 +36,7 @@ function fixture(t, scenario) {
       cwd: root,
       encoding: 'utf8',
       timeout: 15_000,
+      detached: true,
       env: {
         NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE,
         PATH: `${dir}:${process.env.PATH}`,
@@ -149,6 +150,18 @@ for (const scenario of ['fail', 'interrupt']) {
     assert.deepEqual(steps.slice(3), ['pause', 'ps', 'logs', 'unpause', 'down']);
     assert.match(readFileSync(join(dir, 'compose.log'), 'utf8'), /diagnostics logs/);
     assert.deepEqual(dirs, []);
+  });
+}
+
+for (const phase of ['inventory', 'unpause', 'down']) {
+  test(`a terminal interrupt during ${phase} cannot stop teardown`, (t) => {
+    const { dir, run } = fixture(t, `group-${phase}`);
+    const { status, stderr, steps, dirs } = run();
+    assert.equal(readFileSync(join(dir, 'interrupted'), 'utf8').trim(), phase);
+    assert.deepEqual(steps.slice(3), ['pause', 'ps', 'logs', 'unpause', 'down']);
+    assert.equal(readFileSync(join(dir, 'state'), 'utf8').trim(), 'absent', stderr);
+    assert.deepEqual(dirs, []);
+    assert.ok([1, 130].includes(status), stderr);
   });
 }
 

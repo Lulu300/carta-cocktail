@@ -10,6 +10,15 @@ if [[ -f "$TMPDIR/state" ]]; then state="$(cat "$TMPDIR/state")"; fi
 backend=carta-cocktail-backend
 frontend=carta-cocktail-frontend
 
+# The test starts the launcher in its own process group. A terminal sends
+# Ctrl+C to that entire group, including Docker unless teardown isolates it.
+interrupt_group() {
+  if [[ "$SCENARIO" != "group-$1" ]]; then return; fi
+  echo "$1" > "$TMPDIR/interrupted"
+  trap 'exit 130' INT
+  kill -INT -- "-$PPID"
+}
+
 if [[ "$1" == context ]]; then
   if [[ "$SCENARIO" == remote ]]; then echo ssh://elsewhere; else echo unix:///docker.sock; fi
   exit 0
@@ -26,9 +35,10 @@ if [[ "$1" == compose ]]; then
       echo running > "$TMPDIR/state" ;;
     port) echo 127.0.0.1:41234 ;;
     pause) echo paused > "$TMPDIR/state" ;;
-    unpause) echo running > "$TMPDIR/state" ;;
+    unpause) interrupt_group unpause; echo running > "$TMPDIR/state" ;;
     ps|logs) echo "diagnostics $4" ;;
     down)
+      interrupt_group down
       if [[ "$SCENARIO" == stuck ]]; then exit 19; fi
       echo absent > "$TMPDIR/state" ;;
     *) exit 81 ;;
@@ -48,6 +58,7 @@ fi
 
 case "$1 $2" in
   'container ls')
+    if [[ "$state" == paused ]]; then interrupt_group inventory; fi
     echo "other-backend|other|other-owner|paused"
     echo "$project-$backend-1|$project|$owner|$state"
     if [[ "$state" != partial ]]; then echo "$project-$frontend-1|$project|$owner|running"; fi ;;
