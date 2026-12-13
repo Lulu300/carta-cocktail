@@ -5,7 +5,7 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
 import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
-import { useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
+import { isNotFoundError, useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
 import type { PublicCocktail, PublicCocktailIngredient, PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
@@ -45,8 +45,11 @@ function isModifiedClick(event: MouseEvent) {
 export default function CocktailPublicPage() {
   const { t } = useTranslation();
   const { id, slug } = useParams();
-  const { data: cocktail, error, refetch, isFetching } = usePublicCocktail(Number(id));
-  usePageTitle(cocktail?.name);
+  const { data, error, refetch, isFetching } = usePublicCocktail(Number(id));
+  const notFound = isNotFoundError(error);
+  const cocktail = notFound ? undefined : data;
+  const notFoundTitle = t('public.cocktailNotFound');
+  usePageTitle(notFound ? notFoundTitle : cocktail?.name);
   useScrollRestoration(Boolean(cocktail));
 
   const menuPath = slug ? `/menu/${slug}` : '/';
@@ -58,7 +61,7 @@ export default function CocktailPublicPage() {
         error={error}
         loadErrorTitle={t('public.cocktailLoadError')}
         notFound={{
-          title: t('public.cocktailNotFound'),
+          title: notFoundTitle,
           linkTo: menuPath,
           linkLabel: t('public.back'),
         }}

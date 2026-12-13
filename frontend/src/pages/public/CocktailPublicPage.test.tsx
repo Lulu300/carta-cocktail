@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
+import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import i18n from '../../i18n';
 import {
@@ -20,6 +20,7 @@ import {
   mockApiError,
   mockApiPending,
   mockApiResponse,
+  mockNetworkError,
 } from '../../test/msw/utils';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { qk } from '../../queries/keys';
@@ -227,7 +228,8 @@ describe('CocktailPublicPage', () => {
     });
   });
 
-  it('puts the cocktail name before the site name in the tab title', async () => {
+  it('keeps the recipe and tab title offline and replaces both after a 404', async () => {
+    const queryClient = createTestQueryClient();
     mockUseAuth.mockReturnValue({ user: null });
     mockApiResponse('get', '/api/public/settings', buildSiteSettings({ siteName: 'Chez Lulu' }));
 
@@ -235,9 +237,21 @@ describe('CocktailPublicPage', () => {
       <SiteSettingsProvider>
         <CocktailPublicPage />
       </SiteSettingsProvider>,
+      { queryClient },
     );
 
     await waitFor(() => expect(document.title).toBe('Negroni · Chez Lulu'));
+
+    mockNetworkError('get', '/api/public/cocktails/:id');
+    await act(() => queryClient.refetchQueries());
+    expect(screen.getByText('Stir with ice.')).toBeInTheDocument();
+    expect(document.title).toBe('Negroni · Chez Lulu');
+
+    mockApiError('get', '/api/public/cocktails/:id', 404, 'Not found');
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cocktail not found');
+    expect(screen.queryByText('Stir with ice.')).not.toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Cocktail not found · Chez Lulu'));
   });
 
   it('shows notes and preferred bottles for logged-in admins', async () => {

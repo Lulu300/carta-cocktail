@@ -65,7 +65,10 @@ export function usePublicMenu(slug: string): UseQueryResult<PublicMenu, Error> {
 export function useCachedPublicMenu(slug: string | undefined): PublicMenu | undefined {
   const viewer = usePublicViewer();
   const queryClient = useQueryClient();
-  return slug ? queryClient.getQueryData<PublicMenu>(qk.publicMenu(slug, viewer)) : undefined;
+  if (!slug) return undefined;
+  const menu = queryClient.getQueryState<PublicMenu>(qk.publicMenu(slug, viewer));
+  // A background 404 leaves the old name and sections in data, even for a withdrawn menu.
+  return menu && !isNotFoundError(menu.error) ? menu.data : undefined;
 }
 
 export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail, Error> {

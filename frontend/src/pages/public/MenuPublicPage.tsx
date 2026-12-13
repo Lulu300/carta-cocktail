@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
-import { usePublicMenu } from '../../queries/public';
+import { isNotFoundError, usePublicMenu } from '../../queries/public';
 import { useCocktailsAvailability } from '../../queries/availability';
 import type { PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
@@ -33,8 +33,11 @@ const MenuPreviewBanner = lazyWithAdminMessages(
 export default function MenuPublicPage() {
   const { t } = useTranslation();
   const { slug = '' } = useParams();
-  const { data: menu, error, refetch, isFetching } = usePublicMenu(slug);
-  usePageTitle(menu?.name);
+  const { data, error, refetch, isFetching } = usePublicMenu(slug);
+  const notFound = isNotFoundError(error);
+  const menu = notFound ? undefined : data;
+  const notFoundTitle = t('public.menuNotFound');
+  usePageTitle(notFound ? notFoundTitle : menu?.name);
   useScrollRestoration(Boolean(menu));
 
   if (menu) return <MenuContent key={slug} menu={menu} slug={slug} />;
@@ -43,7 +46,7 @@ export default function MenuPublicPage() {
       <PublicErrorState
         error={error}
         loadErrorTitle={t('public.menuLoadError')}
-        notFound={{ title: t('public.menuNotFound'), linkTo: '/', linkLabel: t('public.backHome') }}
+        notFound={{ title: notFoundTitle, linkTo: '/', linkLabel: t('public.backHome') }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />
