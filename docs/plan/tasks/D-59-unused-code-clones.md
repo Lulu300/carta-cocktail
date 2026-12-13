@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [scripts/quality/, .github/workflows/quality.yml, docs/agents/quality.md]
 sources: ["10-workflow.md §Maintenabilité"]
-branch:
-pr:
+branch: chore/D-59-unused-code-clones
+pr: 351
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Un seuil global de duplication peut masquer un nouveau bloc copié. Une suppress
 
 ## Critères d'acceptation
 
-- [ ] Le worker MCP et le script du service worker ne figurent pas dans les suppressions proposées.
-- [ ] Un export inutilisé et un bloc copié dans un exemple apparaissent avec leurs emplacements. Un élément simplement utilisé en interne reste distinct d’un fichier mort.
-- [ ] La CI existante reste inchangée pour la fusion, sans suppression ni modification automatiques.
+- [x] Le worker MCP et le script du service worker ne figurent pas dans les suppressions proposées.
+- [x] Un export inutilisé et un bloc copié dans un exemple apparaissent avec leurs emplacements. Un élément simplement utilisé en interne reste distinct d’un fichier mort.
+- [x] La CI existante reste inchangée pour la fusion, sans suppression ni modification automatiques.
 
 ## Tests à ajouter ou adapter
 
@@ -45,3 +45,6 @@ Mesurer les faux positifs avant d’envisager un blocage. Une similitude textuel
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · [PR #351](https://github.com/Lulu300/carta-cocktail/pull/351). Contrôle informatif séparé, sans correction automatique ni modification des jobs requis. Knip 6.55.0, jscpd 5.4.3 et TypeScript 6.0.3 sont verrouillés dans `scripts/quality/`. Les archives Git de la tête et de la base commune sont comparées en tenant compte des renommages.
+- 2026-12-13 · Sur `1fbbbbf`, le diff vide prend 3,8 s et ne signale aucun écart nouveau. Le bloc de production déjà connu mesure 21 lignes et 98 jetons, les tests comptent 15 clones. Les huit usages indirects de dépendances relevés sur les trois manifestes sont [documentés](../../agents/quality.md). Le worker MCP et le script Workbox restent des points d’entrée.
+- 2026-12-13 · Les quatre tests isolés, `actionlint` et les 200 tests Node du mode ciblé passent. Les exemples TS et TSX couvrent notamment un export utilisé seulement en interne, un import supprimé, deux copies d’un bloc, une fonction complexe modifiée à score constant, la génération, un renommage et une branche cible avancée. Le bilan complet sur la base actualisée et la relecture indépendante seront consignés dans la PR.
