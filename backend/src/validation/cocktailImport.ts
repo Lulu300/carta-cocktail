@@ -103,20 +103,38 @@ const IngredientData = z.object({
   nameTranslations: Translations.optional(),
 });
 
-function resolutionsOf<T extends z.ZodType>(data: T) {
-  const resolution = z.object({
+function resolutionOf<T extends z.ZodType>(data: T) {
+  return z.object({
     action: z.enum(['use_existing', 'create', 'skip']),
     existingId: Id.nullish(),
     data: data.optional(),
   });
-  // Keyed by the lowercased abbreviation (units) or name (other entities)
-  return z.record(z.string(), resolution).optional();
 }
+
+function resolutionsOf<T extends z.ZodType>(data: T) {
+  return z.record(z.string(), resolutionOf(data)).optional();
+}
+
+const BottleOccurrenceResolution = z.union([
+  resolutionOf(BottleData).extend({
+    /** True only when the admin chose the bottle for this occurrence by hand. */
+    explicit: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('reuse_created'),
+    explicit: z.literal(true),
+    /** Key of an earlier occurrence that creates a bottle in the same category. */
+    createdKey: RequiredText,
+  }),
+]);
 
 export const ImportResolutions = z.object({
   units: resolutionsOf(UnitData),
   categories: resolutionsOf(CategoryData),
+  /** Legacy name keys are accepted only for unambiguous bottles. */
   bottles: resolutionsOf(BottleData),
+  /** Keyed by the bottle ref's key from the preview. */
+  bottleOccurrences: z.record(z.string(), BottleOccurrenceResolution).optional(),
   ingredients: resolutionsOf(IngredientData),
 });
 
@@ -197,7 +215,13 @@ const CategoryRef = z.strictObject({
   nameTranslations: StoredTranslations.optional(),
 });
 
-const BottleRef = z.strictObject({
+export const BottleRef = z.strictObject({
+  /** File-local key for resolutions.bottleOccurrences, independent of stock ids. */
+  key: z.string(),
+  /** Zero-based index in the file's ingredients array. */
+  line: z.number().int().nonnegative(),
+  /** Zero-based index on a category line only. */
+  preferredIndex: z.number().int().nonnegative().optional(),
   name: z.string(),
   categoryName: z.string(),
   categoryType: z.string(),

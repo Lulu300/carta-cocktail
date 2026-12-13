@@ -80,6 +80,7 @@ interface ImportFailureProps {
   onBack: () => void;
   onSkip: () => void;
   onRetry: () => void;
+  onRefresh: () => void;
   onClose: () => void;
 }
 
@@ -87,7 +88,14 @@ interface ImportFailureProps {
  * A failed preview or confirmation, with the rows its refusal names: the admin retries
  * (a failed confirmation goes back to the choices, kept), skips the recipe or stops.
  */
-export function ImportFailure({ state, onBack, onSkip, onRetry, onClose }: ImportFailureProps) {
+export function ImportFailure({
+  state,
+  onBack,
+  onSkip,
+  onRetry,
+  onRefresh,
+  onClose,
+}: ImportFailureProps) {
   const { t } = useTranslation();
   const batch = isBatch(state);
   const title = batch
@@ -113,6 +121,11 @@ export function ImportFailure({ state, onBack, onSkip, onRetry, onClose }: Impor
               {hasNextRecipe(state)
                 ? t('cocktails.importWizard.skipRecipe')
                 : t('cocktails.importWizard.showSummary')}
+            </Button>
+          )}
+          {state.failedRequest === 'confirm' && (
+            <Button variant="secondary" onClick={onRefresh}>
+              {t('cocktails.importWizard.refreshMatches')}
             </Button>
           )}
           <Button onClick={onRetry}>{t('cocktails.importWizard.tryAgain')}</Button>
