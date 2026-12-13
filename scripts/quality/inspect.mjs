@@ -3,6 +3,7 @@ import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { runJscpd } from 'jscpd';
 import ts from 'typescript';
+import { assertionFindings } from './assertions.mjs';
 
 // Package snapshots have no node_modules. Follow literal imports (including import())
 // and read tool configs as source instead of evaluating them with their plugins.
@@ -181,14 +182,14 @@ function decision(node) {
   );
 }
 
-function functions(dir, file, scope) {
+function inspectSource(dir, file, scope) {
   const source = ts.createSourceFile(
     file,
     readFileSync(join(dir, file), 'utf8'),
     ts.ScriptTarget.Latest,
     true,
   );
-  const findings = [];
+  const findings = scope === 'tests' ? assertionFindings(source) : [];
   function visit(node, current) {
     // Each callback has its own score, independent of the enclosing function.
     if (ts.isFunctionLike(node) && node.body) {
@@ -223,7 +224,12 @@ export function inspect(dir, pkg) {
   const scopes = Object.groupBy(files, (file) => scopeOf(pkg, file));
   for (const [scope, paths] of Object.entries(scopes)) {
     findings.push(...clones(dir, pkg, paths, scope));
-    for (const file of paths) findings.push(...functions(dir, pkg + '/' + file, scope));
+    for (const file of paths) findings.push(...inspectSource(dir, pkg + '/' + file, scope));
+  }
+  if (pkg === 'e2e') {
+    // The launcher tests use node:test outside the TypeScript clone scan.
+    for (const file of globSync('e2e/support/*.test.mjs', { cwd: dir }))
+      findings.push(...inspectSource(dir, file, 'tests'));
   }
   return findings;
 }

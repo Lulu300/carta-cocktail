@@ -303,7 +303,32 @@ describe('computeDelta', () => {
     });
 
     assert.deepEqual(result.files, []);
+    assert.deepEqual(result.excluded, []);
     assert.equal(result.pct, null);
+  });
+
+  it('keeps an untested addition visible when the package passes', () => {
+    const covered = Array.from({ length: 10 }, (_, i) => i + 1);
+    const result = computeDelta({
+      changedLines: new Map([
+        ['frontend/src/covered.ts', new Set(covered)],
+        ['frontend/src/new.ts', lines(1, 2)],
+        ['frontend/src/main.tsx', lines(1)],
+        ['frontend/src/main.test.tsx', lines(2)],
+      ]),
+      coverage: { '/repo/frontend/src/covered.ts': fileCoverage(covered.map((n) => [n, n, 2])) },
+      root: ROOT,
+      scope: 'frontend/src',
+      ignore: ['frontend/src/main.tsx'],
+    });
+
+    assert.ok(meetsThreshold(result, 80));
+    const report = formatReport(result, 80);
+    assert.match(report, /new\.ts\s+2\s+0\s+0% !! not in coverage report/);
+    assert.match(report, /covered\.ts\s+10\s+10\s+100%/);
+    assert.match(report, /TOTAL\s+12\s+10\s+83\.3%/);
+    assert.match(report, /main\.tsx \(frontend\/src\/main\.tsx\)/);
+    assert.match(report, /main\.test\.tsx \(test or declaration\)/);
   });
 
   it('treats a scope without a trailing slash as a folder, not a name prefix', () => {
@@ -363,6 +388,7 @@ describe('computeDelta', () => {
     });
 
     assert.deepEqual(result.files, []);
+    assert.match(formatReport(result, 80), /x\.ts \(no statement starts on a changed line\)/);
     assert.equal(result.pct, null);
   });
 });
@@ -519,6 +545,17 @@ describe('delta-coverage.mjs CLI', () => {
 
     assert.equal(run.status, 0);
     assert.match(run.stdout, /Delta coverage: N\/A/);
+  });
+
+  it('explains an entirely excluded diff even with no measurable lines', () => {
+    const run = runCli([
+      '--coverage', writeCoverage({}), '--base', 'base', '--scope', 'frontend/src/',
+      '--ignore', 'frontend/src/**',
+    ]);
+    assert.equal(run.status, 0);
+    assert.match(run.stdout, /frontend\/src\/other\.ts \(frontend\/src\/\*\*\)/);
+    assert.match(run.stdout, /Delta coverage: N\/A/);
+    assert.doesNotMatch(run.stdout, /null%/);
   });
 
   it('fails with an explicit message when the base ref does not exist', () => {

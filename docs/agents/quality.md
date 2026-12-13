@@ -68,3 +68,77 @@ three manifests. The scoped exceptions above removed all eight. One production
 clone remained in `CocktailsPage.tsx` and `IngredientsPage.tsx` (21 lines, 98 tokens),
 alongside 15 test clones. An empty diff took about four seconds locally. Recheck
 false positives on real PRs before considering a required check.
+
+## Test relevance
+
+The optional report also compares test declarations and assertions by file and
+call. It flags new focused tests (`.only`, including table tests), disabled cases
+(`.skip`, `.skipIf`, `.runIf`, `.todo`, `.fixme`) and discarded async assertions.
+The scanner follows tagged `.each` tables and literal Vitest options such as
+`{ only: true }` and `{ skip: true }`. Computed options need manual review.
+Put a specific `// skip: reason` on the preceding line or pass the reason as the
+second argument to Playwright's conditional `test.skip` or `test.fixme`.
+Confirm the reason and the condition for restoring the test in review.
+
+The [syntax check](../../scripts/quality/assertions.mjs) recognizes direct calls
+such as `expect(p).rejects.toThrow()`, `expect.poll`, `waitFor` and Playwright's
+retrying matchers used as statements. Await the assertion or return its promise.
+The check does not trace aliases, helpers or promises stored for later use.
+A clean report cannot establish that the tests cover every behavior.
+
+### Coverage exclusions
+
+After installing the quality tools, run `node scripts/quality/exclusions.mjs`.
+It compares literal Vitest exclusions with [CI arguments](../../scripts/workflow/delta.mjs)
+and checks tracked TypeScript files against both sets of patterns. The report
+reads the current checkout. Equivalent globs with different spelling can appear
+on both sides. Patterns outside `src/` that match no source files are immaterial.
+The delta already excludes tests and declarations. The expected Vitest-only
+`backend/src/generated/**` excludes Prisma output that Git never sees.
+
+The Backend and Frontend jobs show the [changed-line report](../../.github/scripts/delta-coverage.mjs)
+after coverage. It prints each measured file, then excluded files with the matching
+glob or reason, even for an entirely excluded diff. A missing source file in the
+coverage data counts as uncovered. For example, 10 covered lines and an untested
+two-line file give 83.3% overall and a visible 0% row. Only the package total
+determines the 80% delta check. Global thresholds stay at 60% per metric.
+
+### Manual servings mutations
+
+Run at the repository root with Node 26, npm, Git history and tar on macOS or Linux.
+Use trusted commits only. The pilot runs their frontend test code.
+
+```sh
+node scripts/quality/mutate.mjs b6f210c HEAD
+```
+
+With no argument the [pilot](../../scripts/quality/mutate.mjs) checks committed
+HEAD. The manual Maintainability workflow runs the comparison above and includes
+the JSON in its summary. PRs never launch this pilot. Each revision has a
+two-minute time limit, a fresh frontend archive and its own locked install with
+lifecycle scripts disabled. Each variant starts from the original module.
+The pilot forwards interruption to the active process group and removes its
+archive on completion, failure, Ctrl+C or SIGTERM. SIGKILL prevents cleanup.
+
+The JSON lists each commit, the suite, baseline test names, changes, failed
+assertions and durations in milliseconds. Revision duration includes installation.
+An invalid baseline, missing or ambiguous mutation site, changed test selection
+or runner failure stops the comparison. The [reporter](../../scripts/quality/mutation-reporter.mjs)
+uses Vitest error types. Each failed test must have at least one error, all of
+type `AssertionError`. Unhandled errors and module or nested suite errors make
+the result inconclusive, even when an assertion also failed.
+A survivor is informational. Review
+whether the change is equivalent on valid inputs, exposes a gap in tests for
+a known rule, or needs the rule clarified before adding an assertion.
+
+| Revision | Baseline | `<= 3` → `< 3` | `>= 999` → `=== 999` | Local duration |
+| --- | --- | --- | --- | ---: |
+| `b6f210c` (audit) | 11 passed | 3 failed | 11 passed | 8.87 s |
+| `09f78cb` (develop) | 11 passed | 3 failed | 11 passed | 7.16 s |
+
+The three failures in `frontend/src/utils/servings.test.ts` check the tone at
+three servings, the full description and the low-stock flag. A survivor there
+would be a test gap. The other comparison changes the result above 999.
+The suite checks 998 and 999 and leaves larger measured quantities unresolved.
+This survivor is classified as a rule to clarify in [C-78](../plan/tasks/C-78-finite-servings.md).
+Equality alone cannot distinguish exactly 999 measured servings from unlimited stock.

@@ -1,42 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { additions } from './report.mjs';
-
-function repository(t) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'carta.')));
-  t.after(() => rmSync(cwd, { recursive: true }));
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-  git('init', '--quiet');
-  function write(file, text) {
-    mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), text);
-  }
-  function commit() {
-    git('add', '.');
-    git(
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.com',
-      'commit',
-      '--no-gpg-sign',
-      '-qm',
-      'fixture',
-    );
-    return git('rev-parse', 'HEAD');
-  }
-  function report(base) {
-    return execFileSync(process.execPath, [join(import.meta.dirname, 'report.mjs'), base], {
-      cwd,
-      encoding: 'utf8',
-    });
-  }
-  return { write, commit, report, git };
-}
+import { repository } from './repository.mjs';
 
 const block = [
   'export function calculate(value: number) {',
@@ -92,11 +57,15 @@ test('compare commits including TypeScript, TSX, existing debt, test code and in
   write('frontend/src/orphan.ts', 'export const forgotten = 1;');
   write('frontend/src/copy.tsx', block);
   write('frontend/src/test/fixture.ts', block);
-  write('frontend/src/view.test.tsx', "import './test/fixture';\n" + block);
+  write(
+    'frontend/src/view.test.tsx',
+    "import './test/fixture';\n" + block + "\nit.only('focused', () => {});",
+  );
   write('frontend/src/types/generated.ts', block);
   const added = commit();
   const result = report(base);
   assert.match(result, /unused export · unusedValue · frontend\/src\/view.tsx:2/);
+  assert.match(result, /focused test · it.only · frontend\/src\/view.test.tsx/);
   assert.match(result, /export used internally · greeting · frontend\/src\/view.tsx:1/);
   assert.match(result, /unreachable file · frontend\/src\/orphan.ts/);
   assert.match(result, /unused dependency · unused · frontend\/package.json:\d+/);
@@ -163,12 +132,17 @@ test('compare against the fork point and leave uncommitted changes alone', (t) =
   git('switch', '--quiet', '--detach', fork);
   write('e2e/support/orphan.ts', '');
   write('e2e/tests/visit.spec.ts', '');
+  write('e2e/support/stack.test.mjs', 'assert.rejects(failingOperation);');
   const head = commit();
   write('e2e/tests/visit.spec.ts', "import '../support/orphan';");
   const dirty = git('diff');
   const summary = report(target);
   assert.ok(summary.includes(head) && summary.includes(fork));
-  assert.match(summary, /### tests\s+unreachable file · e2e\/support\/orphan.ts/);
+  assert.match(summary, /### tests[\s\S]*unreachable file · e2e\/support\/orphan.ts/);
+  assert.match(
+    summary,
+    /unawaited async assertion · assert.rejects · e2e\/support\/stack.test.mjs/,
+  );
   assert.doesNotMatch(summary, /auth.ts|setup.ts|visit.spec/);
   assert.equal(git('diff'), dirty);
 });
