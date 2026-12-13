@@ -42,7 +42,7 @@ function coverageCheck(cwd) {
   };
 }
 
-async function execute(command) {
+async function execute(command, env) {
   const { argv } = command;
   const cwd = join(root, command.cwd);
   const coverage = argv[2] === 'test:coverage' ? coverageCheck(cwd) : null;
@@ -50,8 +50,7 @@ async function execute(command) {
   checkSuite(argv);
   const child = spawn(argv[0], argv.slice(1), {
     cwd,
-    // Use the worktree's Playwright install unless the caller supplied a dedicated location.
-    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || '0' },
+    env,
     detached: true,
     stdio: ['ignore', 2, 2],
   });
@@ -130,9 +129,13 @@ async function verify(report) {
   if (values.full && state.dirty) {
     throw new Error('Commit or set aside local changes before --full. Delta coverage checks HEAD.');
   }
+  // Playwright and Vitest reject focused tests in CI. Keep Chromium inside the worktree by default.
+  const env = { ...process.env };
+  if (values.full) env.CI = 'true';
+  env.PLAYWRIGHT_BROWSERS_PATH ||= '0';
   for (const command of report.commands) {
     try {
-      await execute(command);
+      await execute(command, env);
     } catch (error) {
       command.status = 'failed';
       throw error;

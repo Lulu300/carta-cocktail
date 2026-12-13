@@ -66,6 +66,7 @@ function fixture(t) {
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   // This child manages its own node --test processes outside the parent test runner.
   delete env.NODE_TEST_CONTEXT;
+  delete env.CI;
   const run = (script, ...args) => {
     const result = spawnSync(process.execPath, [script, ...args], {
       cwd,
@@ -171,8 +172,11 @@ test('read-only simulation includes committed, staged, unstaged and untracked pa
   assert.match(verify(1, '--full').error, /origin\/develop/);
 });
 
-for (const [file, pkg, risk] of [
-  ['docs/guide.md', null, /no runtime/],
+for (const [file, pkg, risk, usesStack = true] of [
+  ['docs/guide.md', null, /no runtime/, false],
+  ['scripts/upgrade-test/lib/docker.mjs', null, /Docker client/],
+  ['scripts/upgrade-test/lib/instance.mjs', null, /service names/],
+  ['.github/workflows/smoke.yml', null, /Smoke workflow/],
   ['backend/src/routes/menu.ts', 'backend', /API contracts/],
   ['frontend/src/pages/public/Menu.tsx', 'frontend', /guest navigation/],
   ['backend/prisma/migrations/next/migration.sql', 'backend', /database migrations/],
@@ -187,7 +191,7 @@ for (const [file, pkg, risk] of [
     const stacks = commands.filter(({ argv }) => argv[1] === 'scripts/test-stack/run.mjs');
     assert.deepEqual(
       stacks.map(({ argv }) => argv[2]),
-      pkg ? ['smoke', 'e2e'] : [],
+      usesStack ? ['smoke', 'e2e'] : [],
     );
     assert.ok(exclusions.every(({ reason }) => reason));
   });
@@ -241,4 +245,36 @@ test('a successful npm process with no coverage report fails full verification',
   assert.match(result.error, /coverage-final.json/);
   assert.equal(result.complete, false);
   assert.equal(result.commands.find(({ status }) => status === 'failed').argv[2], 'test:coverage');
+});
+
+test('full runs enforce CI for Vitest and Playwright even without a CI parent', (t) => {
+  const { cwd, bin, write, commit, verify } = fixture(t);
+  for (const name of ['delta-coverage', 'delta-coverage-lib']) {
+    const file = `.github/scripts/${name}.mjs`;
+    copyFileSync(join(root, file), join(cwd, file));
+  }
+  write('.gitignore', 'coverage/\n');
+  write('.github/scripts/bundle-budget.mjs');
+  write('.github/scripts/css-media-ranges.mjs');
+  write('e2e/tests/example.public.spec.ts');
+  write('e2e/support/stack.test.mjs');
+  write('scripts/test-stack/run.mjs', 'if (process.env.CI !== "true") process.exit(1);');
+  for (const pkg of ['frontend', 'backend']) write(`${pkg}/package.json`, '{}');
+  for (const name of ['npx', 'docker']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n');
+  writeFileSync(
+    join(bin, 'npm'),
+    `#!/bin/sh
+set -eu
+[ "$CI" = true ]
+if [ "$*" = "run test:coverage" ]; then
+  mkdir -p coverage
+  echo '{}' > coverage/coverage-final.json
+  echo '{"total":{"lines":{"pct":60},"branches":{"pct":60},"functions":{"pct":60},"statements":{"pct":60}}}' > coverage/coverage-summary.json
+fi
+`,
+  );
+  commit();
+  const result = verify(0, '--full');
+  assert.equal(result.complete, true);
+  assert.ok(result.commands.every(({ status }) => status === 'passed'));
 });

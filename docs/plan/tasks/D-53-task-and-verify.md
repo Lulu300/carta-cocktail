@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [D-50, D-51, D-52]
-touches: [scripts/workflow/, docs/plan/build.mjs, docs/plan/template.html, .github/workflows/ci.yml]
+touches: [docs/plan/tasks/C-80-sandbox-time-test.md, scripts/workflow/, docs/plan/build.mjs, docs/plan/template.html, .github/workflows/ci.yml]
 sources: ["10-workflow.md §Contexte"]
 branch:
 pr:
@@ -46,3 +46,4 @@ Aucun champ de ticket ne doit devenir une commande shell. Préserver la CI compl
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · Ajout au périmètre de la fiche C-80 pour consigner un résultat variable du test backend des promesses. Le premier passage complet sur `e5310e9` s’est arrêté avec le code 1 sur cet échec, sans valider le commit. Aucun fichier du backend modifié.
