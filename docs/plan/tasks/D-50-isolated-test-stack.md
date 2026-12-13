@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: []
-touches: [scripts/test-stack/, scripts/smoke/, e2e/playwright.config.ts, e2e/support/, .github/workflows/smoke.yml, .github/workflows/e2e.yml]
+touches: [AGENTS.md, scripts/test-stack/, scripts/smoke/, e2e/playwright.config.ts, e2e/support/, .github/workflows/smoke.yml, .github/workflows/e2e.yml]
 sources: ["10-workflow.md §Isolation"]
 branch:
 pr:
@@ -46,3 +46,4 @@ Ne jamais adopter une pile existante, supprimer les caches partagés ou viser la
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · Ajout d’`AGENTS.md` au périmètre pour remplacer les deux commandes locales de Smoke et de Playwright, devenues incompatibles avec la vérification de la pile.

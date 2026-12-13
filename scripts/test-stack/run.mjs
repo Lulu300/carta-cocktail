@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { docker } from '../upgrade-test/lib/docker.mjs';
+import { BACKEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
+import { composeArgs, composeFile, inventory, root, target } from './stack.mjs';
+
+const env = process.env;
+let child;
+let interrupted;
+
+// Stop the whole command (including npm's Playwright workers). Only finally may
+// tear down the stack, after that command has exited, even on a second signal.
+function interrupt(signal) {
+  if (interrupted) return;
+  interrupted = signal;
+  process.exitCode = signal === 'SIGINT' ? 130 : 143;
+  if (!child?.pid) return;
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch (error) {
+    // The group may have already exited while the signal was in flight.
+    if (error.code !== 'ESRCH') console.error(error.message);
+  }
+}
+
+async function run(command, args) {
+  if (interrupted) throw new Error(interrupted);
+  child = spawn(command, args, { stdio: 'inherit', detached: true });
+  const [code, signal] = await once(child, 'exit');
+  child = undefined;
+  if (code !== 0 || interrupted) {
+    throw new Error(`${command} exited with ${interrupted || signal || code}`);
+  }
+}
+
+function prepare(suite, project, owner) {
+  // Neither Compose nor Playwright should load a developer's .env or overrides.
+  for (const key of Object.keys(env)) {
+    if (/^(COMPOSE_|CARTA_|JWT_|ADMIN_)/.test(key)) delete env[key];
+  }
+  for (const key of [
+    'SQLITE_WAL',
+    'LOGIN_RATE_LIMIT',
+    'API_RATE_LIMIT',
+    'TRUST_PROXY',
+    'CORS_ORIGIN',
+    'PUBLIC_BASE_URL',
+  ]) {
+    delete env[key];
+  }
+  Object.assign(env, {
+    COMPOSE_PROJECT_NAME: project,
+    COMPOSE_FILE: composeFile,
+    COMPOSE_DISABLE_ENV_FILE: '1',
+    CARTA_TEST_ID: owner,
+    JWT_SECRET: randomBytes(32).toString('hex'),
+    ADMIN_EMAIL: `${suite}@carta.local`,
+    ADMIN_PASSWORD: randomBytes(16).toString('hex'),
+  });
+}
+
+function collectLogs() {
+  if (!process.exitCode || !env.GITHUB_ACTIONS || !env.RUNNER_TEMP) return;
+  const logs = [
+    ['ps', '--all'],
+    ['logs', '--no-color', '--timestamps'],
+  ].map((args) => {
+    const { stdout, stderr } = docker(composeArgs(...args), { allowFailure: true });
+    return stdout + stderr;
+  });
+  writeFileSync(join(env.RUNNER_TEMP, 'compose.log'), logs.join('\n'));
+}
+
+function cleanup(project, owner, dir) {
+  const resources = inventory(project, owner);
+  if (resources.length) {
+    try {
+      collectLogs();
+    } catch (error) {
+      console.error(error.message);
+    }
+    try {
+      if (resources.some(({ state }) => state === 'paused')) {
+        docker(composeArgs('unpause', BACKEND_SERVICE));
+      }
+    } finally {
+      docker(composeArgs('down', '-v', '--remove-orphans', '--rmi', 'local'));
+    }
+    const remaining = inventory(project, owner);
+    if (remaining.length) throw new Error(`Resources still present: ${JSON.stringify(remaining)}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
+async function main(suite) {
+  if (!['smoke', 'e2e'].includes(suite) || process.argv.length !== 3) {
+    throw new Error('Usage: node scripts/test-stack/run.mjs smoke|e2e');
+  }
+  if (env.BASE_URL || env.COMPOSE_PROJECT_NAME || env.CARTA_TEST_DIR) {
+    throw new Error(
+      'Unset BASE_URL, COMPOSE_PROJECT_NAME and CARTA_TEST_DIR before launching a test stack',
+    );
+  }
+
+  process.chdir(root);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
+  const project = `carta-${suite}-${randomBytes(8).toString('hex')}`;
+  const owner = randomBytes(16).toString('hex');
+  prepare(suite, project, owner);
+  // A remote daemon's loopback address could point at an unrelated local app.
+  const endpoint = docker([
+    'context',
+    'inspect',
+    '--format',
+    '{{.Endpoints.docker.Host}}',
+  ]).stdout.trim();
+  if (!endpoint.startsWith('unix://') && !/^tcp:\/\/(localhost|127\.0\.0\.1):\d+$/.test(endpoint)) {
+    throw new Error('The test stack requires a local Docker daemon');
+  }
+  // Do not arm cleanup for an occupied name or an inconclusive Docker query.
+  inventory(project);
+  const dir = mkdtempSync(join(tmpdir(), 'carta.'));
+  const record = join(dir, 'stack.json');
+  console.log(`Launching ${project}. Recovery record: ${record}`);
+  env.CARTA_TEST_DIR = dir;
+  try {
+    writeFileSync(record, JSON.stringify({ project, owner }));
+    await run('docker', composeArgs('up', '-d', '--build', '--wait', '--wait-timeout', '180'));
+    const stack = target(project, owner);
+    writeFileSync(`${record}.new`, JSON.stringify({ project, owner, ...stack }, null, 2));
+    renameSync(`${record}.new`, record);
+    env.BASE_URL = stack.url;
+    console.log(`${project} ready at ${stack.url}`);
+    if (suite === 'smoke') {
+      await run('./scripts/smoke/smoke.sh', []);
+      await run('./scripts/smoke/custom-uid.sh', []);
+    } else {
+      await run('npm', ['--prefix', 'e2e', 'test']);
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode ||= 1;
+  } finally {
+    cleanup(project, owner, dir);
+  }
+}
+
+main(process.argv[2]).catch((error) => {
+  console.error(error.message);
+  process.exitCode ||= 1;
+});

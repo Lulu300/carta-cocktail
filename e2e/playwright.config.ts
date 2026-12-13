@@ -1,15 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 
-// Locally the stack reads its secrets from the .env next to docker-compose.yml: reuse them.
-// Variables already set (CI) win over the file.
-if (existsSync('../.env')) process.loadEnvFile('../.env');
+// The setup signs in and a journey restores the database. Verify the live target
+// even on a direct invocation of Playwright, before starting any test.
+execFileSync(
+  process.execPath,
+  [join(import.meta.dirname, '../scripts/test-stack/stack.mjs'), 'e2e'],
+  {
+    stdio: 'inherit',
+  },
+);
+const project = process.env.COMPOSE_PROJECT_NAME!;
 
 /** Pages a guest sees: they also run on a phone, where the public menu is mostly used. */
 const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './tests',
+  outputDir: join('test-results', project),
   // One backend and one SQLite file behind every test: the journeys create their own data
   // with a unique suffix and run one after the other, which keeps them free of races.
   workers: 1,
@@ -17,9 +26,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // No retry: a test that passes on the second try is a flaky test, and must show as one
   retries: 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never', outputFolder: join('playwright-report', project) }]]
+    : [['list']],
   use: {
-    baseURL: process.env.BASE_URL ?? 'http://localhost',
+    baseURL: process.env.BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     // The interface and the assertions are in English whatever the browser language

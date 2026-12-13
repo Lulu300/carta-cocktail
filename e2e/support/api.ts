@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 /** Session of the admin, written once by `auth.setup.ts` and loaded by the admin journeys. */
-export const ADMIN_STATE_FILE = '.auth/admin.json';
+export const ADMIN_STATE_FILE = join(process.env.CARTA_TEST_DIR!, 'admin.json');
 
 interface StoredState {
   origins: { localStorage: { name: string; value: string }[] }[];
