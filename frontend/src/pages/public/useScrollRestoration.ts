@@ -1,5 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useLocation, useNavigationType } from 'react-router-dom';
+import { matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
+
+// The pages using this hook in App.tsx. Let the router decode and match
+// paths so alternate casing and encoded segments also get a distinct key.
+const RESTORED_ROUTES = [
+  { path: '/' },
+  { path: '/menu/:slug' },
+  { path: '/menu/:slug/cocktail/:id' },
+];
 
 const SCROLL_PREFIX = 'carta:scroll:';
 const SEARCH_PREFIX = 'carta:menu-search:';
@@ -42,8 +50,7 @@ function saveEntry(key: string, value: EntryValue) {
  * Reloads and history traversals still belong to the original visit.
  */
 export function prepareHistoryEntry() {
-  const { pathname } = window.location;
-  if (pathname !== '/' && !pathname.startsWith('/menu/')) return;
+  if (!matchRoutes(RESTORED_ROUTES, window.location.pathname)) return;
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   const state = window.history.state;
   if (state?.key && navigation?.type !== 'navigate') return;

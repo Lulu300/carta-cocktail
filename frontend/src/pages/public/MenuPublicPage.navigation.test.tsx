@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
 import { AppProviders } from '../../test/appProviders';
 import { buildPublicMenu, buildPublicMenuCocktail } from '../../test/factories';
 import { mockApiResponse } from '../../test/msw/utils';
-import { createTestQueryClient } from '../../test/test-utils';
+import { createTestQueryClient, render as renderWithRouter } from '../../test/test-utils';
 import CocktailPublicPage from './CocktailPublicPage';
 import MenuPublicPage from './MenuPublicPage';
+import { prepareHistoryEntry } from './useScrollRestoration';
 
 const dessert = buildPublicMenuCocktail({ id: 1, cocktail: { name: 'Crème Brûlée Martini' } });
 const classic = buildPublicMenuCocktail({ id: 2, cocktail: { name: 'Mojito' } });
@@ -42,6 +43,7 @@ describe('public menu history', () => {
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -81,6 +83,35 @@ describe('public menu history', () => {
         count: '1 result',
         results: [dessert.cocktail.name],
       });
+    },
+  );
+
+  it.each(['/Menu/summer', '/%6Denu/summer'])(
+    'separates direct visits to the same menu at %s',
+    async (pathname) => {
+      const openDirectly = () => {
+        window.history.replaceState(null, '', pathname);
+        prepareHistoryEntry();
+        return renderWithRouter(
+          <AppProviders>
+            <Routes>
+              <Route path="/menu/:slug" element={<MenuPublicPage />} />
+            </Routes>
+          </AppProviders>,
+        );
+      };
+
+      const user = userEvent.setup();
+      const first = openDirectly();
+      const firstKey = window.history.state.key;
+      await user.type(await screen.findByRole('searchbox'), 'mojito');
+      await screen.findByText('1 result');
+      first.unmount();
+
+      openDirectly();
+      expect(await screen.findByRole('searchbox')).toHaveValue('');
+      expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(2);
+      expect(window.history.state.key).not.toBe(firstKey);
     },
   );
 

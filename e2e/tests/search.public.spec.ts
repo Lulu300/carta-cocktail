@@ -115,6 +115,15 @@ test('direct links to this menu or another menu start without a previous filter'
   await page.goto(`/menu/${first.slug}`);
   await expect(search).toHaveValue('');
 
+  for (const prefix of ['Menu', '%6Denu']) {
+    const path = `/${prefix}/${first.slug}`;
+    await page.goto(path);
+    await search.fill('mojito');
+    await expect(page.getByText('1 result', { exact: true })).toBeVisible();
+    await page.goto(path);
+    await expect(search).toHaveValue('');
+  }
+
   await search.fill('mojito');
   await page.reload();
   await expect(search).toHaveValue('mojito');
