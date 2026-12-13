@@ -5,13 +5,13 @@ phase: D
 lane: docs
 criticite: haute
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [docs/plan/build.mjs, docs/plan/build.test.mjs, docs/plan/template.html]
 sources: ["10-workflow.md §Sélection"]
-branch:
-pr:
+branch: docs/D-52-plan-ready-eligibility
+pr: 344
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Une tâche mixte peut être recommandée. Une branche peut masquer un blocage. U
 
 ## Critères d'acceptation
 
-- [ ] Une dépendance `dropped` demande une requalification explicite. Seul `done` vaut prérequis satisfait.
-- [ ] Aucune fiche sans propriétaire explicite, sans chemin exploitable ou avec une décision en attente ne rejoint un lot automatique.
-- [ ] Un blocage n’est pas levé par une branche du même nom. Le bilan distingue tâches réalisées et abandonnées. Les anciennes fiches restent consultables.
+- [x] Une dépendance `dropped` demande une requalification explicite. Seul `done` vaut prérequis satisfait.
+- [x] Aucune fiche sans propriétaire explicite, sans chemin exploitable ou avec une décision en attente ne rejoint un lot automatique.
+- [x] Un blocage n’est pas levé par une branche du même nom. Le bilan distingue tâches réalisées et abandonnées. Les anciennes fiches restent consultables.
 
 ## Tests à ajouter ou adapter
 
@@ -45,3 +45,4 @@ Les états intermédiaires de la PR de cette tâche changent le lot courant. Tes
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · PR #344. La CLI, le JSON et le tableau partagent la sélection et les motifs d’exclusion. Les décisions en attente restent signalées par le statut `blocked` ou le responsable `mixed` ou `human`. Les branches résiduelles préservent les statuts explicites. Les migrations sont séquentielles, tout comme les changements de dépendances d’un même paquet. Sous Node 26.13.1, 11 tests réussis, dont quatre sur des dépôts temporaires, et 267 fiches valides. Échec de Labeler consigné séparément dans D-66.
