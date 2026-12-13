@@ -10,13 +10,15 @@ import { parseNameTranslations, serializeTranslations } from '../../utils/transl
 import { CaseInsensitiveIndex, CaseInsensitiveMatch, previewMatch } from '../../utils/uniqueness';
 import { nameToStore, translationsToStore } from '../../utils/storedNames';
 import { defaultMenuDisplay } from '../../utils/unitMenuDisplay';
-import { composeName } from '../../utils/invisibleCharacters';
+import { caseInsensitiveKey, composeName } from '../../utils/invisibleCharacters';
 import { createCocktailIn, IngredientLineValue } from './cocktailService';
 import {
+  bottleKey,
   collectImportReferences,
   ImportReferences,
   ImportedLine,
   lowercase,
+  matchBottles,
 } from './importReferences';
 
 /**
@@ -43,7 +45,7 @@ export interface UnresolvedReference {
   name: string | null;
 }
 
-/** Ids of the matched or created entities, keyed like the references (lowercased). */
+/** Bottle ids by occurrence, other ids by lowercased name or abbreviation. */
 interface ResolvedIds {
   unit: Map<string, number>;
   category: Map<string, number>;
@@ -89,7 +91,7 @@ function matchReferences<Ref, Row extends { id: number }>(
 }
 
 /**
- * Bottle names repeat, and ingredient names may differ only by case: unlike categories and units,
+ * Ingredient names may differ only by case. Unlike categories and units,
  * nothing makes them unique ignoring case. The exact row is proposed first, else the first row
  * equal ignoring case, never an ambiguity (`matchFirst`).
  */
@@ -105,10 +107,7 @@ export async function previewImport(recipe: ImportedRecipe) {
   const refs = collectImportReferences(recipe);
   const units = new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation);
   const categories = new CaseInsensitiveIndex(await prisma.category.findMany(), byName);
-  const bottles = exactOrFirst(
-    await prisma.bottle.findMany({ include: { category: true } }),
-    byName,
-  );
+  const bottles = await prisma.bottle.findMany({ include: { category: true } });
   const ingredients = exactOrFirst(await prisma.ingredient.findMany(), byName);
   return {
     cocktail: {
@@ -119,7 +118,10 @@ export async function previewImport(recipe: ImportedRecipe) {
     },
     units: matchReferences(refs.units, (ref) => ref.abbreviation, units, byAbbreviation),
     categories: matchReferences(refs.categories, byName, categories, byName),
-    bottles: matchReferences(refs.bottles, byName, bottles, byName),
+    bottles: matchBottles(refs.bottles, bottles).map(({ ref, match }) => ({
+      ref,
+      ...previewMatch(match, (row) => existingRow(row, byName)),
+    })),
     ingredients: matchReferences(refs.ingredients, byName, ingredients, byName),
   };
 }
@@ -164,15 +166,68 @@ function unresolved(details: UnresolvedReference[]): BadRequestError {
   return new BadRequestError('errors.importUnresolved', details);
 }
 
-// The first recipe line that names this bottle, as its source or as a preferred bottle
-function firstLineUsingBottle(recipe: ImportedRecipe, key: string): number {
-  return (recipe.ingredients ?? []).findIndex((line) => {
-    if (line.sourceType === 'BOTTLE') return lowercase(line.sourceName) === key;
-    return (
-      line.sourceType === 'CATEGORY' &&
-      (line.preferredBottles ?? []).some((bottle) => lowercase(bottle.name) === key)
-    );
+/** Repeat the preview lookup inside the transaction, before creating any bottles. */
+async function resolveBottles(
+  db: Db,
+  refs: ImportReferences['bottles'],
+  resolutions: Resolutions | undefined,
+  categories: Map<string, number>,
+) {
+  const ids = new Map<string, number>();
+  if (!refs.length) return ids;
+  const choices = resolutions?.bottleOccurrences;
+  const legacy = byLowercaseKey(resolutions?.bottles);
+  if ((choices && legacy.size) || legacy.size !== Object.keys(resolutions?.bottles ?? {}).length)
+    throw new BadRequestError('errors.importAmbiguousBottle');
+
+  const rows = await db.bottle.findMany({
+    select: { id: true, name: true, categoryId: true, category: { select: { name: true } } },
   });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const { ref, match, uniqueName } of matchBottles(refs, rows)) {
+    const choice = choices ? choices[ref.key] : legacy.get(lowercase(ref.name));
+    const explicit = choices?.[ref.key]?.explicit;
+    if ((!choices && !uniqueName) || (!explicit && match.status === 'ambiguous'))
+      throw new BadRequestError('errors.importAmbiguousBottle');
+
+    // Only an intentional skip may fall back on a category or drop a preference.
+    if (choice?.action === 'skip') continue;
+    const missing = () => unresolved([{ line: ref.line, kind: 'bottle', name: ref.name }]);
+    const categoryId = categories.get(lowercase(ref.categoryName));
+    if (choice?.action === 'use_existing' && choice.existingId) {
+      const selected = byId.get(choice.existingId);
+      if (!selected) throw missing();
+      if (
+        categoryId
+          ? selected.categoryId !== categoryId
+          : ref.categoryName &&
+            caseInsensitiveKey(selected.category.name) !== caseInsensitiveKey(ref.categoryName)
+      )
+        throw new BadRequestError('errors.importBottleCategory');
+      if (choices && !explicit && (match.status !== 'found' || match.row.id !== selected.id))
+        throw new BadRequestError('errors.importAmbiguousBottle');
+      ids.set(ref.key, selected.id);
+    } else if (choice?.action === 'create' && choice.data) {
+      if (choices && !explicit && match.status !== 'none')
+        throw new BadRequestError('errors.importAmbiguousBottle');
+      const { name, categoryName, capacityMl, remainingPercent, alcoholPercentage } = choice.data;
+      const target = categoryName ? categories.get(lowercase(categoryName)) : categoryId;
+      if (!target) throw missing();
+      if (ref.categoryName && categoryId !== target)
+        throw new BadRequestError('errors.importBottleCategory');
+      const created = await db.bottle.create({
+        data: {
+          name: name || ref.name,
+          categoryId: target,
+          capacityMl,
+          remainingPercent,
+          alcoholPercentage,
+        },
+      });
+      ids.set(ref.key, created.id);
+    } else throw missing();
+  }
+  return ids;
 }
 
 interface IngredientRow {
@@ -201,12 +256,7 @@ function ingredientsByStoredName(rows: IngredientRow[]) {
 // A name the admin cleared in the wizard falls back on the one in the file. A unit or category
 // to create that already exists ignoring case is used as it is (`findOrCreate`). The names of a
 // created unit, category or ingredient are stored composed, like the routes store them
-async function resolveAll(
-  db: Db,
-  recipe: ImportedRecipe,
-  refs: ImportReferences,
-  resolutions: Resolutions | undefined,
-) {
+async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutions | undefined) {
   const units = new CaseInsensitiveIndex(await db.unit.findMany(), byAbbreviation);
   const unit = await resolveEntities(refs.units, resolutions?.units, async (data, ref, key) => {
     const abbreviation = data.abbreviation || ref.abbreviation || key;
@@ -250,30 +300,7 @@ async function resolveAll(
     },
   );
 
-  const bottle = await resolveEntities(
-    refs.bottles,
-    resolutions?.bottles,
-    async (data, ref, key) => {
-      const categoryName = data.categoryName || ref.categoryName;
-      const categoryId = categoryName ? category.get(lowercase(categoryName)) : undefined;
-      // Named as in the file, like every other unresolved reference
-      if (!categoryId)
-        throw unresolved([
-          { line: firstLineUsingBottle(recipe, key), kind: 'bottle', name: ref.name },
-        ]);
-      const { capacityMl, remainingPercent, alcoholPercentage } = data;
-      const created = await db.bottle.create({
-        data: {
-          name: data.name || ref.name || key,
-          categoryId,
-          capacityMl,
-          remainingPercent,
-          alcoholPercentage,
-        },
-      });
-      return created.id;
-    },
-  );
+  const bottle = await resolveBottles(db, refs.bottles, resolutions, category);
 
   const ingredients = ingredientsByStoredName(await db.ingredient.findMany());
   const ingredient = await resolveEntities(
@@ -309,8 +336,9 @@ type LineSource = Pick<
  * The source of an imported line. A skipped bottle falls back on its category
  * (any bottle of the category will do) when the category is resolved.
  */
-function resolveSource(line: ImportedLine, ids: ResolvedIds): LineSource | null {
-  const id = ids[SOURCE_KIND[line.sourceType]].get(lowercase(line.sourceName));
+function resolveSource(line: ImportedLine, index: number, ids: ResolvedIds): LineSource | null {
+  const key = line.sourceType === 'BOTTLE' ? bottleKey(index) : lowercase(line.sourceName);
+  const id = ids[SOURCE_KIND[line.sourceType]].get(key);
   if (id) return { sourceType: line.sourceType, [SOURCE_KEYS[line.sourceType]]: id };
 
   const categoryName = line.sourceType === 'BOTTLE' ? line.sourceDetail?.categoryName : undefined;
@@ -321,13 +349,16 @@ function resolveSource(line: ImportedLine, ids: ResolvedIds): LineSource | null 
 // Preferred bottles only mean something on a CATEGORY line; a skipped one is dropped
 function preferredBottleIds(
   line: ImportedLine,
-  source: LineSource,
+  index: number,
   ids: ResolvedIds,
 ): number[] | undefined {
-  if (source.sourceType !== 'CATEGORY') return undefined;
-  return (line.preferredBottles ?? [])
-    .map((bottle) => ids.bottle.get(lowercase(bottle.name)))
+  if (line.sourceType !== 'CATEGORY') return undefined;
+  const preferred = (line.preferredBottles ?? [])
+    .map((_, position) => ids.bottle.get(bottleKey(index, position)))
     .filter((id): id is number => id !== undefined);
+  if (new Set(preferred).size !== preferred.length)
+    throw new BadRequestError('errors.importDuplicatePreference');
+  return preferred;
 }
 
 /** Lists what the line misses: its unit, its source, or both. */
@@ -353,14 +384,14 @@ function toRecipeLines(lines: ImportedLine[], ids: ResolvedIds): IngredientLineV
   const recipeLines: IngredientLineValue[] = [];
   lines.forEach((line, index) => {
     const unitId = line.unit ? ids.unit.get(lowercase(line.unit.abbreviation)) : undefined;
-    const source = resolveSource(line, ids);
+    const source = resolveSource(line, index, ids);
     missing.push(...missingReferences(line, index, unitId, source));
     if (unitId && source) {
       recipeLines.push({
         ...source,
         quantity: line.quantity,
         unitId,
-        preferredBottleIds: preferredBottleIds(line, source, ids),
+        preferredBottleIds: preferredBottleIds(line, index, ids),
       });
     }
   });
@@ -374,7 +405,7 @@ function toRecipeLines(lines: ImportedLine[], ids: ResolvedIds): IngredientLineV
 export async function confirmImport(recipe: ImportedRecipe, resolutions: Resolutions | undefined) {
   const refs = collectImportReferences(recipe);
   return prisma.$transaction(async (tx) => {
-    const ids = await resolveAll(tx, recipe, refs, resolutions);
+    const ids = await resolveAll(tx, refs, resolutions);
     return createCocktailIn(tx, {
       name: recipe.name,
       description: recipe.description,

@@ -28,6 +28,7 @@ import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
 import { derivedVariantNames } from '../services/cocktail/imageVariants';
 import { jpegOfSize, testImage } from '../test/images';
 import { MAX_EXPORT_BATCH, SOURCE_TYPES } from '../validation/cocktails';
+import { ImportPreviewResponse } from '../validation/cocktailImport';
 
 beforeAll(async () => {
   await setupTestDatabase();
@@ -1004,6 +1005,124 @@ describe('GET /api/cocktails/:id/export - rich data with all source types', () =
     const ingIng = lineOfSource(ings, 'INGREDIENT');
     expect(ingIng.sourceName).toBe('Lime Juice');
     expect(ingIng.sourceDetail).toHaveProperty('icon');
+  });
+});
+
+describe('version 1 bottle identity through export and import', () => {
+  const use = (existingId: number) => ({ action: 'use_existing', existingId });
+
+  async function exportAndPreview(id: number) {
+    const exported = await request.get(`/api/cocktails/${id}/export`).set(authHeader());
+    expect(exported.status).toBe(200);
+    expect(exported.body.version).toBe(1);
+    const result = await request
+      .post('/api/cocktails/import/preview')
+      .set(authHeader())
+      .send(exported.body);
+    expect(result.status).toBe(200);
+    const preview = ImportPreviewResponse.parse(result.body);
+    return {
+      bottles: preview.bottles,
+      confirm: (resolutions: object) =>
+        request
+          .post('/api/cocktails/import/confirm')
+          .set(authHeader())
+          .send({
+            recipe: exported.body,
+            resolutions: {
+              units: Object.fromEntries(
+                preview.units.map(({ ref, existingMatch }) => [
+                  ref.abbreviation,
+                  use(existingMatch!.id),
+                ]),
+              ),
+              categories: Object.fromEntries(
+                preview.categories.map(({ ref, existingMatch }) => [
+                  ref.name,
+                  use(existingMatch!.id),
+                ]),
+              ),
+              ...resolutions,
+            },
+          }),
+    };
+  }
+
+  it.each(['Maison', 'MAISON'])(
+    'preserves the two stocks of Maison and %s across categories',
+    async (name) => {
+      const rum = await seedCategory({ name: 'Rum' });
+      const syrup = await seedCategory({ name: 'Syrup', type: 'SYRUP' });
+      const first = await seedBottle({ name: 'Maison', categoryId: rum.id });
+      const second = await seedBottle({ name, categoryId: syrup.id });
+      const source = await seedFullCocktail({
+        ingredients: [
+          { sourceType: 'BOTTLE', bottleId: first.id },
+          { sourceType: 'BOTTLE', bottleId: second.id },
+        ],
+      });
+      const { bottles, confirm } = await exportAndPreview(source.id);
+      expect(bottles).toMatchObject([
+        { status: 'matched', ref: { categoryName: 'Rum' }, existingMatch: { id: first.id } },
+        { status: 'matched', ref: { categoryName: 'Syrup' }, existingMatch: { id: second.id } },
+      ]);
+
+      const legacy = await confirm({ bottles: { maison: use(first.id) } });
+      expect(legacy.status).toBe(400);
+      expect(legacy.body.error).toMatch(/ambiguous/i);
+      expect(await prisma.cocktail.count()).toBe(1);
+
+      const bottleOccurrences = Object.fromEntries(
+        bottles.map(({ ref, existingMatch }) => [ref.key, use(existingMatch!.id)]),
+      );
+      const created = await confirm({ bottleOccurrences });
+      expect(created.status).toBe(201);
+      const saved = await request.get(`/api/cocktails/${created.body.id}`).set(authHeader());
+      expect(saved.body.ingredients).toMatchObject([
+        { bottleId: first.id },
+        { bottleId: second.id },
+      ]);
+    },
+  );
+
+  it('lets the admin reuse one bottle and choose two different preferences on the same line', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const first = await seedBottle({ name: 'Maison', categoryId: rum.id });
+    const second = await seedBottle({ name: 'Maison', categoryId: rum.id });
+    const source = await seedFullCocktail({
+      ingredients: [
+        { sourceType: 'BOTTLE', bottleId: second.id },
+        { sourceType: 'BOTTLE', bottleId: second.id },
+        { sourceType: 'CATEGORY', categoryId: rum.id, preferredBottleIds: [first.id, second.id] },
+      ],
+    });
+    const { bottles, confirm } = await exportAndPreview(source.id);
+    expect(bottles.map(({ ref }) => ref.key)).toEqual(['0', '1', '2/0', '2/1']);
+    for (const bottle of bottles) {
+      expect(bottle).toMatchObject({
+        status: 'ambiguous',
+        existingMatch: null,
+        ambiguousMatches: [{ id: first.id }, { id: second.id }],
+      });
+    }
+
+    const chosen = { ...use(second.id), explicit: true };
+    const bottleOccurrences = Object.fromEntries(bottles.map(({ ref }) => [ref.key, chosen]));
+    const duplicate = await confirm({ bottleOccurrences });
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.body.error).toMatch(/different preferred bottles/i);
+    expect(await prisma.cocktail.count()).toBe(1);
+    expect(await prisma.cocktailIngredient.count()).toBe(3);
+
+    bottleOccurrences['2/0'] = { ...use(first.id), explicit: true };
+    const created = await confirm({ bottleOccurrences });
+    expect(created.status).toBe(201);
+    const saved = await request.get(`/api/cocktails/${created.body.id}`).set(authHeader());
+    expect(saved.body.ingredients).toMatchObject([
+      { bottleId: second.id },
+      { bottleId: second.id },
+      { categoryId: rum.id, preferredBottles: [{ bottleId: first.id }, { bottleId: second.id }] },
+    ]);
   });
 });
 

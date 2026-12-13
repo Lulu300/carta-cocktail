@@ -98,12 +98,19 @@ export default function ImportEntityRow({
   const { t } = useTranslation();
   const isMatched = entity.status === 'matched';
   const isAmbiguous = entity.status === 'ambiguous';
+  const ambiguousBottle = type === 'bottles' && isAmbiguous;
+  const chosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
+  const bottleStatus = chosen
+    ? 'cocktails.importWizard.bottleChosen'
+    : 'cocktails.importWizard.chooseBottle';
   const [expanded, setExpanded] = useState(!isMatched);
 
   // An ambiguous entity has no resolution until the admin picks one of its matches
   const choice: ResolutionChoice =
     resolution?.action ?? (isMatched || isAmbiguous ? 'use_existing' : 'create');
   const options = pickableOptions(entity, type, existingOptions);
+  const needsSelection = isAmbiguous || (type === 'bottles' && !isMatched && options.length !== 1);
+  const suggestedId = needsSelection ? undefined : (entity.existingMatch?.id ?? options[0]?.id);
   const createData =
     (resolution?.action === 'create' && resolution.data) || defaultCreateData(type, entity.ref);
   const invalidFields = invalidCreateFields(type, createData, existingRows);
@@ -123,7 +130,7 @@ export default function ImportEntityRow({
     if (next === 'use_existing') {
       onChange({
         action: 'use_existing',
-        existingId: isAmbiguous ? undefined : (entity.existingMatch?.id ?? options[0]?.id),
+        existingId: suggestedId,
       });
     } else if (next === 'create') {
       onChange({ action: 'create', data: defaultCreateData(type, entity.ref) });
@@ -170,9 +177,7 @@ export default function ImportEntityRow({
   );
 
   // Empty until the admin picks one of several matches
-  const selectedId =
-    resolution?.existingId ??
-    (isAmbiguous ? '' : (entity.existingMatch?.id ?? options[0]?.id ?? ''));
+  const selectedId = resolution?.existingId ?? suggestedId ?? '';
 
   return (
     <div className="border border-line rounded-control overflow-hidden">
@@ -183,8 +188,13 @@ export default function ImportEntityRow({
         className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
       >
         <MatchDot status={entity.status} />
-        <span className="flex-1 text-sm font-medium">{referenceLabel(type, entity.ref)}</span>
-        <MatchBadge status={entity.status} label={t(STATUS_LABEL_KEYS[entity.status])} />
+        <span className="flex-1 min-w-0 wrap-anywhere text-sm font-medium">
+          {referenceLabel(type, entity.ref, t)}
+        </span>
+        <MatchBadge
+          status={entity.status}
+          label={t(ambiguousBottle ? bottleStatus : STATUS_LABEL_KEYS[entity.status])}
+        />
         <svg
           aria-hidden="true"
           className={cx(
@@ -201,8 +211,14 @@ export default function ImportEntityRow({
 
       {expanded && (
         <div className="px-4 pb-4 pt-3 border-t border-line space-y-3">
-          {isAmbiguous && <AmbiguousMatches matches={entity.ambiguousMatches ?? []} />}
-          <div className="flex gap-2">
+          {ambiguousBottle ? (
+            <p className="text-small text-fg-muted">
+              {t('cocktails.importWizard.ambiguousBottle')}
+            </p>
+          ) : (
+            isAmbiguous && <AmbiguousMatches matches={entity.ambiguousMatches ?? []} />
+          )}
+          <div className="flex flex-wrap gap-2">
             <ChoiceButton
               selected={choice === 'use_existing'}
               disabled={options.length === 0}
@@ -220,7 +236,7 @@ export default function ImportEntityRow({
             )}
           </div>
 
-          {choice === 'use_existing' && (
+          {choice === 'use_existing' && options.length > 0 && (
             <Field label={t('cocktails.importWizard.existingEntity')}>
               <Select
                 value={selectedId}

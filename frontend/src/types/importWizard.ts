@@ -1,4 +1,4 @@
-import type { ImportMatchStatus } from './generated';
+import type { ImportMatchStatus, ImportPreviewResponse } from './generated';
 
 // What the import wizards read and edit before they confirm. Not generated: these are the
 // wizards' own view of the contracts, whatever the kind of entity, and their editing state,
@@ -20,7 +20,9 @@ export interface ImportEntityResolution {
  * every kind, each one optional. A number the admin cleared is null; the wizard sends a creation
  * only once its numbers are valid (`invalidCreateFields`).
  */
-export interface ImportEntityRef {
+export interface ImportEntityRef extends Partial<
+  Pick<ImportPreviewResponse['bottles'][number]['ref'], 'key' | 'line' | 'preferredIndex'>
+> {
   name?: string;
   abbreviation?: string;
   conversionFactorToMl?: number | null;
@@ -35,6 +37,7 @@ export interface ImportEntityRef {
 
 export interface EntityResolutionAction {
   action: 'use_existing' | 'create' | 'skip';
+  explicit?: boolean;
   existingId?: number;
   data?: ImportEntityRef;
 }

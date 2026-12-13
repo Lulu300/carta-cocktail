@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from '../../test/test-util
 import userEvent from '@testing-library/user-event';
 import { createQueryClient } from '../../queries/queryClient';
 import {
+  buildBottle,
   buildBottleRef,
   buildCategory,
   buildCategoryRef,
@@ -218,9 +219,10 @@ describe('ImportCocktailWizard', () => {
 
     expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
     // JSON turns a NaN into null: every number of the resolutions must come out as sent
-    expect(confirmations[0]!.resolutions.bottles).toEqual({
-      'havana 3': {
+    expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+      '0': {
         action: 'create',
+        explicit: true,
         data: { name: 'Havana 3', categoryName: 'Rhum', capacityMl: 750, remainingPercent: 100 },
       },
     });
@@ -229,6 +231,53 @@ describe('ImportCocktailWizard', () => {
       'href',
       '/admin/cocktails/100',
     );
+  });
+
+  it('keeps preferences separate and blocks a duplicate on the same row', async () => {
+    const category = buildCategory({ id: 10, name: 'Rhum' });
+    const matches = [31, 32].map((id) =>
+      buildBottle({ id, name: 'Maison', category, remainingPercent: 80 }),
+    );
+    answerPreview = () =>
+      HttpResponse.json({
+        ...matchedPreview('Daiquiri'),
+        bottles: [0, 1].map((preferredIndex) => ({
+          ref: buildBottleRef({
+            name: 'Maison',
+            key: `1/${preferredIndex}`,
+            line: 1,
+            preferredIndex,
+          }),
+          status: 'ambiguous',
+          existingMatch: null,
+          ambiguousMatches: matches,
+        })),
+      });
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadJson(recipe('Daiquiri'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    const [first, second] = await screen.findAllByLabelText('Existing entry');
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(next).toBeDisabled();
+    expect(first).toHaveValue('');
+    expect(second).toHaveValue('');
+    expect(screen.getByText('Maison · Rhum · Row 2, preference 1')).toBeInTheDocument();
+    expect(screen.getByText('Maison · Rhum · Row 2, preference 2')).toBeInTheDocument();
+    await user.selectOptions(first!, '32');
+    expect(next).toBeDisabled();
+    await user.selectOptions(second!, '32');
+    expect(screen.getByText(/Choose different preferred bottles/)).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    await user.selectOptions(second!, '31');
+    await user.click(next);
+    expect(screen.getByText(/#32/).closest('li')).toHaveTextContent('Row 2, preference 1');
+    expect(screen.getByText(/#31/).closest('li')).toHaveTextContent('Row 2, preference 2');
+    await confirmImport();
+    expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+    expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+      '1/0': { action: 'use_existing', existingId: 32, explicit: true },
+      '1/1': { action: 'use_existing', existingId: 31, explicit: true },
+    });
   });
 
   it('blocks the import while the name of an entity to create is empty', async () => {

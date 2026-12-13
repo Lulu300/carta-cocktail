@@ -56,9 +56,18 @@ export interface ExistingOption {
   name: string;
   abbreviation?: string;
   category?: { name?: string };
+  location?: string | null;
+  remainingPercent?: number;
 }
 
 /** Label of an existing entity in the wizard: a unit shows its abbreviation too. */
 export function existingOptionLabel(type: ImportEntityType, option: ExistingOption): string {
+  if (type === 'bottles') {
+    const remaining =
+      option.remainingPercent === undefined ? undefined : `${option.remainingPercent}%`;
+    return [option.name, option.category?.name, option.location, remaining, `#${option.id}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
   return type === 'units' ? `${option.name} (${option.abbreviation})` : option.name;
 }

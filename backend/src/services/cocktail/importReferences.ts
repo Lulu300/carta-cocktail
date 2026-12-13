@@ -1,12 +1,15 @@
 import type { z } from 'zod';
-import { ImportRecipeV1 } from '../../validation/cocktailImport';
+import { BadRequestError } from '../../errors';
+import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
+import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
+import { BottleRef, ImportRecipeV1 } from '../../validation/cocktailImport';
 
 type ImportedRecipe = z.output<typeof ImportRecipeV1>['cocktail'];
 type Translations = Record<string, string | undefined> | null;
 
 export type ImportedLine = NonNullable<ImportedRecipe['ingredients']>[number];
 
-/** References and resolutions are keyed by lowercased name (or unit abbreviation). */
+/** Non-bottle resolutions are keyed by lowercased name (or unit abbreviation). */
 export function lowercase(value: string): string {
   return value.toLowerCase();
 }
@@ -28,10 +31,9 @@ export interface CategoryRef {
   nameTranslations?: Translations;
 }
 
-export interface BottleRef {
-  name: string;
-  categoryName: string;
-  categoryType: string;
+/** Positions in the parsed file, never the optional position field or a database id. */
+export function bottleKey(line: number, preferredIndex?: number): string {
+  return preferredIndex === undefined ? String(line) : `${line}/${preferredIndex}`;
 }
 
 export interface IngredientRef {
@@ -40,11 +42,11 @@ export interface IngredientRef {
   nameTranslations: Translations;
 }
 
-/** Entities a recipe refers to, keyed by lowercased unit abbreviation or name. */
+/** Version 1 has no bottle identifiers. Keep every occurrence, even within a category. */
 export interface ImportReferences {
   units: Map<string, UnitRef>;
   categories: Map<string, CategoryRef>;
-  bottles: Map<string, BottleRef>;
+  bottles: z.output<typeof BottleRef>[];
   ingredients: Map<string, IngredientRef>;
 }
 
@@ -65,11 +67,13 @@ function addBottleCategory(
   });
 }
 
-function addSource(refs: ImportReferences, line: ImportedLine): void {
+function addSource(refs: ImportReferences, line: ImportedLine, index: number): void {
   const key = lowercase(line.sourceName);
   const detail = line.sourceDetail;
   if (line.sourceType === 'BOTTLE') {
-    refs.bottles.set(key, {
+    refs.bottles.push({
+      key: bottleKey(index),
+      line: index,
       name: line.sourceName,
       categoryName: detail?.categoryName || '',
       categoryType: detail?.categoryType || 'SPIRIT',
@@ -99,15 +103,24 @@ function addSource(refs: ImportReferences, line: ImportedLine): void {
 }
 
 // Only a CATEGORY line uses its preferred bottles: the others are not offered for creation
-function addPreferredBottles(refs: ImportReferences, line: ImportedLine): void {
+function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: number): void {
   if (line.sourceType !== 'CATEGORY') return;
-  for (const bottle of line.preferredBottles ?? []) {
-    refs.bottles.set(lowercase(bottle.name), {
+  for (const [preferredIndex, bottle] of (line.preferredBottles ?? []).entries()) {
+    // Older v1 files omit the category here. A preference must still belong to its line.
+    if (
+      bottle.categoryName &&
+      caseInsensitiveKey(bottle.categoryName) !== caseInsensitiveKey(line.sourceName)
+    ) {
+      throw new BadRequestError('errors.importBottleCategory');
+    }
+    refs.bottles.push({
+      key: bottleKey(index, preferredIndex),
+      line: index,
+      preferredIndex,
       name: bottle.name,
-      categoryName: bottle.categoryName || '',
-      categoryType: 'SPIRIT',
+      categoryName: line.sourceName,
+      categoryType: line.sourceDetail?.type || 'SPIRIT',
     });
-    if (bottle.categoryName) addBottleCategory(refs, bottle.categoryName, 'SPIRIT');
   }
 }
 
@@ -116,18 +129,56 @@ export function collectImportReferences(recipe: ImportedRecipe): ImportReference
   const refs: ImportReferences = {
     units: new Map(),
     categories: new Map(),
-    bottles: new Map(),
+    bottles: [],
     ingredients: new Map(),
   };
-  for (const line of recipe.ingredients ?? []) {
+  for (const [index, line] of (recipe.ingredients ?? []).entries()) {
     if (line.unit) {
       refs.units.set(lowercase(line.unit.abbreviation), {
         ...line.unit,
         nameTranslations: line.unit.nameTranslations || null,
       });
     }
-    addSource(refs, line);
-    addPreferredBottles(refs, line);
+    addSource(refs, line, index);
+    addPreferredBottles(refs, line, index);
   }
   return refs;
+}
+
+function groupByName<T extends { name: string }>(values: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const value of values) {
+    const key = caseInsensitiveKey(value.name);
+    const group = groups.get(key);
+    if (group) group.push(value);
+    else groups.set(key, [value]);
+  }
+  return groups;
+}
+
+/**
+ * An exact spelling cannot break a tie between bottles. Even with a single local
+ * candidate, v1 cannot say whether repeated references used one stock or several.
+ */
+export function matchBottles<Row extends { name: string; category: { name: string } }>(
+  refs: ImportReferences['bottles'],
+  rows: Row[],
+) {
+  const references = groupByName(refs);
+  const bottles = groupByName(rows);
+  return refs.map((ref) => {
+    const name = caseInsensitiveKey(ref.name);
+    const category = caseInsensitiveKey(ref.categoryName);
+    const sameCategory = (other: string) => !category || caseInsensitiveKey(other) === category;
+    const candidates = (bottles.get(name) ?? []).filter((row) => sameCategory(row.category.name));
+    const occurrences = references.get(name)!;
+    const repeated = occurrences.some(
+      (other) => other !== ref && (!other.categoryName || sameCategory(other.categoryName)),
+    );
+    let match: CaseInsensitiveMatch<Row>;
+    if (repeated || candidates.length > 1) match = { status: 'ambiguous', rows: candidates };
+    else if (candidates.length === 1) match = { status: 'found', row: candidates[0] };
+    else match = { status: 'none' };
+    return { ref, match, uniqueName: occurrences.length === 1 };
+  });
 }

@@ -154,8 +154,25 @@ describe('ImportEntityRow', () => {
     await user.click(screen.getByRole('button', { name: 'Use existing' }));
 
     expect(onChange).toHaveBeenLastCalledWith({ action: 'use_existing', existingId: 2 });
-    expect(screen.getByRole('option', { name: 'Havana 7' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Gordon' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Havana 7 · rhum · #2' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Gordon/ })).not.toBeInTheDocument();
+  });
+
+  it('never selects the first of several substitute bottles when changing to use existing', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        entity={missingBottle}
+        type="bottles"
+        existingOptions={[1, 2].map((id) => ({ id, name: 'Havana 7', category: { name: 'Rhum' } }))}
+        initial={createResolution('bottles', missingBottle)}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expect(screen.getByLabelText('Existing entry')).toHaveValue('');
+    expect(onChange).toHaveBeenLastCalledWith({ action: 'use_existing', existingId: undefined });
   });
 
   // Compared like the backend compares category names (C-65): case and Unicode form ignored
@@ -186,8 +203,8 @@ describe('ImportEntityRow', () => {
 
       await user.click(screen.getByRole('button', { name: 'Use existing' }));
 
-      expect(screen.getByRole('option', { name: 'Lejay' })).toBeInTheDocument();
-      expect(screen.queryByRole('option', { name: 'Gordon' })).not.toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Lejay/ })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /Gordon/ })).not.toBeInTheDocument();
     },
   );
 

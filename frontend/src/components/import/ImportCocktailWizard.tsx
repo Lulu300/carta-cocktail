@@ -59,7 +59,11 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const lists = useImportReferenceLists();
   const invalidateQueries = useInvalidateQueries();
   const confirmMutation = useMutation({
-    mutationFn: (variables: ConfirmVariables) => api.importConfirm(variables),
+    mutationFn: ({ recipe, resolutions }: ConfirmVariables) => {
+      // Keep occurrence keys separate from legacy bottle names, even a name like "0".
+      const { bottles, ...others } = resolutions;
+      return api.importConfirm({ recipe, resolutions: { ...others, bottleOccurrences: bottles } });
+    },
     // Here rather than in mutate(): it still runs if the wizard is closed meanwhile.
     // The next recipes of a batch must be able to pick what this one created.
     onSuccess: (_cocktail, { resolutions }) => {

@@ -103,7 +103,7 @@ router.post(
     operationId: 'previewCocktailImport',
     summary: 'Preview the import of a cocktail file',
     description:
-      'Tells, for each bottle, category, ingredient and unit the file names, whether it exists. Nothing is written.',
+      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. Nothing is written.',
     responses: { 200: ImportPreviewResponse },
   }),
   validate(importPreviewSchemas),
@@ -121,10 +121,10 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Creates the cocktail, and the entities the resolutions ask to create, in one transaction.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Automatic matches are checked again before saving the recipe in one transaction.',
     responses: { 201: Cocktail },
     errors: {
-      400: 'Invalid request, or a name of the file is left unresolved: `details` lists them.',
+      400: 'Invalid request, unresolved or ambiguous references, or duplicate preferred bottles.',
     },
   }),
   validate(importConfirmSchemas),

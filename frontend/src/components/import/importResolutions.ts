@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import type {
   Category,
   CategoryType,
@@ -29,13 +30,14 @@ export const DEFAULT_CATEGORY_TYPE = 'SPIRIT';
 export const DEFAULT_DESIRED_STOCK = 1;
 
 /**
- * Key of an entity in the resolutions, as the backend reads it: the lowercased
- * abbreviation of a unit, the lowercased name of anything else.
+ * The server assigns a key to every bottle occurrence. Other entities use
+ * their lowercased abbreviation or name.
  */
 export function resolutionKey(
   type: ImportEntityType,
-  ref: Pick<ImportEntityRef, 'name' | 'abbreviation'>,
+  ref: Pick<ImportEntityRef, 'name' | 'abbreviation' | 'key'>,
 ): string {
+  if (type === 'bottles' && ref.key !== undefined) return ref.key;
   // `||`: a blank abbreviation falls back on the unit name
   const label = type === 'units' ? ref.abbreviation || ref.name : ref.name;
   return label?.toLowerCase() ?? '';
@@ -47,8 +49,19 @@ export function resolutionKey(
  */
 export function referenceLabel(
   type: ImportEntityType,
-  ref: Pick<ImportEntityRef, 'name' | 'abbreviation'>,
+  ref: ImportEntityRef,
+  t?: TFunction,
 ): string {
+  if (type === 'bottles' && ref.line !== undefined && t) {
+    const position =
+      ref.preferredIndex === undefined
+        ? t('cocktails.importWizard.bottleLine', { line: ref.line + 1 })
+        : t('cocktails.importWizard.bottlePreference', {
+            line: ref.line + 1,
+            index: ref.preferredIndex + 1,
+          });
+    return [ref.name, ref.categoryName, position].filter(Boolean).join(' · ');
+  }
   if (type !== 'units') return ref.name ?? '';
   if (ref.name && ref.abbreviation) return `${ref.name} (${ref.abbreviation})`;
   return ref.name || ref.abbreviation || '';
@@ -106,8 +119,7 @@ function autoResolution(
 
 /**
  * Uses the entity the backend matched, and creates every other one with its default data.
- * An ambiguous entity gets nothing: picking one of its matches would be a guess, and the
- * backend refuses to create it, so the admin chooses.
+ * An ambiguous entity gets nothing until the admin chooses.
  */
 export function buildAutoResolutions(preview: ImportPreviewResponse): ImportResolutions {
   const resolutions = emptyResolutions();
@@ -118,6 +130,22 @@ export function buildAutoResolutions(preview: ImportPreviewResponse): ImportReso
     }
   }
   return resolutions;
+}
+
+/** Reuse across recipe lines is allowed. Preferences on one line must be distinct. */
+export function hasDuplicatePreferences(
+  preview: ImportPreviewResponse,
+  resolutions: ImportResolutions,
+): boolean {
+  const seen = new Set<string>();
+  for (const { ref } of preview.bottles) {
+    const choice = resolutions.bottles[ref.key];
+    if (ref.preferredIndex === undefined || !choice?.existingId) continue;
+    const key = `${ref.line}/${choice.existingId}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
 }
 
 /** How a value compares with the existing rows: one row found, none, or several equal ignoring case. */

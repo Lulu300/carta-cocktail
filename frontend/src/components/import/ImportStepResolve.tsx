@@ -5,6 +5,7 @@ import ImportEntityRow from './ImportEntityRow';
 import {
   IMPORT_ENTITY_TYPES,
   countIncompleteResolutions,
+  hasDuplicatePreferences,
   resolutionKey,
   type ImportEntityType,
   type ImportResolutions,
@@ -38,10 +39,12 @@ export default function ImportStepResolve({
     key: string,
     resolution: EntityResolutionAction,
   ) => {
-    onChange({ ...resolutions, [type]: { ...resolutions[type], [key]: resolution } });
+    const choice = type === 'bottles' ? { ...resolution, explicit: true } : resolution;
+    onChange({ ...resolutions, [type]: { ...resolutions[type], [key]: choice } });
   };
 
   const incompleteCount = countIncompleteResolutions(preview, resolutions, lists);
+  const duplicate = hasDuplicatePreferences(preview, resolutions);
   const totalEntities = IMPORT_ENTITY_TYPES.reduce(
     (total, type) => total + preview[type].length,
     0,
@@ -90,7 +93,11 @@ export default function ImportStepResolve({
 
       {lists.hasError && <Alert tone="danger">{t('cocktails.importWizard.listsLoadError')}</Alert>}
 
-      <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
+      {duplicate ? (
+        <Alert tone="danger">{t('cocktails.importWizard.duplicatePreference')}</Alert>
+      ) : (
+        <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
+      )}
 
       <div className="space-y-6 max-h-[50vh] overflow-y-auto pr-1">
         {IMPORT_ENTITY_TYPES.map(renderSection)}
@@ -104,7 +111,7 @@ export default function ImportStepResolve({
         ) : (
           <span />
         )}
-        <Button onClick={onNext} disabled={incompleteCount > 0}>
+        <Button onClick={onNext} disabled={incompleteCount > 0 || duplicate}>
           {t('cocktails.importWizard.next')}
         </Button>
       </div>

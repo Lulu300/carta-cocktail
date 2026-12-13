@@ -740,9 +740,15 @@ export type ImportPreviewResponse = {
   }[];
   bottles: {
     ref: {
+      /** File-local key for resolutions.bottleOccurrences, independent of stock ids. */
+      key: string;
+      /** Zero-based index in the file's ingredients array. */
+      line: number;
       name: string;
       categoryName: string;
       categoryType: string;
+      /** Zero-based index on a category line only. */
+      preferredIndex?: number;
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;
