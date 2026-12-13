@@ -162,15 +162,15 @@ function groupByName<T extends { name: string }>(values: T[]) {
  */
 export function matchBottles<
   Row extends { name: string; categoryId: number; category: { name: string } },
->(refs: ImportReferences['bottles'], rows: Row[], categories?: Map<string, number>) {
+>(refs: ImportReferences['bottles'], rows: Row[], categories: Map<string, number | null>) {
   const references = groupByName(refs);
   const bottles = groupByName(rows);
   return refs.map((ref) => {
     const name = caseInsensitiveKey(ref.name);
     // At confirmation an imported category can point to a differently named local one.
-    const categoryId = categories?.get(lowercase(ref.categoryName));
+    const categoryId = categories.get(lowercase(ref.categoryName));
     const category = caseInsensitiveKey(ref.categoryName);
-    const sameCategory = (other: string, id?: number) =>
+    const sameCategory = (other: string, id?: number | null) =>
       categoryId && id ? categoryId === id : !category || caseInsensitiveKey(other) === category;
     const candidates = (bottles.get(name) ?? []).filter((row) =>
       sameCategory(row.category.name, row.categoryId),
@@ -180,10 +180,11 @@ export function matchBottles<
       (other) =>
         other !== ref &&
         (!other.categoryName ||
-          sameCategory(other.categoryName, categories?.get(lowercase(other.categoryName)))),
+          sameCategory(other.categoryName, categories.get(lowercase(other.categoryName)))),
     );
     let match: CaseInsensitiveMatch<Row>;
-    if (repeated || candidates.length > 1) match = { status: 'ambiguous', rows: candidates };
+    if (categoryId === null || repeated || candidates.length > 1)
+      match = { status: 'ambiguous', rows: candidates };
     else if (candidates.length === 1) match = { status: 'found', row: candidates[0] };
     else match = { status: 'none' };
     return { ref, match, categoryId, uniqueName: occurrences.length === 1 };

@@ -29,6 +29,37 @@ const preview: ImportPreviewResponse = {
 };
 
 describe('recipeBottleChoices', () => {
+  it('keeps Maison under RUM out of Rum until the admin switches to RUM', () => {
+    const rum = buildCategory({ id: 11, name: 'Rum' });
+    const upper = buildCategory({ id: 12, name: 'RUM' });
+    const local = buildBottle({ name: 'Maison', category: upper });
+    const stock = { ...lists, categories: [rum, upper], bottles: [local] };
+    const input: ImportPreviewResponse = {
+      ...preview,
+      categories: [
+        { ref: buildCategoryRef({ name: 'Rum' }), status: 'matched', existingMatch: rum },
+      ],
+    };
+    const choices = buildAutoResolutions(input);
+    const initial = recipeBottleChoices(input, choices, stock);
+    expect(initial.preview.bottles[0]).toMatchObject({
+      targetCategoryId: 11,
+      status: 'missing',
+      existingMatch: null,
+    });
+    choices.categories.rum = { action: 'use_existing', existingId: 12 };
+    const changed = recipeBottleChoices(input, choices, stock);
+    expect(changed.preview.bottles[0]).toMatchObject({
+      targetCategoryId: 12,
+      status: 'matched',
+      existingMatch: local,
+    });
+    expect(changed.resolutions.bottles['0']).toEqual({
+      action: 'use_existing',
+      existingId: local.id,
+    });
+  });
+
   it('requires a choice when the edited category name resolves to several local bottles', () => {
     const resolutions = buildAutoResolutions(preview);
     resolutions.categories.rum = { action: 'create', data: { name: 'RHUM' } };

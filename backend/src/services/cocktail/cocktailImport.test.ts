@@ -348,6 +348,44 @@ describe('bottle choices at confirmation', () => {
   const use = (existingId: number) => ({ action: 'use_existing', existingId });
   const withUnit = { units: { cl: { action: 'create', data: CL } } };
 
+  it('uses the exact pre-C-07 category for preview, then allows a different chosen category', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const upper = await seedCategory({ name: 'RUM' });
+    const bottle = await seedBottle({ name: 'Maison', categoryId: upper.id });
+    const line = { ...rumBottleLine, sourceName: 'Maison' };
+    const input = recipe([line]);
+    const exact = await previewImport(input);
+    expect(exact.categories[0]).toMatchObject({ status: 'matched', existingMatch: { id: rum.id } });
+    expect(exact.bottles[0]).toMatchObject({ status: 'missing', existingMatch: null });
+
+    const undecidable = recipe([{ ...line, sourceDetail: { categoryName: 'rum' } }]);
+    const preview = await previewImport(undecidable);
+    expect(preview.categories[0].status).toBe('ambiguous');
+    expect(preview.bottles[0]).toMatchObject({
+      status: 'ambiguous',
+      existingMatch: null,
+      ambiguousMatches: [{ id: bottle.id }],
+    });
+    const choices = { ...withUnit, bottleOccurrences: { 0: use(bottle.id) } };
+    await expect(confirmImport(undecidable, resolutions(choices))).rejects.toMatchObject({
+      i18nKey: 'errors.importAmbiguousBottle',
+    });
+    const imported = await confirmImport(
+      input,
+      resolutions({ ...choices, categories: { rum: use(upper.id) } }),
+    );
+    expect(imported.ingredients[0].bottleId).toBe(bottle.id);
+    const created = await confirmImport(
+      input,
+      resolutions({
+        ...withUnit,
+        categories: { rum: use(rum.id) },
+        bottleOccurrences: { 0: { action: 'create', data: { capacityMl: 700 } } },
+      }),
+    );
+    expect(created.ingredients[0].bottle).toMatchObject({ name: 'Maison', categoryId: rum.id });
+  });
+
   it.each(['legacy', 'occurrence'])(
     'rechecks %s choices in the destination category and rolls back a stale choice',
     async (format) => {

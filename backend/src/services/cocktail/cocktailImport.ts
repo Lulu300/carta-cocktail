@@ -103,6 +103,23 @@ function exactOrFirst<Row>(rows: Row[], keyOf: (row: Row) => string): RowMatcher
 const byName = (row: { name: string }) => row.name;
 const byAbbreviation = (row: { abbreviation: string }) => row.abbreviation;
 
+/** Before C-07, Rum and RUM could coexist. A unique spelling picks one of them
+ * for both the category and its bottles. Null means the category needs a choice. */
+function bottleCategories(
+  refs: ImportReferences,
+  categories: RowMatcher<{ id: number }>,
+  selected?: Map<string, number>,
+) {
+  const targets = new Map<string, number | null>(selected);
+  for (const [key, ref] of refs.categories) {
+    if (targets.has(key)) continue;
+    const match = categories.match(ref.name);
+    if (match.status === 'found') targets.set(key, match.row.id);
+    if (match.status === 'ambiguous') targets.set(key, null);
+  }
+  return targets;
+}
+
 export async function previewImport(recipe: ImportedRecipe) {
   const refs = collectImportReferences(recipe);
   const units = new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation);
@@ -118,10 +135,12 @@ export async function previewImport(recipe: ImportedRecipe) {
     },
     units: matchReferences(refs.units, (ref) => ref.abbreviation, units, byAbbreviation),
     categories: matchReferences(refs.categories, byName, categories, byName),
-    bottles: matchBottles(refs.bottles, bottles).map(({ ref, match }) => ({
-      ref,
-      ...previewMatch(match, (row) => existingRow(row, byName)),
-    })),
+    bottles: matchBottles(refs.bottles, bottles, bottleCategories(refs, categories)).map(
+      ({ ref, match }) => ({
+        ref,
+        ...previewMatch(match, (row) => existingRow(row, byName)),
+      }),
+    ),
     ingredients: matchReferences(refs.ingredients, byName, ingredients, byName),
   };
 }
@@ -172,6 +191,7 @@ async function resolveBottles(
   refs: ImportReferences['bottles'],
   resolutions: Resolutions | undefined,
   categories: Map<string, number>,
+  targets: Map<string, number | null>,
 ) {
   const ids = new Map<string, number>();
   if (!refs.length) return ids;
@@ -185,10 +205,14 @@ async function resolveBottles(
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   const createdByKey = new Map<string, { id: number; categoryId: number }>();
-  for (const { ref, match, categoryId, uniqueName } of matchBottles(refs, rows, categories)) {
+  for (const { ref, match, categoryId, uniqueName } of matchBottles(refs, rows, targets)) {
     const choice = choices ? choices[ref.key] : legacy.get(lowercase(ref.name));
     const explicit = choices?.[ref.key]?.explicit;
-    if ((!choices && !uniqueName) || (!explicit && match.status === 'ambiguous'))
+    if (
+      categoryId === null ||
+      (!choices && !uniqueName) ||
+      (!explicit && match.status === 'ambiguous')
+    )
       throw new BadRequestError('errors.importAmbiguousBottle');
 
     // Only an intentional skip may fall back on a category or drop a preference.
@@ -217,7 +241,7 @@ async function resolveBottles(
       if (!explicit && match.status !== 'none')
         throw new BadRequestError('errors.importAmbiguousBottle');
       const { name, categoryName, capacityMl, remainingPercent, alcoholPercentage } = choice.data;
-      const target = categoryName ? categories.get(lowercase(categoryName)) : categoryId;
+      const target = categories.get(lowercase(categoryName || ref.categoryName));
       if (!target) throw missing();
       if (ref.categoryName && categoryId !== target)
         throw new BadRequestError('errors.importBottleCategory');
@@ -307,7 +331,13 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
     },
   );
 
-  const bottle = await resolveBottles(db, refs.bottles, resolutions, category);
+  const bottle = await resolveBottles(
+    db,
+    refs.bottles,
+    resolutions,
+    category,
+    bottleCategories(refs, categories, category),
+  );
 
   const ingredients = ingredientsByStoredName(await db.ingredient.findMany());
   const ingredient = await resolveEntities(
