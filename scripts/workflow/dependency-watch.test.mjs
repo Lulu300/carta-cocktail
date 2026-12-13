@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runWatch, watch } from './dependency-watch.mjs';
+import { selectHistory } from './watch-history.mjs';
 
 const adapter = '@prisma/adapter-better-sqlite3';
 const config = '@prisma/config';
@@ -97,7 +98,7 @@ test('B-22 checks independent floors and requires published, reachable stable de
   assert.equal(next.state.prisma, false);
 });
 
-test('D-47 requires the same stable Prisma 8 release and an accepted stable SQLite 13', async () => {
+test('D-47 requires the same stable Prisma 8 release and an accepted stable SQLite release', async () => {
   const { add, run } = fixture();
   add('prisma', '8.0.0', { [config]: '7.10.1' });
   add('@prisma/client', '8.0.0');
@@ -172,4 +173,113 @@ test('successive invocations reuse a saved result and never replace damaged hist
   writeFileSync(path, '{}');
   await assert.rejects(runWatch(directory, request), /Invalid watch history/);
   assert.equal(readFileSync(path, 'utf8'), '{}');
+});
+
+test('incomplete newer releases cannot hide an older compatible chain', async () => {
+  const { add, run } = fixture();
+  add('archiver', '9.0.0');
+  add('archiver', '9.1.0').name = 'wrong-package';
+  add('readdir-glob', '3.2.0');
+  add('readdir-glob', '3.1.0', { minimatch: '^11.0.1' });
+  add('workbox-build', '9.0.0', { glob: 'latest' });
+  add('workbox-build', '7.5.0', { glob: '^14.0.4' });
+  add('prisma', '8.0.0');
+  add('prisma', '7.10.2', { [config]: '7.10.2' });
+  add(config, '7.10.2', { effect: '^3.22.1' });
+  add('typescript', '7.2.0');
+  add('typescript', '7.1.1').exports = { './sync': './sync.js' };
+  add('typescript-eslint', '9.0.0');
+  add('typescript-eslint', '8.76.0').peerDependencies = { typescript: '^7' };
+
+  const { messages, state } = await run();
+  assert.equal(messages.length, 4);
+  for (const message of messages) assert.match(message, /Candidate found/);
+  assert.match(state.minimatch, /readdir-glob@3.1.0/);
+  assert.match(state.glob, /workbox-build@7.5.0/);
+  assert.match(state.effect, /prisma@7.10.2.*config@7.10.2.*effect@3.22.5/);
+  assert.match(state.typescript, /typescript@7.1.1.*typescript-eslint@8.76.0/);
+});
+
+test('D-47 follows the adapter range, including a stable SQLite 12 and a newer unknown range', async () => {
+  const { add, run } = fixture();
+  for (const version of ['8.0.0', '8.1.0']) {
+    add('prisma', version, { [config]: '7.10.1' });
+    add('@prisma/client', version);
+  }
+  add(adapter, '8.0.0', { [sqlite]: '^12.6.0' });
+  add(sqlite, '12.11.1');
+  const first = await run();
+  assert.match(first.messages[0], /D-47.*8.0.0.*better-sqlite3@12.11.1.*human approval/);
+  add(adapter, '8.1.0');
+  assert.deepEqual((await run(first.state)).messages, []);
+  add(adapter, '8.0.0', { [sqlite]: '^14' });
+  const uncertain = await run(first.state);
+  assert.match(uncertain.messages[0], /D-47.*Verification unavailable/);
+  assert.equal(uncertain.state.prisma, first.state.prisma);
+});
+
+const scheduled = {
+  headBranch: 'main',
+  event: 'schedule',
+  databaseId: 10,
+  attempt: 1,
+  conclusion: 'success',
+  updatedAt: '2026-12-01T10:00:00Z',
+};
+
+test('a rerun restores its own last successful attempt even when the previous retry failed', () => {
+  const current = {
+    ...scheduled,
+    event: 'workflow_dispatch',
+    databaseId: 11,
+    attempt: 3,
+    conclusion: null,
+    updatedAt: '2026-12-12T10:00:00Z',
+  };
+  const runs = [
+    { ...current, databaseId: 12, headBranch: 'develop' },
+    { ...current, databaseId: 13, event: 'pull_request' },
+    scheduled,
+    current,
+  ];
+  const responses = {
+    '11/attempts/2': { conclusion: 'failure', updated_at: '2026-12-11T10:00:00Z' },
+    '11/attempts/1': { conclusion: 'success', updated_at: '2026-12-10T10:00:00Z' },
+    '11/artifacts?name=dependency-watch-1': {
+      artifacts: [{ name: 'dependency-watch-1', expired: false }],
+    },
+  };
+  const result = selectHistory(runs, 'main', (path) => responses[path]);
+  assert.deepEqual(result, { id: 11, name: 'dependency-watch-1', missing: false });
+});
+
+test('missing or expired attempts fall back in completion order and signal lost history', () => {
+  const retry = {
+    ...scheduled,
+    databaseId: 9,
+    attempt: 2,
+    updatedAt: '2026-12-11T10:00:00Z',
+  };
+  const runs = [scheduled, retry];
+  const responses = {
+    '9/attempts/1': { conclusion: 'success', updated_at: '2026-11-25T10:00:00Z' },
+    '9/artifacts?name=dependency-watch-2': {
+      artifacts: [{ name: 'dependency-watch-2', expired: true }],
+    },
+    '10/artifacts?name=dependency-watch-1': {
+      artifacts: [{ name: 'dependency-watch-1', expired: false }],
+    },
+    '9/artifacts?name=dependency-watch-1': { artifacts: [] },
+  };
+  const api = (path) => responses[path];
+  assert.deepEqual(selectHistory(runs, 'main', api), {
+    id: 10, name: 'dependency-watch-1', missing: true,
+  });
+  responses['10/artifacts?name=dependency-watch-1'].artifacts = [];
+  assert.deepEqual(selectHistory(runs, 'main', api), { missing: true });
+  assert.deepEqual(selectHistory([], 'main', api), { missing: false });
+  const offline = () => {
+    throw new Error('HTTP error');
+  };
+  assert.throws(() => selectHistory(runs, 'main', offline), /HTTP error/);
 });

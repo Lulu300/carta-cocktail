@@ -25,7 +25,7 @@ dependencies. Each row has its own history.
 | [B-22](../plan/tasks/B-22-deps-minimatch-overrides-removal.md) | `archiver` accepts a `readdir-glob` release requiring `minimatch` ≥ 11.0.1. Check both the 3.x line and 4 or later. | Verify the backend tree on a copy, audit and export a backup. |
 | B-22 | `workbox-build` requires `glob` ≥ 14.0.4. | Verify the parent plugin, audit and compare precache contents. |
 | B-22, [B-24](../plan/tasks/B-24-deps-effect-override.md) | A Prisma CLI release accepts an `@prisma/config` release requiring `effect` ≥ 3.22.1. | Check the bundled CLI separately, audit and test migrations. |
-| [D-47](../plan/tasks/D-47-dependabot-ignored-majors.md) | CLI, client and adapter share an exact Prisma 8 release. The adapter accepts a published `better-sqlite3` 13 release. | Obtain approval, review the migration guide and verify a single native module. |
+| [D-47](../plan/tasks/D-47-dependabot-ignored-majors.md) | CLI, client and adapter share an exact Prisma 8 release. A published stable `better-sqlite3` release satisfies the adapter’s own range, so both can use that version. | Obtain approval, review the migration guide and verify a single native module. |
 | [F-07](../plan/tasks/F-07-typescript-7.md) | TypeScript 7.1 or later in 7.x declares the [public sync API](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/) and satisfies the TypeScript peer range of a stable `typescript-eslint`. | Verify actual API behavior and typed linting in both packages. |
 
 For each override the declared lower bound must reach the stated floor and
@@ -37,16 +37,20 @@ others. The B-26 patch does not wait for B-22.
 
 The first run compares with the blocked plan. A newly available candidate or
 loss of the last candidate produces a warning with the versions and next check.
-Another compatible version alone stays quiet. A registry error, missing field
-or unsupported range generates an unavailable warning and keeps that condition's
-last valid result. Retry before acting.
+Another compatible version alone stays quiet. If one release lacks metadata,
+the search continues through the remaining stable releases. When a registry
+error, missing field or unsupported range leaves the result unknown, the watch
+warns and keeps that condition's last valid result. Retry before acting.
 
 The `dependency-watch-<attempt>` artifact stores `dependency-watch.json` for
 90 days. Each value is the latest candidate description or `false` for a blocked
-condition. Serialized runs restore the last successful run of this workflow on
-the default branch. Missing or expired artifacts trigger a warning and a fresh
-comparison with the plan. A failed GitHub request or corrupted history fails
-the run. Check the last successful artifact before retrying.
+condition. The [history selector](../../scripts/workflow/watch-history.mjs)
+checks scheduled and manual runs of this workflow on the default branch. It
+compares successful attempts by completion time, including earlier attempts
+of a run being retried. Missing or expired artifacts trigger a warning and a
+fallback to the newest available success, then to the plan if none remain.
+A failed GitHub request or corrupted history fails the run. Check the last
+successful artifact before retrying.
 
 ## Run locally
 

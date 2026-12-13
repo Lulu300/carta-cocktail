@@ -33,17 +33,28 @@ function registry(request) {
     const entries = Object.entries(data?.versions ?? {}).filter(
       ([version]) => semver.valid(version) && !semver.prerelease(version),
     );
-    if (
-      !entries.length ||
-      entries.some(([version, pkg]) => pkg?.version !== version || pkg.name !== name)
-    ) {
-      throw new Unavailable(`Invalid npm metadata for ${name}`);
-    }
-    return entries.map(([, pkg]) => pkg).sort((a, b) => semver.rcompare(a.version, b.version));
+    if (!entries.length) throw new Unavailable(`Invalid npm metadata for ${name}`);
+    return entries.sort(([a], [b]) => semver.rcompare(a, b));
   }
-  return async (name, range = '*') => {
+
+  // A missing field in one release leaves the answer uncertain only if no
+  // other stable release proves compatibility.
+  return async function find(name, range, inspect = (pkg) => pkg) {
     if (!cache.has(name)) cache.set(name, stable(name));
-    return (await cache.get(name)).filter((pkg) => semver.satisfies(pkg.version, range));
+    let missing;
+    for (const [version, pkg] of await cache.get(name)) {
+      if (!semver.satisfies(version, range)) continue;
+      try {
+        if (pkg?.version !== version || pkg.name !== name)
+          throw new Unavailable(`Invalid npm metadata for ${name}@${version}`);
+        const match = await inspect(pkg);
+        if (match) return match;
+      } catch (error) {
+        if (!(error instanceof Unavailable)) throw error;
+        missing ??= error;
+      }
+    }
+    if (missing) throw missing;
   };
 }
 
@@ -58,71 +69,64 @@ function dependency(pkg, name, field = 'dependencies') {
   return range;
 }
 
-// Check every stable parent from the audited version onwards. A sibling release
-// or a newer dist-tag may target a different dependency line.
-async function override(releases, parent, since, via, child, floor) {
-  const parents = await releases(parent, `>=${since}`);
-  for (const pkg of parents) {
-    const candidates = via ? await releases(via, dependency(pkg, via)) : [pkg];
-    for (const source of candidates) {
+async function override(find, parent, since, via, child, floor) {
+  return find(parent, `>=${since}`, async (pkg) => {
+    async function check(source) {
       const range = dependency(source, child);
       const min = semver.minVersion(range);
-      if (!min || semver.lt(min, floor)) continue;
-      const [target] = await releases(child, range);
+      if (!min || semver.lt(min, floor)) return;
+      const target = await find(child, range);
       if (target) return [pkg, ...(via ? [source] : []), target].map(label).join(' → ');
     }
-  }
+    return via ? find(via, dependency(pkg, via), check) : check(pkg);
+  });
 }
 
-async function prisma(releases) {
-  const cli = await releases('prisma', '8.x');
-  const clients = await releases('@prisma/client', '8.x');
-  const adapters = await releases('@prisma/adapter-better-sqlite3', '8.x');
-  const sqlite = await releases('better-sqlite3', '13.x');
-  for (const { version } of cli) {
-    const adapter = adapters.find((pkg) => pkg.version === version);
-    if (!adapter || !clients.some((pkg) => pkg.version === version)) continue;
-    const range = dependency(adapter, 'better-sqlite3');
-    const native = sqlite.find((pkg) => semver.satisfies(pkg.version, range));
+async function prisma(find) {
+  return find('prisma', '8.x', async ({ version }) => {
+    const client = await find('@prisma/client', version);
+    if (!client) return;
+    const adapter = await find('@prisma/adapter-better-sqlite3', version);
+    if (!adapter) return;
+    const native = await find('better-sqlite3', dependency(adapter, 'better-sqlite3'));
     if (native) return `Prisma CLI, client and adapter ${version} with ${label(native)}`;
-  }
+  });
 }
 
-async function typescript(releases, request) {
-  const compilers = await releases('typescript', '^7.1.0');
-  const linters = await releases('typescript-eslint', '>=8.74.0');
-  for (const compiler of compilers) {
-    const linter = linters.find((pkg) =>
-      semver.satisfies(compiler.version, dependency(pkg, 'typescript', 'peerDependencies')),
-    );
-    if (!linter) continue;
+async function typescript(find, request) {
+  return find('typescript', '^7.1.0', async (compiler) => {
+    const linter = await find('typescript-eslint', '>=8.74.0', (pkg) => {
+      const peer = dependency(pkg, 'typescript', 'peerDependencies');
+      if (semver.satisfies(compiler.version, peer)) return pkg;
+    });
+    if (!linter) return;
     const manifest = await metadata(`typescript/${compiler.version}`, request);
     if (manifest?.name !== 'typescript' || manifest.version !== compiler.version || !manifest.exports)
       throw new Unavailable(`Cannot verify exports for ${label(compiler)}`);
     const sync = manifest.exports['./sync'];
-    if (sync === undefined || sync === null) continue;
+    if (sync === undefined || sync === null) return;
     if (typeof sync !== 'string' || !sync.startsWith('./'))
       throw new Unavailable(`Cannot resolve the sync API for ${label(compiler)}`);
     return `${label(compiler)} (sync API) with ${label(linter)}`;
-  }
+  });
 }
 
 const checks = {
   minimatch: {
     task: 'B-22',
-    check: (releases) =>
-      override(releases, 'archiver', '8.0.0', 'readdir-glob', 'minimatch', '11.0.1'),
+    check: (find) =>
+      override(find, 'archiver', '8.0.0', 'readdir-glob', 'minimatch', '11.0.1'),
     next: 'Check the backend lockfile, audits and backup export on a copy.',
   },
   glob: {
     task: 'B-22',
-    check: (releases) => override(releases, 'workbox-build', '7.4.1', null, 'glob', '14.0.4'),
+    check: (find) => override(find, 'workbox-build', '7.4.1', null, 'glob', '14.0.4'),
     next: 'Check vite-plugin-pwa, frontend audits and precache contents on a copy.',
   },
   effect: {
     task: 'B-22 (B-24)',
-    check: (releases) =>
-      override(releases, 'prisma', '7.10.1', '@prisma/config', 'effect', '3.22.1'),
+    check: (find) =>
+      override(find, 'prisma', '7.10.1', '@prisma/config', 'effect', '3.22.1'),
     next: 'Check the bundled Prisma CLI, audits and migrations separately.',
   },
   prisma: {
@@ -138,7 +142,7 @@ const checks = {
 };
 
 export async function watch(previous = {}, request = fetch) {
-  const releases = registry(request);
+  const find = registry(request);
   const state = {};
   const messages = [];
   for (const [name, { task, check, next }] of Object.entries(checks)) {
@@ -146,7 +150,7 @@ export async function watch(previous = {}, request = fetch) {
     const last = previous[name] ?? false;
     const title = `${task} · ${name}`;
     try {
-      const current = (await check(releases, request)) ?? false;
+      const current = (await check(find, request)) ?? false;
       state[name] = current;
       if (Boolean(last) === Boolean(current)) continue;
       const change = current ? `Candidate found — ${current}` : `No longer confirmed — ${last}`;

@@ -28,26 +28,10 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      - name: Restore only this workflow's last successful result on the default branch
+      - name: Restore the latest successful watch attempt on the default branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          previous=$(gh run list --workflow dependency-watch.yml --branch "$GITHUB_REF_NAME" \
-            --status success --json databaseId,attempt,updatedAt,event --jq '
-              [.[] | select(.event == "schedule" or .event == "workflow_dispatch")]
-              | max_by(.updatedAt) | select(.) | "\(.databaseId) \(.attempt)"')
-          if [[ -n "$previous" ]]; then
-            read -r run attempt <<< "$previous"
-            name="dependency-watch-$attempt"
-            available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
-              --jq ".artifacts | any(.name == \"$name\" and .expired == false)")
-            if [[ "$available" == true ]]; then
-              gh run download "$run" -n "$name" -D "$RUNNER_TEMP"
-              test -s "$RUNNER_TEMP/dependency-watch.json"
-            else
-              echo "::warning::Watch history expired or missing. Comparing with the blocked plan."
-            fi
-          fi
+        run: node scripts/workflow/watch-history.mjs
 
       - name: Report changes and unavailable checks
         run: |
