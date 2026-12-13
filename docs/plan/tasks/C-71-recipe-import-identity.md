@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [D-54]
-touches: [backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, frontend/src/components/import/, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, backend/src/i18n/, frontend/src/i18n/locales/admin/, e2e/tests/recipe-import.spec.ts]
+touches: [backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, frontend/src/components/import/, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/types/importWizard.ts, frontend/src/test/factories.ts, backend/src/mcp/__snapshots__/tools.json, backend/src/i18n/, frontend/src/i18n/locales/admin/, e2e/tests/recipe-import.spec.ts]
 sources: ["11-fiabilite.md §Q3"]
-branch:
-pr:
+branch: fix/C-71-recipe-import-identity
+pr: 359
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Utiliser la catégorie pour distinguer les références et détecter les ambigu�
 
 ## Critères d'acceptation
 
-- [ ] Le cycle export, aperçu, confirmation et relecture préserve les deux stocks distincts.
-- [ ] Deux usages volontaires de la même bouteille restent possibles. Deux préférences ne produisent pas de doublon silencieux.
-- [ ] Une confirmation ambiguë ne crée aucune recette partielle.
+- [x] Le cycle export, aperçu, confirmation et relecture préserve les deux stocks distincts.
+- [x] Deux usages volontaires de la même bouteille restent possibles. Deux préférences ne produisent pas de doublon silencieux.
+- [x] Une confirmation ambiguë ne crée aucune recette partielle.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,6 @@ Les identifiants internes ne sont pas portables entre bases. Séparer une évent
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-13 — PR #359. Le fichier v1 reste inchangé. L’aperçu compare le nom et la catégorie et attribue une clé à chaque ligne de bouteille et à chaque préférence. L’assistant demande un choix lorsque plusieurs bouteilles correspondent ou que plusieurs occurrences sont indiscernables dans le fichier. La confirmation revérifie les propositions dans la transaction et refuse les préférences en double sur une même ligne. Les anciennes clés par nom restent acceptées hors ambiguïté.
+- 2026-12-13 — Extension à `frontend/src/types/importWizard.ts` pour garder la position et le choix explicite, à `frontend/src/test/factories.ts` pour les références typées et à `backend/src/mcp/__snapshots__/tools.json` pour le contrat de l’outil d’aperçu. Types régénérés depuis les schémas.
+- 2026-12-13 — Les 261 tests backend et 116 tests frontend ciblés passent. La relecture par API retrouve les deux stocks, y compris avec des variations de casse. Les tests vérifient aussi la réutilisation volontaire, les préférées distinctes et l’annulation des écritures si un homonyme apparaît après l’aperçu. Un parcours Playwright associe une bouteille reconnue et une préférence choisie entre deux homonymes. Les résultats des vérifications intégrées seront consignés dans la PR.
