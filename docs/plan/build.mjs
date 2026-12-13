@@ -401,6 +401,16 @@ export function listFieldErrors(file, data) {
     .map((k) => `${file} : champ « ${k} » : liste attendue entre crochets sur une seule ligne (\`[]\` s'il n'y a rien), reçu « ${data[k]} »`);
 }
 
+export function validTaskId(id) {
+  return typeof id === 'string' && /^[A-F]-\d{2,}$/.test(id);
+}
+
+export function taskBranches(id, branches = []) {
+  if (!validTaskId(id)) return [];
+  const re = new RegExp(`(^|/)${id}(-|$)`, 'i');
+  return branches.filter((branch) => re.test(branch));
+}
+
 export function loadPlan() {
   const errors = [];
   const warnings = [];
@@ -417,7 +427,7 @@ export function loadPlan() {
   for (const { file, data, body } of raw) {
     if (!data) { errors.push(`${file} : frontmatter absent`); continue; }
     for (const k of REQUIRED) if (!data[k]) errors.push(`${file} : champ « ${k} » manquant`);
-    if (typeof data.id !== 'string' || !/^[A-F]-\d{2,}$/.test(data.id)) {
+    if (!validTaskId(data.id)) {
       errors.push(`${file} : identifiant invalide`);
       continue;
     }
@@ -486,8 +496,7 @@ export function evaluateTasks(tasks, errors, branches = []) {
   for (const t of tasks) {
     t.wave = wave(t);
     t.effStatus = t.status;
-    const re = new RegExp(`(^|/)${t.id}(-|$)`, 'i');
-    t.detectedBranches = branches.filter((b) => re.test(b));
+    t.detectedBranches = taskBranches(t.id, branches);
     if (t.status === 'todo' && t.detectedBranches.length) t.effStatus = 'in-progress';
     t.dependents = tasks.filter((o) => o.depends_on.includes(t.id)).map((o) => o.id);
   }

@@ -253,6 +253,76 @@ test('unrelated open PRs block package changes and overlapping migrations serial
   assert.match(result.lot.others[0].reason, /D-91/);
 });
 
+function localPlan(cards) {
+  return {
+    errors: [],
+    tasks: cards.map(({ markdown }) => {
+      const { body, data } = parseFrontmatter(markdown);
+      return { ...data, body };
+    }),
+  };
+}
+
+test('expired triage cannot release a branch claimed by the current or approved ID', () => {
+  const input = snapshot();
+  const plan = { errors: [], tasks: [], branches: ['docs/D-90-reservation'] };
+  assert.deepEqual(simulate(input, plan).lot.picked, ['D-91']);
+  const review = input.triage[0];
+  review.owner = 'mixed';
+  assert.throws(() => simulate(input, plan), /périmée/);
+  review.owner = 'agent';
+  review.id = 'D-96';
+  assert.throws(() => simulate(input, plan), /périmée/);
+  plan.branches = ['origin/docs/d-96-new'];
+  assert.throws(() => simulate(input, plan), /périmée/);
+  plan.branches = ['docs/D-960-unrelated'];
+  assert.match(task(simulate(input, plan), 'D-96').exclusion.reason, /périmée/);
+});
+
+test('open PRs must agree with local card claims, including historical PR syntax', () => {
+  const input = snapshot();
+  const plan = localPlan(exportCards(simulate(input)));
+  const pr = input.pages[1].openPRs[0];
+  const card = task(plan, 'D-90');
+  for (const claim of [
+    '9006',
+    '#9006',
+    'https://github.com/Lulu300/carta-cocktail/pull/9006',
+    '#123, #9006',
+  ]) {
+    card.pr = claim;
+    pr.refs = [];
+    assert.throws(() => simulate(input, plan), /PR #9006/);
+    pr.refs = ['D-91'];
+    assert.throws(() => simulate(input, plan), /PR #9006/);
+    pr.refs = ['#9001', 'D-90'];
+    const result = simulate(input, plan);
+    assert.deepEqual(result.lot.active, ['D-90']);
+    assert.deepEqual(result.lot.picked, ['D-91']);
+    assert.equal(task(result, 'D-90').pr, claim);
+  }
+  task(plan, 'D-91').pr = '9006';
+  assert.throws(() => simulate(input, plan), /PR #9006/);
+  task(plan, 'D-91').pr = '';
+  card.pr = '9007';
+  assert.throws(() => simulate(input, plan), /PR #9006/);
+});
+
+test('decision links must stay inside the repository after URL normalization', () => {
+  const input = snapshot();
+  for (const path of [
+    '../../elsewhere/repo',
+    '%2e%2e/%2E%2E/elsewhere/repo',
+    '../carta-cocktail-fork/issues/12',
+  ]) {
+    input.triage[0].decisions = [`https://github.com/Lulu300/carta-cocktail/${path}`];
+    const result = simulate(input);
+    assert.match(task(result, 'D-90').exclusion.reason, /liens de décision/);
+    assert.deepEqual(task(result, 'D-90').decisions, []);
+    assert.throws(() => exportCards(result), /Requalifier/);
+  }
+});
+
 test('export preserves checks, links, blockers and canonical dependencies through the local plan', () => {
   const input = snapshot();
   input.triage[4].criteria.push({
@@ -260,13 +330,7 @@ test('export preserves checks, links, blockers and canonical dependencies throug
     done: true,
   });
   const cards = exportCards(simulate(input));
-  const plan = {
-    errors: [],
-    tasks: cards.map(({ markdown }) => {
-      const { body, data } = parseFrontmatter(markdown);
-      return { ...data, body };
-    }),
-  };
+  const plan = localPlan(cards);
   const merged = simulate(input, plan);
   assert.deepEqual(merged.lot.picked, ['D-90', 'D-91']);
   assert.equal(merged.tasks.filter((t) => t.id === 'D-94').length, 1);

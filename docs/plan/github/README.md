@@ -30,18 +30,18 @@ Le coordinateur prépare un instantané JSON pour `repo: "Lulu300/carta-cocktail
 
 - `pages` contient tous les résultats dans l’ordre. Chaque page porte un numéro `page` depuis 1, `hasNextPage` vrai sauf sur la dernière, et deux listes `issues` et `openPRs`, même vides.
 - Pour chaque issue, relever `number`, `revision` (entiers positifs) et `state` (`open`, `closed` ou `reopened`). Le lecteur ignore le titre, le corps et tous les autres champs publics. Incrémenter la révision à chaque changement pertinent. Réserver `closed` à `dropped` ou `done` (tous les critères cochés). Une réouverture impose un nouveau triage avant de revenir à `open`.
-- Chaque PR ouverte fournit son `number`, les `touches` du diff complet, y compris les deux noms d’un fichier renommé, et ses `refs` vérifiées par le coordinateur. Utiliser `[]` pour une PR hors plan. Une PR liée réserve à la fois le périmètre qualifié et le diff réel.
+- Chaque PR ouverte fournit son `number`, les `touches` du diff complet, y compris les deux noms d’un fichier renommé, et ses `refs` vérifiées par le coordinateur. Utiliser `[]` pour une PR hors plan. Une PR liée réserve à la fois le périmètre qualifié et le diff réel. Si une fiche locale mentionne cette PR dans `pr`, les références doivent désigner la même tâche. Une référence absente ou contradictoire suspend le calcul.
 - `triage` est une liste distincte tenue par le mainteneur. Chaque entrée reprend le `number` et conserve l’`id` historique. Pour un nouveau ticket, attribuer un identifiant libre de la phase. Les références `D-91`, `#9002` et `https://github.com/Lulu300/carta-cocktail/issues/9002` désignent une seule tâche dans les dépendances et les PR.
 
 | Champ du triage | Ce que vérifie le mainteneur |
 |---|---|
 | `title`, `lane`, `criticite`, `effort`, `owner`, `status` | Résumé relu, domaine, priorité, taille, responsable et état selon le [vocabulaire du plan](../README.md#source-de-vérité). Seuls `todo` et `agent` permettent une proposition. |
 | `depends_on`, `touches` | Dépendances natives recoupées avec les fiches et chemins relatifs à la racine. Seul `done` satisfait une dépendance. Prévoir des dossiers terminés par `/` ou des chemins de futurs fichiers. |
-| `criteria`, `decisions` | Au moins un critère observable par objet `{ "text": "…", "done": false }`. Conserver les liens HTTPS vers les décisions du dépôt dans une liste, vide en l’absence de décision. |
+| `criteria`, `decisions` | Au moins un critère observable par objet `{ "text": "…", "done": false }`. Conserver les liens HTTPS vers les décisions dans une liste, vide en l’absence de décision. Leur chemin normalisé doit rester dans le dépôt. |
 | `hold` | Motif et condition de reprise obligatoires pour `blocked`, y compris une veille ou une décision en attente. Omettre ce champ dans les autres états. |
 | `approved` | Copie associée à la `revision` des valeurs de `id`, `status`, `owner`, `touches` et `depends_on` au moment de la qualification. Toute modification exige une nouvelle lecture par le mainteneur. |
 
-Le fichier simule une qualification de confiance. Il ne prouve pas l’identité de son auteur. Ne jamais régénérer `approved` automatiquement depuis un signalement. Un triage absent, incomplet ou périmé, une dépendance inconnue ou un périmètre invalide excluent le ticket et empêchent l’export. Les répétitions identiques sont dédupliquées. Une pagination incomplète, une ambiguïté d’identité, une divergence avec Git, une réservation douteuse ou un cycle arrêtent toute proposition avec un code de sortie non nul. Refaire le relevé complet après correction.
+Le fichier simule une qualification de confiance. Il ne prouve pas l’identité de son auteur. Ne jamais régénérer `approved` automatiquement depuis un signalement. Un triage absent, incomplet ou périmé, une dépendance inconnue ou un périmètre invalide excluent le ticket et empêchent l’export. Si la qualification a expiré, une branche associée à l’identifiant actuel ou précédemment approuvé suspend le calcul pour éviter de libérer ses fichiers. Les répétitions identiques sont dédupliquées. Une pagination incomplète, une ambiguïté d’identité, une divergence avec Git, une réservation douteuse ou un cycle arrêtent toute proposition avec un code de sortie non nul. Refaire le relevé complet après correction.
 
 ## Vue Kanban proposée pour le pilote
 

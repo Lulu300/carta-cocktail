@@ -12,6 +12,8 @@ import {
   knownScope,
   loadPlan,
   recommendLot,
+  taskBranches,
+  validTaskId,
 } from '../../docs/plan/build.mjs';
 
 const repository = 'Lulu300/carta-cocktail';
@@ -79,7 +81,14 @@ function validPaths(touches) {
 }
 
 function validDecisions(links) {
-  return lines(links) && links.every((url) => url.startsWith(`${base}/`) && !/[\s<>()]/.test(url));
+  return (
+    lines(links) &&
+    links.every((link) => {
+      if (!link.startsWith(`${base}/`) || /[\s<>()\\]/.test(link)) return false;
+      // URL resolves both literal and encoded parent segments before we check the repository.
+      return new URL(link).pathname.startsWith(`/${repository}/`);
+    })
+  );
 }
 
 function invalidReview({ revision, state }, review) {
@@ -133,7 +142,7 @@ function indexAliases(reviews, local) {
   const aliases = new Map(local.map(({ id }) => [id, id]));
   const ids = new Set();
   for (const { number, id } of reviews.values()) {
-    if (!line(id) || !/^[A-F]-\d{2,}$/.test(id) || ids.has(id)) {
+    if (!validTaskId(id) || ids.has(id)) {
       throw new Error(`Identifiant absent, invalide ou ambigu pour #${number}`);
     }
     ids.add(id);
@@ -143,7 +152,7 @@ function indexAliases(reviews, local) {
   return aliases;
 }
 
-function readIssues(issues, reviews, local) {
+function readIssues(issues, reviews, { tasks: local, branches }) {
   const aliases = indexAliases(reviews, local);
   const tasks = new Map(local.map((t) => [t.id, { ...t }]));
   for (const issue of issues.values()) {
@@ -155,9 +164,14 @@ function readIssues(issues, reviews, local) {
     const dependencies = invalid ? [] : unique(review.depends_on.map((ref) => aliases.get(ref)));
     const problem = invalid ?? (dependencies.includes(undefined) ? 'dépendance inconnue' : null);
     if (problem) {
-      // A stale active scope could hide collisions even for otherwise independent tasks.
-      const states = [review?.status, review?.approved?.status];
-      if (tasks.has(id) || states.some((s) => ['in-progress', 'review'].includes(s))) {
+      // A changed ID must not hide an existing branch under the last approved ID.
+      const reserved = [review, review?.approved].some(
+        (entry) =>
+          tasks.has(entry?.id) ||
+          ['in-progress', 'review'].includes(entry?.status) ||
+          taskBranches(entry?.id, branches).length,
+      );
+      if (reserved) {
         throw new Error(`${id} : ${problem}`);
       }
       const decisions = validDecisions(review?.decisions) ? review.decisions : [];
@@ -208,7 +222,30 @@ function readIssues(issues, reviews, local) {
   return { tasks, aliases };
 }
 
+function localPRClaims(tasks, prs) {
+  const claims = new Map();
+  const prefix = `${base}/pull/`;
+  for (const { id, pr } of tasks.values()) {
+    if (!pr) continue;
+    // Historical cards also use #123, repository URLs and comma-separated lists.
+    for (const part of String(pr).split(',')) {
+      const ref = part.trim();
+      const raw = ref.startsWith(prefix) ? ref.slice(prefix.length) : ref.replace(/^#/, '');
+      const number = Number(raw);
+      if (!/^[1-9]\d*$/.test(raw) || !positive(number))
+        throw new Error(`${id} : PR locale invalide`);
+      if (!prs.has(number)) continue;
+      if (claims.has(number) && claims.get(number) !== id) {
+        throw new Error(`PR #${number} : plusieurs fiches locales`);
+      }
+      claims.set(number, id);
+    }
+  }
+  return claims;
+}
+
 function reservePRs(prs, tasks, aliases, issues) {
+  const claims = localPRClaims(tasks, prs);
   const reserved = new Set();
   for (const { number, touches, refs } of prs.values()) {
     const id = `PR #${number}`;
@@ -219,9 +256,14 @@ function reservePRs(prs, tasks, aliases, issues) {
     if (ids.length > 1 || ids.includes(undefined))
       throw new Error(`${id} : référence ambiguë ou inconnue`);
     const linked = tasks.get(ids[0]);
+    const claim = claims.get(number);
+    if (claim && claim !== ids[0]) {
+      throw new Error(`${id} : divergence entre la fiche et les références de la PR`);
+    }
     if (linked) {
       if (
         reserved.has(linked.id) ||
+        (linked.pr && !claim) ||
         linked.problem ||
         !validPaths(linked.touches) ||
         ['done', 'dropped', 'blocked'].includes(linked.status)
@@ -229,7 +271,7 @@ function reservePRs(prs, tasks, aliases, issues) {
         throw new Error(`${id} : réservation incohérente pour ${linked.id}`);
       }
       reserved.add(linked.id);
-      linked.pr = String(number);
+      linked.pr ||= String(number);
       linked.status = 'review';
       linked.plannedTouches = linked.touches;
       linked.touches = unique([...linked.touches, ...touches]);
@@ -249,7 +291,7 @@ function reservePRs(prs, tasks, aliases, issues) {
 export function simulate(snapshot, plan = { tasks: [], errors: [] }) {
   if (plan.errors.length) throw new Error(plan.errors.join('\n'));
   const { issues, prs, reviews } = readPages(snapshot);
-  const { tasks, aliases } = readIssues(issues, reviews, plan.tasks);
+  const { tasks, aliases } = readIssues(issues, reviews, plan);
   reservePRs(prs, tasks, aliases, issues);
   const all = [...tasks.values()];
   const errors = [];
