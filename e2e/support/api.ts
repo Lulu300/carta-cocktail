@@ -91,10 +91,13 @@ export class AdminApi {
 
   /**
    * A cocktail guests can open: an empty recipe is unavailable (E-66), so it gets one line
-   * of a free ingredient in stock, in the first unit.
+   * of a free ingredient in stock, in the first unit unless the journey needs a specific one.
    */
-  async createCocktail(name: string): Promise<Entity> {
-    const [unit] = await this.send<Entity[]>('get', '/api/units');
+  async createCocktail(name: string, unitAbbreviation?: string): Promise<Entity> {
+    const units = await this.send<{ id: number; abbreviation: string }[]>('get', '/api/units');
+    const unit = unitAbbreviation
+      ? units.find(({ abbreviation }) => abbreviation === unitAbbreviation)
+      : units[0];
     expect(unit, 'the seed creates the units').toBeDefined();
     const ingredient = await this.send<Entity>('post', '/api/ingredients', {
       name: uniqueName('Lime'),

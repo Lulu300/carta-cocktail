@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
-import { render, screen } from '../../test/test-utils';
+import { act, render, screen } from '../../test/test-utils';
 import { buildUnit } from '../../test/factories';
 import { mockApiResponse, mockNetworkError } from '../../test/msw/utils';
 import UnitConverter from './UnitConverter';
@@ -101,6 +101,34 @@ describe('UnitConverter', () => {
 
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(button).toHaveFocus();
+  });
+
+  it('keeps the selected conversion in sync with the language and the original dose', async () => {
+    const user = userEvent.setup();
+    const ml = unit(2, 'ml', 1);
+    const cup = buildUnit({
+      id: 5,
+      name: 'Tasse',
+      nameTranslations: { fr: 'Tasse', en: 'Cup' },
+      conversionFactorToMl: 250,
+      menuDisplay: 'NAME',
+    });
+    mockApiResponse('get', '/api/public/units', [ml, cup, unit(4, 'pinch', null)]);
+    const { rerender } = render(<UnitConverter quantity={1} unit={ml} />);
+    const trigger = await screen.findByRole('button', { name: '1 ml' });
+
+    await user.click(trigger);
+    expect(screen.queryByRole('button', { name: /pinch/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '0.004 cup' }));
+    expect(trigger).toHaveAccessibleName('0.004 cup');
+    await act(() => i18n.changeLanguage('fr'));
+    expect(trigger).toHaveAccessibleName('0,004 tasse');
+
+    rerender(<UnitConverter quantity={0.06} unit={ml} />);
+    expect(trigger).toHaveAccessibleName('0,00024 tasse');
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: '0,06 ml' }));
+    expect(trigger).toHaveAccessibleName('0,06 ml');
   });
 
   it.each([

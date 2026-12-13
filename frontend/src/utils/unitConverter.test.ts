@@ -42,6 +42,14 @@ const dashUnit = buildUnit({
   abbreviation: 'dash',
   conversionFactorToMl: 0.6,
 });
+const cupUnit = buildUnit({
+  id: 6,
+  name: 'Tasse',
+  nameTranslations: { fr: 'Tasse', en: 'Cup' },
+  abbreviation: 'tasse',
+  conversionFactorToMl: 250,
+  menuDisplay: 'NAME',
+});
 
 describe('isConvertible', () => {
   it('should return true for unit with conversionFactorToMl', () => {
@@ -50,6 +58,10 @@ describe('isConvertible', () => {
 
   it('should return false for unit with null conversionFactorToMl', () => {
     expect(isConvertible(pieceUnit)).toBe(false);
+  });
+
+  it('cannot convert a unit with a zero factor', () => {
+    expect(isConvertible(buildUnit({ conversionFactorToMl: 0 }))).toBe(false);
   });
 
   it('should return false for undefined unit', () => {
@@ -125,6 +137,12 @@ describe('roundQuantity', () => {
     expect(roundQuantity(50 / 29.5735, ozUnit)).toBe(1.69);
     expect(roundQuantity(5, clUnit)).toBe(5);
   });
+
+  it('keeps doses smaller than the usual rounding step', () => {
+    expect(roundQuantity(0.0024, cupUnit)).toBe(0.0024);
+    expect(roundQuantity(0.004, cupUnit)).toBe(0.004);
+    expect(roundQuantity(0.03, mlUnit)).toBe(0.03);
+  });
 });
 
 describe('formatQuantity', () => {
@@ -140,6 +158,12 @@ describe('formatQuantity', () => {
   it('separates thousands as the language does', () => {
     expect(formatQuantity(1500, 'en')).toBe('1,500');
   });
+
+  it('keeps significant digits for tiny original quantities too', () => {
+    expect(formatQuantity(0.000024, 'fr')).toBe('0,000024');
+    expect(formatQuantity(Number.MIN_VALUE, 'en')).toBe('5E-324');
+    expect(formatQuantity(0, 'en')).toBe('0');
+  });
 });
 
 describe('getAllConversions', () => {
@@ -152,7 +176,20 @@ describe('getAllConversions', () => {
     // Should include ml and oz, but not cl (same) and not pce (non-convertible)
     expect(result).toHaveLength(2);
     expect(result.find((r) => r.unit.id === mlUnit.id)?.quantity).toBe(50);
-    expect(result.find((r) => r.unit.id === ozUnit.id)?.quantity).toBe(1.69);
+    expect(result.find((r) => r.unit.id === ozUnit.id)?.quantity).toBe(50 / 29.5735);
+  });
+
+  it('keeps full precision until display and omits unrepresentable conversions', () => {
+    expect(getAllConversions(1, dashUnit, [cupUnit])).toEqual([
+      { unit: cupUnit, quantity: 0.6 / 250 },
+    ]);
+    expect(getAllConversions(Number.MIN_VALUE, mlUnit, [cupUnit])).toEqual([]);
+    expect(getAllConversions(Number.MAX_VALUE, clUnit, [mlUnit])).toEqual([]);
+  });
+
+  it('still writes common fractions of a cup with a glyph', () => {
+    expect(formatUnitQuantity(convertUnit(125, mlUnit, cupUnit), cupUnit, 'fr')).toBe('½ tasse');
+    expect(formatUnitQuantity(convertUnit(62.5, mlUnit, cupUnit), cupUnit, 'en')).toBe('¼ cup');
   });
 
   it('should not include the source unit', () => {

@@ -15,14 +15,14 @@ async function expectNoHorizontalScroll(page: Page) {
 
 async function createMenuWith(request: APIRequestContext, cocktailName: string) {
   const api = new AdminApi(request);
-  const cocktail = await api.createCocktail(cocktailName);
+  const cocktail = await api.createCocktail(cocktailName, 'trait');
   return api.createPublicMenu(uniqueName('Layout'), [cocktail.id], uniqueName('Classics'));
 }
 
 test.describe('on a 375 px phone', () => {
   test.use({ viewport: PHONE });
 
-  test('the public pages fit the screen, and a menu opens as compact rows', async ({
+  test('the public pages fit the screen, from compact rows to a printable recipe', async ({
     page,
     request,
   }) => {
@@ -51,6 +51,25 @@ test.describe('on a 375 px phone', () => {
     await page.getByText(cocktailName).click();
     await expect(page.getByRole('heading', { level: 1, name: cocktailName })).toBeVisible();
     await expectNoHorizontalScroll(page);
+
+    await page.getByRole('button', { name: '1 dash' }).click();
+    const cup = page.getByRole('button', { name: '0.0024 cup' });
+    await cup.click();
+    await expect(cup).toBeVisible();
+    await page.getByRole('button', { name: 'Light theme' }).click();
+    await expectNoHorizontalScroll(page);
+
+    // A keyboard print shortcut can leave the list open. Only the chosen dose should print.
+    await cup.click();
+    const original = page.getByRole('button', { name: '1 dash' });
+    await expect(original).toBeVisible();
+    await page.emulateMedia({ media: 'print' });
+    await expect(cup).toBeVisible();
+    await expect(page.getByRole('term')).toHaveText('0.0024 cup', { useInnerText: true });
+
+    await page.emulateMedia({ media: 'screen' });
+    await original.click();
+    await expect(original).toBeVisible();
   });
 });
 
