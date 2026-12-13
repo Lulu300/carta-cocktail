@@ -179,9 +179,72 @@ jobs:
     needs: verify
     uses: ./.github/workflows/smoke.yml
 
+  # Wait for the informational test-image reports before publishing. The
+  # scanner has no registry credentials. CI and smoke remain mandatory.
+  security:
+    name: Test image (${{ matrix.service }}, informational)
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, frontend]
+    env:
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
+      GRYPE_CHECK_FOR_APP_UPDATE: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # CI produces cache-only builds. Export those test layers to a single
+      # manifest so we can compare the scanner's digest with Buildx's digest.
+      - name: Export a local test image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./${{ matrix.service }}
+          build-contexts: ${{ matrix.service == 'backend' && 'releases=./docs/releases' || '' }}
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          outputs: type=oci,dest=${{ runner.temp }}/test.tar
+          cache-from: type=gha,scope=${{ matrix.service }}
+
+      - name: Verify the Grype binary
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --max-time 90 https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz -o grype.tar.gz
+          echo "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538  grype.tar.gz" | sha256sum --check
+          mkdir scanner
+          tar -xzf grype.tar.gz -C scanner grype
+          echo "$RUNNER_TEMP/scanner" >> "$GITHUB_PATH"
+
+      - name: Summarize the local scan
+        env:
+          GRYPE_DB_CACHE_DIR: ${{ runner.temp }}/grype-db
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SERVICE: ${{ matrix.service }}
+        run: node .github/scripts/security.mjs image "$SERVICE" linux/amd64 "$DIGEST" "$RUNNER_TEMP/test.tar" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report an unavailable check
+        if: failure()
+        run: echo "Test image scan unavailable." >> "$GITHUB_STEP_SUMMARY"
+
   images:
     name: Build and push ${{ matrix.service }} image
-    needs: [verify, ci, smoke]
+    needs: [verify, ci, smoke, security]
     runs-on: ubuntu-latest
     # buildx pushes the SBOM and provenance attestations with the image: no
     # id-token or attestations permission is needed.

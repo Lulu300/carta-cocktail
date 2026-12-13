@@ -1,0 +1,66 @@
+name: Security monitoring
+
+on:
+  schedule:
+    - cron: "23 6 * * 2"
+  workflow_dispatch:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "backend/package*.json"
+      - "frontend/package*.json"
+      - "e2e/package*.json"
+      - ".github/scripts/security*.mjs"
+      - ".github/workflows/security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm monitoring (informational)
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - &summary
+        name: Summarize lockfile audits
+        run: node .github/scripts/security.mjs npm >> "$GITHUB_STEP_SUMMARY"
+
+  comparison:
+    name: npm and Dependabot (informational)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      vulnerability-alerts: read
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - name: Read all open npm alerts on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          if timeout 60s gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&ecosystem=npm&per_page=100" > "$RUNNER_TEMP/alerts.json" 2>/dev/null; then
+            echo "DEPENDABOT_ALERTS=$RUNNER_TEMP/alerts.json" >> "$GITHUB_ENV"
+          fi
+      - *summary
+      - name: Remove private data
+        if: always()
+        run: rm "$RUNNER_TEMP/alerts.json"
