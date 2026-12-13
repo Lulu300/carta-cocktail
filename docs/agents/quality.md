@@ -40,7 +40,9 @@ functions get locations below it. The elapsed time excludes install and tests.
 - **Exact clones.** jscpd compares TypeScript and TSX together within each package,
   separately for production and tests. The minimum is 10 lines and 80 tokens.
   Compare both ranges and decide whether the code has a common reason to change.
-  Matched text and paths distinguish a new block from one it replaces.
+  The report counts distinct occurrences of each block by file. A rename can
+  change which file jscpd pairs with the others. Each additional occurrence
+  appears once, alongside a surviving copy when available.
 - **Complex functions.** The TypeScript syntax tree gives each function a starting
   score of one. Each `if`, loop, `case`, `catch`, ternary and short-circuit expression
   (`&&`, `||`, `??`) adds one. Nested functions score separately. A score above ten

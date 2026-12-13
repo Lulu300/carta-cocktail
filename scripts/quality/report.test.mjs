@@ -173,14 +173,35 @@ test('compare against the fork point and leave uncommitted changes alone', (t) =
   assert.equal(git('diff'), dirty);
 });
 
+test('changing the first of three jscpd copies preserves the existing matches', (t) => {
+  const { write, commit, git, report } = repository(t);
+  write('backend/package.json', '{"name":"backend"}');
+  write('backend/src/b.test.ts', block);
+  write('backend/src/c.test.ts', block);
+  const twoCopies = commit();
+  write('backend/src/a.test.ts', block);
+  const threeCopies = commit();
+  const added = report(twoCopies);
+  assert.equal(added.match(/exact clone/g)?.length, 1, added);
+  assert.match(added, /exact clone .*a.test.ts:1-\d+/);
+
+  git('mv', 'backend/src/a.test.ts', 'backend/src/d.test.ts');
+  commit();
+  assert.match(report(threeCopies), /No new findings/);
+});
+
 test('a same-sized replacement clone and each extra occurrence are visible', () => {
   const pair = {
     kind: 'exact clone',
-    locations: [{ file: 'a' }, { file: 'b' }],
+    locations: [
+      { file: 'src/a', line: 1 },
+      { file: 'src/b', line: 1 },
+    ],
     symbol: '92 tokens',
     content: ['A', 'A'],
   };
   const replacement = { ...pair, content: ['B', 'B'] };
   assert.deepEqual(additions([pair], [replacement], new Map()), [replacement]);
-  assert.deepEqual(additions([pair], [pair, pair], new Map()), [pair]);
+  const repeated = { ...pair, locations: [pair.locations[0], { file: 'src/b', line: 16 }] };
+  assert.deepEqual(additions([pair], [pair, repeated], new Map()), [repeated]);
 });

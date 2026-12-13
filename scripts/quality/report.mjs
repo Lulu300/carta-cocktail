@@ -48,25 +48,46 @@ function renamedFiles(base, head) {
   return renames;
 }
 
-// Match a multiset: moving a declaration or swapping the sides of a clone is harmless.
-// One additional copy with the same fingerprint still deserves a review.
+function fingerprint({ scope, kind, symbol, content, locations }) {
+  const pkg = locations[0].file.split('/')[0];
+  return JSON.stringify([pkg, scope, kind, symbol, content]);
+}
+
+// jscpd pairs each copy with a pivot selected by path order. Renaming or adding
+// a file can change every pair. Count the pivot once within each snapshot.
+function occurrences(group) {
+  const locations = group.flatMap((finding) => finding.locations);
+  if (group[0]?.kind !== 'exact clone') return locations;
+  return new Map(locations.map((location) => [JSON.stringify(location), location])).values();
+}
+
 export function additions(before, after, renames) {
-  function key({ scope, kind, symbol, locations, content }, map) {
-    const paths = locations.map(({ file }) => map?.get(file) ?? file).sort();
-    return JSON.stringify([scope, kind, symbol, paths, content]);
+  const previous = Map.groupBy(before, fingerprint);
+  const changes = [];
+  for (const [id, group] of Map.groupBy(after, fingerprint)) {
+    const remaining = new Map();
+    for (const { file } of occurrences(previous.get(id) ?? [])) {
+      const path = renames.get(file) ?? file;
+      remaining.set(path, (remaining.get(path) ?? 0) + 1);
+    }
+    const added = [];
+    let reference;
+    for (const location of occurrences(group)) {
+      const count = remaining.get(location.file);
+      if (count) {
+        reference ??= location;
+        remaining.set(location.file, count - 1);
+      } else added.push(location);
+    }
+    // With no surviving copy, one new occurrence is the reference for the others.
+    const finding = group[0];
+    const clone = finding.kind === 'exact clone';
+    if (clone) reference ??= added.shift();
+    for (const location of added) {
+      changes.push({ ...finding, locations: clone ? [reference, location] : [location] });
+    }
   }
-  const remaining = new Map();
-  for (const finding of before) {
-    const id = key(finding, renames);
-    remaining.set(id, (remaining.get(id) ?? 0) + 1);
-  }
-  return after.filter((finding) => {
-    const id = key(finding);
-    const count = remaining.get(id);
-    if (!count) return true;
-    remaining.set(id, count - 1);
-    return false;
-  });
+  return changes;
 }
 
 export function compare(ref) {
