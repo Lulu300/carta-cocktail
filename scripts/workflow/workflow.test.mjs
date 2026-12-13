@@ -97,6 +97,7 @@ function fixture(t) {
   write('scripts/workflow/workflow.test.mjs');
   write('scripts/workflow/guides.test.mjs');
   write('scripts/workflow/issues.test.mjs');
+  write('scripts/workflow/dependency-watch.test.mjs');
   write('scripts/test-stack/test/fixture.test.mjs');
   write(task, ticket);
   write('docs/review/2026-12-13/10-workflow.md', '# Review\n## Contexte\n');
@@ -209,6 +210,7 @@ test('full checks run the complete PR matrix and each package coverage exactly o
   assert.deepEqual(exclusions, []);
   assert.ok(lines.includes('. node --test scripts/workflow/guides.test.mjs'));
   assert.ok(lines.includes('. node --test scripts/workflow/issues.test.mjs'));
+  assert.ok(lines.includes('. node --test scripts/workflow/dependency-watch.test.mjs'));
   assert.ok(lines.includes('backend npm run typecheck'));
   assert.ok(lines.includes('frontend npx tsc -b'));
   assert.deepEqual(

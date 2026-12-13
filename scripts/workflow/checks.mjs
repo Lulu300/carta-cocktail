@@ -7,6 +7,7 @@ const nodeSuites = [
   'scripts/workflow/workflow.test.mjs',
   'scripts/workflow/guides.test.mjs',
   'scripts/workflow/issues.test.mjs',
+  'scripts/workflow/dependency-watch.test.mjs',
   'scripts/test-stack/test/*.test.mjs',
 ];
 
