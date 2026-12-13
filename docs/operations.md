@@ -116,30 +116,60 @@ L'archive restaure les fichiers avec leur propriétaire d'origine (uid 1000). Un
 
 Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 
-- **Exporter la sauvegarde** télécharge un ZIP : une copie cohérente de la base, prise sans arrêter le backend, et toutes les photos. Le backend reste disponible.
-- **Restaurer une sauvegarde** remplace la base et les photos par celles du ZIP. Les photos d'une sauvegarde plus ancienne n'ont pas encore leurs copies réduites (WebP pour la carte, JPEG pour les aperçus de liens) : le backend les crée en arrière-plan juste après, et la carte affiche la photo d'origine en attendant.
+- **Exporter la sauvegarde** prépare un ZIP avec un cliché cohérent de la base et les photos. Le backend reste disponible. Évitez les modifications de photos pendant la copie.
+- **Restaurer une sauvegarde** remplace la base et les photos par celles du ZIP. Le backend régénère ensuite en arrière-plan les copies réduites manquantes (WebP pour la carte, JPEG pour les aperçus de liens). La carte affiche la photo principale en attendant. Les anciens ZIP, avec ou sans ces copies, restent lisibles dans les limites ci-dessous.
 
 > **Attention : destructif.** La restauration remplace **toutes** les données actuelles. Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`, mais pas des photos : exportez d'abord une sauvegarde.
 
 - Une restauration termine toutes les sessions, y compris celle qui l'a lancée : reconnectez-vous avec l'email et le mot de passe enregistrés dans la sauvegarde.
 - Une sauvegarde ne contient aucun [jeton d'API](#jetons-dapi-scripts-et-clients-mcp), et une restauration les supprime tous : recréez ensuite ceux de vos scripts.
 - Une sauvegarde dont la base vient d'une version plus récente (migration inconnue de la version installée) est refusée : mettez d'abord l'application à jour. Une sauvegarde d'une version plus ancienne peut demander un redémarrage du backend (quand son schéma est plus ancien ; l'interface l'indique) : voir [UPGRADING › "Restoring a backup from an older version"](../UPGRADING.md#restoring-a-backup-from-an-older-version).
-- Le ZIP à restaurer ne doit pas dépasser 200 Mo, cette taille comprise (limite du backend, `MAX_BACKUP_UPLOAD_BYTES` ; nginx accepte jusqu'à 210 Mo pour laisser passer l'enveloppe multipart). L'export et la restauration sont limités à 10 requêtes en 15 minutes.
 
-Les mêmes opérations passent par l'API, avec le jeton de `POST /api/auth/login` : `GET /api/backup/export` et `POST /api/backup/import` (champ multipart `backup`). Un jeton d'API n'y a pas accès : la sauvegarde contient le hash du mot de passe admin.
+Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par `POST /api/auth/login`. Appelez `GET /api/backup/export` pour l'export et `POST /api/backup/import` (champ multipart `backup`) pour la restauration. Les jetons d'API ne donnent pas accès à ces routes, car la sauvegarde contient le hash du mot de passe admin.
+
+### Limites et récupération
+
+Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs indiquées sont incluses.
+
+| Mesure | Maximum |
+| --- | --- |
+| Entrées du ZIP | 5 000 au total, dont `metadata.json`, `database.db` et les éventuels dossiers |
+| Taille du ZIP terminé | 200 Mio (209 715 200 octets), en-têtes et répertoire central compris |
+| Taille totale après extraction | 500 Mio (524 288 000 octets), base et métadonnées comprises |
+
+Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les trois copies régénérables seulement après avoir archivé la photo principale. Une copie elle-même référencée reste dans le ZIP.
+
+Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. Prévoyez la place pour le cliché SQLite, ses fichiers de travail et jusqu'à 200 Mio de ZIP **par export simultané**. Le ZIP et le cliché sont supprimés après utilisation, y compris si le client se déconnecte. nginx accepte 210 Mio à l'import pour laisser passer l'enveloppe multipart. L'export et la restauration partagent une limite de 10 requêtes en 15 minutes.
+
+En cas de dépassement, l'application indique le plafond atteint (HTTP 400 pour les entrées ou la taille extraite, 413 pour la taille du ZIP). Aucun ZIP n'est livré et aucune donnée n'est remplacée. Augmenter la limite de nginx ne change pas les plafonds de restauration.
+
+1. Conservez la dernière sauvegarde saine. Tant que l'instance fonctionne, faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes) dans un dossier vide réservé à cette copie. Arrêtez le backend pendant la copie, validez les deux archives avec `tar tzf` et stockez la paire hors de l'hôte. Une copie de la base seule ne protège pas les photos.
+2. Pour récupérer une instance au-dessus des plafonds, essayez la [restauration à froid](#restauration-à-froid-des-volumes) sur deux volumes neufs d'une installation isolée de la même version. Utilisez un nouveau `JWT_SECRET`, révoquez les jetons d'API restaurés et vérifiez les recettes et leurs photos avant de remettre cette copie en service. Les volumes ne passent pas par l'import ZIP.
+3. Si vous n'avez plus que le ZIP trop grand d'une ancienne version, gardez l'original intact. Pour un ZIP **de provenance sûre uniquement**, testez une copie avec `unzip -t`, puis extrayez-la hors ligne dans un dossier vide avec assez d'espace. Sur une installation isolée de la version d'origine, backend arrêté, placez `database.db` sous le nom `carta_cocktail.db` dans le volume de base vide et le **contenu** de `uploads/` dans le volume de photos vide. Vérifiez le propriétaire des fichiers (uid 1000 par défaut) et appliquez les mêmes précautions de sécurité et vérifications qu'à l'étape 2. Cette procédure contourne les contrôles d'import. Ne décompressez jamais un ZIP directement dans les volumes actifs.
 
 ### Export automatique par cron
 
-Script à placer sur l'hôte, par exemple `/usr/local/bin/carta-backup.sh`. Il demande `curl` et `jq`.
+Remplacez tout ancien script qui écrit directement dans le ZIP du jour. Le script ci-dessous demande `curl`, `jq`, `mktemp` et `unzip`. Placez-le sur l'hôte, par exemple dans `/usr/local/bin/carta-backup.sh`. Le téléchargement est vérifié puis renommé dans le même dossier. Un refus ou une interruption laisse intacte la dernière sauvegarde et empêche la purge. Surveillez le code de sortie et les messages du cron.
 
 ```sh
 #!/bin/sh
 # Daily export of Carta Cocktail through the admin API.
 set -eu
+umask 077
 . /root/.carta-backup.env   # CARTA_URL, CARTA_EMAIL, CARTA_PASSWORD, CARTA_BACKUP_DIR
 LOGIN=$(jq -n --arg email "$CARTA_EMAIL" --arg password "$CARTA_PASSWORD" '{email: $email, password: $password}')
-TOKEN=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$LOGIN" "$CARTA_URL/api/auth/login" | jq -r .token)
-curl -fsS -H "Authorization: Bearer $TOKEN" -o "$CARTA_BACKUP_DIR/carta-$(date +%F).zip" "$CARTA_URL/api/backup/export"
+TOKEN=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$LOGIN" "$CARTA_URL/api/auth/login" | jq -er .token)
+TMP=$(mktemp "${CARTA_BACKUP_DIR:?}/.backup.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
+trap 'exit 1' HUP INT TERM
+STATUS=$(curl -sS -H "Authorization: Bearer $TOKEN" -o "$TMP" -w '%{http_code}' "$CARTA_URL/api/backup/export")
+if [ "$STATUS" != 200 ]; then
+  echo "Backup failed (HTTP $STATUS)" >&2
+  jq -r '.error // empty' "$TMP" >&2
+  exit 1
+fi
+unzip -tq "$TMP" >/dev/null
+mv "$TMP" "$CARTA_BACKUP_DIR/carta-$(date +%F).zip"
 # Keeps 30 days of exports
 find "$CARTA_BACKUP_DIR" -name 'carta-*.zip' -mtime +30 -delete
 ```

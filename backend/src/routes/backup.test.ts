@@ -6,6 +6,7 @@ import type { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
 import AdmZip from 'adm-zip';
+import sharp from 'sharp';
 import type { PrismaClient } from '../generated/prisma/client';
 import {
   setupTestDatabase,
@@ -30,15 +31,19 @@ import { resetRateLimits } from '../middleware/rateLimit';
 import { resolveDatabasePath } from '../lib/databasePath';
 import { config } from '../config';
 import { beginExport, latestAppMigration, restoreBackup } from '../services/backupService';
-import { BackupRestoreResult } from '../validation/backup';
+import { BACKUP_LIMITS, BackupBudget, BackupRestoreResult } from '../validation/backup';
 import {
   applySessionFloor,
   hasTokenVersionColumn,
   sessionFloorPath,
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
-import { backfillImageVariants, derivedVariantNames } from '../services/cocktail/imageVariants';
-import { writeStoredPhoto } from '../test/images';
+import {
+  backfillImageVariants,
+  derivedVariantNames,
+  storeUploadedImage,
+} from '../services/cocktail/imageVariants';
+import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 
 const dbPath = resolveDatabasePath();
 const preRestoreDir = path.join(path.dirname(dbPath), 'backups');
@@ -240,10 +245,6 @@ function emptyUploadDir(): void {
   }
 }
 
-function snapshotFiles(): string[] {
-  return fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('carta-snapshot-'));
-}
-
 /** The entries of a backup taken from uploads/, sorted. */
 function uploadEntries(backup: Buffer): string[] {
   return new AdmZip(backup)
@@ -328,6 +329,7 @@ describe('backup export', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('application/zip');
+    expect(res.headers['content-length']).toBe(String(res.body.length));
     expect(res.headers['content-disposition']).toMatch(
       /^attachment; filename=backup-\d{4}-\d{2}-\d{2}\.zip$/,
     );
@@ -371,11 +373,23 @@ describe('backup export', () => {
   });
 
   it('should delete the database snapshot once the download is over', async () => {
-    const before = snapshotFiles();
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
+    try {
+      await exportBackup();
+      const dir = createDir.mock.results[0].value;
+      expect(dir).toContain('carta-snapshot-');
+      await vi.waitFor(() => expect(fs.existsSync(dir)).toBe(false));
+    } finally {
+      createDir.mockRestore();
+    }
+  });
 
-    await exportBackup();
-
-    expect(snapshotFiles()).toEqual(before);
+  it('archives a symbolic link as a link without reading its target', async () => {
+    fs.symlinkSync(dbPath, uploadedFile('link'));
+    const zip = new AdmZip(await exportBackup());
+    expect(zip.getEntry('uploads/link')?.getData().toString()).toBe(
+      path.relative(config.uploadDir, dbPath),
+    );
   });
 
   it('should leave out the folders a restore works in, and keep every photo', async () => {
@@ -404,19 +418,135 @@ describe('backup export', () => {
   });
 
   it.skipIf(isRoot)(
-    'should cut the download instead of sending a truncated zip when a file cannot be read',
+    'should refuse the download before sending any ZIP headers when a file cannot be read',
     async () => {
       const unreadable = path.join(config.uploadDir, 'unreadable.jpg');
       fs.writeFileSync(unreadable, 'image bytes');
       fs.chmodSync(unreadable, 0o000);
 
       try {
-        await expect(requestExport()).rejects.toThrow();
+        const response = await requestExport();
+        expect(response.status).toBe(500);
+        expect(response.headers['content-disposition']).toBeUndefined();
       } finally {
         fs.chmodSync(unreadable, 0o644);
       }
     },
   );
+});
+
+describe('shared backup limits', () => {
+  const limits = { ...BACKUP_LIMITS };
+
+  afterEach(() => {
+    Object.assign(BACKUP_LIMITS, limits);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('accepts the production thresholds and rejects the next entry or byte', () => {
+    const budget = new BackupBudget();
+    for (let i = 0; i < 5000; i++) budget.addEntry();
+    budget.addExtractedBytes(500 * 1024 ** 2);
+    budget.addZipBytes(200 * 1024 ** 2);
+    expect(() => budget.addEntry()).toThrow('errors.backupTooManyEntries');
+    expect(() => budget.addExtractedBytes(1)).toThrow('errors.backupExtractedTooLarge');
+    expect(() => budget.addZipBytes(1)).toThrow('errors.backupZipTooLarge');
+  });
+
+  // Fix only the timestamp, so a second export compresses to the same size.
+  it.each([
+    ['entries', 400, /5,000 ZIP entries/, /5 000 entrées ZIP/],
+    ['extractedBytes', 400, /500 MiB after extraction/, /500 Mio après extraction/],
+    ['zipBytes', 413, /200 MiB/, /200 Mio/],
+  ] as const)(
+    'uses the same inclusive %s limit on the way out and back',
+    async (key, status, english, french) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await writeStoredPhoto('sample.jpg', await testImage());
+      const backup = await exportBackup();
+      const entries = new AdmZip(backup).getEntries();
+      const totals = {
+        entries: entries.length,
+        extractedBytes: entries.reduce((sum, entry) => sum + entry.header.size, 0),
+        zipBytes: backup.length,
+      };
+      expect(totals.entries).toBe(3);
+      BACKUP_LIMITS[key] = totals[key];
+      const accepted = await exportBackup();
+      expect(accepted.length).toBe(backup.length);
+
+      // One entry / byte too many, including all of the ZIP central directory.
+      BACKUP_LIMITS[key]--;
+      const createDir = vi.spyOn(fs, 'mkdtempSync');
+      const refusal = await requestExport({ 'Accept-Language': 'fr' });
+      expect(refusal.status).toBe(status);
+      expect(refusal.headers['content-disposition']).toBeUndefined();
+      expect(JSON.parse(String(refusal.body)).error).toMatch(french);
+      expect(fs.existsSync(createDir.mock.results[0].value)).toBe(false);
+
+      await seedCocktail({ name: 'Live' });
+      await writeStoredPhoto('live.jpg');
+      const refused = await importBackup(accepted);
+      expect(refused.status).toBe(status);
+      expect(refused.body.error).toMatch(english);
+      expect(await cocktailNames()).toEqual(['Live']);
+      expect(uploadDirContent()).toEqual(['live.jpg', 'sample.jpg']);
+      expect(restoreLeftovers()).toEqual([]);
+
+      BACKUP_LIMITS[key]++;
+      expect((await importBackup(accepted)).status).toBe(200);
+      expect(await cocktailNames()).toEqual([]);
+      expect(uploadDirContent()).toEqual(['sample.jpg']);
+    },
+  );
+
+  it('round-trips an older JPEG and a modern upload, rebuilding only the regenerable copies', async () => {
+    const old = '1700000000-42.jpg';
+    const jpeg = await writeStoredPhoto(old);
+    const modern = await storeUploadedImage(jpeg);
+    const webp = fs.readFileSync(uploadedFile(modern));
+    await seedCocktail({ name: 'Old', imagePath: old });
+    await seedCocktail({ name: 'New', imagePath: modern });
+    const archive = await exportBackup();
+    expect(uploadEntries(archive)).toEqual([`uploads/${old}`, `uploads/${modern}`].sort());
+
+    emptyUploadDir();
+    await prisma.cocktail.deleteMany();
+    expect((await importBackup(archive)).status).toBe(200);
+    expect(await backfillImageVariants(prisma)).toEqual({ created: 0, failed: 0 });
+    const restored = await prisma.cocktail.findMany({
+      select: { name: true, imagePath: true },
+      orderBy: { name: 'asc' },
+    });
+    expect(restored).toEqual([
+      { name: 'New', imagePath: modern },
+      { name: 'Old', imagePath: old },
+    ]);
+    expect(fs.readFileSync(uploadedFile(old))).toEqual(jpeg);
+    expect(fs.readFileSync(uploadedFile(modern))).toEqual(webp);
+    for (const name of [old, modern, ...derivedVariantNames(old), ...derivedVariantNames(modern)]) {
+      await expect(sharp(uploadedFile(name)).metadata()).resolves.toMatchObject({
+        width: expect.any(Number),
+      });
+    }
+  });
+
+  it('keeps possible originals, including a referenced copy and copies without an archived source', async () => {
+    const jpeg = await testImage();
+    const modern = await storeUploadedImage(jpeg);
+    const [referenced] = derivedVariantNames(modern);
+    const missing = `${crypto.randomUUID()}.webp`;
+    const [survivor] = derivedVariantNames(missing);
+    await seedCocktail({ imagePath: modern });
+    await seedCocktail({ imagePath: referenced });
+    await seedCocktail({ imagePath: missing });
+    await writeStoredPhoto(survivor, jpeg);
+    await writeStoredPhoto('unknown-og.jpg', jpeg);
+    expect(uploadEntries(await exportBackup())).toEqual(
+      [modern, referenced, survivor, 'unknown-og.jpg'].map((name) => `uploads/${name}`).sort(),
+    );
+  });
 });
 
 describe('backup in WAL mode', () => {
@@ -936,7 +1066,7 @@ describe('concurrent backup restores and exports', () => {
     let restored: Awaited<typeof restoreResponse>;
     try {
       await held;
-      const snapshotsWhileHeld = snapshotFiles();
+      const createDir = vi.spyOn(fs, 'mkdtempSync');
 
       const exported = await requestExport();
       const exportedInFrench = await requestExport({ 'Accept-Language': 'fr' });
@@ -946,7 +1076,7 @@ describe('concurrent backup restores and exports', () => {
       expect(exportedInFrench.status).toBe(409);
       expect(JSON.parse(String(exportedInFrench.body))).toEqual({ error: IN_PROGRESS_FR });
       // Refused before it copied the database
-      expect(snapshotFiles()).toEqual(snapshotsWhileHeld);
+      expect(createDir).not.toHaveBeenCalled();
     } finally {
       release();
       restored = await restoreResponse;
@@ -965,6 +1095,7 @@ describe('concurrent backup restores and exports', () => {
       crypto.randomBytes(32 * 1024 * 1024),
     );
     const snapshot = holdNextSnapshot();
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
     const unreadExport = await startUnreadExport();
 
     try {
@@ -984,9 +1115,10 @@ describe('concurrent backup restores and exports', () => {
       expect(whileSending.body).toEqual({ error: EXPORT_IN_PROGRESS_FR });
       expect(uploadDirContent()).toEqual(['large.jpg']);
 
-      // The archive never ends once its client has left: the response closing ends the export
+      // A client leaving mid-download must release the lock and discard the ZIP.
       unreadExport.leave();
       await unreadExport.closed;
+      await vi.waitFor(() => expect(fs.existsSync(createDir.mock.results[0].value)).toBe(false));
       expect((await importBackup(backup)).status).toBe(200);
     } finally {
       snapshot.release();
@@ -994,26 +1126,62 @@ describe('concurrent backup restores and exports', () => {
     }
   });
 
+  it('removes the working directory when the client leaves during preparation', async () => {
+    const backup = await exportBackup();
+    const snapshot = holdNextSnapshot();
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
+    const unreadExport = await startUnreadExport();
+    try {
+      await snapshot.held;
+      const dir = createDir.mock.results[0].value;
+      expect(fs.existsSync(dir)).toBe(true);
+      unreadExport.leave();
+      await unreadExport.closed;
+      snapshot.release();
+      await vi.waitFor(() => expect(fs.existsSync(dir)).toBe(false));
+      expect((await importBackup(backup)).status).toBe(200);
+    } finally {
+      snapshot.release();
+      unreadExport.stop();
+    }
+  });
+
+  it('discards the partial ZIP when the connection closes during compression', async () => {
+    const backup = await exportBackup();
+    fs.writeFileSync(uploadedFile('large.jpg'), crypto.randomBytes(1024 * 1024));
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
+    const unreadExport = await startUnreadExport();
+    const addZipBytes = BackupBudget.prototype.addZipBytes;
+    const writing = vi
+      .spyOn(BackupBudget.prototype, 'addZipBytes')
+      .mockImplementationOnce(function (this: BackupBudget, size: number) {
+        addZipBytes.call(this, size);
+        unreadExport.leave();
+      });
+    try {
+      await unreadExport.closed;
+      expect(writing).toHaveBeenCalled();
+      const dir = createDir.mock.results[0].value;
+      await vi.waitFor(() => expect(fs.existsSync(dir)).toBe(false));
+      expect((await importBackup(backup)).status).toBe(200);
+    } finally {
+      unreadExport.stop();
+    }
+  });
+
   it('should end an export whose client left before the handler ran, and keep no copy of the database', async () => {
     const backup = await exportBackup();
-    const snapshotsBefore = snapshotFiles();
     const authentication = holdNextAuthentication();
     const unreadExport = await startUnreadExport();
-    const rmSync = vi.spyOn(fs, 'rmSync');
+    const createDir = vi.spyOn(fs, 'mkdtempSync');
 
     try {
       await authentication.held;
       unreadExport.leave();
       await unreadExport.closed;
       authentication.release();
-      // Express still runs the handler: wait until it has copied the database and deleted the copy
-      await vi.waitFor(() => {
-        const deleted = rmSync.mock.calls.map(([target]) => path.basename(String(target)));
-        expect(deleted).toContainEqual(expect.stringMatching(/^carta-snapshot-/));
-      });
-
-      expect(snapshotFiles()).toEqual(snapshotsBefore);
       expect((await importBackup(backup)).status).toBe(200);
+      expect(createDir).not.toHaveBeenCalled();
     } finally {
       authentication.release();
       unreadExport.stop();
@@ -1398,7 +1566,7 @@ describe('backup and API tokens', () => {
       expect(res.status).toBe(500);
       const snapshotPath = rmSync.mock.calls
         .map(([file]) => String(file))
-        .find((file) => /carta-snapshot-.*\.db$/.test(file));
+        .find((file) => path.basename(file).startsWith('carta-snapshot-'));
       expect(snapshotPath).toBeDefined();
       expect(fs.existsSync(snapshotPath!)).toBe(false);
     } finally {
@@ -1657,25 +1825,6 @@ describe('backup import validation', () => {
           'database.db': await sqliteFileWith(['CREATE TABLE Other (id INTEGER)']),
         }),
     ],
-    [
-      'with more than 5000 entries',
-      async () => {
-        const files: Record<string, string> = {
-          'metadata.json': validMetadata,
-          'database.db': 'x',
-        };
-        for (let i = 0; i < 5000; i++) files[`uploads/${i}.jpg`] = '';
-        return zipWith(files);
-      },
-    ],
-    [
-      'announcing more than 500 MB once extracted',
-      async () =>
-        withClaimedSize(
-          zipWith({ 'metadata.json': validMetadata, 'database.db': 'x' }),
-          501 * 1024 * 1024,
-        ),
-    ],
   ])('should answer 400 and keep the data for a backup %s', async (_label, buildBackup) => {
     const backup = await buildBackup();
     await seedCocktail({ name: 'Mojito' });
@@ -1689,6 +1838,40 @@ describe('backup import validation', () => {
     );
     expect(await cocktailNames()).toEqual(['Mojito']);
     expect(uploadDirContent()).toEqual(['kept.jpg']);
+    expect(restoreLeftovers()).toEqual([]);
+  });
+
+  it.each([
+    [
+      'too many entries',
+      /5,000 ZIP entries/,
+      () => {
+        const files: Record<string, string> = {
+          'metadata.json': validMetadata,
+          'database.db': 'x',
+        };
+        for (let i = 0; i < 4999; i++) files[`uploads/${i}.jpg`] = '';
+        return zipWith(files);
+      },
+    ],
+    [
+      'too many extracted bytes',
+      /500 MiB after extraction/,
+      () =>
+        withClaimedSize(
+          zipWith({ 'metadata.json': validMetadata, 'database.db': 'x' }),
+          250 * 1024 ** 2 + 1,
+        ),
+    ],
+  ])('explains %s before extraction and keeps the live data', async (_label, error, build) => {
+    await seedCocktail({ name: 'Live' });
+    await writeStoredPhoto('live.jpg');
+    const res = await importBackup(build());
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(error);
+    expect(await cocktailNames()).toEqual(['Live']);
+    expect(uploadDirContent()).toEqual(['live.jpg']);
     expect(restoreLeftovers()).toEqual([]);
   });
 
