@@ -15,6 +15,7 @@ import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
 import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
 import { useScrollRestoration } from './useScrollRestoration';
@@ -46,22 +47,20 @@ export default function CocktailPublicPage() {
   const { t } = useTranslation();
   const { id, slug } = useParams();
   const { data: cocktail, error, refetch, isFetching } = usePublicCocktail(Number(id));
-  usePageTitle(cocktail?.name);
+  const notFoundTitle = t('public.cocktailNotFound');
+  usePageTitle(cocktail === null ? notFoundTitle : cocktail?.name);
   useScrollRestoration(Boolean(cocktail));
 
   const menuPath = slug ? `/menu/${slug}` : '/';
 
+  if (cocktail === null) {
+    return <NotFoundState title={notFoundTitle} linkTo={menuPath} linkLabel={t('public.back')} />;
+  }
   if (cocktail) return <CocktailRecipe cocktail={cocktail} slug={slug} menuPath={menuPath} />;
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.cocktailLoadError')}
-        notFound={{
-          title: t('public.cocktailNotFound'),
-          linkTo: menuPath,
-          linkLabel: t('public.back'),
-        }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />

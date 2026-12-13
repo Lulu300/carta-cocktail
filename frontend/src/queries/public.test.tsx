@@ -4,11 +4,17 @@ import { renderHook } from '@testing-library/react';
 import { ApiError } from '../services/api';
 import { AppProviders } from '../test/appProviders';
 import { buildPublicCocktail, buildPublicMenu } from '../test/factories';
-import { captureRequest, mockApiResponse, mockNetworkError } from '../test/msw/utils';
+import { captureRequest, mockApiError, mockApiResponse, mockNetworkError } from '../test/msw/utils';
 import { createTestQueryClient, waitFor } from '../test/test-utils';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
-import { isNotFoundError, usePublicCocktail, usePublicMenu, usePublicMenus } from './public';
+import {
+  isNotFoundError,
+  useCachedPublicMenu,
+  usePublicCocktail,
+  usePublicMenu,
+  usePublicMenus,
+} from './public';
 
 const summer = buildPublicMenu({ id: 1, name: 'Summer', slug: 'summer' });
 const daiquiri = buildPublicCocktail({ id: 7, name: 'Daiquiri' });
@@ -52,6 +58,25 @@ describe('public query hooks', () => {
     await waitFor(() => expect(admin.result.current.isSuccess).toBe(true));
     expect(queryClient.getQueryData(qk.publicMenu('summer', 'admin'))).toEqual(summer);
     expect(requests.count()).toBe(2);
+  });
+
+  it('omits a withdrawn menu from the recipe link while keeping the admin preview', async () => {
+    const queryClient = createTestQueryClient();
+    const guest = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(guest.result.current.isSuccess).toBe(true));
+
+    mockApiError('get', '/api/public/menus/:slug', 404, 'Not found');
+    await guest.result.current.refetch();
+    guest.unmount();
+    const cachedMenu = () => renderPublicHook(() => useCachedPublicMenu('summer'), queryClient);
+    expect(cachedMenu().result.current).toBeUndefined();
+
+    signIn('token');
+    const preview = { ...summer, isPublic: false };
+    mockApiResponse('get', '/api/public/menus/:slug', preview);
+    const admin = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(admin.result.current.data).toEqual(preview));
+    expect(cachedMenu().result.current).toEqual(preview);
   });
 
   it('serves a guest from the cache when coming back to a menu', async () => {
