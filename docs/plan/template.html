@@ -318,30 +318,14 @@ const D = /*__PLAN_DATA__*/null;
   };
   const srcHref = (s) => (s.report ? `#/rapports/${s.report}${s.anchor ? '/' + s.anchor : ''}` : null);
 
-  function taskPrompt(t) {
-    const srcFiles = [...new Set(t.sources.filter((s) => s.report).map((s) => D.reports.find((r) => r.id === s.report)?.path).filter(Boolean))];
-    const lines = [
-      `Tu travailles sur le projet Carta Cocktail (dépôt courant). Prends en charge la tâche ${t.id} — ${t.title}.`,
-      '',
-      `1. Lis AGENTS.md, docs/plan/README.md (règles de travail), puis ${t.path}${srcFiles.length ? ` et ses sources : ${srcFiles.join(', ')}` : ''}.`,
-      `2. Vérifie que les dépendances sont terminées : ${t.depends_on.length ? t.depends_on.map((d) => `${d} (${D.statuses[byId.get(d)?.effStatus] || '?'})`).join(', ') : 'aucune'}.`,
-      `3. Travaille dans un worktree dédié, sur la branche ${t.suggestedBranch} créée depuis origin/develop.`,
-      `4. Reste dans le périmètre (touches) : ${t.touches.join(', ') || 'non précisé'}. Ajoute les tests demandés.`,
-      '5. Vérifie : npm test, lint et tsc dans les paquets modifiés ; couverture ≥ 60 % globale et ≥ 80 % sur les lignes modifiées.',
-      '6. Coche les critères d\'acceptation, passe status: done, renseigne branch et pr, ajoute une ligne datée au Journal.',
-      `7. Commits au format Conventional Commits (fix:, feat:, chore(deps):…). Ouvre une PR vers develop intitulée « ${t.id}: … ». Ne merge pas.`,
-    ];
-    if (t.owner !== 'agent') lines.push('', 'Attention : cette tâche demande une action ou une décision humaine (voir « Points d\'attention »). Arrête-toi et demande avant cette étape.');
-    return lines.join('\n');
-  }
   function lotPrompt(ids) {
     return [
       'Tu coordonnes le plan d\'action de Carta Cocktail (docs/plan/README.md).',
       `Lance en parallèle ${ids.length} sous-agents, un par tâche ci-dessous, chacun dans son propre worktree git (isolation worktree), à partir de origin/develop.`,
-      'Donne à chaque sous-agent le prompt type de docs/plan/README.md complété pour sa tâche. Ces tâches ne partagent aucun fichier.',
+      'Transmets à chaque auteur les consignes de sa tâche ci-dessous.',
       'Quand toutes les PR sont ouvertes, fais-moi un récapitulatif : tâche, branche, PR, points à vérifier en relecture. Ne merge rien.',
       '',
-      ...ids.map((id) => { const t = byId.get(id); return `- ${t.id} — ${t.title} → ${t.path} (branche ${t.suggestedBranch})`; }),
+      ...ids.map((id) => byId.get(id).prompt).filter(Boolean),
     ].join('\n');
   }
 
@@ -478,7 +462,7 @@ const D = /*__PLAN_DATA__*/null;
       ${lot.others.length ? `<h2 class="section-title">Autres tâches prêtes, à lancer ensuite</h2><ul class="list-plain">${lot.others.map((o) => `<li>${taskChip(o.id)}<span class="why">${esc(o.reason)}</span></li>`).join('')}</ul>` : ''}
       ${lot.excluded.length ? `<a href="#/attente">Voir les motifs et les prochaines actions pour les ${lot.excluded.length} tâches hors lot autonome</a>` : ''}`;
     $('#copy-lot')?.addEventListener('click', () => copy(lotPrompt(lot.picked), 'Prompt coordinateur copié'));
-    $('#view').querySelectorAll('[data-prompt]').forEach((b) => b.addEventListener('click', () => copy(taskPrompt(byId.get(b.dataset.prompt)), `Prompt ${b.dataset.prompt} copié`)));
+    $('#view').querySelectorAll('[data-prompt]').forEach((b) => b.addEventListener('click', () => copy(byId.get(b.dataset.prompt).prompt, `Prompt ${b.dataset.prompt} copié`)));
   }
 
   function viewExcluded() {
@@ -571,7 +555,7 @@ const D = /*__PLAN_DATA__*/null;
         <article class="prose">${t.html}<hr><p><small>Fichier : <code>${esc(t.path)}</code></small></p></article>
       </div>`;
     $('#dr-close').addEventListener('click', closeTask);
-    $('#dr-prompt')?.addEventListener('click', () => copy(taskPrompt(t), 'Prompt agent copié'));
+    $('#dr-prompt')?.addEventListener('click', () => copy(t.prompt, 'Prompt agent copié'));
     $('#dr-path').addEventListener('click', () => copy(t.path, 'Chemin copié'));
     if (!drawer.open) drawer.showModal();
     drawer.scrollTop = 0;

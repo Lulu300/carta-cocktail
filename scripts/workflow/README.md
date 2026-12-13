@@ -1,0 +1,38 @@
+# Task brief and verification
+
+Run from the root with Node 26. Replace `C-01` with the task ID. Update
+`origin/develop` before selecting work. Neither command fetches, creates a
+branch, writes to GitHub or merges.
+
+```sh
+node scripts/workflow/task.mjs C-01
+node scripts/workflow/verify.mjs C-01 --full --dry-run
+node scripts/workflow/verify.mjs C-01 --targeted
+node scripts/workflow/verify.mjs C-01 --full --json
+```
+
+On the coordination checkout, `task` prints the dashboard's author brief.
+An excluded, active or closed task returns 1 without a launch prompt. Once the
+worktree exists, use `verify` there, including after marking the task done.
+
+- `--dry-run` only reads the plan and local Git state. Combine it with either
+  mode to preview commands even before committing.
+- `--targeted` (default) checks the diff, plan and Node suites. It installs
+  and tests changed packages. Runtime, stack or journey changes select both
+  [isolated stacks](../test-stack/README.md) with all Playwright journeys.
+- `--full` needs a clean commit. It runs both package jobs, all Node suites,
+  cache-only Docker builds (Buildx with amd64 and arm64 support), Smoke and
+  Playwright. Install the launcher's host prerequisites first, including the
+  Linux libraries for headless Chromium. The browser defaults to the worktree
+  install. Each selected package runs `npm ci`, replacing its local dependencies.
+
+Both modes compare the merge base with HEAD, then inspect the index, working
+files and untracked paths. Review paths outside `touches`, including both sides
+of renames. Associated tests are allowed. Add any other necessary extension to
+the scope and task journal. The task file itself is always in scope.
+
+`--json` writes one report to stdout and sends command logs to stderr. Keep
+redirected output outside the checkout. Errors return a nonzero exit code.
+Only a successful full run reports `complete: true`. Match its `sha` and
+`base` to the reviewed commit and current base. Local results do not replace
+PR checks or independent review.

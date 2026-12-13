@@ -55,6 +55,10 @@ jobs:
         working-directory: .
         run: node --test 'scripts/upgrade-test/test/*.test.mjs'
 
+      - name: Workflow command tests
+        working-directory: .
+        run: node --test scripts/workflow/workflow.test.mjs
+
       # The postinstall script generates the Prisma client
       - run: npm ci
 
@@ -83,24 +87,11 @@ jobs:
       - name: Tests with coverage
         run: npm run test:coverage
 
-      # The --ignore globs mirror coverage.exclude in backend/vitest.config.ts:
-      # keep both lists in sync, or excluded files will count as 0% here.
       - name: Delta coverage check (80%)
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: origin/${{ github.base_ref }}
-        run: >-
-          node ../.github/scripts/delta-coverage.mjs
-          --coverage coverage/coverage-final.json
-          --threshold 80
-          --base "$BASE_REF"
-          --scope backend/src/
-          --ignore 'backend/src/test/**'
-          --ignore 'backend/src/index.ts'
-          --ignore 'backend/src/scripts/seed.ts'
-          --ignore 'backend/src/scripts/check-integrity.ts'
-          --ignore 'backend/src/scripts/migration-state.ts'
-          --ignore 'backend/src/mcp/sandboxWorker.ts'
+        run: node ../scripts/workflow/delta.mjs backend "$BASE_REF"
 
       - name: Upload backend coverage
         if: always()
@@ -167,22 +158,11 @@ jobs:
       - name: Tests with coverage
         run: npm run test:coverage
 
-      # The --ignore globs mirror coverage.exclude in frontend/vitest.config.ts:
-      # keep both lists in sync, or excluded files will count as 0% here.
       - name: Delta coverage check (80%)
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: origin/${{ github.base_ref }}
-        run: >-
-          node ../.github/scripts/delta-coverage.mjs
-          --coverage coverage/coverage-final.json
-          --threshold 80
-          --base "$BASE_REF"
-          --scope frontend/src/
-          --ignore 'frontend/src/test/**'
-          --ignore 'frontend/src/main.tsx'
-          --ignore 'frontend/src/i18n/**'
-          --ignore 'frontend/src/types/**'
+        run: node ../scripts/workflow/delta.mjs frontend "$BASE_REF"
 
       - name: Upload frontend coverage
         if: always()
