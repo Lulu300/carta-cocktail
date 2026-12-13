@@ -1,0 +1,44 @@
+---
+id: B-27
+title: "Vérifier le dossier des photos de test sur un chemin normalisé"
+phase: B
+lane: backend
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: [D-54]
+touches: [backend/src/routes/cocktails.test.ts, backend/src/test/setup.ts]
+sources: ["12-mesures.md §Résultats sur la révision auditée"]
+branch:
+pr:
+---
+
+## Contexte
+
+Le test de remplacement de photo vérifie que le dossier de destination appartient au répertoire temporaire.
+
+## Problème constaté
+
+Un double séparateur dans TMPDIR a donné un faux échec. La comparaison de préfixes ne distingue pas non plus deux noms de répertoires voisins.
+
+## Ce qu'il faut faire
+
+Vérifier la relation entre chemins normalisés, en conservant la preuve que la photo a réellement été écrite dans le répertoire de la suite.
+
+## Critères d'acceptation
+
+- [ ] Le test réussit avec ou sans séparateur redondant.
+- [ ] Un autre dossier de même préfixe et le dossier uploads du dépôt sont refusés par le contrôle.
+
+## Tests à ajouter ou adapter
+
+Tester les cas de chemin avec des chaînes ou des dossiers jetables, sans écrire ailleurs. Exécuter le test de remplacement avec deux formes de TMPDIR.
+
+## Points d'attention
+
+Ne jamais affaiblir l’isolation afin de rendre un test vert.
+
+## Journal
+
+- 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.

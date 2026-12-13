@@ -1,0 +1,48 @@
+---
+id: D-54
+title: "Raccourcir les guides et relier la relecture aux preuves du dernier commit"
+phase: D
+lane: docs
+criticite: haute
+effort: M
+status: todo
+owner: agent
+depends_on: [D-53]
+touches: [AGENTS.md, backend/AGENTS.md, frontend/AGENTS.md, docs/plan/README.md, docs/agents/, .github/pull_request_template.md, scripts/workflow/, .github/workflows/ci.yml]
+sources: ["10-workflow.md §Contexte"]
+branch:
+pr:
+---
+
+## Contexte
+
+Ce jalon termine le socle de modernisation. Les commandes de D-53 et le lanceur de D-50 permettent de réduire les consignes sans perdre les contrôles.
+
+## Problème constaté
+
+Les 952 lignes des trois guides répètent la CI et les inventaires du code. Les rôles ne s’arrêtent pas tous au même point et les cases du modèle de PR ne prouvent pas le comportement.
+
+## Ce qu'il faut faire
+
+1. Conserver à la racine les limites d’autorité, les décisions humaines, l’isolation, les langues, les rôles et les commandes réelles. Garder les contraintes de domaine indispensables dans chaque paquet.
+2. Déplacer les procédures détaillées dans les documents spécialisés existants ou dans `docs/agents/`. Relier précisément migrations, API, MCP, accessibilité, banc, nettoyage et releases. Retirer les prompts copiés.
+3. Remplacer les cases techniques du modèle de PR par le résultat de `verify`, le risque, un exemple avant et après, les tests pertinents et les motifs d’exception. Conserver le ticket, la catégorie de publication et la section `Required actions` si applicable.
+4. Documenter l’auteur, le relecteur indépendant et le coordinateur. Consigner le verdict du relecteur et le SHA associé. Invalider cet avis après tout nouveau commit et revérifier la base avant fusion.
+
+## Critères d'acceptation
+
+- [ ] Viser 40 à 60 lignes à la racine et 15 à 30 par paquet. Un contrôle signale les liens cassés et avertit au-delà de 12 Kio cumulés racine et paquet.
+- [ ] Chaque tâche courante se lance avec un contexte ciblé sans devoir lire le guide historique entier. Les procédures particulières restent accessibles.
+- [ ] La PR est le point d’arrêt de l’auteur. Le coordinateur vérifie l’avis indépendant sur le dernier commit et la CI avant le merge. Les droits humains sur les tags et les protections restent explicites.
+
+## Tests à ajouter ou adapter
+
+Tester le contrôle de taille et les liens internes. En session vierge, simuler une route, une correction visuelle et un smoke local. Vérifier une PR corrigée après avis et une PR avec action de mise à niveau.
+
+## Points d'attention
+
+Ne supprimer aucune protection de la machine partagée. Un avis d’agent sous le même compte ne constitue pas un second compte GitHub. Garder l’interdiction du contournement administrateur.
+
+## Journal
+
+- 2026-12-13 · Fiche créée à partir de la revue du workflow.

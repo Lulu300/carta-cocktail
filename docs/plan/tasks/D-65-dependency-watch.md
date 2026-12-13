@@ -1,0 +1,46 @@
+---
+id: D-65
+title: "Détecter les changements qui débloquent les trois veilles npm"
+phase: D
+lane: deps
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: [D-54]
+touches: [scripts/workflow/, .github/workflows/dependency-watch.yml, .github/workflows/ci.yml, docs/agents/dependencies.md]
+sources: ["10-workflow.md §Sélection"]
+branch:
+pr:
+---
+
+## Contexte
+
+B-22, D-47 et F-07 surveillent des conditions de compatibilité complémentaires à Dependabot.
+
+## Problème constaté
+
+Un simple changement de version ou de balise npm ne suffit pas à autoriser une mise à niveau. Un statut bloqué sans signal de reprise risque d’être oublié.
+
+## Ce qu'il faut faire
+
+1. Lire les métadonnées publiques des paquets concernés à la demande et chaque semaine. Écarter les préversions et traiter séparément chaque condition documentée dans les trois fiches.
+2. Comparer avec le dernier résultat valide et signaler uniquement un changement de compatibilité ou une vérification impossible. Indiquer les versions et le prochain contrôle manuel.
+3. Conserver la décision de reprise au coordinateur, avec validation humaine pour toute tâche mixte.
+
+## Critères d'acceptation
+
+- [ ] Une préversion de Prisma ou un pair TypeScript incompatible ne débloque rien. Une compatibilité nouvelle remonte avec le ticket concerné.
+- [ ] Aucun lockfile, statut, secret ou réglage GitHub ne change automatiquement. Une panne du registre ne vaut jamais confirmation.
+
+## Tests à ajouter ou adapter
+
+Tester les métadonnées enregistrées en exemples synthétiques, versions stables et préversions, dépendances transitives, plages incompatibles, indisponibilité, première lecture et répétition du même résultat. Exécuter ces tests hors ligne dans la CI.
+
+## Points d'attention
+
+La veille lit les métadonnées sans installer les paquets distants. La correction B-26 ne dépend pas du retrait des surcharges de B-22.
+
+## Journal
+
+- 2026-12-13 · Fiche créée à partir de la revue du workflow.
