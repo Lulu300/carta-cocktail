@@ -1,6 +1,6 @@
 # Plan d'action Carta Cocktail
 
-Ce dossier contient le plan d'amélioration issu de la revue du 8 octobre 2026. Il sert de référence aux humains comme aux agents IA.
+Le plan réunit les revues du 8 octobre et du 13 décembre 2026. La [feuille de route de décembre](../review/2026-12-13/09-feuille-de-route.md) commence par la modernisation du workflow avec D-50, D-51 et D-52, puis D-53 et D-54. Les fiches actives restent dans Git pendant la préparation du pilote GitHub.
 
 ```
 docs/
@@ -9,7 +9,7 @@ docs/
 │   ├── build.mjs        ← génère la page de suivi et répond aux questions « quoi faire ensuite ? »
 │   ├── index.html       ← page de suivi générée (non versionnée)
 │   └── tasks/           ← une tâche = un fichier Markdown (source de vérité)
-└── review/2026-10-08/   ← rapports détaillés de la revue (contexte des tâches)
+└── review/              ← rapports classés par date, sources des fiches
 ```
 
 ## Démarrage rapide
@@ -104,7 +104,7 @@ Le bouton « Copier le prompt » de la page de suivi produit ce texte, complét�
 
 ```
 Tu travailles sur le projet Carta Cocktail. Prends en charge la tâche <ID> — <titre>.
-1. Lis AGENTS.md, docs/plan/README.md (règles de travail), puis docs/plan/tasks/<fichier>.md et ses sources dans docs/review/2026-10-08/.
+1. Lis AGENTS.md, docs/plan/README.md (règles de travail), puis docs/plan/tasks/<fichier>.md et les sections de docs/review/ indiquées par ses sources.
 2. Travaille dans un worktree dédié, sur la branche <type>/<ID>-<slug> créée depuis origin/develop.
 3. Reste dans le périmètre (champ touches). Ajoute les tests demandés.
 4. Vérifie : npm test, lint et tsc dans les paquets modifiés ; couverture ≥ 60 % global et ≥ 80 % sur les lignes modifiées.

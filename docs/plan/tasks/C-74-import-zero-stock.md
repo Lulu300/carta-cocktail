@@ -1,0 +1,44 @@
+---
+id: C-74
+title: "Garder la cible explicite de zéro dans les anciens imports"
+phase: C
+lane: backend
+criticite: moyenne
+effort: S
+status: todo
+owner: agent
+depends_on: [C-71]
+touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, frontend/src/components/import/importResolutions.ts]
+sources: ["11-fiabilite.md §Q4"]
+branch:
+pr:
+---
+
+## Contexte
+
+Une catégorie dont la cible vaut zéro ne déclenche pas d’alerte.
+
+## Problème constaté
+
+La valeur explicite 0 devient 1 à l’aperçu parce que le défaut est appliqué à toute valeur fausse.
+
+## Ce qu'il faut faire
+
+Réserver le défaut au champ absent. Vérifier que l’assistant conserve la valeur lors de la création de catégorie.
+
+## Critères d'acceptation
+
+- [ ] Une cible de 0 reste à 0 en base et ne crée pas de pénurie.
+- [ ] Une cible absente utilise la valeur par défaut et une cible positive reste inchangée.
+
+## Tests à ajouter ou adapter
+
+Faire passer les trois cas par aperçu, confirmation puis lecture de catégorie et des pénuries.
+
+## Points d'attention
+
+Ne pas réintroduire le stock dans les exports actuels. Le cas concerne les fichiers manuels ou historiques.
+
+## Journal
+
+- 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.

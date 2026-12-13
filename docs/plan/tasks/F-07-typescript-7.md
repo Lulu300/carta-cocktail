@@ -5,7 +5,7 @@ phase: F
 lane: deps
 criticite: basse
 effort: M
-status: todo
+status: blocked
 owner: agent
 depends_on: [B-05, B-06, C-15]
 touches: [backend/package.json, backend/package-lock.json, frontend/package.json, frontend/package-lock.json, backend/tsconfig.json, frontend/tsconfig.app.json, frontend/tsconfig.node.json]
@@ -42,7 +42,7 @@ TypeScript 7 (compilateur natif en Go, 8 à 12 fois plus rapide) est sorti en ju
 ## Critères d'acceptation
 
 - [ ] Étape 1 : TS 6.0.x dans les deux paquets, aucun avertissement de dépréciation, build et tests verts.
-- [ ] Étape 2 : seulement quand les conditions ci-dessus sont réunies ; sinon la tâche reste `todo` avec une ligne de Journal datée à chaque vérification.
+- [ ] L’étape 2 attend les deux conditions ci-dessus. D’ici là, la fiche reste en `blocked` avec une ligne de Journal datée à chaque vérification.
 
 ## Tests à ajouter ou adapter
 
@@ -59,3 +59,4 @@ Aucun : le compilateur et la suite existante suffisent.
 - 2026-10-08 : décisions validées par l'humain (voir « Décisions validées »).
 - 2026-10-12 : relecture de D-04 (PR #112) : le job Frontend lance maintenant `tsc -b`, mais `frontend/vitest.config.ts` n'appartient à aucun projet référencé (`tsconfig.node.json` n'inclut que `vite.config.ts`) et n'est donc pas vérifié. À ajouter à `tsconfig.node.json` lors du passage à TypeScript 6/7.
 - 2026-11-26 : étape 1 faite (PR de la branche `chore/F-07-typescript-6`) : TypeScript `~6.0.3` dans les deux paquets, backend en `module: commonjs` + `moduleResolution: bundler` + `types: ["node"]` (`module: node20` refusé : les `import()` relatifs des scripts et tests exigent des extensions `.js`), sans `ignoreDeprecations` ni avertissement. `tsc`, lint, `format:check`, build, tests, couverture, audit (0) et build de l'image backend verts. `vitest.config.ts` est déjà couvert par `tsconfig.node.json` (frontend) et `tsconfig.config.json` (backend). Étape 2 toujours bloquée : `typescript` latest = 7.0.2, mais `typescript-eslint` 8.74.0 (latest) a pour peer `typescript >=4.8.4 <6.1.0` ; l'issue typescript-eslint#12518 citée plus haut est close (non planifiée : pas d'API TS 7 avant TS 7.1) ; suivre typescript-eslint#10940 (ouverte), et TS 7.1 (`7.1.0-beta` publiée). `ignore` de Dependabot sur la majeure de `typescript` conservé : il couvre la 7 (et la 6, montée à la main ici).
+- 2026-12-13 · Veille bloquée sur l’étape 2. Le registre npm donne TypeScript 7.0.2 comme plus haute version stable et `typescript-eslint` 8.75.0 exige encore TypeScript < 6.1.0. Reprendre lorsque le compilateur stable expose l’API programmatique attendue et que la plage déclarée par `typescript-eslint` l’accepte. L’étape 1 reste acquise.

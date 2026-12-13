@@ -1,0 +1,47 @@
+---
+id: D-61
+title: "Mesurer ce que les assertions détectent sur les règles métier"
+phase: D
+lane: ci
+criticite: moyenne
+effort: M
+status: todo
+owner: agent
+depends_on: [D-59]
+touches: [scripts/quality/, .github/workflows/quality.yml, .github/scripts/delta-coverage-lib.mjs, .github/scripts/delta-coverage.test.mjs, .github/scripts/delta-coverage.mjs, docs/agents/quality.md]
+sources: ["10-workflow.md §Pertinence"]
+branch:
+pr:
+---
+
+## Contexte
+
+Le taux de couverture des lignes dépasse 99 % dans les deux paquets. Une ligne exécutée peut néanmoins produire le mauvais résultat.
+
+## Problème constaté
+
+Une faible couverture locale peut disparaître dans la moyenne du paquet. Une mutation du seuil de 999 doses survit à la suite ciblée.
+
+## Ce qu'il faut faire
+
+1. Afficher la couverture des lignes modifiées par fichier et les exclusions en complément du seuil agrégé. Signaler les divergences entre exclusions Vitest et CI.
+2. Piloter sur lancement manuel ou périodique des mutations ciblées de calculs de portions dans une copie jetable. Classer chaque mutation survivante en comportement équivalent, règle à préciser ou lacune de test.
+3. Signaler aussi les tests focalisés, les nouvelles désactivations sans justification et les assertions asynchrones oubliées.
+
+## Critères d'acceptation
+
+- [ ] Les seuils globaux et delta restent inchangés. Un fichier ajouté sans test apparaît même si le paquet dépasse 80 %.
+- [ ] Un rapport indique les changements détectés et survivants avec les tests exécutés et la durée. La copie de travail de l’auteur ne change pas.
+- [ ] La décision sur la règle des doses reste à la tâche métier. Les essais de mutation ne bloquent pas les PR.
+
+## Tests à ajouter ou adapter
+
+Tester le calcul par fichier avec un fichier non couvert et un autre très couvert. Comparer les deux mutations de la revue sur une copie de la révision de référence puis sur la version courante. Vérifier le nettoyage après arrêt contrôlé.
+
+## Points d'attention
+
+Commencer sur un module court et limiter le temps de calcul. Garder les modifications des tests métier dans leurs propres PR.
+
+## Journal
+
+- 2026-12-13 · Fiche créée à partir de la revue du workflow.
