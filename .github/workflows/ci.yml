@@ -67,6 +67,10 @@ jobs:
         working-directory: .
         run: node --test scripts/workflow/issues.test.mjs
 
+      - name: Offline dependency watch tests
+        working-directory: .
+        run: node --test scripts/workflow/dependency-watch.test.mjs
+
       # The postinstall script generates the Prisma client
       - run: npm ci
 

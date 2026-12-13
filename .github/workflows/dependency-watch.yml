@@ -1,0 +1,64 @@
+name: Dependency watch
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 6 * * 1'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dependency-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Restore only this workflow's last successful result on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh run list --workflow dependency-watch.yml --branch "$GITHUB_REF_NAME" \
+            --status success --json databaseId,attempt,updatedAt,event --jq '
+              [.[] | select(.event == "schedule" or .event == "workflow_dispatch")]
+              | max_by(.updatedAt) | select(.) | "\(.databaseId) \(.attempt)"')
+          if [[ -n "$previous" ]]; then
+            read -r run attempt <<< "$previous"
+            name="dependency-watch-$attempt"
+            available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
+              --jq ".artifacts | any(.name == \"$name\" and .expired == false)")
+            if [[ "$available" == true ]]; then
+              gh run download "$run" -n "$name" -D "$RUNNER_TEMP"
+              test -s "$RUNNER_TEMP/dependency-watch.json"
+            else
+              echo "::warning::Watch history expired or missing. Comparing with the blocked plan."
+            fi
+          fi
+
+      - name: Report changes and unavailable checks
+        run: |
+          node scripts/workflow/dependency-watch.mjs "$RUNNER_TEMP" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -s "$GITHUB_STEP_SUMMARY" ]]; then
+            echo "::warning::Compatibility changed or a check was unavailable. See the job summary."
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-watch-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dependency-watch.json
+          if-no-files-found: error
+          retention-days: 90
