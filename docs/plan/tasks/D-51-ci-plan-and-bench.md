@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: haute
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [.github/workflows/ci.yml]
 sources: ["10-workflow.md §Outillage"]
-branch:
-pr:
+branch: chore/D-51-ci-plan-and-bench
+pr: 343
 ---
 
 ## Contexte
@@ -29,8 +29,8 @@ Les 7 tests du plan, les 69 tests unitaires du banc et la validation des fiches 
 
 ## Critères d'acceptation
 
-- [ ] Une PR invalide échoue dans le job `Backend` sans renommer ni supprimer les contrôles requis.
-- [ ] Les trois suites passent sans Docker, fixture privée ni génération de `docs/plan/index.html`. Au point de départ, elles totalisent 156 tests.
+- [x] Une PR invalide échoue dans le job `Backend` sans renommer ni supprimer les contrôles requis.
+- [x] Les trois suites passent sans Docker, fixture privée ni génération de `docs/plan/index.html`. Au point de départ, elles totalisent 156 tests.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,4 @@ Ne pas figer le nombre de tests. Les essais de mise à niveau sur données priv�
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · PR #343. Le job `Backend` valide les fiches et exécute chaque suite depuis la racine avant `npm ci`. Sous Node 26.13.1, 266 fiches valides et 156 tests réussis (80 pour les scripts CI, 7 pour le plan, 69 pour le banc). Dans une copie temporaire, une dépendance inconnue puis un test du banc en échec ont chacun renvoyé le code 1. `actionlint` a validé le workflow.
