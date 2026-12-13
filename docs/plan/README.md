@@ -49,80 +49,53 @@ Le corps suit toujours les mêmes sections : **Contexte**, **Problème constaté
 
 ## Cycle de vie d'une tâche
 
-```
-todo ──► in-progress ──► review ──► done
-  │            │
-  └──► blocked ◄┘            (dropped : abandonnée, avec la raison dans le Journal)
-```
+- Une branche qui contient l’identifiant d’une fiche `todo` la signale automatiquement en cours. Les états explicites (`in-progress`, `review`, `blocked`, `done`, `dropped`) restent prioritaires.
+- Le passage à `done` dans le dernier commit de la PR ne prend effet sur `develop` qu’à la fusion. Une fiche abandonnée passe à `dropped` avec la raison au Journal. Elle ne satisfait pas un prérequis.
+- En cas d’attente humaine, suspendre la tâche, demander la décision et inscrire `status: blocked`, `owner: mixed` si une part du travail reste automatisable, `owner: human` si tout revient au propriétaire. Dater au Journal la question et la condition de reprise. Après réponse, consigner le choix et ne rendre `todo` et `owner: agent` que le travail devenu autonome.
+- Pour un blocage technique, garder le propriétaire réel, indiquer `blocked` et préciser la condition de reprise. Signaler le blocage dans la PR ou au coordinateur.
 
-- `in-progress` est **détecté automatiquement** : si une branche locale ou distante contient l'`id` de la tâche (ex. `fix/A-02-menu-sections-save`), `build.mjs` l'affiche « en cours ». Inutile de committer ce statut sur `develop`.
-- L'agent passe la tâche à **`done`** dans le **dernier commit de sa PR**, avec `branch` et `pr` renseignés et une ligne dans le Journal. Le statut devient donc `done` sur `develop` au moment exact du merge. Si la PR est refusée, rien ne change sur `develop`.
-- `blocked` : l'agent explique pourquoi dans le Journal et le signale dans sa PR ou à l'humain.
+## Auteur
 
-## Règles pour un agent qui prend une tâche
+1. Lire [les règles communes](../../AGENTS.md), le guide du paquet concerné, la fiche et les passages cités dans `sources`. Le tableau et `node scripts/workflow/task.mjs ID` produisent les mêmes consignes ciblées.
+2. Vérifier les prérequis terminés, les PR hors plan et **lire manuellement les points d’attention**. La sélection ne lit pas les décisions dans le texte. Si une intervention humaine est nécessaire, suivre le [cycle de vie](./README.md#cycle-de-vie-dune-tâche).
+3. Utiliser un worktree dédié depuis `origin/develop` et une branche `<type>/<ID>-<slug>`. Choisir `fix/` pour une correction, `feature/` pour un ajout, `chore/` pour l’outillage ou les dépendances, `docs/` pour la documentation.
+4. Limiter le changement à `touches` et aux tests associés. Ajouter tout autre fichier indispensable à `touches` avec la raison au Journal. Créer une fiche distincte pour une découverte hors périmètre et la signaler dans la PR.
+5. Ajouter les tests demandés et utiliser `node scripts/workflow/verify.mjs ID --targeted` pendant le travail. Examiner les chemins hors périmètre et les contrôles omis.
+6. Pousser la branche et ouvrir la PR « ID: résumé » en anglais vers `develop`. Partir du [modèle](../../.github/pull_request_template.md), même avec `gh pr create --body-file`, et appliquer la [catégorie de publication](../../.github/release.yml).
+7. Dans le dernier commit, cocher les critères satisfaits, passer la fiche à `done`, renseigner `branch` et `pr`, dater le Journal et pousser.
+8. Sur ce commit propre, exécuter `node scripts/workflow/verify.mjs ID --full --json`. Reporter le [bilan](../../scripts/workflow/README.md), les risques, un exemple avant et après, les tests et les exceptions motivées dans la PR. S’arrêter à la PR, sans fusion ni tag. Après correction, actualiser les preuves et demander une nouvelle relecture.
+9. Pour tout changement cassant ou nécessitant une intervention, conserver « Required actions » en anglais avec les étapes avant et après mise à niveau, `breaking: true` le cas échéant et l’épinglage recommandé. Ajouter une ligne « Notes de version » au Journal. Seules les tâches de release modifient `docs/releases/` et `UPGRADING.md`.
 
-1. Lire `AGENTS.md` (racine, puis `backend/` ou `frontend/` selon la tâche), ce guide, puis le fichier de la tâche et ses `sources`.
-2. Vérifier que toutes les tâches de `depends_on` sont `done` (`node docs/plan/build.mjs --ready`).
-3. Créer **un worktree et une branche depuis `origin/develop`**, nommée `<type>/<ID>-<slug>` : `fix/` pour un bug, `feature/` pour un ajout, `chore/` pour l'outillage ou les dépendances, `docs/` pour la documentation. Exemple : `fix/A-02-menu-sections-save`.
-4. Rester dans le périmètre : ne modifier que les fichiers listés dans `touches`, plus les tests associés. Si un autre fichier est indispensable, l'ajouter à `touches` et le noter dans le Journal.
-5. Respecter la définition de terminé d'`AGENTS.md` : tests ajoutés, `npm test`, lint, `tsc`, couverture globale ≥ 60 % et couverture des lignes modifiées ≥ 80 %.
-6. Cocher les critères d'acceptation dans le fichier de la tâche, passer `status: done`, renseigner `branch` et `pr`, ajouter une ligne datée au Journal.
-7. Écrire le code, les commentaires et les messages de commit en anglais (voir « Coding Conventions » dans `AGENTS.md`), au format Conventional Commits (`fix:`, `feat:`, `chore(deps):`, `docs:`…). Ouvrir une PR vers `develop` dont le titre commence par l'`id` : `A-02: keep menu sections when saving a menu` (en anglais, comme le code et les commits).
-8. Si une découverte change le plan (nouveau bug, tâche à découper), **ne pas élargir la PR** : créer un nouveau fichier de tâche (prochain numéro libre de la phase), avec `status: todo`, et le mentionner dans la PR.
-9. **Notes de version.** Une tâche ne modifie ni `docs/releases/` ni `UPGRADING.md` (sauf les tâches de release, D-11 et D-12). Si la PR impose une action à l'utilisateur (nouvelle variable, port, migration manuelle…) ou un changement cassant, sa description contient une section « Required actions » en anglais (before / after upgrade, `breaking: true` le cas échéant, épinglage recommandé), et le Journal de la tâche une ligne « Notes de version » qui la résume. Au moment de la release, le coordinateur reprend ces sections dans `docs/releases/vX.Y.Z.md` et `UPGRADING.md`.
+## Relecture et fusion
+
+**Relecteur indépendant.** Le coordinateur confie chaque PR à un sous-agent distinct de l’auteur. Partir du SHA de tête de la PR et de sa base, comparer le diff aux critères et au bilan de ce commit. Vérifier le comportement avant et après, les risques, les tests, les éventuels doublons, les conventions et les actions de mise à niveau. Signaler tout écart à l’auteur. Consigner en anglais le verdict explicite (`approved` ou `changes requested`), le SHA complet relu, la base et les constats dans un commentaire distinct ou un paragraphe daté de la description de la PR. Le coordinateur peut y transcrire l’avis du sous-agent. Conserver les avis antérieurs comme historique en signalant ceux devenus caducs. Un agent utilisant le compte de l’auteur ne compte pas comme un second compte GitHub.
+
+**Coordinateur.** Avant chaque fusion, récupérer la base à jour avec `git fetch origin` et relire `gh pr view <numéro> --json headRefOid,baseRefName,baseRefOid,mergeable,statusCheckRollup`.
+
+1. Comparer les SHA de la tête et de la base ciblée à l’avis et au rapport complet (`status: passed`, `complete: true`, `dirty: false` pour une tâche du plan). Toute nouvelle tête, même documentaire, invalide l’avis et les preuves. Si la base avance, réévaluer le diff et les conflits avec cette base, refaire les vérifications et confirmer la relecture sur cette combinaison.
+2. Exiger une approbation indépendante à jour et la CI verte sur le dernier commit. Vérifier `Backend`, `Frontend`, `Docker build (backend)`, `Docker build (frontend)` et `Smoke (docker compose)` avec `gh pr checks <numéro> --required`. Sur `main`, exiger aussi les résultats CodeQL sans nouvelle alerte de sécurité haute ou supérieure ni erreur nouvelle. Surveiller également E2E et les dépendances arm64. Seul l’humain peut changer les protections ou les contourner en urgence.
+3. Fusionner uniquement par commit de fusion avec `gh pr merge <numéro> --merge --match-head-commit <SHA>`. Jamais de `--admin`. Récupérer la nouvelle base, recalculer le lot avec `--ready` et assurer le [nettoyage du lot](../agents/cleanup.md#coordinator-at-batch-end).
 
 ## Travailler en parallèle
 
-### Ce qui permet le parallélisme
+Le coordinateur actualise `origin/develop` et lance `node docs/plan/build.mjs --ready`. Préférer trois ou quatre tâches de couloirs distincts au maximum, compatibles entre elles et avec le travail actif. Vérifier aussi les PR hors plan. Pour chaque tâche retenue, lancer `node scripts/workflow/task.mjs ID` **avant** de créer sa branche. Une fois la branche créée, la fiche est réservée.
 
-- **Une tâche = une branche = un worktree = une PR.** Chaque agent a son propre répertoire de travail, ses `node_modules`, sa base de test SQLite (le chemin est relatif au worktree). Les agents ne se marchent pas dessus pendant l'exécution.
-- **Les conflits se jouent au merge.** Deux tâches peuvent tourner en même temps si elles sont prêtes et que leurs `touches` ne se recouvrent pas. `build.mjs --ready` calcule ces lots à partir du graphe de dépendances et des fichiers touchés.
+Une tâche correspond à un auteur, un worktree, une branche et une PR. Chaque worktree possède ses dépendances et sa base SQLite de test. Utiliser des ports distincts pour les serveurs de développement et les [piles isolées](../../scripts/test-stack/README.md) pour les tests.
 
-### Ce qui doit rester séquentiel
-
-| Zone | Raison | Règle |
-|---|---|---|
-| `package.json` / `package-lock.json` (couloir `deps`) | Les lockfiles fusionnent mal | Une seule tâche qui touche les dépendances d'un même paquet à la fois |
-| `backend/prisma/schema.prisma` et `migrations/` | Les migrations sont ordonnées | Une seule tâche de schéma à la fois, migration régénérée après rebase |
-| `backend/src/routes/` pendant C-02 et C-03 | Ces deux tâches modifient toutes les routes | Rien d'autre sur les routes tant qu'elles sont ouvertes |
-| `backend/Dockerfile`, `docker-compose*.yml` | Petits fichiers modifiés par plusieurs tâches | Enchaîner, ou regrouper dans la même PR si c'est plus simple |
-
-### Organisation recommandée
-
-1. **Un coordinateur** (toi, ou une session Claude Code dédiée sur `develop`) lance `node docs/plan/build.mjs --ready`, choisit un lot de 3 ou 4 tâches de **couloirs différents** (ex. 1 backend + 1 frontend + 1 infra) et lance un agent par tâche.
-2. **Chaque agent** travaille dans son worktree, par exemple :
-   - Claude Code : un sous-agent avec `isolation: worktree`, ou `claude --worktree` dans un terminal ;
-   - Orca : un worktree Orca par tâche, puis Claude lancé dedans ;
-   - à la main : `git worktree add ../carta-wt/A-02 -b fix/A-02-menu-sections-save origin/develop`, puis `npm ci` dans `backend/` et `frontend/`.
-3. **La relecture est le goulot d'étranglement**, pas les agents. Au-delà de 3 ou 4 PR ouvertes en même temps, on passe plus de temps à relire et à résoudre des conflits qu'on n'en gagne.
-4. Après chaque merge, le coordinateur relance `--ready` : de nouvelles tâches se débloquent.
-5. Si plusieurs agents lancent des serveurs de dev, changer les ports (`PORT=3011` pour le backend, `--port 5174` pour Vite) pour éviter les collisions.
-
-### Prompt type pour lancer un agent
-
-Le bouton « Copier le prompt » de la page de suivi produit ce texte, complété pour la tâche :
-
-```
-Tu travailles sur le projet Carta Cocktail. Prends en charge la tâche <ID> — <titre>.
-1. Lis AGENTS.md, docs/plan/README.md (règles de travail), puis docs/plan/tasks/<fichier>.md et les sections de docs/review/ indiquées par ses sources.
-2. Travaille dans un worktree dédié, sur la branche <type>/<ID>-<slug> créée depuis origin/develop.
-3. Reste dans le périmètre (champ touches). Ajoute les tests demandés.
-4. Vérifie : npm test, lint et tsc dans les paquets modifiés ; couverture ≥ 60 % global et ≥ 80 % sur les lignes modifiées.
-5. Coche les critères d'acceptation, passe status: done, renseigne branch et pr, ajoute une ligne au Journal.
-6. Commits au format Conventional Commits. Ouvre une PR vers develop intitulée « <ID>: … ». Ne merge pas.
-```
+- Sérialiser les dépendances d’un même paquet et tous les changements de schéma Prisma. Régénérer une migration après remise à jour de la branche si nécessaire.
+- Éviter les modifications simultanées d’un même Dockerfile ou fichier Compose. Recalculer le lot après chaque fusion.
 
 ## Releases
 
-Modèle fixé par D-11, appliqué par `.github/workflows/release.yml` (détails dans `README.md`, section « Release ») :
+Le propriétaire décide de la publication et autorise chaque tag, y compris un tag à reposer. Suivre la [procédure de publication](../../README.md#release).
 
 - **Pré-version** `vX.Y.Z-rc.N`, taguée sur `develop` : images `:X.Y.Z-rc.N` sans toucher `latest`, GitHub Release marquée pre-release.
 - **Version finale** `vX.Y.Z`, taguée sur `main` après le merge `develop` → `main` : images `:X.Y.Z`, `:X.Y`, `:X` et `latest`, release normale. Une version plus basse qu'une version déjà publiée (D-28) ne déplace que les tags dont elle est la plus haute : `v1.15.1` après `v1.16.0` publie `:1.15.1` et `:1.15`, sans `:1`, sans `latest`, sans badge « Latest ».
 - **CI avant les images** : le job `ci` relance tout `ci.yml` sur le commit tagué ; aucune image n'est poussée s'il échoue. Les images sont construites pour `linux/amd64` et `linux/arm64` (la CI construit les images amd64 et, pour l'arm64, seulement l'étage `prod-deps` du backend sous QEMU : les images arm64 complètes ne sont construites qu'à la release), avec SBOM et provenance, et reçoivent la version (`APP_VERSION`, `dev` hors release).
 - **Notes d'abord** : `docs/releases/vX.Y.Z.md` (copie de `docs/releases/TEMPLATE.md`) et la section de `UPGRADING.md` sont mergées sur `develop` avant le premier tag. Une pré-version utilise le fichier de sa version cible, sauf si `docs/releases/vX.Y.Z-rc.N.md` existe. Le coordinateur les rédige à partir des sections « Required actions » des PR et des lignes « Notes de version » des Journaux (règle 9).
-- **Banc de mise à jour avant la version finale** : avant de taguer `vX.Y.Z`, passer le banc `scripts/upgrade-test/` sur la dernière pré-version, depuis la plus ancienne version encore en production, avec les layouts `friend` et `official`, en mode naïf et conforme (`--path 1.4.0,…,X.Y.Z-rc.N`). Chaque échec inattendu est corrigé (nouvelle pré-version) ou ajouté aux notes de version avant le tag. Le jeu d'essai est fourni par l'humain et ne va jamais dans le dépôt (voir `scripts/upgrade-test/README.md`).
+- **Banc de mise à jour avant la version finale** : avant de taguer `vX.Y.Z`, passer le [banc de mise à jour](../../scripts/upgrade-test/README.md#options) sur la dernière pré-version, depuis la plus ancienne version encore en production, avec les layouts `friend` et `official`, en mode naïf et conforme (`--path 1.4.0,…,X.Y.Z-rc.N`). Chaque échec inattendu est corrigé (nouvelle pré-version) ou ajouté aux notes de version avant le tag. Le jeu d'essai est fourni par l'humain et ne va jamais dans le dépôt (voir `scripts/upgrade-test/README.md`).
 - **Pousser la branche avant le tag** : le job `verify` vérifie que le commit du tag est atteignable depuis `origin/main` (version finale) ou `origin/develop` (pré-version), et que le fichier de notes existe et a un front matter valide. Sinon il échoue avant tout push d'image.
-- Un tag refusé par `verify`, ou dont le job `ci` a échoué, n'a rien publié : le supprimer (local et distant), corriger, puis le reposer. Pour un échec ponctuel du job `ci`, « Re-run failed jobs » dans le run Release suffit.
+- Un tag refusé par `verify`, ou dont le job `ci` ou `smoke` a échoué, n'a rien publié : le supprimer (local et distant), corriger, puis le reposer. Pour un échec ponctuel du job `ci` ou `smoke`, « Re-run failed jobs » dans le run Release suffit.
 - Un tag qui a publié une image n'est jamais déplacé ni repoussé : en cas d'échec après le push d'une image, corriger puis taguer la pré-version suivante (`-rc.N+1`) pour une pré-version, ou la version suivante (ex. `v1.5.1`) pour une version finale.
 - **Quand faire une release** (décision de l'humain, 2026-11-26) : seulement quand elle apporte quelque chose de concret :
   - une correction de sécurité ;

@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [D-53]
-touches: [AGENTS.md, backend/AGENTS.md, frontend/AGENTS.md, docs/plan/README.md, docs/agents/, .github/pull_request_template.md, scripts/workflow/, .github/workflows/ci.yml]
+touches: [AGENTS.md, backend/AGENTS.md, frontend/AGENTS.md, docs/plan/README.md, docs/plan/build.mjs, docs/agents/, .github/pull_request_template.md, scripts/workflow/, .github/workflows/ci.yml]
 sources: ["10-workflow.md §Contexte"]
 branch:
 pr:
@@ -46,3 +46,4 @@ Ne supprimer aucune protection de la machine partagée. Un avis d’agent sous l
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · Ajout de `docs/plan/build.mjs` au périmètre pour cibler la section « Auteur » dans le prompt commun au tableau et à `task`, et réutiliser le lecteur Markdown pour contrôler les liens.

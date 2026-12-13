@@ -5,6 +5,7 @@ const nodeSuites = [
   'docs/plan/build.test.mjs',
   'scripts/upgrade-test/test/*.test.mjs',
   'scripts/workflow/workflow.test.mjs',
+  'scripts/workflow/guides.test.mjs',
   'scripts/test-stack/test/*.test.mjs',
 ];
 

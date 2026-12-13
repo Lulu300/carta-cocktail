@@ -41,3 +41,11 @@ redirected output outside the checkout. Errors return a nonzero exit code.
 Only a successful full run reports `complete: true`. Match its `sha` and
 `base` to the reviewed commit and current base. Local results do not replace
 PR checks or independent review.
+
+## Guide links and size
+
+Both modes and the Backend job run `node --test scripts/workflow/guides.test.mjs`.
+Use inline Markdown links and simple headings, as in the plan. The check fails
+on broken local paths or Markdown heading fragments in the three agent guides,
+their specialist notes, the plan guide and this file. External links stay offline.
+It warns above 12 KiB for the root guide plus each package guide separately.

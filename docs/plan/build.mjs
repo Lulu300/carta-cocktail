@@ -90,6 +90,7 @@ function inline(src, ctx) {
   let s = String(src).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
   s = esc(s);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) => {
+    ctx?.link?.(href);
     const safe = /^(https?:|#|\.{0,2}\/|[\w.-]+\.(md|html)\b)/.test(href) ? href : '#';
     const ext = /^https?:/.test(safe);
     return `<a href="${safe}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`;
@@ -553,10 +554,10 @@ export function taskPrompt(task, reports) {
   return [
     title,
     'Tu es l’auteur de cette tâche Carta Cocktail. Arrête-toi à la PR, sans fusion ni tag.',
-    `Lis AGENTS.md, ${guides.map((pkg) => `${pkg}/AGENTS.md, `).join('')}docs/plan/README.md et ${task.path}.`,
+    `Lis AGENTS.md, ${guides.map((pkg) => `${pkg}/AGENTS.md, `).join('')}docs/plan/README.md §Auteur et ${task.path}.`,
     ...sources.map((source) => `Source — ${source}`),
     `Périmètre — ${task.touches.join(', ')} et les tests associés.`,
-    `Prérequis terminés — ${task.depends_on.join(', ') || 'aucun'}. Vérifie les points d’attention et les PR hors plan.`,
+    `Prérequis terminés — ${task.depends_on.join(', ') || 'aucun'}. Vérifie manuellement les points d’attention et les PR hors plan. Arrête-toi si une décision humaine est requise.`,
     `Travaille dans un worktree dédié sur la branche ${task.suggestedBranch} depuis origin/develop.`,
     '',
     'Critères d’acceptation',
@@ -564,7 +565,7 @@ export function taskPrompt(task, reports) {
     '',
     'Ajoute les tests demandés et utilise Conventional Commits.',
     `Ouvre une PR « ${task.id}: … » vers develop. Dans le dernier commit, coche les critères, renseigne status: done, branch, pr et le Journal.`,
-    `Sur le commit à relire, exécute node scripts/workflow/verify.mjs ${task.id} --full et transmets le bilan au relecteur indépendant.`,
+    `Sur le commit à relire, exécute node scripts/workflow/verify.mjs ${task.id} --full --json et consigne le bilan dans la PR pour le relecteur indépendant.`,
   ].join('\n');
 }
 
