@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
 
 /** The narrowest phone the menu is designed for. */

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE } from '../support/api';
 
 test.use({ storageState: ADMIN_STATE_FILE });

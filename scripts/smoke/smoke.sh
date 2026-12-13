@@ -3,33 +3,14 @@
 # The Vitest suites call Express directly, so they miss what only the real stack shows:
 # the nginx body size limit, gzip, and photos written outside the uploads volume.
 #
-# Start the stack from docker-compose.yml in a dedicated compose project, then run this
-# script with the same environment:
-#   export COMPOSE_PROJECT_NAME=carta-smoke JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=$(openssl rand -hex 16)
-#   docker compose -p carta-smoke up -d --build --wait && ./scripts/smoke/smoke.sh
-#   docker compose -p carta-smoke down -v --remove-orphans --rmi local
-# All in the same shell call: step 10 reads COMPOSE_PROJECT_NAME.
-# Never the default project (the folder name): it is the local stack of a plain
-# `docker compose up`. `down -v` would delete its database and photos, the script would add
-# its test cocktail there, and the login fails when that admin was created with another
-# password on its first start.
-# Step 10 recreates the backend container with `docker compose`: keep the same
-# COMPOSE_PROJECT_NAME and JWT_SECRET as the `up` command.
-#
-# Variables: BASE_URL (default http://localhost), ADMIN_EMAIL (default admin@carta.local),
-# ADMIN_PASSWORD (required: the one the backend received on its first start).
-# Needs bash, curl, jq, python3 and Docker Compose v2.
+# Run with: node scripts/test-stack/run.mjs smoke
+# Needs bash, curl, jq, python3 and Docker Compose (see scripts/test-stack/README.md).
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-http://localhost}"
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@carta.local}"
-: "${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set (the admin password given to the backend on first start)}"
+# shellcheck source=scripts/smoke/stack.sh
+source "$(dirname "${BASH_SOURCE[0]}")/stack.sh"
 
-BACKEND_SERVICE=carta-cocktail-backend
-FRONTEND_SERVICE=carta-cocktail-frontend
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${CARTA_TEST_DIR:?}/carta.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 BODY="$TMP/body"
 HEADERS="$TMP/headers"
@@ -55,7 +36,7 @@ request() {
   local method="$1" path="$2"
   shift 2
   # --max-time: a stuck request fails this step instead of waiting for the job timeout
-  status="$(curl -sS --max-time 60 -X "$method" -o "$BODY" -D "$HEADERS" -w '%{http_code}' "$@" "$BASE_URL$path")" \
+  status="$(curl -q --noproxy '*' -sS --max-time 60 -X "$method" -o "$BODY" -D "$HEADERS" -w '%{http_code}' "$@" "$BASE_URL$path")" \
     || fail "$method $path: no complete response from $BASE_URL (connection failed, or over 60 s)"
 }
 
@@ -212,7 +193,8 @@ for stored in "$image_path:image/webp" "$image_stem-960.webp:image/webp" \
 done
 
 step "The photo survives a recreation of the backend container (uploads volume)"
-(cd "$REPO_ROOT" && docker compose up -d --no-deps --force-recreate --wait --wait-timeout 180 "$BACKEND_SERVICE") \
+check_stack
+compose up -d --no-deps --force-recreate --wait --wait-timeout 180 "$BACKEND_SERVICE" \
   || fail "the recreated backend did not become healthy"
 # nginx caches the backend address for up to 30 s: the new container can have another one
 for _ in {1..10}; do
@@ -285,11 +267,12 @@ done
 step "A backend that no longer answers leaves /menu/ served at once, not embeddable"
 # A paused container still accepts the connection but never answers: nginx's short timeouts on
 # /internal/embed-origins (frontend/nginx.conf.template) must give up well before its 60 s default.
-(cd "$REPO_ROOT" && docker compose pause "$BACKEND_SERVICE") || fail "cannot pause the backend"
+check_stack
+compose pause "$BACKEND_SERVICE" || fail "cannot pause the backend"
 started_at="$(date +%s)"
 paused_framing="$(framing "/menu/$menu_slug")"
 elapsed="$(($(date +%s) - started_at))"
-(cd "$REPO_ROOT" && docker compose unpause "$BACKEND_SERVICE") || fail "cannot unpause the backend"
+compose unpause "$BACKEND_SERVICE" || fail "cannot unpause the backend"
 [[ "$paused_framing" == "$not_embeddable" ]] || fail "expected $not_embeddable, got '$paused_framing'"
 ((elapsed <= 10)) || fail "the menu page took ${elapsed} s with a backend that does not answer"
 
@@ -301,7 +284,7 @@ step "nginx runs as uid 101, not as root"
 # USER 101 in frontend/Dockerfile is the only thing that keeps nginx non-root (rootless Docker,
 # Podman): without it, the master process runs as root and every request above still works.
 # The master is PID 1, started by the entrypoint with exec.
-frontend_uids="$(cd "$REPO_ROOT" && docker compose exec -T "$FRONTEND_SERVICE" \
+frontend_uids="$(compose exec -T "$FRONTEND_SERVICE" \
   sh -c 'id -u; awk "/^Uid:/ { print \$2 }" /proc/1/status')" \
   || fail "cannot run a command in the frontend container"
 if [[ "$frontend_uids" != $'101\n101' ]]; then
@@ -312,7 +295,7 @@ step "The frontend container exposes port 8080 only"
 # The official nginx image declares port 80, where nothing listens: a reverse proxy that picks
 # the container port by itself would take it and answer 502. frontend/Dockerfile flattens the
 # image to drop it, and only this step notices if that stops working.
-frontend_id="$(cd "$REPO_ROOT" && docker compose ps -q "$FRONTEND_SERVICE")" \
+frontend_id="$(compose ps -q "$FRONTEND_SERVICE")" \
   || fail "cannot find the frontend container"
 exposed_ports="$(docker inspect --format '{{json .Config.ExposedPorts}}' "$frontend_id")" \
   || fail "cannot inspect the frontend container"
@@ -320,9 +303,9 @@ exposed_ports="$(docker inspect --format '{{json .Config.ExposedPorts}}' "$front
 
 step "The healthcheck probe stays out of the frontend access log, a real request does not"
 # The marker is a query string: the probe line carries none, and the visit line keeps it.
-curl -fsS -o /dev/null "$BASE_URL/healthz" || fail "/healthz does not answer 200"
-curl -fsS -o /dev/null "$BASE_URL/?smoke-access-log" || fail "/ does not answer 200"
-frontend_log="$(cd "$REPO_ROOT" && docker compose logs --no-log-prefix "$FRONTEND_SERVICE")" \
+curl -q --noproxy '*' -fsS -o /dev/null "$BASE_URL/healthz" || fail "/healthz does not answer 200"
+curl -q --noproxy '*' -fsS -o /dev/null "$BASE_URL/?smoke-access-log" || fail "/ does not answer 200"
+frontend_log="$(compose logs --no-log-prefix "$FRONTEND_SERVICE")" \
   || fail "cannot read the frontend logs"
 grep -q 'smoke-access-log' <<<"$frontend_log" || fail "a request to / is missing from the access log"
 ! grep -q 'healthz' <<<"$frontend_log" || fail "the /healthz probe is in the access log"

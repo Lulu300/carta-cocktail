@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 812 } });
