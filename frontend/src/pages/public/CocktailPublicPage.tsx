@@ -13,6 +13,7 @@ import UnitConverter from '../../components/ui/UnitConverter';
 import Badge from '../../components/ui/Badge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
+import { isModifiedClick } from '../../utils/linkClick';
 import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
 import NotFoundState from './NotFoundState';
@@ -37,10 +38,6 @@ const SECTION_TITLE_CLASSES = 'eyebrow rule-after';
 function sectionName(menu: PublicMenu | undefined, cocktailId: number): string | undefined {
   const sectionId = menu?.cocktails.find((item) => item.cocktailId === cocktailId)?.menuSectionId;
   return menu?.sections.find((section) => section.id === sectionId)?.name;
-}
-
-function isModifiedClick(event: MouseEvent) {
-  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
 
 export default function CocktailPublicPage() {
