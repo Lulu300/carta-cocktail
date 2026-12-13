@@ -416,6 +416,10 @@ export function loadPlan() {
   for (const { file, data, body } of raw) {
     if (!data) { errors.push(`${file} : frontmatter absent`); continue; }
     for (const k of REQUIRED) if (!data[k]) errors.push(`${file} : champ « ${k} » manquant`);
+    if (typeof data.id !== 'string' || !/^[A-F]-\d{2,}$/.test(data.id)) {
+      errors.push(`${file} : identifiant invalide`);
+      continue;
+    }
     if (seen.has(data.id)) errors.push(`${file} : id ${data.id} déjà utilisé par ${seen.get(data.id)}`);
     seen.set(data.id, file);
     if (data.phase && !PHASES[data.phase]) errors.push(`${file} : phase inconnue « ${data.phase} »`);
@@ -530,6 +534,40 @@ function summary(tasks) {
 
 // ───────────────────────── Sorties ─────────────────────────
 
+// Generate the author's brief once for both the standalone page and the CLI.
+export function taskPrompt(task, reports) {
+  const title = `${task.id} — ${task.title} (${STATUSES[task.effStatus]})`;
+  if (!task.ready) {
+    const reason = task.exclusion
+      ? `${task.exclusion.reason}. ${task.exclusion.action}`
+      : 'Aucun nouveau lancement pour une tâche en cours ou close.';
+    return [title, task.path, reason].join('\n');
+  }
+  const sources = task.sources.map(({ label, report }) => {
+    const path = reports.find((r) => r.id === report)?.path;
+    return path ? label.replace(/^[^§]+/, `${path} `).trim() : `${label} (source introuvable)`;
+  });
+  const criteria = task.body.split(/^## Critères d['’]acceptation\s*$/m)[1]?.split(/^## /m)[0].trim();
+  const guides = ['backend', 'frontend'].filter((pkg) =>
+    task.touches.some((file) => file.replace(/^\.\//, '').startsWith(`${pkg}/`)));
+  return [
+    title,
+    'Tu es l’auteur de cette tâche Carta Cocktail. Arrête-toi à la PR, sans fusion ni tag.',
+    `Lis AGENTS.md, ${guides.map((pkg) => `${pkg}/AGENTS.md, `).join('')}docs/plan/README.md et ${task.path}.`,
+    ...sources.map((source) => `Source — ${source}`),
+    `Périmètre — ${task.touches.join(', ')} et les tests associés.`,
+    `Prérequis terminés — ${task.depends_on.join(', ') || 'aucun'}. Vérifie les points d’attention et les PR hors plan.`,
+    `Travaille dans un worktree dédié sur la branche ${task.suggestedBranch} depuis origin/develop.`,
+    '',
+    'Critères d’acceptation',
+    criteria || 'Voir la fiche.',
+    '',
+    'Ajoute les tests demandés et utilise Conventional Commits.',
+    `Ouvre une PR « ${task.id}: … » vers develop. Dans le dernier commit, coche les critères, renseigne status: done, branch, pr et le Journal.`,
+    `Sur le commit à relire, exécute node scripts/workflow/verify.mjs ${task.id} --full et transmets le bilan au relecteur indépendant.`,
+  ].join('\n');
+}
+
 function buildHtml(plan, max) {
   const { tasks, reports } = plan;
   const taskIds = new Set(tasks.map((t) => t.id));
@@ -545,6 +583,7 @@ function buildHtml(plan, max) {
     reports: reports.map(({ anchors, ...r }) => r),
     tasks: tasks.map(({ body, sourcesRaw, ...t }) => ({
       ...t,
+      prompt: t.ready ? taskPrompt({ ...t, body }, reports) : null,
       html: md(body.replace(/^#\s+.*\n/, ''), { taskIds, anchor: (x) => `t-${t.id}--${slugify(x)}` }),
       text: stripMd(body).slice(0, 4000),
     })),
