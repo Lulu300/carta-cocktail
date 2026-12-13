@@ -8,9 +8,9 @@ Depuis un checkout à jour de `develop`, exécuter `node docs/plan/build.mjs --c
 
 | Tâche | Branche depuis origin/develop | Preuve attendue |
 |---|---|---|
-| [D-50](../../plan/tasks/D-50-isolated-test-stack.md) | `chore/D-50-isolated-test-stack` | Deux piles simultanées sont isolées. Une erreur pendant la pause ne laisse aucune ressource active. |
-| [D-51](../../plan/tasks/D-51-ci-plan-and-bench.md) | `chore/D-51-ci-plan-and-bench` | La CI valide les fiches et exécute les trois suites Node. Une fiche invalide fait échouer le contrôle. |
-| [D-52](../../plan/tasks/D-52-plan-ready-eligibility.md) | `docs/D-52-plan-ready-eligibility` | La CLI, le JSON et le tableau excluent les tâches non exécutables et en donnent le motif. |
+| [D-50](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/tasks/D-50-isolated-test-stack.md) | `chore/D-50-isolated-test-stack` | Deux piles simultanées sont isolées. Une erreur pendant la pause ne laisse aucune ressource active. |
+| [D-51](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/tasks/D-51-ci-plan-and-bench.md) | `chore/D-51-ci-plan-and-bench` | La CI valide les fiches et exécute les trois suites Node. Une fiche invalide fait échouer le contrôle. |
+| [D-52](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/tasks/D-52-plan-ready-eligibility.md) | `docs/D-52-plan-ready-eligibility` | La CLI, le JSON et le tableau excluent les tâches non exécutables et en donnent le motif. |
 
 Trois périmètres indépendants. Attribuer une fiche à chaque auteur dans son worktree. Si les places sont limitées, démarrer D-50 et D-51, puis D-52 en gardant une place pour la relecture. Le passage de D-51 sur la version de D-52 doit être vérifié avant de clore le lot. Une PR par tâche, relecture indépendante du dernier commit, contrôles verts, fusion par le coordinateur puis nouveau calcul du lot.
 
@@ -29,7 +29,7 @@ Les dépendances des fiches font foi. Les groupes ci-dessous indiquent les résu
 | Pilote GitHub | D-55 → D-56 → D-57 | Préparer localement les formulaires et la simulation. Après C-70 et C-71 et accord du propriétaire, essayer cinq tickets. Automatiser seulement les transitions retenues au bilan. |
 | Évolutions | F-22 à F-30 | Commencer par le filtre de disponibilité, les tournées et les courses. QR imprimable et duplication viennent ensuite. La simulation et le débit réel ont leurs propres décisions. |
 
-**Précaution immédiate** · Avant de compter sur un ZIP pour une restauration ou une migration, conserver une [copie à froid des deux volumes](../../operations.md#sauvegarde-à-froid-des-volumes) et tester la restauration sur une instance jetable. La préparation du plan ne corrige pas les défauts de l’application.
+**Précaution immédiate** · Avant de compter sur un ZIP pour une restauration ou une migration, conserver une [copie à froid des deux volumes](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/operations.md#sauvegarde-à-froid-des-volumes) et tester la restauration sur une instance jetable. La préparation du plan ne corrige pas les défauts de l’application.
 
 ## Décisions réservées au propriétaire
 
@@ -43,7 +43,7 @@ La fin des prérequis ne lève pas une décision humaine. Le coordinateur consig
 
 Générer le tableau local avec `node docs/plan/build.mjs`, puis ouvrir `docs/plan/index.html#/pretes`. Le tableau est une photographie du checkout, à régénérer après les fusions. Les fichiers Markdown restent la référence jusqu’au transfert explicite d’une fiche lors du pilote.
 
-- [Workflow et automatisation](10-workflow.md)
-- [Fiabilité et données](11-fiabilite.md)
-- [Mesures et contrôles](12-mesures.md)
-- [Ergonomie et produit](13-produit.md)
+- [Workflow et automatisation](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/review/2026-12-13/10-workflow.md)
+- [Fiabilité et données](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/review/2026-12-13/11-fiabilite.md)
+- [Mesures et contrôles](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/review/2026-12-13/12-mesures.md)
+- [Ergonomie et produit](https://github.com/Lulu300/carta-cocktail/blob/develop/docs/review/2026-12-13/13-produit.md)
