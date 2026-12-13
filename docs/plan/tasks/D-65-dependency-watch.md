@@ -5,13 +5,13 @@ phase: D
 lane: deps
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [scripts/workflow/, .github/workflows/dependency-watch.yml, .github/workflows/ci.yml, docs/agents/dependencies.md]
 sources: ["10-workflow.md §Sélection"]
-branch:
-pr:
+branch: chore/D-65-dependency-watch
+pr: 361
 ---
 
 ## Contexte
@@ -30,8 +30,8 @@ Un simple changement de version ou de balise npm ne suffit pas à autoriser une 
 
 ## Critères d'acceptation
 
-- [ ] Une préversion de Prisma ou un pair TypeScript incompatible ne débloque rien. Une compatibilité nouvelle remonte avec le ticket concerné.
-- [ ] Aucun lockfile, statut, secret ou réglage GitHub ne change automatiquement. Une panne du registre ne vaut jamais confirmation.
+- [x] Une préversion de Prisma ou un pair TypeScript incompatible ne débloque rien. Une compatibilité nouvelle remonte avec le ticket concerné.
+- [x] Aucun lockfile, statut, secret ou réglage GitHub ne change automatiquement. Une panne du registre ne vaut jamais confirmation.
 
 ## Tests à ajouter ou adapter
 
@@ -44,3 +44,5 @@ La veille lit les métadonnées sans installer les paquets distants. La correcti
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · PR #361. Veille manuelle et hebdomadaire sur la branche par défaut, active dès son arrivée sur `main`. Les trois surcharges de B-22, le trio Prisma 8 avec `better-sqlite3` 13 et le compilateur TypeScript 7.1 ou ultérieur en 7.x avec API publique et pair compatible sont suivis séparément. Chaque échec de lecture est signalé sans écraser le dernier résultat valide de la condition. Le coordinateur décide des reprises, avec accord humain pour D-47. B-26 reste indépendante.
+- 2026-12-13 · Deux lectures des métadonnées publiques, sans installation, ont confirmé les cinq blocages sans alerte. Huit tests hors ligne passent, ainsi que `actionlint` sur les deux workflows et la vérification ciblée. Le [guide de veille](../../agents/dependencies.md) détaille les contrôles manuels et la reprise de l’historique.
