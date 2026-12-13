@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
-import { isNotFoundError, usePublicMenu } from '../../queries/public';
+import { usePublicMenu } from '../../queries/public';
 import { useCocktailsAvailability } from '../../queries/availability';
 import type { PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
@@ -15,6 +15,7 @@ import BottleGroupRow from './BottleGroupRow';
 import MenuSearchBar from './MenuSearchBar';
 import MenuSkeleton from './MenuSkeleton';
 import PublicCocktailItem from './PublicCocktailItem';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import SectionBlock from './SectionBlock';
 import SectionNav, { type SectionNavItem } from './SectionNav';
@@ -33,20 +34,19 @@ const MenuPreviewBanner = lazyWithAdminMessages(
 export default function MenuPublicPage() {
   const { t } = useTranslation();
   const { slug = '' } = useParams();
-  const { data, error, refetch, isFetching } = usePublicMenu(slug);
-  const notFound = isNotFoundError(error);
-  const menu = notFound ? undefined : data;
+  const { data: menu, error, refetch, isFetching } = usePublicMenu(slug);
   const notFoundTitle = t('public.menuNotFound');
-  usePageTitle(notFound ? notFoundTitle : menu?.name);
+  usePageTitle(menu === null ? notFoundTitle : menu?.name);
   useScrollRestoration(Boolean(menu));
 
+  if (menu === null) {
+    return <NotFoundState title={notFoundTitle} linkTo="/" linkLabel={t('public.backHome')} />;
+  }
   if (menu) return <MenuContent key={slug} menu={menu} slug={slug} />;
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.menuLoadError')}
-        notFound={{ title: notFoundTitle, linkTo: '/', linkLabel: t('public.backHome') }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />

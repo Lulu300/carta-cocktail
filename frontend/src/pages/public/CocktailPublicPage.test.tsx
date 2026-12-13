@@ -252,6 +252,18 @@ describe('CocktailPublicPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Cocktail not found');
     expect(screen.queryByText('Stir with ice.')).not.toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe('Cocktail not found · Chez Lulu'));
+
+    mockNetworkError('get', '/api/public/cocktails/:id');
+    await act(() => queryClient.refetchQueries());
+    expect(screen.queryByText('Stir with ice.')).not.toBeInTheDocument();
+    expect(document.title).toBe('Cocktail not found · Chez Lulu');
+
+    mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, name: 'Revised Negroni' });
+    await act(() => queryClient.refetchQueries());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Revised Negroni' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Revised Negroni · Chez Lulu'));
   });
 
   it('shows notes and preferred bottles for logged-in admins', async () => {

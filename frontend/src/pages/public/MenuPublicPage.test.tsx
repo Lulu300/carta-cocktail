@@ -197,6 +197,18 @@ describe('MenuPublicPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Carte introuvable');
     expect(screen.queryByText('Mojito')).not.toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe('Carte introuvable · Chez Lulu'));
+
+    mockNetworkError('get', '/api/public/menus/:slug');
+    await act(() => queryClient.refetchQueries());
+    expect(screen.queryByText('Mojito')).not.toBeInTheDocument();
+    expect(document.title).toBe('Carte introuvable · Chez Lulu');
+
+    mockApiResponse('get', '/api/public/menus/:slug', { ...mojitoMenu, name: 'Nouvelle carte' });
+    await act(() => queryClient.refetchQueries());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Nouvelle carte' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Nouvelle carte · Chez Lulu'));
   });
 
   describe('bottle menus', () => {

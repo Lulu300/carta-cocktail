@@ -112,8 +112,8 @@ export class AdminApi {
     return cocktails.map((cocktail) => cocktail.name);
   }
 
-  unpublishMenu(id: number): Promise<Entity> {
-    return this.send('put', `/api/menus/${id}`, { isPublic: false });
+  setMenuPublished(id: number, isPublic: boolean): Promise<Entity> {
+    return this.send('put', `/api/menus/${id}`, { isPublic });
   }
 
   /** A public menu holding the cocktails, in a section when a name is given. */

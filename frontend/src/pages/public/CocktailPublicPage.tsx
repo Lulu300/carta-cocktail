@@ -5,7 +5,7 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
 import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
-import { isNotFoundError, useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
+import { useCachedPublicMenu, usePublicCocktail } from '../../queries/public';
 import type { PublicCocktail, PublicCocktailIngredient, PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import { buttonClasses } from '../../components/ui/buttonClasses';
@@ -15,6 +15,7 @@ import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
 import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
 import { useScrollRestoration } from './useScrollRestoration';
@@ -45,26 +46,21 @@ function isModifiedClick(event: MouseEvent) {
 export default function CocktailPublicPage() {
   const { t } = useTranslation();
   const { id, slug } = useParams();
-  const { data, error, refetch, isFetching } = usePublicCocktail(Number(id));
-  const notFound = isNotFoundError(error);
-  const cocktail = notFound ? undefined : data;
+  const { data: cocktail, error, refetch, isFetching } = usePublicCocktail(Number(id));
   const notFoundTitle = t('public.cocktailNotFound');
-  usePageTitle(notFound ? notFoundTitle : cocktail?.name);
+  usePageTitle(cocktail === null ? notFoundTitle : cocktail?.name);
   useScrollRestoration(Boolean(cocktail));
 
   const menuPath = slug ? `/menu/${slug}` : '/';
 
+  if (cocktail === null) {
+    return <NotFoundState title={notFoundTitle} linkTo={menuPath} linkLabel={t('public.back')} />;
+  }
   if (cocktail) return <CocktailRecipe cocktail={cocktail} slug={slug} menuPath={menuPath} />;
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.cocktailLoadError')}
-        notFound={{
-          title: notFoundTitle,
-          linkTo: menuPath,
-          linkLabel: t('public.back'),
-        }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />

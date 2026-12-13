@@ -35,7 +35,6 @@ export default function HomePage() {
     if (error) {
       return (
         <PublicErrorState
-          error={error}
           loadErrorTitle={t('home.loadError')}
           onRetry={() => refetch()}
           isRetrying={isFetching}
