@@ -62,6 +62,7 @@ test('guide links resolve locally and each root-plus-package budget is advisory'
     ...packageGuides,
     ...globSync('docs/agents/**/*.md', { cwd: root }),
     'docs/plan/README.md',
+    'docs/plan/github/README.md',
     'scripts/workflow/README.md',
   ];
   const broken = guides.flatMap((file) =>

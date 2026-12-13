@@ -332,7 +332,7 @@ export function overlap(a, b) {
 const conflictFiles = (a, b) => a.touches.filter((x) => b.touches.some((y) => overlap(x, y)));
 
 // Future files are valid. Require a usable repository-relative path for every entry.
-function knownScope(task) {
+export function knownScope(task) {
   return task.touches.length > 0 && task.touches.every((file) => {
     const relative = file.replace(/^\.\//, '');
     const label = relative.normalize('NFC').replace(/\/$/, '').replace(/^\((.*)\)$/, '$1').trim();
@@ -401,6 +401,16 @@ export function listFieldErrors(file, data) {
     .map((k) => `${file} : champ « ${k} » : liste attendue entre crochets sur une seule ligne (\`[]\` s'il n'y a rien), reçu « ${data[k]} »`);
 }
 
+export function validTaskId(id) {
+  return typeof id === 'string' && /^[A-F]-\d{2,}$/.test(id);
+}
+
+export function taskBranches(id, branches = []) {
+  if (!validTaskId(id)) return [];
+  const re = new RegExp(`(^|/)${id}(-|$)`, 'i');
+  return branches.filter((branch) => re.test(branch));
+}
+
 export function loadPlan() {
   const errors = [];
   const warnings = [];
@@ -417,7 +427,7 @@ export function loadPlan() {
   for (const { file, data, body } of raw) {
     if (!data) { errors.push(`${file} : frontmatter absent`); continue; }
     for (const k of REQUIRED) if (!data[k]) errors.push(`${file} : champ « ${k} » manquant`);
-    if (typeof data.id !== 'string' || !/^[A-F]-\d{2,}$/.test(data.id)) {
+    if (!validTaskId(data.id)) {
       errors.push(`${file} : identifiant invalide`);
       continue;
     }
@@ -444,6 +454,19 @@ export function loadPlan() {
       body, checks: { done: checked, total: checked + unchecked },
     });
   }
+  const branches = gitBranches();
+  const byId = evaluateTasks(tasks, errors, branches);
+  for (const t of tasks) {
+    t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
+    for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);
+    const kind = t.phase === 'A' ? 'fix' : t.lane === 'deps' || t.lane === 'ci' || t.lane === 'infra' ? 'chore' : t.lane === 'docs' ? 'docs' : 'feature';
+    t.suggestedBranch = t.branch || `${kind}/${t.id}-${t.slug}`;
+  }
+  return { tasks, byId, reports, errors, warnings, branches };
+}
+
+// Both readers supply unique IDs. Compute eligibility in memory, without loading Git or reports.
+export function evaluateTasks(tasks, errors, branches = []) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   for (const t of tasks) for (const d of t.depends_on) if (!byId.has(d)) errors.push(`${t.file} : dépendance inconnue « ${d} »`);
 
@@ -470,12 +493,10 @@ export function loadPlan() {
   };
 
   // Only a todo can be claimed by a branch. Explicit statuses take precedence.
-  const branches = gitBranches();
   for (const t of tasks) {
     t.wave = wave(t);
     t.effStatus = t.status;
-    const re = new RegExp(`(^|/)${t.id}(-|$)`, 'i');
-    t.detectedBranches = branches.filter((b) => re.test(b));
+    t.detectedBranches = taskBranches(t.id, branches);
     if (t.status === 'todo' && t.detectedBranches.length) t.effStatus = 'in-progress';
     t.dependents = tasks.filter((o) => o.depends_on.includes(t.id)).map((o) => o.id);
   }
@@ -489,12 +510,8 @@ export function loadPlan() {
     });
     t.exclusion = CLOSED.has(t.effStatus) ? null : exclusion(t, byId, unknownActive);
     t.ready = t.effStatus === 'todo' && !t.exclusion;
-    t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
-    for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);
-    const kind = t.phase === 'A' ? 'fix' : t.lane === 'deps' || t.lane === 'ci' || t.lane === 'infra' ? 'chore' : t.lane === 'docs' ? 'docs' : 'feature';
-    t.suggestedBranch = t.branch || `${kind}/${t.id}-${t.slug}`;
   }
-  return { tasks, byId, reports, errors, warnings };
+  return byId;
 }
 
 // Lot de tâches lançables ensemble : prêtes, sans fichier commun entre elles ni avec le travail en cours.
@@ -535,6 +552,10 @@ function summary(tasks) {
 
 // ───────────────────────── Sorties ─────────────────────────
 
+export function acceptanceCriteria(body) {
+  return body.split(/^## Critères d['’]acceptation\s*$/m)[1]?.split(/^## /m)[0].trim();
+}
+
 // Generate the author's brief once for both the standalone page and the CLI.
 export function taskPrompt(task, reports) {
   const title = `${task.id} — ${task.title} (${STATUSES[task.effStatus]})`;
@@ -548,7 +569,7 @@ export function taskPrompt(task, reports) {
     const path = reports.find((r) => r.id === report)?.path;
     return path ? label.replace(/^[^§]+/, `${path} `).trim() : `${label} (source introuvable)`;
   });
-  const criteria = task.body.split(/^## Critères d['’]acceptation\s*$/m)[1]?.split(/^## /m)[0].trim();
+  const criteria = acceptanceCriteria(task.body);
   const guides = ['backend', 'frontend'].filter((pkg) =>
     task.touches.some((file) => file.replace(/^\.\//, '').startsWith(`${pkg}/`)));
   return [

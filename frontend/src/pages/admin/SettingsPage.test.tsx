@@ -618,6 +618,20 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('File: backup.zip')).toBeInTheDocument();
   });
 
+  it('explains the restore limits and reports a refused export without saving a file', async () => {
+    const downloads = mockDownload();
+    const message = 'This backup exceeds the restore limit of 5,000 ZIP entries.';
+    mockApiError('get', '/api/backup/export', 400, message);
+    await renderLoadedPage();
+
+    expect(screen.getByText(/5,000 entries.*200 MiB.*500 MiB.*both volumes/)).toBeInTheDocument();
+    await userEvent.click(exportButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText('Backup exported successfully')).not.toBeInTheDocument();
+    expect(downloads).toEqual([]);
+  });
+
   // Past nginx's limit, Firefox does not read the 413 that nginx sends during the upload
   it('refuses an archive over the backend limit as soon as it is chosen, without sending it', async () => {
     await renderLoadedPage();
@@ -625,7 +639,9 @@ describe('SettingsPage', () => {
 
     chooseBackupFile(BACKEND_UPLOAD_LIMIT + 1);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The file or request is too large');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /The ZIP exceeds the restore limit of 200 MiB/,
+    );
     expect(screen.queryByText(/File: .+/)).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Restore Backup|Restoring/ }),
@@ -644,18 +660,22 @@ describe('SettingsPage', () => {
 
     await waitFor(() => expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_AFTER_RESTORE));
     expect(restore.count()).toBe(1);
-    expect(screen.queryByText('The file or request is too large')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The ZIP exceeds the restore limit of 200 MiB/),
+    ).not.toBeInTheDocument();
   });
 
   it('forgets the refusal when a smaller archive is chosen next', async () => {
     await renderLoadedPage();
     chooseBackupFile(BACKEND_UPLOAD_LIMIT + 1);
-    await screen.findByText('The file or request is too large');
+    await screen.findByText(/The ZIP exceeds the restore limit of 200 MiB/);
 
     await selectBackupFile(BACKEND_UPLOAD_LIMIT - 1);
 
     expect(screen.getByText('File: backup.zip')).toBeInTheDocument();
-    expect(screen.queryByText('The file or request is too large')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The ZIP exceeds the restore limit of 200 MiB/),
+    ).not.toBeInTheDocument();
   });
 
   it('drops the archive chosen before when a too large one replaces it', async () => {
@@ -664,7 +684,9 @@ describe('SettingsPage', () => {
 
     chooseBackupFile(BACKEND_UPLOAD_LIMIT + 1);
 
-    expect(await screen.findByText('The file or request is too large')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/The ZIP exceeds the restore limit of 200 MiB/),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Restore Backup|Restoring/ }),
     ).not.toBeInTheDocument();
@@ -801,7 +823,8 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByText('Export Backup'));
 
     await screen.findByText('Internal server error');
-    expect(screen.getByRole('alert')).toHaveTextContent('Restart the backend before going on');
+    expect(screen.getByText('Restart the backend before going on')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
   });
 
   it('clears the previous restore report when restoring again', async () => {
@@ -816,7 +839,8 @@ describe('SettingsPage', () => {
     await answerRestoreDialog('Restore Backup');
 
     await screen.findByText('Import failed');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Import failed');
+    expect(screen.queryByText('Restart the backend before going on')).not.toBeInTheDocument();
   });
 
   it('does not upload the backup when the dialog is cancelled', async () => {

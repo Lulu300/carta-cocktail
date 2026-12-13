@@ -719,6 +719,8 @@
       "importing": "Restoring...",
       "selectFile": "Select ZIP file",
       "confirmRestore": "This will replace ALL current data (database, images and admin account). This action cannot be undone. You will then have to sign in again with the email and password that were in use when the backup was made. Continue?",
+      "limits": "The ZIP may contain up to 5,000 entries and weigh up to 200 MiB compressed and 500 MiB extracted. For larger backups, stop the backend and copy both volumes as described in docs/operations.md.",
+      "zipTooLarge": "The ZIP exceeds the restore limit of 200 MiB. See docs/operations.md for volume backup and recovery.",
       "exportSuccess": "Backup exported successfully",
       "exportTimeout": "Preparing the backup took too long: the proxy in front of the server stopped waiting. Trying again right away will probably fail the same way. Try again later, when the server is less busy. If it keeps failing, check the backend logs and the timeout of any reverse proxy in front of Carta Cocktail.",
       "exportNoAnswer": "The connection to the server was cut before the backup was fully downloaded. The export changes nothing on the server: check your connection and try again.",

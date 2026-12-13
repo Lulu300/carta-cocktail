@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "repo": "Lulu300/carta-cocktail",
+  "pages": [
+    {
+      "page": 1,
+      "hasNextPage": true,
+      "issues": [
+        {
+          "number": 9001,
+          "state": "open",
+          "revision": 1
+        },
+        {
+          "number": 9002,
+          "state": "open",
+          "revision": 1
+        },
+        {
+          "number": 9003,
+          "state": "open",
+          "revision": 1
+        }
+      ],
+      "openPRs": []
+    },
+    {
+      "page": 2,
+      "hasNextPage": false,
+      "issues": [
+        {
+          "number": 9004,
+          "state": "open",
+          "revision": 1
+        },
+        {
+          "number": 9005,
+          "state": "open",
+          "revision": 1
+        }
+      ],
+      "openPRs": [
+        {
+          "number": 9006,
+          "refs": [],
+          "touches": ["backend/package.json"]
+        }
+      ]
+    }
+  ],
+  "triage": [
+    {
+      "number": 9001,
+      "id": "D-90",
+      "title": "Isoler les ports de Smoke",
+      "lane": "infra",
+      "owner": "agent",
+      "status": "todo",
+      "criticite": "haute",
+      "effort": "M",
+      "touches": ["scripts/smoke/"],
+      "depends_on": [],
+      "criteria": [
+        {
+          "done": false,
+          "text": "Deux essais simultanés utilisent des ports distincts."
+        }
+      ],
+      "decisions": [
+        "https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/README.md#décisions-validées"
+      ],
+      "approved": {
+        "revision": 1,
+        "id": "D-90",
+        "status": "todo",
+        "owner": "agent",
+        "touches": ["scripts/smoke/"],
+        "depends_on": []
+      }
+    },
+    {
+      "number": 9002,
+      "id": "D-91",
+      "title": "Vérifier le plan dans la CI",
+      "lane": "ci",
+      "owner": "agent",
+      "status": "todo",
+      "criticite": "haute",
+      "effort": "S",
+      "touches": [".github/workflows/ci.yml"],
+      "depends_on": [],
+      "criteria": [
+        {
+          "done": false,
+          "text": "Une fiche avec un identifiant dupliqué fait échouer le contrôle."
+        }
+      ],
+      "decisions": [
+        "https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/README.md#décisions-validées"
+      ],
+      "approved": {
+        "revision": 1,
+        "id": "D-91",
+        "status": "todo",
+        "owner": "agent",
+        "touches": [".github/workflows/ci.yml"],
+        "depends_on": []
+      }
+    },
+    {
+      "number": 9003,
+      "id": "D-92",
+      "title": "Relancer le service après une interruption de Smoke",
+      "lane": "infra",
+      "owner": "agent",
+      "status": "todo",
+      "criticite": "moyenne",
+      "effort": "S",
+      "touches": ["scripts/smoke/smoke.sh"],
+      "depends_on": [],
+      "criteria": [
+        {
+          "done": false,
+          "text": "Une interruption après la pause laisse le service disponible."
+        }
+      ],
+      "decisions": [
+        "https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/README.md#décisions-validées"
+      ],
+      "approved": {
+        "revision": 1,
+        "id": "D-92",
+        "status": "todo",
+        "owner": "agent",
+        "touches": ["scripts/smoke/smoke.sh"],
+        "depends_on": []
+      }
+    },
+    {
+      "number": 9004,
+      "id": "D-93",
+      "title": "Valider les bilans de CI",
+      "lane": "ci",
+      "owner": "agent",
+      "status": "todo",
+      "criticite": "moyenne",
+      "effort": "S",
+      "touches": [".github/scripts/"],
+      "depends_on": ["#9002"],
+      "criteria": [
+        {
+          "done": false,
+          "text": "Une commande de test manquante invalide le bilan."
+        }
+      ],
+      "decisions": [
+        "https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/README.md#décisions-validées"
+      ],
+      "approved": {
+        "revision": 1,
+        "id": "D-93",
+        "status": "todo",
+        "owner": "agent",
+        "touches": [".github/scripts/"],
+        "depends_on": ["#9002"]
+      }
+    },
+    {
+      "number": 9005,
+      "id": "D-94",
+      "title": "Choisir les contrôles obligatoires",
+      "lane": "docs",
+      "owner": "mixed",
+      "status": "blocked",
+      "criticite": "haute",
+      "effort": "S",
+      "touches": ["docs/plan/README.md"],
+      "depends_on": ["D-91"],
+      "hold": "Attendre la décision du propriétaire sur les contrôles à exiger.",
+      "criteria": [
+        {
+          "done": false,
+          "text": "Le propriétaire consigne sa décision dans le plan."
+        }
+      ],
+      "decisions": [
+        "https://github.com/Lulu300/carta-cocktail/blob/develop/docs/plan/README.md#décisions-validées"
+      ],
+      "approved": {
+        "revision": 1,
+        "id": "D-94",
+        "status": "blocked",
+        "owner": "mixed",
+        "touches": ["docs/plan/README.md"],
+        "depends_on": ["D-91"]
+      }
+    }
+  ]
+}
