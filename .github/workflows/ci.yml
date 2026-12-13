@@ -39,6 +39,22 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
+      - name: Validate plan tasks
+        working-directory: .
+        run: node docs/plan/build.mjs --check
+
+      - name: CI script tests
+        working-directory: .
+        run: node --test '.github/scripts/*.test.mjs'
+
+      - name: Plan tests
+        working-directory: .
+        run: node --test docs/plan/build.test.mjs
+
+      - name: Upgrade bench unit tests
+        working-directory: .
+        run: node --test 'scripts/upgrade-test/test/*.test.mjs'
+
       # The postinstall script generates the Prisma client
       - run: npm ci
 
@@ -62,10 +78,6 @@ jobs:
 
       - name: Build
         run: npm run build
-
-      # Tests of every CI script in .github/scripts (delta coverage, bundle budget, CSS media ranges).
-      - name: CI script tests
-        run: node --test '../.github/scripts/*.test.mjs'
 
       # src/test/setup.ts sets the test environment (database, secrets, admin)
       - name: Tests with coverage
