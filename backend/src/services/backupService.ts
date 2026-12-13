@@ -353,7 +353,15 @@ function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<s
       skippedFiles++;
       continue;
     }
-    fs.writeFileSync(path.join(targetDir, fileName), readEntry(entry));
+    try {
+      // Distinct names in the ZIP can refer to one file on this volume (case or Unicode).
+      // Only an exclusive create tests the target file system's own comparison rules.
+      fs.writeFileSync(path.join(targetDir, fileName), readEntry(entry), { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw new BadRequestError('errors.backupPhotoNameCollision');
+      throw error;
+    }
     writtenNames.add(fileName);
   }
   requireOriginals(originals, writtenNames);

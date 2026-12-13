@@ -31,7 +31,12 @@ import { resetRateLimits } from '../middleware/rateLimit';
 import { resolveDatabasePath } from '../lib/databasePath';
 import { config } from '../config';
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
-import { beginExport, latestAppMigration, restoreBackup } from '../services/backupService';
+import {
+  beginExport,
+  latestAppMigration,
+  restoreBackup,
+  withBackupArchive,
+} from '../services/backupService';
 import { BACKUP_LIMITS, BackupBudget, BackupRestoreResult } from '../validation/backup';
 import {
   applySessionFloor,
@@ -75,23 +80,17 @@ async function exportBackup(): Promise<Buffer> {
   return res.body as Buffer;
 }
 
-async function importBackup(backup: Buffer) {
+async function importBackup(backup: Buffer, language = 'en') {
   return request
     .post('/api/backup/import')
     .set(await currentSessionHeader())
+    .set('Accept-Language', language)
     .attach('backup', backup, 'backup.zip');
 }
 
-/** Writes `backup` to a temporary file, as multer does, for the time `use` runs. */
-async function withZipFile<T>(backup: Buffer, use: (zipPath: string) => Promise<T>): Promise<T> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-backup-'));
-  const zipPath = path.join(dir, 'backup.zip');
-  fs.writeFileSync(zipPath, backup);
-  try {
-    return await use(zipPath);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+/** Direct service tests need a real ZIP without an HTTP export lock still awaiting response close. */
+function withBackupFile(use: (zipPath: string) => Promise<void>): Promise<void> {
+  return withBackupArchive(new AbortController().signal, use);
 }
 
 function zipWith(files: Record<string, string | Buffer>): Buffer {
@@ -639,6 +638,88 @@ describe('backup photo integrity', () => {
     expect(restoreLeftovers()).toEqual([]);
     expect(preRestoreCopies()).toEqual(copiesBefore);
     expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+  });
+
+  it.each([
+    ['uploads/A.jpg', 'uploads/sub/a.jpg', 'en'],
+    ['uploads/sub/a.jpg', 'uploads/A.jpg', 'fr'],
+    ['uploads/A.jpg', 'uploads/a.jpg', 'en'],
+    ['uploads/a.jpg', 'uploads/A.jpg', 'fr'],
+  ])(
+    'refuses a staging collision between %s and %s before the switch (%s)',
+    async (first, second, language) => {
+      const original = await writeStoredPhoto('A.jpg', await testImage());
+      const other = await testImage({ width: 120 });
+      await seedCocktail({ name: 'Archived', imagePath: 'A.jpg' });
+      const twoOriginals = [first, second].includes('uploads/a.jpg');
+      if (twoOriginals) await seedCocktail({ name: 'Other' });
+      let backup = await exportBackup();
+      if (twoOriginals) {
+        // Build the snapshot of a case-sensitive source even on a case-insensitive host.
+        backup = await withDatabaseChanged(backup, [
+          `UPDATE "Cocktail" SET "imagePath" = 'a.jpg' WHERE "name" = 'Other'`,
+        ]);
+      }
+      const zip = new AdmZip(backup, { noSort: true });
+      zip.deleteFile('uploads/A.jpg');
+      for (const name of [first, second])
+        zip.addFile(name, name === 'uploads/A.jpg' ? original : other);
+      const archive = zip.toBuffer();
+      expect(
+        new AdmZip(archive)
+          .getEntries()
+          .map((entry) => entry.entryName)
+          .slice(-2),
+      ).toEqual([first, second]);
+      await seedCocktail({ name: 'Live' });
+      const copiesBefore = preRestoreCopies();
+      const session = await currentSessionHeader();
+
+      // On Linux, resolve both spellings to the same real staging file. Keep the actual open flags.
+      const caseSensitive = !fs.existsSync(uploadedFile('a.jpg'));
+      if (caseSensitive) {
+        const write = fs.writeFileSync;
+        vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+          if (typeof file === 'string' && path.basename(file) === 'a.jpg')
+            file = path.join(path.dirname(file), 'A.jpg');
+          write(file, data, options);
+        });
+      }
+
+      const res = await importBackup(archive, language);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(language === 'fr' ? /Deux noms de photos/ : /Two photo names/);
+      expect(await cocktailNames()).toContain('Live');
+      expect((await request.get('/api/units').set(session)).status).toBe(200);
+      expect(preRestoreCopies()).toEqual(copiesBefore);
+      expect(restoreLeftovers()).toEqual([]);
+      expect(uploadDirContent()).toEqual(['A.jpg']);
+      expect(fs.readFileSync(uploadedFile('A.jpg'))).toEqual(original);
+
+      if (caseSensitive && twoOriginals) {
+        vi.restoreAllMocks();
+        expect((await importBackup(archive)).status).toBe(200);
+        await backfillImageVariants(prisma);
+        expect(fs.readFileSync(uploadedFile('A.jpg'))).toEqual(original);
+        expect(fs.readFileSync(uploadedFile('a.jpg'))).toEqual(other);
+      }
+    },
+  );
+
+  it('distinguishes a staging write failure from a name collision', async () => {
+    const original = await writeStoredPhoto('photo.jpg');
+    await seedCocktail({ imagePath: 'photo.jpg' });
+    const archive = await exportBackup();
+    const write = fs.writeFileSync;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+      if (typeof file === 'string' && path.basename(file) === 'photo.jpg')
+        throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+      write(file, data, options);
+    });
+
+    expect((await importBackup(archive)).status).toBe(500);
+    expect(fs.readFileSync(uploadedFile('photo.jpg'))).toEqual(original);
+    expect(restoreLeftovers()).toEqual([]);
   });
 
   it('does not count a symbolic link as a photo on export or restore', async () => {
@@ -1220,9 +1301,7 @@ describe('concurrent backup restores and exports', () => {
   });
 
   it('should refuse a second call made before the first one reached its first await', async () => {
-    const backup = await exportBackup();
-
-    await withZipFile(backup, async (zipPath) => {
+    await withBackupFile(async (zipPath) => {
       const first = restoreBackup(zipPath);
       const second = restoreBackup(zipPath);
 
@@ -1365,12 +1444,11 @@ describe('concurrent backup restores and exports', () => {
   });
 
   it('should let exports run together, and accept a restore once every one of them has ended', async () => {
-    const backup = await exportBackup();
     const endFirst = beginExport();
     const endSecond = beginExport();
 
     try {
-      await withZipFile(backup, async (zipPath) => {
+      await withBackupFile(async (zipPath) => {
         const refused = { status: 409, i18nKey: 'errors.exportInProgress' };
         await expect(restoreBackup(zipPath)).rejects.toMatchObject(refused);
         endFirst();
@@ -1390,9 +1468,7 @@ describe('concurrent backup restores and exports', () => {
   });
 
   it('should refuse an export as soon as a restore has started, before its first await', async () => {
-    const backup = await exportBackup();
-
-    await withZipFile(backup, async (zipPath) => {
+    await withBackupFile(async (zipPath) => {
       const restoring = restoreBackup(zipPath);
 
       expect(() => beginExport()).toThrow('errors.restoreInProgress');
@@ -1513,9 +1589,10 @@ describe('backup restore and sessions', () => {
   });
 
   it('should raise the version above 0 when the live database has no user', async () => {
-    const backup = await exportBackup();
-    await prisma.user.deleteMany();
-    await withZipFile(backup, restoreBackup);
+    await withBackupFile(async (zipPath) => {
+      await prisma.user.deleteMany();
+      await restoreBackup(zipPath);
+    });
 
     expect(await storedTokenVersion()).toBe(1);
   });

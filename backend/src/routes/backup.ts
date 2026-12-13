@@ -86,7 +86,7 @@ router.post(
     },
     responses: { 200: BackupRestoreResult },
     errors: {
-      400: 'Missing, invalid or newer backup, missing main photos, more than 5,000 entries or over 500 MiB extracted.',
+      400: 'Missing, invalid or newer backup, missing main photos, conflicting photo names, more than 5,000 entries or over 500 MiB extracted.',
       409: 'Another restore or an export is running.',
     },
   }),

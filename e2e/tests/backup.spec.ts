@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, adminToken, signInAsAdmin, uniqueName } from '../support/api';
-import { PHOTO_PNG } from '../support/photo';
+import { buildPhoto, PHOTO_PNG } from '../support/photo';
 
 test.use({ storageState: ADMIN_STATE_FILE });
 
@@ -15,21 +15,26 @@ test('a restore brings back the original photo and removes changes made after ex
   const cocktailUrl = `/api/cocktails/${id}`;
   const session = { Authorization: `Bearer ${adminToken()}` };
 
-  async function uploadPhoto() {
+  async function uploadPhoto(buffer: Buffer) {
     const response = await request.post(`${cocktailUrl}/image`, {
       headers: session,
-      multipart: { image: { name: 'photo.png', mimeType: 'image/png', buffer: PHOTO_PNG } },
+      multipart: { image: { name: 'photo.png', mimeType: 'image/png', buffer } },
     });
     expect(response.ok()).toBe(true);
     return ((await response.json()) as { imagePath: string }).imagePath;
   }
 
-  const imagePath = await uploadPhoto();
-  const photoUrl = `/uploads/${imagePath}`;
-  const photo = await request.get(photoUrl);
-  expect(photo.headers()['content-type']).toBe('image/webp');
-  const original = await photo.body();
-  expect(original.length).toBeGreaterThan(0);
+  async function readPhoto(name: string) {
+    const photo = await request.get(`/uploads/${name}`);
+    expect(photo.status()).toBe(200);
+    expect(photo.headers()['content-type']).toBe('image/webp');
+    const bytes = await photo.body();
+    expect(bytes.length).toBeGreaterThan(0);
+    return bytes;
+  }
+
+  const imagePath = await uploadPhoto(PHOTO_PNG);
+  const original = await readPhoto(imagePath);
 
   await page.goto('/admin/settings');
   const download = page.waitForEvent('download');
@@ -43,9 +48,10 @@ test('a restore brings back the original photo and removes changes made after ex
   await api.createCocktail(laterName);
   expect(await api.listCocktailNames()).toEqual(expect.arrayContaining([cocktailName, laterName]));
   // Replacing a photo deletes its old file, so a no-op restore cannot pass the photo check.
-  const replacement = await uploadPhoto();
+  const replacement = await uploadPhoto(buildPhoto(96, 0x20));
   expect(replacement).not.toBe(imagePath);
-  expect((await request.get(photoUrl)).status()).toBe(404);
+  expect(await readPhoto(replacement)).not.toEqual(original);
+  expect((await request.get(`/uploads/${imagePath}`)).status()).toBe(404);
 
   // The file input is hidden behind the "Select ZIP file" button
   await page.locator('input[type="file"][accept=".zip"]').setInputFiles(archivePath);
@@ -66,6 +72,6 @@ test('a restore brings back the original photo and removes changes made after ex
     headers: { Authorization: `Bearer ${adminToken()}` },
   });
   expect(await restored.json()).toMatchObject({ name: cocktailName, imagePath });
-  expect(await (await request.get(photoUrl)).body()).toEqual(original);
+  expect(await readPhoto(imagePath)).toEqual(original);
   expect((await request.get(`/uploads/${replacement}`)).status()).toBe(404);
 });

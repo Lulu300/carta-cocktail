@@ -133,6 +133,8 @@ L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au 
 
 En cas de photo manquante, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
 
+Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, la restauration s'arrête aussi avant le remplacement (HTTP 400). Par exemple, certains volumes ne distinguent pas `A.jpg` de `a.jpg`. Conservez le ZIP intact. Pour l'extraction hors ligne et le test sur une installation isolée, utilisez un volume qui distingue les deux noms.
+
 1. **Si l'export reste impossible**, préservez le dernier ZIP sain et faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes). Vérifiez le montage du dossier des photos et les avertissements `[uploads]` au démarrage. Recherchez les originaux dans les copies précédentes.
 2. **Si le seul ZIP disponible est incomplet**, conservez-le intact. Sur une machine isolée et uniquement pour une archive de provenance sûre, vérifiez une copie avec `unzip -t` et extrayez-la hors ligne dans un dossier vide et privé. Dans ce dossier, comparez les noms renvoyés par la commande suivante aux fichiers de `uploads/`. Si ce dossier est absent, toutes les photos référencées manquent.
 

@@ -24,6 +24,7 @@
     "backupZipTooLarge": "Le ZIP dépasse la limite de restauration de 200 Mio. Consultez docs/operations.md pour sauvegarder et récupérer les volumes.",
     "backupMissingPhotos": "Sauvegarde incomplète. Nombre de photos principales manquantes : {{missingPhotos}}. Aucune donnée remplacée. Si les photos ont changé pendant l’export, relancez-le. Consultez docs/operations.md pour la récupération.",
     "backupUploadsChanged": "Un fichier du dossier des photos a disparu pendant l’export. Attendez la fin des modifications de photos et relancez l’export.",
+    "backupPhotoNameCollision": "Deux noms de photos désignent le même fichier sur ce volume. Aucune donnée remplacée. Restaurez sur un volume qui distingue les deux noms. Consultez docs/operations.md pour la récupération.",
     "backupSchemaTooNew": "Cette sauvegarde vient d’une version plus récente de Carta Cocktail : mettez l’application à jour avant de la restaurer",
     "restoreInProgress": "Une restauration de sauvegarde est déjà en cours : attendez qu’elle se termine, puis rechargez la page et reconnectez-vous (la restauration ferme toutes les sessions)",
     "exportInProgress": "Une sauvegarde est en cours d’export : attendez la fin de son téléchargement, puis relancez la restauration",
