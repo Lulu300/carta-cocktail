@@ -386,6 +386,42 @@ describe('bottle choices at confirmation', () => {
     expect(created.ingredients[0].bottle).toMatchObject({ name: 'Maison', categoryId: rum.id });
   });
 
+  it('accepts different category spellings when they resolve to the same stock category', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const first = await seedBottle({ name: 'First', categoryId: rum.id });
+    const maison = await seedBottle({ name: 'Maison', categoryId: rum.id });
+    const input = recipe([
+      { ...rumBottleLine, sourceName: 'Maison', sourceDetail: { categoryName: 'RUM' } },
+      {
+        sourceType: 'CATEGORY',
+        sourceName: 'Rum',
+        quantity: 1,
+        unit: CL,
+        preferredBottles: [{ name: 'First', categoryName: 'rum' }],
+      },
+    ]);
+    const preview = await previewImport(input);
+    expect(preview.categories).toMatchObject([
+      { status: 'matched', existingMatch: { id: rum.id } },
+    ]);
+    expect(preview.bottles).toMatchObject([
+      { status: 'matched', existingMatch: { id: maison.id } },
+      { status: 'matched', existingMatch: { id: first.id } },
+    ]);
+    const saved = await confirmImport(
+      input,
+      resolutions({
+        ...withUnit,
+        categories: { rum: use(rum.id) },
+        bottleOccurrences: { 0: use(maison.id), '1/0': use(first.id) },
+      }),
+    );
+    expect(saved.ingredients).toMatchObject([
+      { bottleId: maison.id },
+      { categoryId: rum.id, preferredBottles: [{ bottleId: first.id }] },
+    ]);
+  });
+
   it.each(['legacy', 'occurrence'])(
     'rechecks %s choices in the destination category and rolls back a stale choice',
     async (format) => {

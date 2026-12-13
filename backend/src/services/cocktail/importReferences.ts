@@ -46,8 +46,17 @@ export interface IngredientRef {
 export interface ImportReferences {
   units: Map<string, UnitRef>;
   categories: Map<string, CategoryRef>;
+  // The wizard has one choice per lowercased category, but older stocks may
+  // contain separate rows for several spellings of that key.
+  categorySpellings: Map<string, Set<string>>;
   bottles: z.output<typeof BottleRef>[];
   ingredients: Map<string, IngredientRef>;
+}
+
+function rememberCategory(refs: ImportReferences, key: string, spelling: string): void {
+  const spellings = refs.categorySpellings.get(key);
+  if (spellings) spellings.add(spelling);
+  else refs.categorySpellings.set(key, new Set([spelling]));
 }
 
 // A category named by a bottle; a category line of the recipe describes it better
@@ -58,6 +67,7 @@ function addBottleCategory(
   nameTranslations?: Translations,
 ): void {
   const key = lowercase(name);
+  rememberCategory(refs, key, name);
   if (refs.categories.has(key)) return;
   refs.categories.set(key, {
     name,
@@ -87,6 +97,7 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
       );
     }
   } else if (line.sourceType === 'CATEGORY') {
+    rememberCategory(refs, key, line.sourceName);
     refs.categories.set(key, {
       name: line.sourceName,
       type: detail?.type || 'SPIRIT',
@@ -113,6 +124,8 @@ function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: 
     ) {
       throw new BadRequestError('errors.importBottleCategory');
     }
+    if (bottle.categoryName)
+      rememberCategory(refs, lowercase(line.sourceName), bottle.categoryName);
     refs.bottles.push({
       key: bottleKey(index, preferredIndex),
       line: index,
@@ -129,6 +142,7 @@ export function collectImportReferences(recipe: ImportedRecipe): ImportReference
   const refs: ImportReferences = {
     units: new Map(),
     categories: new Map(),
+    categorySpellings: new Map(),
     bottles: [],
     ingredients: new Map(),
   };

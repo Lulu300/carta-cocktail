@@ -1085,6 +1085,71 @@ describe('version 1 bottle identity through export and import', () => {
     },
   );
 
+  it.each(['direct', 'reverse', 'category', 'preferred spelling'])(
+    'refuses a v1 file that needs both Rum and RUM under one resolution key (%s)',
+    async (scenario) => {
+      const rum = await seedCategory({ name: 'Rum' });
+      const upper = await seedCategory({ name: 'RUM' });
+      const first = await seedBottle({ name: 'First', categoryId: rum.id });
+      const wrong = await seedBottle({ name: 'Maison', categoryId: rum.id });
+      const right = await seedBottle({ name: 'Maison', categoryId: upper.id });
+      const unit = await seedUnit();
+      const direct = { sourceType: 'BOTTLE' as const, bottleId: first.id };
+      const maison = { sourceType: 'BOTTLE' as const, bottleId: right.id };
+      const category = {
+        sourceType: 'CATEGORY' as const,
+        categoryId: rum.id,
+        preferredBottleIds: [first.id],
+      };
+      const ingredients = {
+        direct: [direct, maison],
+        reverse: [maison, direct],
+        category: [maison, category],
+        'preferred spelling': [{ ...category, preferredBottleIds: [right.id] }],
+      }[scenario]!;
+      const source = await seedFullCocktail({ unitId: unit.id, ingredients });
+      const exported = await request.get(`/api/cocktails/${source.id}/export`).set(authHeader());
+      expect(exported.status).toBe(200);
+      const preview = await request
+        .post('/api/cocktails/import/preview')
+        .set(authHeader())
+        .set('Accept-Language', 'fr')
+        .send(exported.body);
+      expect(preview.status).toBe(400);
+      expect(preview.body.error).toContain('catégories de stock distinctes');
+
+      // Replaying the formerly accepted ids must not bypass the preview refusal.
+      const bottleOccurrences = Object.fromEntries(
+        ingredients.map((line, index) => {
+          const key = line.sourceType === 'CATEGORY' ? `${index}/0` : String(index);
+          const id = line === direct || line === category ? first.id : wrong.id;
+          return [key, { ...use(id), explicit: true }];
+        }),
+      );
+      const result = await request
+        .post('/api/cocktails/import/confirm')
+        .set(authHeader())
+        .send({
+          recipe: exported.body,
+          resolutions: {
+            units: {
+              [unit.abbreviation]: {
+                action: 'create',
+                data: { name: 'New unit', abbreviation: 'new' },
+              },
+            },
+            categories: { rum: use(rum.id) },
+            bottleOccurrences,
+          },
+        });
+      expect(result.status).toBe(400);
+      expect(result.body.error).toContain('distinct stock categories');
+      expect(await prisma.unit.count()).toBe(1);
+      expect(await prisma.cocktail.count()).toBe(1);
+      expect(await prisma.cocktailIngredient.count()).toBe(ingredients.length);
+    },
+  );
+
   it('lets the admin reuse one bottle and choose two different preferences on the same line', async () => {
     const rum = await seedCategory({ name: 'Rum' });
     const first = await seedBottle({ name: 'Maison', categoryId: rum.id });

@@ -46,6 +46,7 @@
     "unknownReference": "A recipe line names a unit, bottle, category or ingredient that does not exist (it may have just been deleted): reload the page and check the recipe",
     "importAmbiguousBottle": "A bottle match is ambiguous or has changed. Preview the recipe again and choose a bottle for each occurrence.",
     "importBottleCategory": "Each bottle must belong to the category chosen for its recipe line.",
+    "importCategoryCollision": "This file refers to distinct stock categories whose names differ only by case or Unicode spelling. Give them distinct names and export the recipe again.",
     "importDuplicatePreference": "Choose different preferred bottles on the same recipe line or skip the duplicate.",
     "importUnresolved": "The recipe cannot be imported: some of its units, bottles, categories or ingredients are neither matched with an existing one nor created (a new bottle also needs its category)",
     "ambiguousCategoryName": "Several categories match \"{{name}}\" when case is ignored, and none exactly: {{matches}}. Use one of them, or rename them so that their names differ by more than case",

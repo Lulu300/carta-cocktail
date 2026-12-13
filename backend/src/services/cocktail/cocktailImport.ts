@@ -103,27 +103,36 @@ function exactOrFirst<Row>(rows: Row[], keyOf: (row: Row) => string): RowMatcher
 const byName = (row: { name: string }) => row.name;
 const byAbbreviation = (row: { abbreviation: string }) => row.abbreviation;
 
-/** Before C-07, Rum and RUM could coexist. A unique spelling picks one of them
- * for both the category and its bottles. Null means the category needs a choice. */
-function bottleCategories(
+/** Before C-07, Rum and RUM could coexist. Check every source spelling before
+ * accepting one resolution for the whole key. Null means a choice is required. */
+function matchCategories<Row extends { id: number }>(
   refs: ImportReferences,
-  categories: RowMatcher<{ id: number }>,
-  selected?: Map<string, number>,
+  rows: RowMatcher<Row>,
 ) {
-  const targets = new Map<string, number | null>(selected);
-  for (const [key, ref] of refs.categories) {
-    if (targets.has(key)) continue;
-    const match = categories.match(ref.name);
+  const targets = new Map<string, number | null>();
+  const matches = new Map<string, CaseInsensitiveMatch<Row>>();
+  for (const [key, spellings] of refs.categorySpellings) {
+    const candidates = Array.from(spellings, (name) => rows.match(name));
+    const ids = new Set(
+      candidates.flatMap((candidate) => (candidate.status === 'found' ? [candidate.row.id] : [])),
+    );
+    if (ids.size > 1) throw new BadRequestError('errors.importCategoryCollision');
+    // An ambiguous spelling must not disappear behind a later exact one.
+    const match = candidates.find((candidate) => candidate.status === 'ambiguous') ?? candidates[0];
+    matches.set(key, match);
     if (match.status === 'found') targets.set(key, match.row.id);
     if (match.status === 'ambiguous') targets.set(key, null);
   }
-  return targets;
+  return { targets, match: (name: string) => matches.get(lowercase(name))! };
 }
 
 export async function previewImport(recipe: ImportedRecipe) {
   const refs = collectImportReferences(recipe);
   const units = new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation);
-  const categories = new CaseInsensitiveIndex(await prisma.category.findMany(), byName);
+  const categories = matchCategories(
+    refs,
+    new CaseInsensitiveIndex(await prisma.category.findMany(), byName),
+  );
   const bottles = await prisma.bottle.findMany({ include: { category: true } });
   const ingredients = exactOrFirst(await prisma.ingredient.findMany(), byName);
   return {
@@ -135,12 +144,10 @@ export async function previewImport(recipe: ImportedRecipe) {
     },
     units: matchReferences(refs.units, (ref) => ref.abbreviation, units, byAbbreviation),
     categories: matchReferences(refs.categories, byName, categories, byName),
-    bottles: matchBottles(refs.bottles, bottles, bottleCategories(refs, categories)).map(
-      ({ ref, match }) => ({
-        ref,
-        ...previewMatch(match, (row) => existingRow(row, byName)),
-      }),
-    ),
+    bottles: matchBottles(refs.bottles, bottles, categories.targets).map(({ ref, match }) => ({
+      ref,
+      ...previewMatch(match, (row) => existingRow(row, byName)),
+    })),
     ingredients: matchReferences(refs.ingredients, byName, ingredients, byName),
   };
 }
@@ -307,6 +314,7 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
   });
 
   const categories = new CaseInsensitiveIndex(await db.category.findMany(), byName);
+  const { targets } = matchCategories(refs, categories);
   const category = await resolveEntities(
     refs.categories,
     resolutions?.categories,
@@ -331,13 +339,8 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
     },
   );
 
-  const bottle = await resolveBottles(
-    db,
-    refs.bottles,
-    resolutions,
-    category,
-    bottleCategories(refs, categories, category),
-  );
+  for (const [key, id] of category) targets.set(key, id);
+  const bottle = await resolveBottles(db, refs.bottles, resolutions, category, targets);
 
   const ingredients = ingredientsByStoredName(await db.ingredient.findMany());
   const ingredient = await resolveEntities(
