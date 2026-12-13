@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [E-73]
 touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/useScrollRestoration.ts, frontend/src/pages/public/useMenuFilter.ts, frontend/src/pages/public/CocktailPublicPage.tsx, e2e/tests/search.public.spec.ts]
 sources: ["13-produit.md §Une recherche se perd"]
-branch:
-pr:
+branch: feature/E-75-restore-menu-search
+pr: 352
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Conserver le terme pour cette carte et cette entrée, rétablir les résultats a
 
 ## Critères d'acceptation
 
-- [ ] Le lien de la fiche et le retour du navigateur restituent la recherche, le compteur et la position.
-- [ ] Un autre menu ou un lien direct démarre sans le filtre précédent.
+- [x] Le lien de la fiche et le retour du navigateur restituent la recherche, le compteur et la position.
+- [x] Un autre menu ou un lien direct démarre sans le filtre précédent.
 
 ## Tests à ajouter ou adapter
 
@@ -42,3 +42,6 @@ Ne pas imposer de compte aux invités ni exposer leur recherche dans une URL par
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-13 — [PR #352](https://github.com/Lulu300/carta-cocktail/pull/352). La carte retrouve le terme grâce à son identifiant et à l’entrée d’historique. La liste et le compteur sont calculés dès le premier rendu, avant la reprise du défilement. Le terme reste hors de l’URL. Un effacement supprime la recherche mémorisée. Si le navigateur bloque le stockage de session, la mémoire du document prend le relais.
+- 2026-12-13 — Quatre tests d’intégration reproduisaient la perte du filtre ou sa transmission à une autre entrée avant correction. Les 125 tests des pages publiques passent, y compris le remplacement d’une carte à la même adresse. Les 27 lignes modifiées mesurées sont couvertes. Le chargement initial représente 138,10 ko gzip sur les 140 autorisés.
+- 2026-12-13 — Les 30 tests Playwright sur pile isolée passent. Sur Chromium et Pixel 7 à 375 px, les deux retours retrouvent « creme brulee », sept résultats, la bonne recette et la position mesurée. Les parcours vérifient aussi l’effacement volontaire, les liens directs vers la même carte, une autre carte ou la fiche, et le refus du stockage de session. Les contrôles de retrait de publication et de navigation hors ligne restent verts.
