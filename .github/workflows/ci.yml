@@ -59,6 +59,10 @@ jobs:
         working-directory: .
         run: node --test scripts/workflow/workflow.test.mjs
 
+      - name: Check agent guide links and size
+        working-directory: .
+        run: node --test scripts/workflow/guides.test.mjs
+
       # The postinstall script generates the Prisma client
       - run: npm ci
 

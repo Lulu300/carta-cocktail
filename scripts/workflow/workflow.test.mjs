@@ -95,6 +95,7 @@ function fixture(t) {
   write('docs/plan/build.test.mjs');
   write('scripts/upgrade-test/test/fixture.test.mjs');
   write('scripts/workflow/workflow.test.mjs');
+  write('scripts/workflow/guides.test.mjs');
   write('scripts/test-stack/test/fixture.test.mjs');
   write(task, ticket);
   write('docs/review/2026-12-13/10-workflow.md', '# Review\n## Contexte\n');
@@ -120,6 +121,9 @@ test('the dashboard and CLI share the same brief and refuse a blocked ticket', (
   assert.equal(ready.stdout.trim(), dashboard());
   assert.match(ready.stdout, /feature\/C-01-sample depuis origin\/develop/);
   assert.match(ready.stdout, /backend\/AGENTS.md/);
+  assert.match(ready.stdout, /docs\/plan\/README.md §Auteur/);
+  assert.match(ready.stdout, /manuellement les points d’attention/);
+  assert.match(ready.stdout, /verify.mjs C-01 --full --json/);
   assert.match(ready.stdout, /docs\/review\/2026-12-13\/10-workflow.md §Contexte/);
   assert.match(ready.stdout, /Le menu est lisible/);
   assert.match(ready.stdout, /backend\/src\/routes/);
@@ -184,6 +188,7 @@ for (const [file, pkg, risk, usesStack = true] of [
   test(`targeted selection for ${file}`, () => {
     const { commands, exclusions, e2e } = planChecks({ files: [file] }, false);
     assert.match(e2e.reason, risk);
+    assert.ok(commands.some(({ argv }) => argv[2] === 'scripts/workflow/guides.test.mjs'));
     assert.deepEqual(
       commands.filter(({ argv }) => argv[1] === 'test').map(({ cwd }) => cwd),
       pkg ? [pkg] : [],
@@ -201,6 +206,7 @@ test('full checks run the complete PR matrix and each package coverage exactly o
   const { commands, exclusions } = planChecks({ files: ['docs/guide.md'], base: 'base' }, true);
   const lines = commands.map(({ cwd, argv }) => `${cwd} ${argv.join(' ')}`);
   assert.deepEqual(exclusions, []);
+  assert.ok(lines.includes('. node --test scripts/workflow/guides.test.mjs'));
   assert.ok(lines.includes('backend npm run typecheck'));
   assert.ok(lines.includes('frontend npx tsc -b'));
   assert.deepEqual(
