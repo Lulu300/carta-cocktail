@@ -1,14 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { inspect } from './inspect.mjs';
+import { git, snapshot } from './snapshot.mjs';
 
 const packages = ['backend', 'frontend', 'e2e'];
-
-function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8' }).trimEnd();
-}
 
 function trees(ref) {
   return Object.fromEntries(
@@ -19,16 +12,8 @@ function trees(ref) {
 }
 
 function scan(ref, pkg) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'carta.')));
-  try {
-    const input = execFileSync('git', ['archive', '--format=tar', ref, '--', pkg], {
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    execFileSync('tar', ['-xf', '-'], { cwd: dir, input });
-    return inspect(dir, pkg);
-  } finally {
-    rmSync(dir, { recursive: true });
-  }
+  using archive = snapshot(ref, pkg);
+  return inspect(archive.dir, pkg);
 }
 
 function renamedFiles(base, head) {

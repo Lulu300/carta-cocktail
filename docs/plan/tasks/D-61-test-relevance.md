@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [D-59]
-touches: [scripts/quality/, .github/workflows/quality.yml, .github/scripts/delta-coverage-lib.mjs, .github/scripts/delta-coverage.test.mjs, .github/scripts/delta-coverage.mjs, docs/agents/quality.md]
+touches: [scripts/quality/, .github/workflows/quality.yml, .github/scripts/delta-coverage-lib.mjs, .github/scripts/delta-coverage.test.mjs, .github/scripts/delta-coverage.mjs, docs/agents/quality.md, docs/plan/tasks/D-67-playwright-local-install.md]
 sources: ["10-workflow.md §Pertinence"]
 branch:
 pr:
@@ -45,3 +45,4 @@ Commencer sur un module court et limiter le temps de calcul. Garder les modifica
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · Ajout à `touches` de la seule fiche D-67 pour suivre le retrait automatique de Chromium 1254 lors de C-70. La correction des consignes d’installation reste hors de D-61.
