@@ -160,25 +160,32 @@ function groupByName<T extends { name: string }>(values: T[]) {
  * An exact spelling cannot break a tie between bottles. Even with a single local
  * candidate, v1 cannot say whether repeated references used one stock or several.
  */
-export function matchBottles<Row extends { name: string; category: { name: string } }>(
-  refs: ImportReferences['bottles'],
-  rows: Row[],
-) {
+export function matchBottles<
+  Row extends { name: string; categoryId: number; category: { name: string } },
+>(refs: ImportReferences['bottles'], rows: Row[], categories?: Map<string, number>) {
   const references = groupByName(refs);
   const bottles = groupByName(rows);
   return refs.map((ref) => {
     const name = caseInsensitiveKey(ref.name);
+    // At confirmation an imported category can point to a differently named local one.
+    const categoryId = categories?.get(lowercase(ref.categoryName));
     const category = caseInsensitiveKey(ref.categoryName);
-    const sameCategory = (other: string) => !category || caseInsensitiveKey(other) === category;
-    const candidates = (bottles.get(name) ?? []).filter((row) => sameCategory(row.category.name));
+    const sameCategory = (other: string, id?: number) =>
+      categoryId && id ? categoryId === id : !category || caseInsensitiveKey(other) === category;
+    const candidates = (bottles.get(name) ?? []).filter((row) =>
+      sameCategory(row.category.name, row.categoryId),
+    );
     const occurrences = references.get(name)!;
     const repeated = occurrences.some(
-      (other) => other !== ref && (!other.categoryName || sameCategory(other.categoryName)),
+      (other) =>
+        other !== ref &&
+        (!other.categoryName ||
+          sameCategory(other.categoryName, categories?.get(lowercase(other.categoryName)))),
     );
     let match: CaseInsensitiveMatch<Row>;
     if (repeated || candidates.length > 1) match = { status: 'ambiguous', rows: candidates };
     else if (candidates.length === 1) match = { status: 'found', row: candidates[0] };
     else match = { status: 'none' };
-    return { ref, match, uniqueName: occurrences.length === 1 };
+    return { ref, match, categoryId, uniqueName: occurrences.length === 1 };
   });
 }

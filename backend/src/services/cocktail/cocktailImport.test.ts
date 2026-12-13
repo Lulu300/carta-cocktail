@@ -348,6 +348,135 @@ describe('bottle choices at confirmation', () => {
   const use = (existingId: number) => ({ action: 'use_existing', existingId });
   const withUnit = { units: { cl: { action: 'create', data: CL } } };
 
+  it.each(['legacy', 'occurrence'])(
+    'rechecks %s choices in the destination category and rolls back a stale choice',
+    async (format) => {
+      const category = await seedCategory({ name: 'Rhum' });
+      const first = await seedBottle({ name: 'Havana', categoryId: category.id });
+      expect((await previewImport(file)).bottles[0].status).toBe('missing');
+      const submit = (choice: object) =>
+        confirmImport(
+          file,
+          resolutions({
+            ...withUnit,
+            categories: { rum: use(category.id) },
+            ...(format === 'legacy'
+              ? { bottles: { havana: choice } }
+              : { bottleOccurrences: { 0: choice } }),
+          }),
+        );
+      const before = await rowCounts();
+      await expect(submit({ action: 'create', data: { capacityMl: 700 } })).rejects.toMatchObject({
+        i18nKey: 'errors.importAmbiguousBottle',
+      });
+      expect(await rowCounts()).toEqual(before);
+      await prisma.bottle.update({ where: { id: first.id }, data: { name: 'Renamed' } });
+      const replacement = await seedBottle({ name: 'HAVANA', categoryId: category.id });
+      const afterRename = await rowCounts();
+      await expect(submit(use(first.id))).rejects.toMatchObject({
+        i18nKey: 'errors.importAmbiguousBottle',
+      });
+      expect(await rowCounts()).toEqual(afterRename);
+      const saved = await submit(use(replacement.id));
+      expect(saved.ingredients[0].bottleId).toBe(replacement.id);
+      expect(await prisma.bottle.count()).toBe(2);
+    },
+  );
+
+  it('rejects name-based creation or mapping after a new match appears between preview and confirmation', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const submit = (choice: object) =>
+      confirmImport(
+        file,
+        resolutions({
+          ...withUnit,
+          categories: { rum: use(rum.id) },
+          bottles: { havana: choice },
+        }),
+      );
+    expect((await previewImport(file)).bottles[0].status).toBe('missing');
+    const first = await seedBottle({ name: 'Havana', categoryId: rum.id });
+    const before = await rowCounts();
+    await expect(submit({ action: 'create', data: { capacityMl: 700 } })).rejects.toMatchObject({
+      i18nKey: 'errors.importAmbiguousBottle',
+    });
+    expect(await rowCounts()).toEqual(before);
+    expect((await previewImport(file)).bottles[0].existingMatch).toMatchObject({ id: first.id });
+    await prisma.bottle.update({ where: { id: first.id }, data: { name: 'Renamed' } });
+    await seedBottle({ name: 'Havana', categoryId: rum.id });
+    const afterRename = await rowCounts();
+    await expect(submit(use(first.id))).rejects.toMatchObject({
+      i18nKey: 'errors.importAmbiguousBottle',
+    });
+    expect(await rowCounts()).toEqual(afterRename);
+  });
+
+  it('can explicitly share a newly created bottle between lines and preferences on an empty stock', async () => {
+    const repeated = recipe([
+      rumBottleLine,
+      rumBottleLine,
+      {
+        sourceType: 'CATEGORY',
+        sourceName: 'Rum',
+        quantity: 1,
+        unit: CL,
+        preferredBottles: [{ name: 'Havana' }, { name: 'Havana' }],
+      },
+    ]);
+    const create = { action: 'create', explicit: true, data: { capacityMl: 700 } };
+    const reuse = { action: 'reuse_created', explicit: true, createdKey: '0' };
+    const submit = (secondPreference: object) =>
+      confirmImport(
+        repeated,
+        resolutions({
+          ...withUnit,
+          categories: { rum: { action: 'create', data: { name: 'Rum' } } },
+          bottleOccurrences: { '0': create, '1': reuse, '2/0': reuse, '2/1': secondPreference },
+        }),
+      );
+    const before = await rowCounts();
+    await expect(submit(reuse)).rejects.toMatchObject({
+      i18nKey: 'errors.importDuplicatePreference',
+    });
+    await expect(submit({ ...reuse, createdKey: '2/1' })).rejects.toMatchObject({
+      i18nKey: 'errors.importUnresolved',
+    });
+    expect(await rowCounts()).toEqual(before);
+    const saved = await submit(create);
+    const [first, second] = await prisma.bottle.findMany({ orderBy: { id: 'asc' } });
+    expect(await prisma.bottle.count()).toBe(2);
+    expect(saved.ingredients).toMatchObject([
+      { bottleId: first.id },
+      { bottleId: first.id },
+      { preferredBottles: [{ bottleId: first.id }, { bottleId: second.id }] },
+    ]);
+  });
+
+  it('refuses reuse of a creation from another category', async () => {
+    const input = recipe([
+      rumBottleLine,
+      { ...rumBottleLine, sourceDetail: { categoryName: 'Syrup' } },
+    ]);
+    const before = await rowCounts();
+    await expect(
+      confirmImport(
+        input,
+        resolutions({
+          ...withUnit,
+          categories: {
+            rum: { action: 'create', data: {} },
+            syrup: { action: 'create', data: {} },
+          },
+          bottleOccurrences: {
+            '0': { action: 'create', data: { capacityMl: 700 } },
+            '1': { action: 'reuse_created', createdKey: '0', explicit: true },
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ i18nKey: 'errors.importBottleCategory' });
+    expect(await rowCounts()).toEqual(before);
+  });
+
   it('refuses a stale automatic match and rolls back earlier creations when a namesake appears', async () => {
     const rum = await seedCategory({ name: 'Rum' });
     const first = await seedBottle({ name: 'Havana', categoryId: rum.id });

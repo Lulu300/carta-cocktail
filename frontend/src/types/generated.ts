@@ -723,7 +723,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Unit | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Unit[];
   }[];
   categories: {
@@ -735,7 +735,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Category | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Category[];
   }[];
   bottles: {
@@ -752,7 +752,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Bottle[];
   }[];
   ingredients: {
@@ -763,7 +763,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Ingredient | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Ingredient[];
   }[];
 };
@@ -834,7 +834,7 @@ export type BottleCategoryPreview = {
     desiredStock: number;
   } | null;
   status: ImportMatchStatus;
-  /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+  /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
   ambiguousMatches?: {
     id: number;
     name: string;

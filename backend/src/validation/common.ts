@@ -105,7 +105,7 @@ export function importMatch<Ref extends z.ZodType, Row extends z.ZodType>(ref: R
     ref,
     existingMatch: row.nullable(),
     status: ImportMatchStatus,
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches: z.array(row).optional(),
   });
 }

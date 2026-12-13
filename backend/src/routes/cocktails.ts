@@ -121,7 +121,7 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Automatic matches are checked again before saving the recipe in one transaction.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction.',
     responses: { 201: Cocktail },
     errors: {
       400: 'Invalid request, unresolved or ambiguous references, or duplicate preferred bottles.',

@@ -115,10 +115,18 @@ function resolutionsOf<T extends z.ZodType>(data: T) {
   return z.record(z.string(), resolutionOf(data)).optional();
 }
 
-const BottleOccurrenceResolution = resolutionOf(BottleData).extend({
-  /** True only when the admin chose the bottle for this occurrence by hand. */
-  explicit: z.boolean().optional(),
-});
+const BottleOccurrenceResolution = z.union([
+  resolutionOf(BottleData).extend({
+    /** True only when the admin chose the bottle for this occurrence by hand. */
+    explicit: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('reuse_created'),
+    explicit: z.literal(true),
+    /** Key of an earlier occurrence that creates a bottle in the same category. */
+    createdKey: RequiredText,
+  }),
+]);
 
 export const ImportResolutions = z.object({
   units: resolutionsOf(UnitData),

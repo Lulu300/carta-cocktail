@@ -184,7 +184,8 @@ async function resolveBottles(
     select: { id: true, name: true, categoryId: true, category: { select: { name: true } } },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
-  for (const { ref, match, uniqueName } of matchBottles(refs, rows)) {
+  const createdByKey = new Map<string, { id: number; categoryId: number }>();
+  for (const { ref, match, categoryId, uniqueName } of matchBottles(refs, rows, categories)) {
     const choice = choices ? choices[ref.key] : legacy.get(lowercase(ref.name));
     const explicit = choices?.[ref.key]?.explicit;
     if ((!choices && !uniqueName) || (!explicit && match.status === 'ambiguous'))
@@ -193,8 +194,13 @@ async function resolveBottles(
     // Only an intentional skip may fall back on a category or drop a preference.
     if (choice?.action === 'skip') continue;
     const missing = () => unresolved([{ line: ref.line, kind: 'bottle', name: ref.name }]);
-    const categoryId = categories.get(lowercase(ref.categoryName));
-    if (choice?.action === 'use_existing' && choice.existingId) {
+    if (choice?.action === 'reuse_created') {
+      const previous = createdByKey.get(choice.createdKey);
+      if (!previous) throw missing();
+      if (previous.categoryId !== categoryId)
+        throw new BadRequestError('errors.importBottleCategory');
+      ids.set(ref.key, previous.id);
+    } else if (choice?.action === 'use_existing' && choice.existingId) {
       const selected = byId.get(choice.existingId);
       if (!selected) throw missing();
       if (
@@ -204,11 +210,11 @@ async function resolveBottles(
             caseInsensitiveKey(selected.category.name) !== caseInsensitiveKey(ref.categoryName)
       )
         throw new BadRequestError('errors.importBottleCategory');
-      if (choices && !explicit && (match.status !== 'found' || match.row.id !== selected.id))
+      if (!explicit && (match.status !== 'found' || match.row.id !== selected.id))
         throw new BadRequestError('errors.importAmbiguousBottle');
       ids.set(ref.key, selected.id);
     } else if (choice?.action === 'create' && choice.data) {
-      if (choices && !explicit && match.status !== 'none')
+      if (!explicit && match.status !== 'none')
         throw new BadRequestError('errors.importAmbiguousBottle');
       const { name, categoryName, capacityMl, remainingPercent, alcoholPercentage } = choice.data;
       const target = categoryName ? categories.get(lowercase(categoryName)) : categoryId;
@@ -225,6 +231,7 @@ async function resolveBottles(
         },
       });
       ids.set(ref.key, created.id);
+      createdByKey.set(ref.key, created);
     } else throw missing();
   }
   return ids;
