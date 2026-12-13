@@ -42,3 +42,4 @@ Conserver les protections et les assertions. Éviter les relances automatiques q
 ## Journal
 
 - 2026-12-13 · Observé pendant D-53 sur `e5310e9`. Échec avec `npm run test:coverage` (2 284 sur 2 285), puis avec `npm test -- src/mcp/sandbox.test.ts` (32 sur 33). Le cas filtré a ensuite réussi en 360 ms, puis le fichier complet a réussi ses 33 tests avec `CI=true`. La CI Linux de `4b28e5c` avait réussi ses 2 285 tests.
+- 2026-12-13 · Même échec local avec `CI=true` sur `d6a37df`, 2 284 tests réussis sur 2 285. Les 2 285 sont passés en CI et dans un nouvel essai local avec la priorité macOS `taskpolicy -c utility` (328 ms pour le cas observé). Cette différence de conditions ne suffit pas à établir la cause.
