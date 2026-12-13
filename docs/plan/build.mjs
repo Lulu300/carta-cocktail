@@ -296,18 +296,9 @@ function globToRe(g) {
   return new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0003').replace(/\*/g, '[^/]*').replace(/\u0003/g, '(?:.*/)?')}`);
 }
 
-// A manifest and its lockfile share a queue, as do all ordered Prisma migrations.
-function serialGroup(file) {
-  if (/^backend\/prisma\/(?:schema\.prisma$|migrations(?:\/|$))/.test(file)) return 'schema';
-  if (/(^|\/)package(?:-lock)?\.json$/.test(file)) return `deps:${path.posix.dirname(file)}`;
-}
-
-export function overlap(a, b) {
-  const p = a.replace(/^\.\//, '');
-  const q = b.replace(/^\.\//, '');
+function pathsOverlap(p, q) {
   if (p === q || p.startsWith(q) || q.startsWith(p)) return true;
-  const group = serialGroup(p);
-  if (group !== undefined && group === serialGroup(q)) return true;
+  if (!p.includes('*') && !q.includes('*')) return false;
   for (const [x, y] of [[p, q], [q, p]]) {
     if (x.includes('*')) {
       if (globToRe(x).test(y)) return true;
@@ -317,13 +308,34 @@ export function overlap(a, b) {
   }
   return false;
 }
+
+// Use the same glob rules for files that must change in sequence, even under distinct names.
+function serialGroup(file) {
+  if (pathsOverlap(file, 'backend/prisma/schema.prisma') || pathsOverlap(file, 'backend/prisma/migrations/')) {
+    return 'schema';
+  }
+  const name = path.posix.basename(file);
+  if (pathsOverlap(name, 'package.json') || pathsOverlap(name, 'package-lock.json')) {
+    return `deps:${path.posix.dirname(file)}`;
+  }
+}
+
+export function overlap(a, b) {
+  const p = a.replace(/^\.\//, '');
+  const q = b.replace(/^\.\//, '');
+  if (pathsOverlap(p, q)) return true;
+  const group = serialGroup(p);
+  return group !== undefined && group === serialGroup(q);
+}
+
 const conflictFiles = (a, b) => a.touches.filter((x) => b.touches.some((y) => overlap(x, y)));
 
 // Future files are valid. Require a usable repository-relative path for every entry.
 function knownScope(task) {
   return task.touches.length > 0 && task.touches.every((file) => {
     const relative = file.replace(/^\.\//, '');
-    return /[\p{L}\d]/u.test(relative) && !/^(?:unknown|tbd|inconnu|à définir)$/i.test(relative)
+    const label = relative.normalize('NFC').replace(/\/$/, '').replace(/^\((.*)\)$/, '$1').trim();
+    return /[\p{L}\d]/u.test(relative) && !/^(?:unknown|tbd|todo|n\/a|inconnu|à définir)$/i.test(label)
       && !/[?<>:\\]/.test(relative) && !relative.startsWith('/')
       && path.posix.normalize(relative) === relative && !relative.startsWith('../');
   });
@@ -363,6 +375,8 @@ function exclusion(task, byId, unknownActive) {
     actions.push('Attendre leur passage à done.');
   }
   if (reasons.length) return { reason: reasons.join(', '), action: actions.join(' ') };
+  // Active branches still reserve their paths even when the task itself needs requalification.
+  if (ACTIVE.has(task.effStatus)) return null;
   if (unknownActive) {
     return {
       reason: `périmètre inconnu du travail en cours (${unknownActive.id})`,
@@ -468,7 +482,7 @@ export function loadPlan() {
       const files = conflictFiles(t, other);
       return files.length ? [{ id: other.id, files }] : [];
     });
-    t.exclusion = CLOSED.has(t.effStatus) || ACTIVE.has(t.effStatus) ? null : exclusion(t, byId, unknownActive);
+    t.exclusion = CLOSED.has(t.effStatus) ? null : exclusion(t, byId, unknownActive);
     t.ready = t.effStatus === 'todo' && !t.exclusion;
     t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
     for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);

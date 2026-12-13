@@ -184,7 +184,7 @@ test('reserves active paths, package pairs and migrations across branches, revie
 test('a review with an unknown scope prevents unsafe parallel recommendations', (t) => {
   const plan = fixture(t, { 'C-01': { status: 'review', touches: '[]' }, 'C-02': {} });
   assertSelection(plan, []);
-  assertExclusions(plan, { 'C-02': /périmètre inconnu du travail en cours \(C-01\)/ });
+  assertExclusions(plan, { 'C-01': /périmètre inconnu/, 'C-02': /périmètre inconnu du travail en cours \(C-01\)/ });
 });
 
 test('reserves the schema during a migration and still prioritizes distinct lanes within the limit', (t) => {
@@ -196,4 +196,55 @@ test('reserves the schema during a migration and still prioritizes distinct lane
   assertExclusions(plan, { 'C-02': /conflit avec C-01/ });
   assertSelection(plan, ['C-03', 'C-07', 'C-04', 'C-05']);
   assert.deepEqual(plan.lot.others, [{ id: 'C-06', reason: 'lot limité à 4 tâches' }]);
+});
+
+const literals = ['backend/package.json', 'backend/prisma/migrations/2026/migration.sql'];
+const globs = ['backend/package-lock*.json', 'backend/prisma/schema.*'];
+for (const [review, [manifest, schema]] of [[literals, globs], [globs, literals]]) {
+  test(`serializes glob and literal paths while reviewing ${review.join(', ')}`, (t) => {
+    const plan = fixture(t, {
+      'D-01': { status: 'review', touches: `[${review.join(', ')}]` },
+      'D-02': { touches: `[${manifest}]` },
+      'D-03': { touches: `[${schema}]` },
+      'D-04': { touches: '[frontend/package-lock*.json]' },
+      'D-05': { touches: '[frontend/package.json]' },
+      'D-06': { touches: '[backend/prisma/migra*/next/migration.sql]' },
+    });
+    assertSelection(plan, ['D-04']);
+    assertExclusions(plan, {
+      'D-02': /conflit avec D-01/, 'D-03': /conflit avec D-01/, 'D-06': /conflit avec D-01/,
+    });
+    assert.deepEqual(plan.lot.others, [{ id: 'D-05', reason: 'conflit avec D-04 (frontend/package.json)' }]);
+  });
+}
+
+test('excludes placeholders even when a usable path is also listed', (t) => {
+  const plan = fixture(t, {
+    'E-01': { touches: '[TODO]' },
+    'E-02': { touches: '[N/A]' },
+    'E-03': { touches: '[(à définir)]' },
+    'E-04': { touches: '[docs/new.md, TBD]' },
+    'E-05': { touches: '[docs/TODO.md]' },
+  });
+  assertSelection(plan, ['E-05']);
+  assertExclusions(plan, {
+    'E-01': /périmètre inconnu/, 'E-02': /périmètre inconnu/,
+    'E-03': /périmètre inconnu/, 'E-04': /périmètre inconnu/,
+  });
+});
+
+test('a detected branch reserves files without hiding a human decision or an abandoned prerequisite', (t) => {
+  const plan = fixture(t, {
+    'F-01': { status: 'dropped' },
+    'F-02': { owner: 'mixed', depends_on: '[F-01]', touches: '[docs/shared/]' },
+    'F-03': { touches: '[docs/shared/file.md]' },
+    'F-04': {},
+  }, ['refs/heads/docs/F-02-leftover']);
+  assertSelection(plan, ['F-04']);
+  assert.deepEqual(plan.lot.active, ['F-02']);
+  assertExclusions(plan, {
+    'F-02': /responsabilité mixte, prérequis abandonnés \(F-01\)/,
+    'F-03': /conflit avec F-02/,
+  });
+  assert.match(plan.render('tache/F-02')['#drawer'].innerHTML, /Requalifier/);
 });
