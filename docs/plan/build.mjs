@@ -30,6 +30,7 @@ export const STATUSES = {
 };
 export const OWNERS = { agent: 'Agent', human: 'Humain', mixed: 'Agent + humain' };
 const CLOSED = new Set(['done', 'dropped']);
+const ACTIVE = new Set(['in-progress', 'review']);
 const REQUIRED = ['id', 'title', 'phase', 'lane', 'criticite', 'effort', 'status'];
 
 // ───────────────────────── Frontmatter ─────────────────────────
@@ -294,10 +295,19 @@ function gitInfo() {
 function globToRe(g) {
   return new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0003').replace(/\*/g, '[^/]*').replace(/\u0003/g, '(?:.*/)?')}`);
 }
+
+// A manifest and its lockfile share a queue, as do all ordered Prisma migrations.
+function serialGroup(file) {
+  if (/^backend\/prisma\/(?:schema\.prisma$|migrations(?:\/|$))/.test(file)) return 'schema';
+  if (/(^|\/)package(?:-lock)?\.json$/.test(file)) return `deps:${path.posix.dirname(file)}`;
+}
+
 export function overlap(a, b) {
   const p = a.replace(/^\.\//, '');
   const q = b.replace(/^\.\//, '');
   if (p === q || p.startsWith(q) || q.startsWith(p)) return true;
+  const group = serialGroup(p);
+  if (group !== undefined && group === serialGroup(q)) return true;
   for (const [x, y] of [[p, q], [q, p]]) {
     if (x.includes('*')) {
       if (globToRe(x).test(y)) return true;
@@ -308,6 +318,64 @@ export function overlap(a, b) {
   return false;
 }
 const conflictFiles = (a, b) => a.touches.filter((x) => b.touches.some((y) => overlap(x, y)));
+
+// Future files are valid. Require a usable repository-relative path for every entry.
+function knownScope(task) {
+  return task.touches.length > 0 && task.touches.every((file) => {
+    const relative = file.replace(/^\.\//, '');
+    return /[\p{L}\d]/u.test(relative) && !/^(?:unknown|tbd|inconnu|à définir)$/i.test(relative)
+      && !/[?<>:\\]/.test(relative) && !relative.startsWith('/')
+      && path.posix.normalize(relative) === relative && !relative.startsWith('../');
+  });
+}
+
+const conflictReason = (conflict) => `conflit avec ${conflict.id} (${conflict.files.join(', ')})`;
+
+function exclusion(task, byId, unknownActive) {
+  const reasons = [];
+  const actions = [];
+  if (task.effStatus === 'blocked') {
+    reasons.push('blocage explicite');
+    actions.push('Vérifier la condition de reprise dans le journal avant de revenir à todo.');
+  }
+  if (!task.owner) {
+    reasons.push('responsable absent');
+    actions.push('Renseigner owner.');
+  } else if (task.owner === 'human') {
+    reasons.push('action humaine');
+    actions.push('Confier la tâche au propriétaire.');
+  } else if (task.owner !== 'agent') {
+    reasons.push('responsabilité mixte');
+    actions.push('Consigner la décision humaine et requalifier le travail autonome restant.');
+  }
+  if (!knownScope(task)) {
+    reasons.push('périmètre inconnu');
+    actions.push('Préciser les chemins dans touches.');
+  }
+  const dropped = task.blockedBy.filter((id) => byId.get(id)?.effStatus === 'dropped');
+  const pending = task.blockedBy.filter((id) => !dropped.includes(id));
+  if (dropped.length) {
+    reasons.push(`prérequis abandonnés (${dropped.join(', ')})`);
+    actions.push('Requalifier explicitement ces dépendances ou abandonner la tâche.');
+  }
+  if (pending.length) {
+    reasons.push(`prérequis non terminés (${pending.join(', ')})`);
+    actions.push('Attendre leur passage à done.');
+  }
+  if (reasons.length) return { reason: reasons.join(', '), action: actions.join(' ') };
+  if (unknownActive) {
+    return {
+      reason: `périmètre inconnu du travail en cours (${unknownActive.id})`,
+      action: `Préciser les chemins de ${unknownActive.id} avant tout lancement parallèle.`,
+    };
+  }
+  const conflict = task.conflicts.find((c) => ACTIVE.has(byId.get(c.id).effStatus));
+  if (!conflict) return null;
+  return {
+    reason: conflictReason(conflict),
+    action: `Attendre la fin de ${conflict.id}, puis recalculer le lot.`,
+  };
+}
 
 const LIST_FIELDS = ['depends_on', 'touches', 'sources'];
 
@@ -342,8 +410,8 @@ export function loadPlan() {
     if (data.criticite && !(data.criticite in CRITICITES)) errors.push(`${file} : criticité inconnue « ${data.criticite} »`);
     if (data.effort && !EFFORTS[data.effort]) errors.push(`${file} : effort inconnu « ${data.effort} »`);
     if (data.status && !STATUSES[data.status]) errors.push(`${file} : statut inconnu « ${data.status} »`);
-    const owner = data.owner || 'agent';
-    if (!OWNERS[owner]) errors.push(`${file} : owner inconnu « ${owner} »`);
+    const owner = data.owner || null;
+    if (owner && (typeof owner !== 'string' || !Object.hasOwn(OWNERS, owner))) errors.push(`${file} : owner inconnu « ${owner} »`);
     errors.push(...listFieldErrors(file, data));
     const arr = (v) => (Array.isArray(v) ? v : []);
     const unchecked = (body.match(/^\s*[-*] \[ \]/gm) || []).length;
@@ -382,20 +450,26 @@ export function loadPlan() {
     return w;
   };
 
-  // Statut effectif (branche détectée = en cours)
+  // Only a todo can be claimed by a branch. Explicit statuses take precedence.
   const branches = gitBranches();
   for (const t of tasks) {
     t.wave = wave(t);
     t.effStatus = t.status;
     const re = new RegExp(`(^|/)${t.id}(-|$)`, 'i');
     t.detectedBranches = branches.filter((b) => re.test(b));
-    if ((t.status === 'todo' || t.status === 'blocked') && t.detectedBranches.length) t.effStatus = 'in-progress';
+    if (t.status === 'todo' && t.detectedBranches.length) t.effStatus = 'in-progress';
     t.dependents = tasks.filter((o) => o.depends_on.includes(t.id)).map((o) => o.id);
   }
+  const unknownActive = tasks.find((t) => ACTIVE.has(t.effStatus) && !knownScope(t));
   for (const t of tasks) {
-    t.blockedBy = t.depends_on.filter((d) => byId.has(d) && !CLOSED.has(byId.get(d).effStatus));
-    t.ready = t.effStatus === 'todo' && t.blockedBy.length === 0;
-    t.conflicts = tasks.filter((o) => o.id !== t.id && conflictFiles(t, o).length).map((o) => ({ id: o.id, files: conflictFiles(t, o) }));
+    t.blockedBy = t.depends_on.filter((d) => byId.get(d)?.effStatus !== 'done');
+    t.conflicts = tasks.flatMap((other) => {
+      if (other === t) return [];
+      const files = conflictFiles(t, other);
+      return files.length ? [{ id: other.id, files }] : [];
+    });
+    t.exclusion = CLOSED.has(t.effStatus) || ACTIVE.has(t.effStatus) ? null : exclusion(t, byId, unknownActive);
+    t.ready = t.effStatus === 'todo' && !t.exclusion;
     t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
     for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);
     const kind = t.phase === 'A' ? 'fix' : t.lane === 'deps' || t.lane === 'ci' || t.lane === 'infra' ? 'chore' : t.lane === 'docs' ? 'docs' : 'feature';
@@ -406,11 +480,12 @@ export function loadPlan() {
 
 // Lot de tâches lançables ensemble : prêtes, sans fichier commun entre elles ni avec le travail en cours.
 export function recommendLot(tasks, max = 4) {
-  const active = tasks.filter((t) => t.effStatus === 'in-progress' || t.effStatus === 'review');
+  const active = tasks.filter((t) => ACTIVE.has(t.effStatus)).map((t) => t.id);
+  const excluded = tasks.filter((t) => t.exclusion).map((t) => t.id);
   const ready = tasks.filter((t) => t.ready)
     .sort((a, b) => CRITICITES[a.criticite] - CRITICITES[b.criticite] || a.phase.localeCompare(b.phase) || a.id.localeCompare(b.id));
   const picked = [];
-  const clash = (t) => [...active, ...picked].find((o) => conflictFiles(t, o).length);
+  const clash = (t) => t.conflicts.find((c) => picked.some((p) => p.id === c.id));
   for (const pass of [true, false]) {
     for (const t of ready) {
       if (picked.length >= max) break;
@@ -421,9 +496,9 @@ export function recommendLot(tasks, max = 4) {
   }
   const others = ready.filter((t) => !picked.includes(t)).map((t) => {
     const c = clash(t);
-    return { id: t.id, reason: c ? `fichiers communs avec ${c.id} (${conflictFiles(t, c).join(', ')})` : `lot limité à ${max} tâches` };
+    return { id: t.id, reason: c ? conflictReason(c) : `lot limité à ${max} tâches` };
   });
-  return { picked: picked.map((t) => t.id), others, active: active.map((t) => t.id) };
+  return { picked: picked.map((t) => t.id), others, active, excluded };
 }
 
 function summary(tasks) {
@@ -432,9 +507,11 @@ function summary(tasks) {
   tasks.forEach((t) => { status[t.effStatus]++; });
   const phases = Object.fromEntries(Object.keys(PHASES).map((p) => {
     const ts = tasks.filter((t) => t.phase === p);
-    return [p, { total: ts.length, closed: ts.filter((t) => CLOSED.has(t.effStatus)).length }];
+    const done = ts.filter((t) => t.effStatus === 'done').length;
+    const dropped = ts.filter((t) => t.effStatus === 'dropped').length;
+    return [p, { total: ts.length, done, dropped, closed: done + dropped }];
   }));
-  return { total: tasks.length, closed: tasks.filter((t) => CLOSED.has(t.effStatus)).length, status, phases };
+  return { total: tasks.length, closed: status.done + status.dropped, status, phases };
 }
 
 // ───────────────────────── Sorties ─────────────────────────
@@ -467,18 +544,25 @@ function printReady(plan, max) {
   const lot = recommendLot(tasks, max);
   const line = (t) => `  ${t.id.padEnd(5)} ${`[${t.lane}]`.padEnd(11)} ${t.criticite.padEnd(8)} ${t.effort}  ${t.title}`;
   const s = summary(tasks);
-  console.log(`\nAvancement : ${s.closed}/${s.total} tâches terminées\n`);
+  console.log(`\nAvancement : ${s.status.done}/${s.total} tâches terminées, ${s.status.dropped} abandonnées\n`);
   if (lot.active.length) {
     console.log('En cours (branche détectée ou statut) :');
     lot.active.forEach((id) => console.log(`${line(byId.get(id))}  ← ${byId.get(id).detectedBranches[0] || byId.get(id).branch || ''}`));
     console.log('');
   }
   console.log(`Lot recommandé (${lot.picked.length} tâches lançables en parallèle, couloirs distincts en priorité) :`);
-  if (!lot.picked.length) console.log('  (aucune tâche prête)');
+  if (!lot.picked.length) console.log('  (aucune tâche sélectionnée)');
   lot.picked.forEach((id) => console.log(`${line(byId.get(id))}\n         branche : ${byId.get(id).suggestedBranch}   fichier : ${byId.get(id).path}`));
   if (lot.others.length) {
     console.log('\nAutres tâches prêtes, à lancer après :');
     lot.others.forEach((o) => console.log(`${line(byId.get(o.id))}\n         ${o.reason}`));
+  }
+  if (lot.excluded.length) {
+    console.log('\nHors lot autonome :');
+    for (const id of lot.excluded) {
+      const task = byId.get(id);
+      console.log(`${line(task)}\n         ${task.exclusion.reason} → ${task.exclusion.action}`);
+    }
   }
   console.log('');
 }
@@ -508,7 +592,7 @@ function main() {
   const out = path.resolve(opt('--out') || path.join(PLAN_DIR, 'index.html'));
   fs.writeFileSync(out, buildHtml(plan, max));
   const s = summary(plan.tasks);
-  console.log(`✔ ${path.relative(process.cwd(), out)} généré : ${s.total} tâches, ${s.closed} terminées, ${plan.tasks.filter((t) => t.ready).length} prêtes.`);
+  console.log(`✔ ${path.relative(process.cwd(), out)} généré : ${s.total} tâches, ${s.status.done} terminées, ${s.status.dropped} abandonnées, ${plan.tasks.filter((t) => t.ready).length} prêtes.`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
