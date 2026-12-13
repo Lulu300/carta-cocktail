@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import type { EntityResolutionAction, ImportPreviewResponse } from '../../types';
+import type { EntityResolutionAction, ImportEntityRef, ImportPreviewResponse } from '../../types';
+import { bottleDestinations } from './recipeBottleChoices';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
 import {
   IMPORT_ENTITY_TYPES,
   countIncompleteResolutions,
+  hasDuplicatePreferences,
   resolutionKey,
   type ImportEntityType,
   type ImportResolutions,
@@ -15,6 +17,7 @@ import Alert from '../ui/Alert';
 interface ImportStepResolveProps {
   preview: ImportPreviewResponse;
   resolutions: ImportResolutions;
+  reusable: Record<string, ImportEntityRef[]>;
   onChange: (resolutions: ImportResolutions) => void;
   lists: ImportReferenceLists;
   canGoBack: boolean;
@@ -25,6 +28,7 @@ interface ImportStepResolveProps {
 export default function ImportStepResolve({
   preview,
   resolutions,
+  reusable,
   onChange,
   lists,
   canGoBack,
@@ -38,10 +42,30 @@ export default function ImportStepResolve({
     key: string,
     resolution: EntityResolutionAction,
   ) => {
-    onChange({ ...resolutions, [type]: { ...resolutions[type], [key]: resolution } });
+    const choice = type === 'bottles' ? { ...resolution, explicit: true } : resolution;
+    const next = { ...resolutions, [type]: { ...resolutions[type], [key]: choice } };
+    if (
+      type === 'categories' &&
+      bottleDestinations(preview, resolutions, lists).get(key) !==
+        bottleDestinations(preview, next, lists).get(key)
+    ) {
+      // Choices made for the old destination no longer apply to this category.
+      next.bottles = { ...resolutions.bottles };
+      for (const { ref } of preview.bottles) {
+        if (ref.categoryName.toLowerCase() === key) delete next.bottles[ref.key];
+      }
+    }
+    if (type === 'bottles' && choice.action !== 'create') {
+      for (const [otherKey, other] of Object.entries(next.bottles)) {
+        if (other.action === 'reuse_created' && other.createdKey === key)
+          delete next.bottles[otherKey];
+      }
+    }
+    onChange(next);
   };
 
   const incompleteCount = countIncompleteResolutions(preview, resolutions, lists);
+  const duplicate = hasDuplicatePreferences(preview, resolutions);
   const totalEntities = IMPORT_ENTITY_TYPES.reduce(
     (total, type) => total + preview[type].length,
     0,
@@ -67,6 +91,7 @@ export default function ImportStepResolve({
                 resolution={resolutions[type][key]}
                 onChange={(resolution) => updateResolution(type, key, resolution)}
                 allowSkip={type === 'bottles'}
+                reusable={type === 'bottles' ? reusable[key] : undefined}
                 existingRows={lists}
               />
             );
@@ -90,7 +115,11 @@ export default function ImportStepResolve({
 
       {lists.hasError && <Alert tone="danger">{t('cocktails.importWizard.listsLoadError')}</Alert>}
 
-      <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
+      {duplicate ? (
+        <Alert tone="danger">{t('cocktails.importWizard.duplicatePreference')}</Alert>
+      ) : (
+        <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
+      )}
 
       <div className="space-y-6 max-h-[50vh] overflow-y-auto pr-1">
         {IMPORT_ENTITY_TYPES.map(renderSection)}
@@ -104,7 +133,7 @@ export default function ImportStepResolve({
         ) : (
           <span />
         )}
-        <Button onClick={onNext} disabled={incompleteCount > 0}>
+        <Button onClick={onNext} disabled={incompleteCount > 0 || duplicate}>
           {t('cocktails.importWizard.next')}
         </Button>
       </div>

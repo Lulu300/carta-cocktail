@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { ImportEntityResolution, ImportPreviewResponse } from '../../types';
 import Button from '../ui/Button';
@@ -42,9 +43,11 @@ function mappedName(
 ): string {
   const picked = lists[type].find((option) => option.id === existingId);
   if (picked) return existingOptionLabel(type, picked);
-  // The lists are still loading: the backend's match is the only name known
-  const match = entity.existingMatch;
-  if (match && match.id === existingId) return match.name;
+  // The lists may still be loading when the admin chooses one of the preview matches.
+  const match =
+    entity.existingMatch ?? entity.ambiguousMatches?.find((row) => row.id === existingId);
+  if (match && match.id === existingId)
+    return type === 'bottles' ? existingOptionLabel(type, match) : match.name;
   return '?';
 }
 
@@ -52,7 +55,7 @@ function buildSummary(
   preview: ImportPreviewResponse,
   resolutions: ImportResolutions,
   lists: ImportReferenceLists,
-  typeLabel: (type: ImportEntityType) => string,
+  t: TFunction,
 ): Summary {
   const summary: Summary = { created: [], mapped: [], skipped: [] };
   for (const type of IMPORT_ENTITY_TYPES) {
@@ -61,8 +64,8 @@ function buildSummary(
       const resolution = resolutions[type][key];
       const line = {
         key: `${type}-${key}`,
-        type: typeLabel(type),
-        name: referenceLabel(type, entity.ref),
+        type: t(`cocktails.importWizard.${type}`),
+        name: referenceLabel(type, entity.ref, t),
       };
       // A category or unit to create that exists ignoring case: the backend uses that row as it is
       const existing =
@@ -72,9 +75,24 @@ function buildSummary(
       if (existing?.status === 'found') {
         summary.mapped.push({ ...line, mappedTo: existingOptionLabel(type, existing.row) });
       } else if (resolution?.action === 'create') {
-        summary.created.push({ ...line, name: resolution.data?.name ?? line.name });
+        summary.created.push({
+          ...line,
+          name:
+            type === 'bottles'
+              ? referenceLabel(type, { ...entity.ref, ...resolution.data }, t)
+              : (resolution.data?.name ?? line.name),
+        });
       } else if (resolution?.action === 'skip') {
         summary.skipped.push(line);
+      } else if (resolution?.action === 'reuse_created') {
+        const source = summary.created.find(
+          (item) => item.key === `bottles-${resolution.createdKey}`,
+        );
+        if (source)
+          summary.mapped.push({
+            ...line,
+            mappedTo: t('cocktails.importWizard.reuseBottle', { name: source.name }),
+          });
       } else if (resolution?.action === 'use_existing') {
         summary.mapped.push({
           ...line,
@@ -108,7 +126,7 @@ function SummarySection({
         {lines.map((line) => (
           <li
             key={line.key}
-            className={`flex items-center gap-2 text-sm rounded-control px-3 py-1.5 border ${className}`}
+            className={`flex flex-wrap items-center gap-2 wrap-anywhere text-sm rounded-control px-3 py-1.5 border ${className}`}
           >
             <span aria-hidden="true">{marker}</span>
             <span className="text-xs text-fg-muted w-20">{line.type}</span>
@@ -136,9 +154,7 @@ export default function ImportStepConfirm({
   onConfirm,
 }: ImportStepConfirmProps) {
   const { t } = useTranslation();
-  const summary = buildSummary(preview, resolutions, lists, (type) =>
-    t(`cocktails.importWizard.${type}`),
-  );
+  const summary = buildSummary(preview, resolutions, lists, t);
 
   return (
     <div className="space-y-6">

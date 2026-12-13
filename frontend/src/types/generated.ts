@@ -723,7 +723,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Unit | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Unit[];
   }[];
   categories: {
@@ -735,18 +735,24 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Category | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Category[];
   }[];
   bottles: {
     ref: {
+      /** File-local key for resolutions.bottleOccurrences, independent of stock ids. */
+      key: string;
+      /** Zero-based index in the file's ingredients array. */
+      line: number;
       name: string;
       categoryName: string;
       categoryType: string;
+      /** Zero-based index on a category line only. */
+      preferredIndex?: number;
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Bottle[];
   }[];
   ingredients: {
@@ -757,7 +763,7 @@ export type ImportPreviewResponse = {
     };
     existingMatch: Ingredient | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Ingredient[];
   }[];
 };
@@ -828,7 +834,7 @@ export type BottleCategoryPreview = {
     desiredStock: number;
   } | null;
   status: ImportMatchStatus;
-  /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+  /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
   ambiguousMatches?: {
     id: number;
     name: string;

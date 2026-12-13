@@ -53,7 +53,7 @@ function resolutions() {
     ...emptyResolutions(),
     units: { cl: { action: 'use_existing' as const, existingId: 1 } },
     categories: { rhum: { action: 'use_existing' as const, existingId: 11 } },
-    bottles: { 'havana 3': { action: 'skip' as const } },
+    bottles: { '0': { action: 'skip' as const } },
     ingredients: { lime: { action: 'create' as const, data: { name: 'Lime juice' } } },
   };
 }
@@ -97,7 +97,7 @@ describe('ImportStepConfirm', () => {
     renderConfirm();
 
     expect(screen.getByText('Lime juice')).toBeInTheDocument();
-    expect(screen.getByText('Havana 3')).toBeInTheDocument();
+    expect(screen.getByText('Havana 3 · Rhum · Row 1')).toBeInTheDocument();
     expect(screen.getByText('Daiquiri')).toBeInTheDocument();
     expect(screen.getByText('Fresh and sour')).toBeInTheDocument();
   });

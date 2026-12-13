@@ -858,6 +858,10 @@ describe('response contracts of the cocktail exports and imports', () => {
     const preview = expectContract(ImportPreviewResponse, res.body);
     expect(preview.units.map((unit) => unit.status)).toEqual(['matched', 'missing']);
     expect(preview.categories.map((category) => category.status)).toContain('ambiguous');
+    expect(preview.bottles).toMatchObject([
+      { ref: { key: '0', line: 0 }, status: 'ambiguous' },
+      { ref: { key: '1/0', line: 1, preferredIndex: 0 }, status: 'ambiguous' },
+    ]);
   });
 
   it('POST /api/cocktails/import/confirm answers Cocktail', async () => {
@@ -869,7 +873,10 @@ describe('response contracts of the cocktail exports and imports', () => {
     const resolutions = {
       units: useExisting(unit.abbreviation, unit.id),
       categories: useExisting('rum', category.id),
-      bottles: useExisting('havana club 3', bottle.id),
+      bottleOccurrences: {
+        '0': { action: 'use_existing', existingId: bottle.id, explicit: true },
+        '1/0': { action: 'use_existing', existingId: bottle.id, explicit: true },
+      },
       ingredients: useExisting('lime', ingredient.id),
     };
 
