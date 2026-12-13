@@ -5,13 +5,13 @@ phase: B
 lane: deps
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [backend/package-lock.json, frontend/package-lock.json]
 sources: ["12-mesures.md §Sécurité et dépendances"]
-branch:
-pr:
+branch: chore/B-26-minimatch-patch
+pr: 353
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Relire les PR Dependabot et les versions effectivement verrouillées sur develop
 
 ## Critères d'acceptation
 
-- [ ] Les versions visées ne déclenchent plus cet avis dans les audits complets et de production.
-- [ ] Le précache public et l’export avec photos fonctionnent comme avant.
+- [x] Les versions visées ne déclenchent plus cet avis dans les audits complets et de production.
+- [x] Le précache public et l’export avec photos fonctionnent comme avant.
 
 ## Tests à ajouter ou adapter
 
@@ -42,3 +42,6 @@ Coordonner les lockfiles avec les PR 338 à 340 si elles sont encore ouvertes. L
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-13 — [PR #353](https://github.com/Lulu300/carta-cocktail/pull/353). Dans les deux fichiers de verrouillage de `develop`, seule l’entrée `minimatch` 11.0.8 passe à 11.0.10. Le changement côté client est identique à celui de la PR #338 sur `main`. Les diffs des PR #339 et #340 s’appliquent sans conflit. Les plages, les surcharges et la copie 5.1.9 de `filelist` restent inchangées.
+- 2026-12-13 — Après `npm ci`, `npm ls minimatch` confirme la mise à jour sous `archiver → readdir-glob` et `workbox-build → glob`. L’avis GHSA-3924-r96c-gp9w apparaissait dans les deux audits complets et dans celui de production du serveur. Les quatre audits sont désormais vierges.
+- 2026-12-13 — Avant et après la mise à jour, le test d’intégration de sauvegarde restaure à l’identique les originaux JPEG et WebP et régénère leurs six variantes. Le fichier `sw.js` est identique, avec 22 fichiers en précache et un chargement initial de 137,93 ko gzip sur 140.
