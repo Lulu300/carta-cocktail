@@ -9,6 +9,7 @@ import {
   request,
   authHeader,
   seedCategory,
+  seedCocktail,
   seedUnit,
   seedApiToken,
 } from '../test/helpers';
@@ -52,6 +53,10 @@ const putEmbedOrigins = (embedOrigins: string[], language: Language) =>
 
 /** Each case makes the real code throw the error of one message that has placeholders. */
 const CASES: Record<string, (language: Language) => Promise<Response>> = {
+  'errors.backupMissingPhotos': async (language) => {
+    await seedCocktail({ imagePath: 'missing.jpg' });
+    return request.get('/api/backup/export').set(authHeader()).set('Accept-Language', language);
+  },
   'errors.embedOrigin.notAnOrigin': (language) => putEmbedOrigins(['bar.example'], language),
   'errors.embedOrigin.wildcard': (language) => putEmbedOrigins(['https://*.example'], language),
   'errors.embedOrigin.insecure': (language) => putEmbedOrigins(['http://bar.example'], language),
