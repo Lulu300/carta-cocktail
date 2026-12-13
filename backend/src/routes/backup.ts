@@ -42,8 +42,8 @@ router.get(
       },
     },
     errors: {
-      400: 'The backup exceeds 5,000 entries or 500 MiB extracted.',
-      409: 'A restore is running.',
+      400: 'A main photo is missing or the backup exceeds 5,000 entries or 500 MiB extracted.',
+      409: 'A restore is running or an upload disappeared during export.',
       413: 'The ZIP exceeds 200 MiB.',
     },
   }),
@@ -86,7 +86,7 @@ router.post(
     },
     responses: { 200: BackupRestoreResult },
     errors: {
-      400: 'Missing, invalid or newer backup, more than 5,000 entries or over 500 MiB extracted.',
+      400: 'Missing, invalid or newer backup, missing main photos, conflicting photo names, more than 5,000 entries or over 500 MiB extracted.',
       409: 'Another restore or an export is running.',
     },
   }),

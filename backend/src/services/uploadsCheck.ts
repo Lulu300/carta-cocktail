@@ -90,21 +90,27 @@ function readMountPoints(mountInfoPath: string): string[] | null {
   }
 }
 
-async function countPhotos(
-  db: UploadsCheckDb,
-  uploadDir: string,
-): Promise<{ referenced: number; missing: number }> {
+/** One name per cocktail. Older backups can lack every column added since the first uploads. */
+export async function referencedPhotos(db: UploadsCheckDb): Promise<string[]> {
   const cocktails = await db.cocktail.findMany({
     where: { imagePath: { not: null } },
     select: { imagePath: true },
   });
-  const imagePaths = cocktails
+  return cocktails
     .map((cocktail) => cocktail.imagePath)
     .filter((imagePath): imagePath is string => Boolean(imagePath));
-  const missing = imagePaths.filter(
-    (imagePath) => !fs.existsSync(path.join(uploadDir, imagePath)),
-  ).length;
-  return { referenced: imagePaths.length, missing };
+}
+
+/** Backups check the archive or staging area, never photos on the live instance. */
+export function countMissingPhotos(
+  references: Iterable<string>,
+  hasPhoto: (name: string) => boolean,
+): number {
+  let missing = 0;
+  for (const name of references) {
+    if (!hasPhoto(name)) missing++;
+  }
+  return missing;
 }
 
 /**
@@ -123,13 +129,13 @@ export async function checkUploads(
   const inContainer = containerMarkers.some((marker) => fs.existsSync(marker));
   const mountPoints = readMountPoints(mountInfoPath);
   const onMount = mountPoints === null ? null : isOnMount(realPathOrSelf(uploadDir), mountPoints);
-  const photos = await countPhotos(db, uploadDir);
+  const photos = await referencedPhotos(db);
   return {
     uploadDir,
     inContainer,
     onMount,
-    referencedPhotos: photos.referenced,
-    missingPhotos: photos.missing,
+    referencedPhotos: photos.length,
+    missingPhotos: countMissingPhotos(photos, (name) => fs.existsSync(path.join(uploadDir, name))),
   };
 }
 

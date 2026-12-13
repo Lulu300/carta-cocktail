@@ -113,6 +113,25 @@ describe('PublicLayout', () => {
     expect(within(nav).getByRole('link', { name: /Chez Lulu/ })).toBeInTheDocument();
   });
 
+  it('moves keyboard focus to the content without replacing the router state', async () => {
+    const user = userEvent.setup();
+    const state = { key: 'recipe', idx: 3, usr: { fromMenu: true } };
+    window.history.replaceState(state, '', '/menu/summer/cocktail/1');
+    render(<PublicLayout />);
+    const main = screen.getByRole('main');
+    main.scrollIntoView = vi.fn();
+    const entries = history.length;
+    await user.tab();
+    await user.keyboard('{Enter}');
+
+    expect(main).toHaveFocus();
+    expect(main.scrollIntoView).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#main-content');
+    expect(window.history.state).toEqual(state);
+    expect(window.history.length).toBe(entries);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('wraps a long site name on two lines on a phone instead of cutting it', () => {
     render(<PublicLayout />);
 

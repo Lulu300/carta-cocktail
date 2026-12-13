@@ -1,5 +1,5 @@
 import { Suspense, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
@@ -23,7 +23,7 @@ import { isBottleMenu } from '../../utils/menuType';
 import { initialViewMode, storeViewModeChoice, type MenuViewMode } from '../../utils/menuViewMode';
 import { CARD_GRID, PAGE_CONTAINER, ROW_GRID } from './publicLayout';
 import { useMenuFilter, type BottleGroupEntry, type MenuBlock } from './useMenuFilter';
-import { useScrollRestoration } from './useScrollRestoration';
+import { useMenuSearch, useScrollRestoration } from './useScrollRestoration';
 import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
 
 // The admin's preview of an unpublished menu: never in the guests' first load.
@@ -34,6 +34,7 @@ const MenuPreviewBanner = lazyWithAdminMessages(
 export default function MenuPublicPage() {
   const { t } = useTranslation();
   const { slug = '' } = useParams();
+  const { key } = useLocation();
   const { data: menu, error, refetch, isFetching } = usePublicMenu(slug);
   const notFoundTitle = t('public.menuNotFound');
   usePageTitle(menu === null ? notFoundTitle : menu?.name);
@@ -42,7 +43,7 @@ export default function MenuPublicPage() {
   if (menu === null) {
     return <NotFoundState title={notFoundTitle} linkTo="/" linkLabel={t('public.backHome')} />;
   }
-  if (menu) return <MenuContent key={slug} menu={menu} slug={slug} />;
+  if (menu) return <MenuContent key={`${key}:${slug}:${menu.id}`} menu={menu} slug={slug} />;
   if (error) {
     return (
       <PublicErrorState
@@ -58,7 +59,7 @@ export default function MenuPublicPage() {
 function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useMenuSearch(menu.id);
   const [viewMode, setViewMode] = useState(initialViewMode);
   const [locationsGroup, setLocationsGroup] = useState<BottleGroupEntry | null>(null);
   const bottleMenu = isBottleMenu(menu);
