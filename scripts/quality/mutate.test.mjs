@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { mutate, outcome } from './mutate.mjs';
+import { summarize } from './mutation-reporter.mjs';
 import { repository } from './repository.mjs';
 
 test('rejects missing and ambiguous mutation sites', () => {
@@ -14,21 +15,52 @@ test('rejects missing and ambiguous mutation sites', () => {
   assert.throws(() => mutate('aa', change), /exactly one/);
 });
 
-test('rejects a failing baseline, broken runs and changed selections', () => {
-  function report(status, message = 'AssertionError') {
-    return {
-      success: status === 'passed',
-      testResults: [
-        { assertionResults: [{ fullName: 'case', status, failureMessages: [message] }] },
-      ],
-    };
+const assertion = { name: 'AssertionError', message: 'expected 1 to be 2' };
+const hook = new Error('test infrastructure error');
+
+function report({
+  state = 'failed',
+  errors = [assertion],
+  suite = [],
+  file = [],
+  unhandled = [],
+} = {}) {
+  const mod = {
+    errors: () => file,
+    children: {
+      allSuites: () => [{ errors: () => suite }],
+      allTests: () => [{ fullName: 'case', result: () => ({ state, errors }) }],
+    },
+  };
+  return summarize([mod], unhandled, state);
+}
+
+test('requires a nonempty list of assertion errors and rejects mixed failures', () => {
+  for (const errors of [
+    [],
+    [new Error('expected AssertionError handler')],
+    [assertion, hook],
+    [hook, assertion],
+  ]) {
+    assert.throws(() => outcome(report({ errors }), 1, ['case']), /Inconclusive/);
   }
-  assert.throws(() => outcome(report('failed'), 1), /Baseline failed/);
-  assert.throws(() => outcome(report('passed'), 1, ['case']), /Inconclusive/);
-  assert.throws(() => outcome(report('failed', 'Setup error'), 1, ['case']), /Inconclusive/);
-  assert.throws(() => outcome(report('pending'), 1, ['case']), /Inconclusive/);
-  assert.throws(() => outcome({ testResults: [] }, 0), /Inconclusive/);
-  assert.throws(() => outcome(report('passed'), 0, ['new']), /selection changed/);
+  const result = outcome(report({ errors: [assertion, assertion] }), 1, ['case']);
+  assert.deepEqual(result.failed, ['case']);
+});
+
+test('rejects unhandled, module and nested suite errors even with a failed assertion', () => {
+  for (const origin of ['file', 'suite', 'unhandled']) {
+    assert.throws(() => outcome(report({ [origin]: [hook] }), 1, ['case']), /Inconclusive/);
+  }
+});
+
+test('rejects a failing baseline, broken runs and changed selections', () => {
+  const passed = report({ state: 'passed', errors: [] });
+  assert.throws(() => outcome(report(), 1), /Baseline failed/);
+  assert.throws(() => outcome(passed, 1, ['case']), /Inconclusive/);
+  assert.throws(() => outcome(report({ state: 'skipped' }), 1, ['case']), /Inconclusive/);
+  assert.throws(() => outcome({ cases: [] }, 0), /Inconclusive/);
+  assert.throws(() => outcome(passed, 0, ['new']), /selection changed/);
 });
 
 // Fake installers and runner keep these CLI checks offline and independent of the product rule.
@@ -48,12 +80,13 @@ function project(t) {
       setInterval(() => {}, 1000);
     }
     writeFileSync(process.argv.at(-1).slice('--outputFile='.length), JSON.stringify({
-      success: !detected,
-      testResults: [{ assertionResults: [{
-        fullName: 'example',
-        status: detected ? 'failed' : 'passed',
-        failureMessages: detected ? ['AssertionError'] : [],
-      }] }],
+      reason: detected ? 'failed' : 'passed',
+      runnerError: false,
+      cases: [{
+        name: 'example',
+        state: detected ? 'failed' : 'passed',
+        errors: detected ? ['AssertionError'] : [],
+      }],
     }));
     process.exitCode = detected ? 1 : 0;
   `,

@@ -4,6 +4,7 @@ import ts from 'typescript';
 function names(node) {
   if (ts.isIdentifier(node)) return [node.text];
   if (ts.isPropertyAccessExpression(node)) return [...names(node.expression), node.name.text];
+  if (ts.isTaggedTemplateExpression(node)) return names(node.tag);
   if (ts.isCallExpression(node) || ts.isParenthesizedExpression(node))
     return names(node.expression);
   return [];
@@ -25,6 +26,13 @@ function declaration(node, file) {
   if (['fit', 'ftest', 'fdescribe'].includes(runner)) return 'focused test';
   const disabled = ['xit', 'xtest', 'xdescribe'].includes(runner);
   if (!disabled && !['describe', 'suite', 'it', 'test'].includes(runner)) return;
+  const options = node.arguments[1];
+  if (options && ts.isObjectLiteralExpression(options)) {
+    for (const option of options.properties) {
+      if (ts.isPropertyAssignment(option) && option.initializer.kind === ts.SyntaxKind.TrueKeyword)
+        modifiers.push(option.name.text);
+    }
+  }
   if (modifiers.includes('only')) return 'focused test';
   if (
     disabled ||

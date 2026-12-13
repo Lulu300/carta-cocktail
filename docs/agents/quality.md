@@ -74,6 +74,8 @@ false positives on real PRs before considering a required check.
 The optional report also compares test declarations and assertions by file and
 call. It flags new focused tests (`.only`, including table tests), disabled cases
 (`.skip`, `.skipIf`, `.runIf`, `.todo`, `.fixme`) and discarded async assertions.
+The scanner follows tagged `.each` tables and literal Vitest options such as
+`{ only: true }` and `{ skip: true }`. Computed options need manual review.
 Put a specific `// skip: reason` on the preceding line or pass the reason as the
 second argument to Playwright's conditional `test.skip` or `test.fixme`.
 Confirm the reason and the condition for restoring the test in review.
@@ -121,7 +123,11 @@ archive on completion, failure, Ctrl+C or SIGTERM. SIGKILL prevents cleanup.
 The JSON lists each commit, the suite, baseline test names, changes, failed
 assertions and durations in milliseconds. Revision duration includes installation.
 An invalid baseline, missing or ambiguous mutation site, changed test selection
-or runner failure stops the comparison. A survivor is informational. Review
+or runner failure stops the comparison. The [reporter](../../scripts/quality/mutation-reporter.mjs)
+uses Vitest error types. Each failed test must have at least one error, all of
+type `AssertionError`. Unhandled errors and module or nested suite errors make
+the result inconclusive, even when an assertion also failed.
+A survivor is informational. Review
 whether the change is equivalent on valid inputs, exposes a gap in tests for
 a known rule, or needs the rule clarified before adding an assertion.
 

@@ -51,23 +51,25 @@ async function run(cwd, signal, command, ...args) {
   }
 }
 
+function conclusive({ state, errors }) {
+  if (state === 'passed') return errors.length === 0;
+  return (
+    state === 'failed' && errors.length > 0 && errors.every((type) => type === 'AssertionError')
+  );
+}
+
 // A runner error, a skipped test or a broken baseline is never evidence of detection.
 export function outcome(report, code, tests) {
-  const assertions = report.testResults.flatMap((result) => result.assertionResults);
-  const names = assertions.map((a) => a.fullName).sort();
-  const failed = assertions.filter((a) => a.status === 'failed');
-  if (
-    !names.length ||
-    !assertions.every((a) => ['passed', 'failed'].includes(a.status)) ||
-    !failed.every((a) => a.failureMessages.some((message) => message.includes('AssertionError'))) ||
-    code !== (failed.length ? 1 : 0) ||
-    report.success !== (failed.length === 0)
-  )
+  if (!report.cases?.length || report.runnerError || !report.cases.every(conclusive))
+    throw new Error('Inconclusive Vitest run');
+  const names = report.cases.map((test) => test.name).sort();
+  const failed = report.cases.filter((test) => test.state === 'failed').map((test) => test.name);
+  if (code !== (failed.length ? 1 : 0) || report.reason !== (failed.length ? 'failed' : 'passed'))
     throw new Error('Inconclusive Vitest run');
   if (!tests && failed.length) throw new Error('Baseline failed');
   if (tests && JSON.stringify(names) !== JSON.stringify(tests))
     throw new Error('Test selection changed');
-  return { tests: names, failed: failed.map((a) => a.fullName) };
+  return { tests: names, failed };
 }
 
 async function vitest(cwd, signal, id, tests) {
@@ -80,7 +82,7 @@ async function vitest(cwd, signal, id, tests) {
     'node_modules/vitest/vitest.mjs',
     'run',
     suite,
-    '--reporter=json',
+    '--reporter=' + join(import.meta.dirname, 'mutation-reporter.mjs'),
     '--outputFile=' + output,
   );
   const results = outcome(JSON.parse(readFileSync(output, 'utf8')), code, tests);

@@ -46,6 +46,34 @@ test('flags new focused and disabled tests once, including table tests and Playw
   );
 });
 
+test('checks tagged tables and literal Vitest options, including the skip reason', () => {
+  const findings = inspect(
+    [
+      "it.skip.each`x | y\n ${1} | ${2}`('disabled table', callback);",
+      "it.only.each`x | y\n ${1} | ${2}`('focused table', callback);",
+      "it('disabled option', { skip: true }, callback);",
+      "it('focused option', { only: true }, callback);",
+      "describe('ordinary', { only: false, skip: false }, callback);",
+      '// skip: no root sandbox',
+      "it.skip.each`x | y\n ${1} | ${2}`('explained table', callback);",
+      '// skip: needs a browser',
+      "it('explained option', { skip: true }, callback);",
+      '// skip: this cannot hide a focus',
+      "describe('focused group', { only: true }, callback);",
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    findings.map(({ kind, content }) => [kind, content]),
+    [
+      ['disabled test without reason', "'disabled table'"],
+      ['focused test', "'focused table'"],
+      ['disabled test without reason', "'disabled option'"],
+      ['focused test', "'focused option'"],
+      ['focused test', "'focused group'"],
+    ],
+  );
+});
+
 test('flags discarded async assertions and leaves awaited, returned and synchronous ones alone', () => {
   const findings = inspect(`
     expect(value).resolves.toBe(1);
