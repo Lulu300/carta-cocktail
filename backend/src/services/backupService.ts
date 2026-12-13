@@ -1,7 +1,11 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { once } from 'events';
+import { Transform } from 'stream';
+import { pipeline } from 'stream/promises';
+import { ZipArchive } from 'archiver';
+import { z } from 'zod';
 import AdmZip from 'adm-zip';
 import type { AppState, PrismaClient } from '../generated/prisma/client';
 import { appVersion, config } from '../config';
@@ -11,7 +15,13 @@ import { BadRequestError, ConflictError } from '../errors';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
 import { APP_STATE_ID } from './upgradeNoticeService';
-import { backfillImageVariants } from './cocktail/imageVariants';
+import { BACKUP_LIMITS, BackupBudget } from '../validation/backup';
+import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
+import {
+  backfillImageVariants,
+  canDecodeStoredPhoto,
+  derivedVariantNames,
+} from './cocktail/imageVariants';
 
 /** Format of the backup archive, written to metadata.json. Every published version wrote 1. */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -21,12 +31,7 @@ export const BACKUP_FORMAT_VERSION = 1;
  * backend/AGENTS.md). Keep in line with frontend/nginx.conf.template and
  * frontend/src/pages/admin/SettingsPage.tsx.
  */
-export const MAX_BACKUP_UPLOAD_BYTES = 200 * 1024 * 1024;
-
-// adm-zip extracts each entry in memory: these bounds keep a crafted archive
-// (zip bomb, millions of tiny entries) from exhausting the server.
-const MAX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024;
-const MAX_ENTRIES = 5000;
+export const MAX_BACKUP_UPLOAD_BYTES = BACKUP_LIMITS.zipBytes;
 
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
 const REQUIRED_TABLES = ['User', 'Cocktail', 'Bottle', 'Menu'];
@@ -75,33 +80,40 @@ async function removeApiTokens(client: PrismaClient): Promise<void> {
   await client.$executeRawUnsafe('DELETE FROM "ApiToken"');
 }
 
-async function removeApiTokensFromFile(dbPath: string): Promise<void> {
-  const client = createPrismaClient(`file:${dbPath}`);
-  try {
-    await removeApiTokens(client);
-  } finally {
-    await client.$disconnect();
-    removeSqliteSideFiles(dbPath);
+/**
+ * Only modern uploads have an unambiguous UUID.webp name. Keep every other file,
+ * including old originals and any copy that is itself a referenced photo.
+ */
+async function modernPhotoCopies(client: PrismaClient): Promise<Map<string, string>> {
+  const photos = await client.cocktail.findMany({
+    where: { imagePath: { not: null } },
+    select: { imagePath: true },
+    distinct: ['imagePath'],
+  });
+  const originals = new Set(photos.map(({ imagePath }) => imagePath));
+  const copies = new Map<string, string>();
+  const uuid = z.uuidv4();
+  for (const name of originals) {
+    if (!name?.endsWith('.webp') || !uuid.safeParse(name.slice(0, -5)).success) continue;
+    for (const copy of derivedVariantNames(name)) {
+      if (!originals.has(copy)) copies.set(copy, name);
+    }
   }
+  return copies;
 }
 
-/**
- * Writes a consistent copy of the live database, without the API tokens, to a
- * temporary file and returns its path. VACUUM INTO reads one transaction
- * snapshot, WAL content included, so writes made during the export never end up
- * half copied.
- */
-export async function createSnapshot(client: PrismaClient = prisma): Promise<string> {
-  const snapshotPath = path.join(os.tmpdir(), `carta-snapshot-${randomUUID()}.db`);
+/** VACUUM INTO includes the WAL and reads one consistent transaction snapshot. */
+async function createSnapshot(snapshotPath: string): Promise<Map<string, string>> {
   const quotedPath = snapshotPath.replace(/'/g, "''");
-  await client.$executeRawUnsafe(`VACUUM INTO '${quotedPath}'`);
+  await prisma.$executeRawUnsafe(`VACUUM INTO '${quotedPath}'`);
+  const client = createPrismaClient(`file:${snapshotPath}`);
   try {
-    await removeApiTokensFromFile(snapshotPath);
-  } catch (err) {
-    fs.rmSync(snapshotPath, { force: true });
-    throw err;
+    await removeApiTokens(client);
+    return await modernPhotoCopies(client);
+  } finally {
+    await client.$disconnect();
+    removeSqliteSideFiles(snapshotPath);
   }
-  return snapshotPath;
 }
 
 /**
@@ -170,12 +182,8 @@ function parseMetadata(zip: AdmZip): unknown {
 }
 
 /** Rejects archives that are not a Carta Cocktail backup, or too big to extract safely. */
-function checkArchive(zip: AdmZip): AdmZip.IZipEntry {
-  const entries = zip.getEntries();
-  const uncompressedBytes = entries.reduce((total, entry) => total + entry.header.size, 0);
-  if (entries.length > MAX_ENTRIES || uncompressedBytes > MAX_UNCOMPRESSED_BYTES) {
-    throw new BadRequestError('errors.invalidBackup');
-  }
+function checkArchive(zip: AdmZip, budget: BackupBudget): AdmZip.IZipEntry {
+  for (const entry of zip.getEntries()) budget.addEntry(entry.header.size);
   const metadata = parseMetadata(zip);
   const version = (metadata as { version?: unknown } | null)?.version;
   if (version !== BACKUP_FORMAT_VERSION) throw new BadRequestError('errors.invalidBackup');
@@ -345,14 +353,145 @@ function extractUploads(zip: AdmZip, targetDir: string): number {
 const UPLOADS_STAGING_PREFIX = '.restore-';
 const UPLOADS_ASIDE_PREFIX = '.pre-restore-';
 
-/**
- * Glob patterns of the folders a restore works in, inside uploads/ (see
- * UploadsSwap). An export leaves them out: they hold the photos of one state or
- * the other, which a later restore would flatten in with the real ones. They
- * only match folders at the top of uploads/ (`*` stops at `/`, and the export
- * skips folders, not files): no photo is left out.
- */
-export const RESTORE_WORK_FOLDERS = [`${UPLOADS_STAGING_PREFIX}*`, `${UPLOADS_ASIDE_PREFIX}*`];
+// Count actual bytes passing through the stream. Neither file stats nor a sum of
+// the photo sizes accounts for compression, ZIP headers and the central directory.
+function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      try {
+        inspect(chunk);
+        callback(null, chunk);
+      } catch (error) {
+        callback(error as Error);
+      }
+    },
+  });
+}
+
+async function writeEntries(
+  archive: ZipArchive,
+  snapshotPath: string,
+  metadata: string,
+  copies: Map<string, string>,
+  budget: BackupBudget,
+  signal: AbortSignal,
+): Promise<void> {
+  const sources = new Set(copies.values());
+  const decodable = new Set<string>();
+
+  // Only capture the actual bytes sent to the archive, one source at a time.
+  // Above the upload limit, keep the copies instead of buffering a large file.
+  async function addFile(file: string, name: string, source?: string) {
+    signal.throwIfAborted();
+    budget.addEntry();
+    const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const input = handle.createReadStream();
+    let chunks: Buffer[] | undefined = source ? [] : undefined;
+    let size = 0;
+    const counted = inspectChunks((chunk) => {
+      budget.addExtractedBytes(chunk.length);
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) chunks = undefined;
+      chunks?.push(chunk);
+    });
+    const appended = once(archive, 'entry', { signal });
+    archive.append(counted, { name });
+    await Promise.all([pipeline(input, counted, { signal }), appended]);
+    if (source && chunks && (await canDecodeStoredPhoto(Buffer.concat(chunks)))) {
+      decodable.add(source);
+    }
+  }
+
+  const deferred = new Map<string, string>();
+  async function addUploads(dir: string, prefix: string) {
+    for await (const entry of await fs.promises.opendir(dir)) {
+      signal.throwIfAborted();
+      const file = path.join(dir, entry.name);
+      const name = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        // Only a restore's own top-level work folders are excluded.
+        if (
+          dir === config.uploadDir &&
+          (entry.name.startsWith(UPLOADS_STAGING_PREFIX) ||
+            entry.name.startsWith(UPLOADS_ASIDE_PREFIX))
+        )
+          continue;
+        budget.addEntry();
+        archive.append('', { name, type: 'directory' });
+        await once(archive, 'entry', { signal });
+        await addUploads(file, name);
+      } else if (entry.isSymbolicLink()) {
+        // Archive the link itself, never a file outside the uploads directory.
+        const link = await fs.promises.readlink(file);
+        const target = path.relative(dir, path.resolve(dir, link)) || '.';
+        budget.addEntry(Buffer.byteLength(target));
+        archive.symlink(name, target);
+        await once(archive, 'entry', { signal });
+      } else if (entry.isFile()) {
+        const original = dir === config.uploadDir && copies.get(entry.name);
+        if (original) deferred.set(entry.name, original);
+        else {
+          const verify = dir === config.uploadDir && sources.has(entry.name);
+          await addFile(file, name, verify ? entry.name : undefined);
+        }
+      }
+    }
+  }
+
+  budget.addEntry(Buffer.byteLength(metadata));
+  archive.append(metadata, { name: 'metadata.json' });
+  await once(archive, 'entry', { signal });
+  await addFile(snapshotPath, 'database.db');
+  if (fs.existsSync(config.uploadDir)) await addUploads(config.uploadDir, 'uploads');
+  // Without a decodable original, these could be the last usable photos.
+  for (const [name, original] of deferred) {
+    if (!decodable.has(original))
+      await addFile(path.join(config.uploadDir, name), `uploads/${name}`);
+  }
+  await archive.finalize();
+}
+
+/** Finish a bounded, private ZIP before sending any success headers. */
+export async function withBackupArchive(
+  signal: AbortSignal,
+  send: (zipPath: string) => Promise<void>,
+): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-snapshot-'));
+  const snapshotPath = path.join(dir, 'database.db');
+  const zipPath = path.join(dir, 'backup.zip');
+  try {
+    const metadata = JSON.stringify(await buildMetadata());
+    signal.throwIfAborted();
+    const copies = await createSnapshot(snapshotPath);
+    signal.throwIfAborted();
+    const archive = new ZipArchive({ zlib: { level: 6 } });
+    const budget = new BackupBudget();
+    const stop = new AbortController();
+    const writing = AbortSignal.any([signal, stop.signal]);
+    const output = pipeline(
+      archive,
+      inspectChunks((chunk) => budget.addZipBytes(chunk.length)),
+      fs.createWriteStream(zipPath),
+      { signal: writing },
+    );
+    try {
+      await Promise.all([
+        writeEntries(archive, snapshotPath, metadata, copies, budget, writing),
+        output,
+      ]);
+    } catch (error) {
+      stop.abort();
+      archive.abort();
+      await output.catch(() => {});
+      throw error;
+    }
+    fs.rmSync(snapshotPath);
+    signal.throwIfAborted();
+    await send(zipPath);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /**
  * Folders used to swap the content of the uploads folder. Both sit inside it:
@@ -454,8 +593,10 @@ function fileTimestamp(date: Date): string {
  * keeps none. It keeps the live AppState row (version that ran last, upgrade notice).
  */
 async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
+  const budget = new BackupBudget();
+  budget.addZipBytes(fs.statSync(zipPath).size);
   const zip = openArchive(zipPath);
-  const databaseEntry = checkArchive(zip);
+  const databaseEntry = checkArchive(zip, budget);
 
   const dbPath = resolveDatabasePath();
   const stamp = fileTimestamp(new Date());
@@ -539,8 +680,7 @@ let exportsInProgress = 0;
 
 /**
  * Marks an export as running, or refuses it with a 409 while a restore runs.
- * Returns the function that ends it, to call when the response closes: the
- * archive reads the photos while it is being sent.
+ * Release the lock after preparation and download, even if the client leaves.
  */
 export function beginExport(): () => void {
   if (restoreInProgress) throw new ConflictError('errors.restoreInProgress');
