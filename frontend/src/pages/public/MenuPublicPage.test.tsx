@@ -36,6 +36,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import i18n from '../../i18n';
 
 beforeEach(async () => {
+  sessionStorage.clear();
   await i18n.changeLanguage('fr');
 });
 

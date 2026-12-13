@@ -1,31 +1,43 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 
-const STORAGE_PREFIX = 'carta:scroll:';
+const SCROLL_PREFIX = 'carta:scroll:';
+const SEARCH_PREFIX = 'carta:menu-search:';
 
-function readPosition(locationKey: string): number | null {
+interface MenuSearch {
+  menuId: number;
+  query: string;
+}
+
+type EntryValue = number | MenuSearch | null;
+
+// If the browser blocks storage or the quota is full, back/forward still work
+// in this document. Keep clears here too, in case an older value remains on disk.
+const fallback = new Map<string, EntryValue>();
+
+function readEntry(key: string): unknown {
+  if (fallback.has(key)) return fallback.get(key);
   try {
-    const saved = sessionStorage.getItem(STORAGE_PREFIX + locationKey);
-    return saved === null ? null : Number(saved);
+    const saved = sessionStorage.getItem(key);
+    return saved === null ? null : JSON.parse(saved);
   } catch {
-    // Storage can be blocked (private browsing): restoration is only a comfort.
     return null;
   }
 }
 
-function savePosition(locationKey: string, position: number) {
+function saveEntry(key: string, value: EntryValue) {
   try {
-    sessionStorage.setItem(STORAGE_PREFIX + locationKey, String(position));
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+    fallback.delete(key);
   } catch {
-    // Same as above: losing the position is acceptable.
+    fallback.set(key, value);
   }
 }
 
-// React Router keys the first history entry of every page load "default",
-// whatever the page: a position saved under that key by an earlier load in
-// this tab (a pasted link, a QR code) would be stale. A reload stays on the
-// same entry, so its position is kept. Pushed entries have unique keys kept
-// in history.state, so their positions stay valid.
+// React Router reuses "default" for every fresh document (pasted link, QR
+// code). A reload keeps the same entry. Pushed entries already have unique
+// keys in history.state, so their searches and positions stay valid.
 const DOCUMENT_START_KEY = 'default';
 
 function isReload(): boolean {
@@ -33,18 +45,34 @@ function isReload(): boolean {
   return navigation?.type === 'reload';
 }
 
-/** Drops the position an earlier page load left under the document start key. */
-export function forgetStalePositions() {
+export function forgetStaleEntry() {
   if (isReload()) return;
-  try {
-    sessionStorage.removeItem(STORAGE_PREFIX + DOCUMENT_START_KEY);
-  } catch {
-    // Nothing was saved if the storage is blocked.
-  }
+  saveEntry(SCROLL_PREFIX + DOCUMENT_START_KEY, null);
+  saveEntry(SEARCH_PREFIX + DOCUMENT_START_KEY, null);
 }
 
 // Once per page load, when this module is evaluated.
-forgetStalePositions();
+forgetStaleEntry();
+
+/**
+ * MenuContent remounts per entry. Seed the first render so useDeferredValue
+ * already filters the menu before the layout effect restores the position.
+ */
+export function useMenuSearch(menuId: number) {
+  const { key } = useLocation();
+  const storageKey = SEARCH_PREFIX + key;
+  const [query, setQuery] = useState(() => {
+    const saved = readEntry(storageKey) as MenuSearch | null;
+    return saved?.menuId === menuId && typeof saved.query === 'string' ? saved.query : '';
+  });
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    saveEntry(storageKey, value ? { menuId, query: value } : null);
+  }
+
+  return [query, changeQuery] as const;
+}
 
 /**
  * Keeps the scroll position of a page across history navigation.
@@ -59,7 +87,7 @@ export function useScrollRestoration(ready: boolean) {
 
   // A layout cleanup runs before the page is removed from the DOM: the document
   // still has its full height, so the browser has not clamped the position yet.
-  useLayoutEffect(() => () => savePosition(key, window.scrollY), [key]);
+  useLayoutEffect(() => () => saveEntry(SCROLL_PREFIX + key, window.scrollY), [key]);
 
   useLayoutEffect(() => {
     if (handledKey.current === key) return;
@@ -67,8 +95,8 @@ export function useScrollRestoration(ready: boolean) {
       window.scrollTo(0, 0);
     } else {
       if (!ready) return;
-      const saved = readPosition(key);
-      if (saved !== null) window.scrollTo(0, saved);
+      const saved = readEntry(SCROLL_PREFIX + key);
+      if (typeof saved === 'number' && Number.isFinite(saved)) window.scrollTo(0, saved);
     }
     handledKey.current = key;
   }, [key, navigationType, ready]);

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { forgetStalePositions, useScrollRestoration } from './useScrollRestoration';
+import { forgetStaleEntry, useScrollRestoration } from './useScrollRestoration';
 
 // The page under test: `ready` stays false until "load" is clicked when
 // `startsLoading` is set, like a menu that is not in the cache.
@@ -47,6 +47,7 @@ describe('useScrollRestoration', () => {
 
   beforeEach(() => {
     sessionStorage.clear();
+    forgetStaleEntry();
     scrollPageTo(0);
     scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   });
@@ -103,7 +104,7 @@ describe('useScrollRestoration', () => {
     scrollTo.mockClear();
 
     // A new page load in the same tab (pasted link, QR code) starts again on "default".
-    forgetStalePositions();
+    forgetStaleEntry();
     renderPages();
 
     expect(scrollTo).not.toHaveBeenCalled();
@@ -115,7 +116,7 @@ describe('useScrollRestoration', () => {
       { type: 'reload' } as PerformanceNavigationTiming,
     ]);
 
-    forgetStalePositions();
+    forgetStaleEntry();
     renderPages();
 
     expect(scrollTo).toHaveBeenCalledWith(0, 800);
@@ -127,7 +128,7 @@ describe('useScrollRestoration', () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it('keeps working when the session storage is blocked', async () => {
+  it('restores the position in memory when session storage is blocked', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
@@ -136,11 +137,13 @@ describe('useScrollRestoration', () => {
     });
     const user = userEvent.setup();
     renderPages();
+    scrollPageTo(320);
     await user.click(screen.getByRole('button', { name: 'forward' }));
+    scrollPageTo(0);
     scrollTo.mockClear();
 
     await user.click(screen.getByRole('button', { name: 'back' }));
 
-    expect(scrollTo).not.toHaveBeenCalled();
+    expect(scrollTo).toHaveBeenCalledWith(0, 320);
   });
 });
