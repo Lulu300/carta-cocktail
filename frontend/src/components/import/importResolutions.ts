@@ -140,8 +140,11 @@ export function hasDuplicatePreferences(
   const seen = new Set<string>();
   for (const { ref } of preview.bottles) {
     const choice = resolutions.bottles[ref.key];
-    if (ref.preferredIndex === undefined || !choice?.existingId) continue;
-    const key = `${ref.line}/${choice.existingId}`;
+    if (ref.preferredIndex === undefined || !choice || choice.action === 'skip') continue;
+    const stock =
+      choice.action === 'use_existing' ? choice.existingId : `new-${choice.createdKey ?? ref.key}`;
+    if (!stock) continue;
+    const key = `${ref.line}/${stock}`;
     if (seen.has(key)) return true;
     seen.add(key);
   }
@@ -270,6 +273,8 @@ export function isResolutionComplete(
   switch (resolution?.action) {
     case 'use_existing':
       return resolution.existingId !== undefined;
+    case 'reuse_created':
+      return type === 'bottles' && !!resolution.createdKey;
     case 'create':
       return (
         resolution.data !== undefined &&

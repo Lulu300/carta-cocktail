@@ -376,6 +376,8 @@
       "bottlePreference": "Ligne {{line}}, préférence {{index}}",
       "chooseBottle": "Choix requis",
       "bottleChosen": "Choix effectué",
+      "reuseBottle": "Réutiliser la création de {{name}}",
+      "refreshMatches": "Actualiser les correspondances",
       "ambiguousBottle": "Le nom et la catégorie ne suffisent pas à identifier la bouteille. Choisissez la bouteille à utiliser, créez-en une ou ignorez cette entrée.",
       "duplicatePreference": "Choisissez des bouteilles préférées distinctes sur une même ligne ou ignorez le doublon.",
       "ingredientCount_other": "{{count}} ingrédients",

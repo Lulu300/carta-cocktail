@@ -376,6 +376,8 @@
       "bottlePreference": "Row {{line}}, preference {{index}}",
       "chooseBottle": "Choice required",
       "bottleChosen": "Choice made",
+      "reuseBottle": "Reuse new bottle from {{name}}",
+      "refreshMatches": "Refresh matches",
       "ambiguousBottle": "The name and category do not identify a single bottle. Choose the bottle for this entry, create one or skip it.",
       "duplicatePreference": "Choose different preferred bottles on the same row or skip the duplicate.",
       "ingredientCount_other": "{{count}} ingredients",

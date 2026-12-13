@@ -38,6 +38,7 @@ interface ImportEntityRowProps {
   resolution: EntityResolutionAction | undefined;
   onChange: (resolution: EntityResolutionAction) => void;
   allowSkip?: boolean;
+  reusable?: ImportEntityRef[];
   /** The category types, and the categories and units a new one must not duplicate. */
   existingRows?: ExistingRows;
 }
@@ -72,13 +73,15 @@ function pickableOptions(
     ? caseInsensitiveKey(entity.ref.categoryName)
     : undefined;
   const sameCategory =
-    type === 'bottles' && categoryKey
-      ? options.filter(
-          (option) =>
-            option.category?.name !== undefined &&
-            caseInsensitiveKey(option.category.name) === categoryKey,
-        )
-      : options;
+    entity.targetCategoryId !== undefined
+      ? options.filter((option) => option.categoryId === entity.targetCategoryId)
+      : type === 'bottles' && categoryKey
+        ? options.filter(
+            (option) =>
+              option.category?.name !== undefined &&
+              caseInsensitiveKey(option.category.name) === categoryKey,
+          )
+        : options;
   const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
   const unlisted = matches.filter(
     (match) => !sameCategory.some((option) => option.id === match.id),
@@ -93,6 +96,7 @@ export default function ImportEntityRow({
   resolution,
   onChange,
   allowSkip = false,
+  reusable = [],
   existingRows = NO_EXISTING_ROWS,
 }: ImportEntityRowProps) {
   const { t } = useTranslation();
@@ -229,6 +233,17 @@ export default function ImportEntityRow({
             <ChoiceButton selected={choice === 'create'} onClick={() => choose('create')}>
               {t('cocktails.importWizard.createNew')}
             </ChoiceButton>
+            {reusable.map((ref) => (
+              <ChoiceButton
+                key={ref.key}
+                selected={choice === 'reuse_created' && resolution?.createdKey === ref.key}
+                onClick={() => onChange({ action: 'reuse_created', createdKey: ref.key })}
+              >
+                {t('cocktails.importWizard.reuseBottle', {
+                  name: referenceLabel('bottles', ref, t),
+                })}
+              </ChoiceButton>
+            ))}
             {allowSkip && (
               <ChoiceButton selected={choice === 'skip'} onClick={() => choose('skip')}>
                 {t('cocktails.importWizard.skip')}

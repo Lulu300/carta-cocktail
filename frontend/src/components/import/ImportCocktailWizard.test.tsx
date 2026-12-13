@@ -280,6 +280,128 @@ describe('ImportCocktailWizard', () => {
     });
   });
 
+  it('recomputes the bottle in the chosen category, replacing an earlier creation', async () => {
+    const category = buildCategory({ id: 10, name: 'Rhum' });
+    const local = buildBottle({ id: 42, name: 'Maison', category });
+    mockApiResponse('get', '/api/bottles', [
+      local,
+      buildBottle({ id: 43, name: 'Maison', categoryId: 11 }),
+    ]);
+    answerPreview = () =>
+      HttpResponse.json({
+        ...matchedPreview('Punch'),
+        categories: [
+          { ref: buildCategoryRef({ name: 'Rum' }), status: 'missing', existingMatch: null },
+        ],
+        bottles: [
+          {
+            ref: buildBottleRef({ name: 'Maison', categoryName: 'Rum' }),
+            status: 'missing',
+            existingMatch: null,
+          },
+        ],
+      });
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadJson(recipe('Punch'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    const capacity = await screen.findByLabelText(/Capacity/);
+    await user.clear(capacity);
+    await user.type(capacity, '800');
+    const [categoryButton] = screen.getAllByRole('button', { name: 'Use existing' });
+    await user.click(categoryButton!);
+    expect(await screen.findByRole('option', { name: /Maison · Rhum .*#42/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /#43/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Capacity/)).not.toBeInTheDocument();
+    await goToConfirmationFromResolve();
+    await confirmImport();
+    expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+    expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+      0: { action: 'use_existing', existingId: 42 },
+    });
+  });
+
+  it('shares a creation explicitly and invalidates the reuse if its source is skipped', async () => {
+    answerPreview = () =>
+      HttpResponse.json({
+        ...matchedPreview('Punch'),
+        bottles: [0, 1].map((line) => ({
+          ref: buildBottleRef({ name: 'Maison', key: String(line), line }),
+          status: 'ambiguous',
+          existingMatch: null,
+          ambiguousMatches: [],
+        })),
+      });
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadJson(recipe('Punch'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    const [create] = await screen.findAllByRole('button', { name: 'Create' });
+    const reuse = () =>
+      screen.getByRole('button', { name: /Reuse new bottle from Maison .*Row 1/ });
+    await user.click(create!);
+    await user.click(reuse());
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(next).toBeEnabled();
+    await user.click(screen.getAllByRole('button', { name: 'Skip' })[0]!);
+    expect(next).toBeDisabled();
+    await user.click(create!);
+    await user.click(reuse());
+    await user.click(next);
+    expect(screen.getByText(/Reuse new bottle from Maison .*Row 1/)).toBeInTheDocument();
+    await confirmImport();
+    expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+    expect(confirmations[0]!.resolutions.bottleOccurrences).toMatchObject({
+      0: { action: 'create', explicit: true },
+      1: { action: 'reuse_created', createdKey: '0', explicit: true },
+    });
+  });
+
+  it('refreshes stale stock in the second recipe of a batch without losing other edits', async () => {
+    const category = buildCategory({ id: 10, name: 'Rhum' });
+    let refreshed = false;
+    answerPreview = (name) => {
+      if (name === 'Mojito') return HttpResponse.json(matchedPreview(name));
+      const current = buildBottle({ name: 'Maison', id: refreshed ? 2 : 1, category });
+      return HttpResponse.json({
+        ...matchedPreview(name),
+        bottles: [
+          { ref: buildBottleRef({ name: 'Maison' }), status: 'matched', existingMatch: current },
+          {
+            ref: buildBottleRef({ name: 'Reserve', key: '1', line: 1 }),
+            status: 'missing',
+            existingMatch: null,
+          },
+        ],
+      });
+    };
+    answerConfirm = (name, attempt) => {
+      if (attempt === 2) {
+        refreshed = true;
+        return errorResponse(400, 'Stale stock');
+      }
+      return HttpResponse.json(buildCocktail({ name }));
+    };
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadZip(['Mojito', 'Punch']);
+    await screen.findByText(/^.+ cocktails found in ZIP$/);
+    await goToConfirmation();
+    await confirmImport();
+    const capacity = await screen.findByLabelText(/Capacity/);
+    await user.clear(capacity);
+    await user.type(capacity, '800');
+    await goToConfirmationFromResolve();
+    await confirmImport();
+    await user.click(await screen.findByRole('button', { name: 'Refresh matches' }));
+    expect(await screen.findByLabelText(/Capacity/)).toHaveValue(800);
+    await goToConfirmationFromResolve();
+    await confirmImport();
+    expect(await screen.findByText('Batch import complete')).toBeInTheDocument();
+    expect(confirmations[1]!.resolutions.bottleOccurrences).toMatchObject({ 0: { existingId: 1 } });
+    expect(confirmations[2]!.resolutions.bottleOccurrences).toMatchObject({
+      0: { existingId: 2 },
+      1: { data: { capacityMl: 800 } },
+    });
+  });
+
   it('blocks the import while the name of an entity to create is empty', async () => {
     answerPreview = () => HttpResponse.json(bottleToCreatePreview);
     render(<ImportCocktailWizard onClose={vi.fn()} />);

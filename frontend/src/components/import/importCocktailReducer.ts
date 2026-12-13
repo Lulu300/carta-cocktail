@@ -2,6 +2,7 @@ import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
 import {
   buildAutoResolutions,
   emptyResolutions,
+  IMPORT_ENTITY_TYPES,
   type ImportResolutions,
 } from './importResolutions';
 
@@ -137,18 +138,34 @@ export function importCocktailReducer(
       return { ...initialCocktailImportState, recipes: action.recipes };
     case 'PREVIEW_REQUESTED':
       return { ...state, step: 'previewing', ...NO_ERROR };
-    case 'PREVIEW_OK':
+    case 'PREVIEW_OK': {
+      const resolutions = buildAutoResolutions(action.preview);
+      if (state.preview) {
+        // On refresh, replace stale suggestions but keep edits to unrelated dependencies.
+        const oldDefaults = buildAutoResolutions(state.preview);
+        for (const type of IMPORT_ENTITY_TYPES) {
+          for (const [key, choice] of Object.entries(state.resolutions[type])) {
+            if (type === 'bottles') {
+              if (!choice.explicit) continue;
+              const prior = state.preview.bottles.find((bottle) => bottle.ref.key === key);
+              const fresh = action.preview.bottles.find((bottle) => bottle.ref.key === key);
+              if (JSON.stringify(prior) !== JSON.stringify(fresh)) continue;
+            } else if (JSON.stringify(choice) === JSON.stringify(oldDefaults[type][key])) continue;
+            resolutions[type][key] = choice;
+          }
+        }
+      }
       return {
         ...state,
         step: 'resolve',
         preview: action.preview,
-        resolutions: buildAutoResolutions(action.preview),
+        resolutions,
       };
+    }
     case 'PREVIEW_FAILED':
       return {
         ...state,
         step: 'error',
-        preview: null,
         ...failure(action),
         failedRequest: 'preview',
       };

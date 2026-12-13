@@ -10,6 +10,8 @@ import type { ImportMatchStatus, ImportPreviewResponse } from './generated';
 /** What the cocktail wizard reads of an entity the recipe names, whatever its kind. */
 export interface ImportEntityResolution {
   ref: ImportEntityRef;
+  /** After remapping a category, filter by the destination id (null for a new category). */
+  targetCategoryId?: number | null;
   existingMatch: { id: number; name: string } | null;
   status: ImportMatchStatus;
   ambiguousMatches?: { id: number; name: string }[];
@@ -36,7 +38,8 @@ export interface ImportEntityRef extends Partial<
 }
 
 export interface EntityResolutionAction {
-  action: 'use_existing' | 'create' | 'skip';
+  action: 'use_existing' | 'create' | 'skip' | 'reuse_created';
+  createdKey?: string;
   explicit?: boolean;
   existingId?: number;
   data?: ImportEntityRef;

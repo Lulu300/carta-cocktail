@@ -56,6 +56,7 @@ export interface ExistingOption {
   name: string;
   abbreviation?: string;
   category?: { name?: string };
+  categoryId?: number;
   location?: string | null;
   remainingPercent?: number;
 }

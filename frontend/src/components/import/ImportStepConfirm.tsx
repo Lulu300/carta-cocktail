@@ -84,6 +84,15 @@ function buildSummary(
         });
       } else if (resolution?.action === 'skip') {
         summary.skipped.push(line);
+      } else if (resolution?.action === 'reuse_created') {
+        const source = summary.created.find(
+          (item) => item.key === `bottles-${resolution.createdKey}`,
+        );
+        if (source)
+          summary.mapped.push({
+            ...line,
+            mappedTo: t('cocktails.importWizard.reuseBottle', { name: source.name }),
+          });
       } else if (resolution?.action === 'use_existing') {
         summary.mapped.push({
           ...line,

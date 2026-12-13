@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import type { EntityResolutionAction, ImportPreviewResponse } from '../../types';
+import type { EntityResolutionAction, ImportEntityRef, ImportPreviewResponse } from '../../types';
+import { bottleDestinations } from './recipeBottleChoices';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
 import {
@@ -16,6 +17,7 @@ import Alert from '../ui/Alert';
 interface ImportStepResolveProps {
   preview: ImportPreviewResponse;
   resolutions: ImportResolutions;
+  reusable: Record<string, ImportEntityRef[]>;
   onChange: (resolutions: ImportResolutions) => void;
   lists: ImportReferenceLists;
   canGoBack: boolean;
@@ -26,6 +28,7 @@ interface ImportStepResolveProps {
 export default function ImportStepResolve({
   preview,
   resolutions,
+  reusable,
   onChange,
   lists,
   canGoBack,
@@ -40,7 +43,25 @@ export default function ImportStepResolve({
     resolution: EntityResolutionAction,
   ) => {
     const choice = type === 'bottles' ? { ...resolution, explicit: true } : resolution;
-    onChange({ ...resolutions, [type]: { ...resolutions[type], [key]: choice } });
+    const next = { ...resolutions, [type]: { ...resolutions[type], [key]: choice } };
+    if (
+      type === 'categories' &&
+      bottleDestinations(preview, resolutions, lists).get(key) !==
+        bottleDestinations(preview, next, lists).get(key)
+    ) {
+      // Choices made for the old destination no longer apply to this category.
+      next.bottles = { ...resolutions.bottles };
+      for (const { ref } of preview.bottles) {
+        if (ref.categoryName.toLowerCase() === key) delete next.bottles[ref.key];
+      }
+    }
+    if (type === 'bottles' && choice.action !== 'create') {
+      for (const [otherKey, other] of Object.entries(next.bottles)) {
+        if (other.action === 'reuse_created' && other.createdKey === key)
+          delete next.bottles[otherKey];
+      }
+    }
+    onChange(next);
   };
 
   const incompleteCount = countIncompleteResolutions(preview, resolutions, lists);
@@ -70,6 +91,7 @@ export default function ImportStepResolve({
                 resolution={resolutions[type][key]}
                 onChange={(resolution) => updateResolution(type, key, resolution)}
                 allowSkip={type === 'bottles'}
+                reusable={type === 'bottles' ? reusable[key] : undefined}
                 existingRows={lists}
               />
             );
