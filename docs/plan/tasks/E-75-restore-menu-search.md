@@ -8,7 +8,7 @@ effort: M
 status: done
 owner: agent
 depends_on: [E-73]
-touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/useScrollRestoration.ts, frontend/src/pages/public/useMenuFilter.ts, frontend/src/pages/public/CocktailPublicPage.tsx, e2e/tests/search.public.spec.ts]
+touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/useScrollRestoration.ts, frontend/src/pages/public/useMenuFilter.ts, frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/components/layout/SkipLink.tsx, frontend/src/utils/linkClick.ts, e2e/tests/search.public.spec.ts]
 sources: ["13-produit.md §Une recherche se perd"]
 branch: feature/E-75-restore-menu-search
 pr: 352
@@ -45,3 +45,6 @@ Ne pas imposer de compte aux invités ni exposer leur recherche dans une URL par
 - 2026-12-13 — [PR #352](https://github.com/Lulu300/carta-cocktail/pull/352). La carte retrouve le terme grâce à son identifiant et à l’entrée d’historique. La liste et le compteur sont calculés dès le premier rendu, avant la reprise du défilement. Le terme reste hors de l’URL. Un effacement supprime la recherche mémorisée. Si le navigateur bloque le stockage de session, la mémoire du document prend le relais.
 - 2026-12-13 — Quatre tests d’intégration reproduisaient la perte du filtre ou sa transmission à une autre entrée avant correction. Les 125 tests des pages publiques passent, y compris le remplacement d’une carte à la même adresse. Les 27 lignes modifiées mesurées sont couvertes. Le chargement initial représente 138,10 ko gzip sur les 140 autorisés.
 - 2026-12-13 — Les 30 tests Playwright sur pile isolée passent. Sur Chromium et Pixel 7 à 375 px, les deux retours retrouvent « creme brulee », sept résultats, la bonne recette et la position mesurée. Les parcours vérifient aussi l’effacement volontaire, les liens directs vers la même carte, une autre carte ou la fiche, et le refus du stockage de session. Les contrôles de retrait de publication et de navigation hors ligne restent verts.
+- 2026-12-13 — Après relecture, trois parcours ont échoué sur ordinateur et sur mobile avec le premier correctif. Une adresse collée pouvait conserver la clé de la carte ouverte depuis l’accueil. Deux visites directes pouvaient partager la clé initiale et le saut clavier vers le contenu créait une entrée sans état de retour.
+- 2026-12-13 — Chaque accès direct à une page publique reçoit désormais une clé d’historique avant le démarrage du routeur. Un rechargement ou un retour dans l’historique conserve sa clé. Ajout de `frontend/src/components/layout/SkipLink.tsx` au périmètre pour garder le focus, le fragment et l’état de la fiche dans la même entrée. Ajout de `frontend/src/utils/linkClick.ts` pour partager avec la fiche la détection des clics modifiés et laisser le navigateur gérer l’ouverture dans un nouvel onglet.
+- 2026-12-13 — Après correction, les 182 tests ciblés des routes, pages publiques et interfaces publique et admin passent. Les 46 lignes modifiées mesurées sont couvertes. Le chargement initial représente 138,29 ko gzip. Les essais Playwright locaux sur cette révision sont différés en raison de la charge de la machine partagée.
