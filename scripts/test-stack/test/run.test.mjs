@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { root } from '../stack.mjs';
+import { fakeDocker } from './fixture.mjs';
 
 // Stand in for the test process. Exercise Playwright's real entry guard, then
 // simulate a failed or interrupted probe with the backend still paused.
@@ -24,13 +24,8 @@ case "$SCENARIO" in
 esac`;
 
 function fixture(t, scenario) {
-  const dir = mkdtempSync(join(tmpdir(), 'carta.'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, 'docker'), readFileSync(join(import.meta.dirname, 'docker.sh')), {
-    mode: 0o755,
-  });
+  const { dir, env } = fakeDocker(t, scenario);
   writeFileSync(join(dir, 'npm'), client, { mode: 0o755 });
-  writeFileSync(join(dir, 'calls'), '');
   function run(args = [process.execPath, 'scripts/test-stack/run.mjs', 'e2e'], extra = {}) {
     const result = spawnSync(args[0], args.slice(1), {
       cwd: root,
@@ -38,12 +33,9 @@ function fixture(t, scenario) {
       timeout: 15_000,
       detached: true,
       env: {
-        NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE,
-        PATH: `${dir}:${process.env.PATH}`,
-        TMPDIR: dir,
+        ...env,
         RUNNER_TEMP: dir,
         GITHUB_ACTIONS: 'true',
-        SCENARIO: scenario,
         ...extra,
       },
     });

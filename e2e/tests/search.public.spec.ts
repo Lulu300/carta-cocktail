@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
 
 test('a guest searches the menu, with or without accents', async ({ page, request }) => {

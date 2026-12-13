@@ -9,6 +9,7 @@ state=absent
 if [[ -f "$TMPDIR/state" ]]; then state="$(cat "$TMPDIR/state")"; fi
 backend=carta-cocktail-backend
 frontend=carta-cocktail-frontend
+port="${TEST_PORT:-41234}"
 
 # The test starts the launcher in its own process group. A terminal sends
 # Ctrl+C to that entire group, including Docker unless teardown isolates it.
@@ -33,7 +34,7 @@ if [[ "$1" == compose ]]; then
         exit 17
       fi
       echo running > "$TMPDIR/state" ;;
-    port) echo 127.0.0.1:41234 ;;
+    port) echo "127.0.0.1:$port" ;;
     pause) echo paused > "$TMPDIR/state" ;;
     unpause) interrupt_group unpause; echo running > "$TMPDIR/state" ;;
     ps|logs) echo "diagnostics $4" ;;
@@ -70,7 +71,6 @@ case "$1 $2" in
   'image ls') echo "$project-$frontend" ;;
   'image inspect') echo "$owner" ;;
   'container inspect')
-    port=41234
     id=nginx
     if [[ "$SCENARIO" == replaced && -f "$TMPDIR/record" ]]; then id=replacement; fi
     db="${project}_db-data"

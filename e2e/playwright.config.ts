@@ -1,24 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-
-// The setup signs in and a journey restores the database. Verify the live target
-// even on a direct invocation of Playwright, before starting any test.
-execFileSync(
-  process.execPath,
-  [join(import.meta.dirname, '../scripts/test-stack/stack.mjs'), 'e2e'],
-  {
-    stdio: 'inherit',
-  },
-);
-const project = process.env.COMPOSE_PROJECT_NAME!;
+import { stack } from './support/stack';
 
 /** Pages a guest sees: they also run on a phone, where the public menu is mostly used. */
 const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './tests',
-  outputDir: join('test-results', project),
+  outputDir: join('test-results', stack.project),
   // One backend and one SQLite file behind every test: the journeys create their own data
   // with a unique suffix and run one after the other, which keeps them free of races.
   workers: 1,
@@ -27,10 +16,13 @@ export default defineConfig({
   // No retry: a test that passes on the second try is a flaky test, and must show as one
   retries: 0,
   reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never', outputFolder: join('playwright-report', project) }]]
+    ? [
+        ['list'],
+        ['html', { open: 'never', outputFolder: join('playwright-report', stack.project) }],
+      ]
     : [['list']],
   use: {
-    baseURL: process.env.BASE_URL,
+    baseURL: stack.baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     // The interface and the assertions are in English whatever the browser language

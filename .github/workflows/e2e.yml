@@ -43,6 +43,9 @@ jobs:
           npm run typecheck
           npm run format:check
 
+      - name: Check that alternate Playwright configs cannot bypass isolation
+        run: node --test e2e/support/stack.test.mjs
+
       - name: Run the journeys on an isolated stack
         run: exec node scripts/test-stack/run.mjs e2e
 

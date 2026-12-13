@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
 
 test('a menu visited once opens again without a network', async ({ page, context, request }) => {

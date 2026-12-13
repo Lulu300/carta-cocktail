@@ -24,6 +24,11 @@ Run the launcher tests without a daemon or npm dependencies:
 node --test 'scripts/test-stack/test/*.test.mjs'
 ```
 
+With the E2E dependencies installed, `node --test e2e/support/stack.test.mjs`
+checks alternate Playwright configurations against temporary HTTP servers.
+Import `test` from `../support/test` in every journey so its automatic fixture
+can compare Playwright's resolved base URL with the verified frontend.
+
 ## Recovery after a hard stop
 
 The launcher handles test failures, Ctrl+C and SIGTERM. It resumes a paused

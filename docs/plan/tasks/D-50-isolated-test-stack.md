@@ -8,7 +8,7 @@ effort: M
 status: done
 owner: agent
 depends_on: []
-touches: [AGENTS.md, scripts/upgrade-test/lib/docker.mjs, scripts/test-stack/, scripts/smoke/, e2e/playwright.config.ts, e2e/support/, .github/workflows/smoke.yml, .github/workflows/e2e.yml]
+touches: [AGENTS.md, scripts/upgrade-test/lib/docker.mjs, scripts/test-stack/, scripts/smoke/, e2e/playwright.config.ts, e2e/support/, e2e/tests/, .github/workflows/smoke.yml, .github/workflows/e2e.yml]
 sources: ["10-workflow.md §Isolation"]
 branch: chore/D-50-isolated-test-stack
 pr: 345
@@ -50,3 +50,4 @@ Ne jamais adopter une pile existante, supprimer les caches partagés ou viser la
 - 2026-12-13 · [PR #345](https://github.com/Lulu300/carta-cocktail/pull/345). Smoke et Playwright utilisent le même lanceur en local et en CI. Les 15 tests avec un double de Docker passent. Deux piles réelles ont partagé la machine avec des ports et quatre volumes distincts. Les deux passages de Smoke (UID 1000 puis 4321) et les 24 tests Playwright ont réussi.
 - 2026-12-13 · Une erreur et un SIGINT injectés pendant la pause sur deux piles réelles ont chacun déclenché la reprise du backend puis le nettoyage de leur seule pile. Les 24 tests Playwright d’une troisième pile ont réussi en parallèle.
 - 2026-12-13 · Après revue, ajout de `scripts/upgrade-test/lib/docker.mjs` au périmètre pour isoler du terminal les commandes de nettoyage, sans modifier le comportement par défaut du banc. Trois tests reproduisent un Ctrl+C envoyé à tout le groupe pendant l’inventaire, la reprise et la suppression.
+- 2026-12-13 · Après revue, ajout de `e2e/tests/` au périmètre pour faire importer la vérification commune à chaque parcours. Trois tests Playwright couvrent la configuration alternative du login, le chargement direct de la restauration et une URL effective différente de celle vérifiée. Aucun des serveurs HTTP factices ne reçoit de requête.

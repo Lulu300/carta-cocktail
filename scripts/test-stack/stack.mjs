@@ -47,7 +47,10 @@ export function inventory(project, owner, runDocker = docker) {
   ]).stdout;
   for (const name of images.split('\n').filter(Boolean)) {
     const format = `{{index .Config.Labels "${ownerLabel}"}}`;
-    if (!owner || runDocker(['image', 'inspect', '--format', format, name]).stdout.trim() !== owner) {
+    if (
+      !owner ||
+      runDocker(['image', 'inspect', '--format', format, name]).stdout.trim() !== owner
+    ) {
       throw new Error(`Refusing existing image ${name}`);
     }
     resources.push({ kind: 'image', name });

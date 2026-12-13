@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { ADMIN_EMAIL } from '../support/api';
 
 test('the admin signs in, then signs out', async ({ page }) => {
