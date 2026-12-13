@@ -30,6 +30,7 @@ import { configureSqlite, createPrismaClient } from '../lib/prisma';
 import { resetRateLimits } from '../middleware/rateLimit';
 import { resolveDatabasePath } from '../lib/databasePath';
 import { config } from '../config';
+import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
 import { beginExport, latestAppMigration, restoreBackup } from '../services/backupService';
 import { BACKUP_LIMITS, BackupBudget, BackupRestoreResult } from '../validation/backup';
 import {
@@ -530,6 +531,42 @@ describe('shared backup limits', () => {
         width: expect.any(Number),
       });
     }
+  });
+
+  it('restores every usable copy when the WebP header is valid but its pixels are corrupt', async () => {
+    const source = await storeUploadedImage(await testImage({ width: 1600, height: 1200 }));
+    const copies = derivedVariantNames(source);
+    const expected = copies.map((name) => fs.readFileSync(uploadedFile(name)));
+    await seedCocktail({ imagePath: source });
+    const corrupt = fs.readFileSync(uploadedFile(source));
+    corrupt.fill(0x2c, Math.floor((corrupt.length * 3) / 4));
+    await expect(sharp(corrupt).metadata()).resolves.toMatchObject({ width: 1600 });
+    await expect(sharp(corrupt).raw().toBuffer()).rejects.toThrow();
+    fs.writeFileSync(uploadedFile(source), corrupt);
+
+    const archive = await exportBackup();
+    emptyUploadDir();
+    expect((await importBackup(archive)).status).toBe(200);
+    await backfillImageVariants(prisma);
+
+    expect(fs.readFileSync(uploadedFile(source))).toEqual(corrupt);
+    for (const [index, name] of copies.entries()) {
+      const restored = fs.readFileSync(uploadedFile(name));
+      expect(restored).toEqual(expected[index]);
+      await expect(sharp(restored).raw().toBuffer()).resolves.toBeInstanceOf(Buffer);
+    }
+  });
+
+  it('keeps every copy when a source exceeds the bounded decode buffer', async () => {
+    const source = await storeUploadedImage(await testImage());
+    await seedCocktail({ imagePath: source });
+    fs.truncateSync(uploadedFile(source), MAX_IMAGE_BYTES + 1);
+
+    const archive = await exportBackup();
+
+    expect(uploadEntries(archive)).toEqual(
+      [source, ...derivedVariantNames(source)].map((name) => `uploads/${name}`).sort(),
+    );
   });
 
   it('keeps possible originals, including a referenced copy and copies without an archived source', async () => {

@@ -137,7 +137,7 @@ Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs 
 | Taille du ZIP terminé | 200 Mio (209 715 200 octets), en-têtes et répertoire central compris |
 | Taille totale après extraction | 500 Mio (524 288 000 octets), base et métadonnées comprises |
 
-Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les trois copies régénérables seulement après avoir archivé la photo principale. Une copie elle-même référencée reste dans le ZIP.
+Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les copies régénérables seulement après avoir décodé les pixels de la photo principale telle qu’elle est archivée. Si le décodage échoue ou si la photo dépasse 5 Mio, le ZIP garde aussi ses copies. Une copie elle-même référencée reste dans le ZIP.
 
 Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. Prévoyez la place pour le cliché SQLite, ses fichiers de travail et jusqu'à 200 Mio de ZIP **par export simultané**. Le ZIP et le cliché sont supprimés après utilisation, y compris si le client se déconnecte. nginx accepte 210 Mio à l'import pour laisser passer l'enveloppe multipart. L'export et la restauration partagent une limite de 10 requêtes en 15 minutes.
 
@@ -148,6 +148,8 @@ En cas de dépassement, l'application indique le plafond atteint (HTTP 400 pour 
 3. Si vous n'avez plus que le ZIP trop grand d'une ancienne version, gardez l'original intact. Pour un ZIP **de provenance sûre uniquement**, testez une copie avec `unzip -t`, puis extrayez-la hors ligne dans un dossier vide avec assez d'espace. Sur une installation isolée de la version d'origine, backend arrêté, placez `database.db` sous le nom `carta_cocktail.db` dans le volume de base vide et le **contenu** de `uploads/` dans le volume de photos vide. Vérifiez le propriétaire des fichiers (uid 1000 par défaut) et appliquez les mêmes précautions de sécurité et vérifications qu'à l'étape 2. Cette procédure contourne les contrôles d'import. Ne décompressez jamais un ZIP directement dans les volumes actifs.
 
 ### Export automatique par cron
+
+**Suspendez la planification avant une mise à jour ou un retour arrière.** Une ancienne version peut répondre HTTP 200 avec un ZIP intègre qui dépasse pourtant les limites de restauration. Le contrôle `unzip` du script vérifie l’intégrité du fichier. Seul le backend mis à jour applique les trois plafonds à l’export. Ne relancez le cron qu’après avoir vérifié la version du backend et testé la restauration d’un export sur une instance isolée. Si vous revenez à une version sans ces contrôles, gardez le cron suspendu et utilisez les [copies à froid](#sauvegarde-à-froid-des-volumes).
 
 Remplacez tout ancien script qui écrit directement dans le ZIP du jour. Le script ci-dessous demande `curl`, `jq`, `mktemp` et `unzip`. Placez-le sur l'hôte, par exemple dans `/usr/local/bin/carta-backup.sh`. Le téléchargement est vérifié puis renommé dans le même dossier. Un refus ou une interruption laisse intacte la dernière sauvegarde et empêche la purge. Surveillez le code de sortie et les messages du cron.
 
@@ -222,7 +224,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 ## Mise à jour
 
 1. Lire les sections d'[`UPGRADING.md`](../UPGRADING.md) de toutes les versions entre la vôtre et la nouvelle, et faire leurs actions « Before upgrading ». Ce guide ne les recopie pas.
-2. Sauvegarder : export depuis l'admin, ou [sauvegarde à froid](#sauvegarde-à-froid-des-volumes).
+2. Suspendre [le cron de sauvegarde](#export-automatique-par-cron), conserver le dernier ZIP dont la restauration a été vérifiée et faire une [sauvegarde à froid](#sauvegarde-à-froid-des-volumes).
 3. Changer le tag des deux lignes `image:` de `docker-compose.prod.yml` (par exemple `:1.22` → `:1.23`). Avec un tag `:X.Y`, les correctifs de la même mineure arrivent par un simple `pull`. Si la version demande un nouveau fichier compose, téléchargez celui de son tag et remettez-y vos modifications (port, volumes). Les variables facultatives (`SQLITE_WAL`, `TRUST_PROXY`, limites de débit…) restent dans `.env` : si vous les aviez ajoutées à la liste `environment` d'un fichier compose de la v1.15.0 ou plus ancien, mettez-les dans `.env` au lieu de les remettre dans le nouveau fichier.
 4. Télécharger et redémarrer :
 
@@ -231,7 +233,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
    docker compose -f docker-compose.prod.yml up -d --wait
    ```
 
-5. Vérifier la version : `curl -s http://localhost/api/health`. Puis faire les actions « After upgrading » d'`UPGRADING.md`.
+5. Vérifier la version : `curl -s http://localhost/api/health`. Puis faire les actions « After upgrading » d'`UPGRADING.md`. Tester le script dans un dossier vide et vérifier la restauration du ZIP sur une instance isolée avant de réactiver le cron.
 
 **Rappel dans l'administration.** Après une mise à jour, le backend écrit dans son journal les actions obligatoires des versions sautées, lues dans les notes de version embarquées dans l'image (une ligne par action, avec sa version et « before » ou « after »). L'administration les affiche dans un bandeau, sur toutes les pages, jusqu'au clic sur « J'ai fait ces actions ». Les actions « before » s'y trouvent aussi, à vérifier après coup : elles devaient être faites avant de lancer la nouvelle version. `UPGRADING.md` reste la référence. Le bandeau n'apparaît qu'à partir de la mise à jour qui suit la première version qui l'embarque : avant, la version précédente n'était pas enregistrée. Une version de développement (`dev`) n'enregistre rien et n'affiche rien.
 
@@ -244,6 +246,8 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint ls car
 ```
 
 ## Retour arrière
+
+Suspendre [le cron de sauvegarde](#export-automatique-par-cron) avant de changer de version. Le laisser suspendu tant que le backend n’applique pas les trois plafonds à l’export ou que la restauration du ZIP n’a pas été vérifiée sur une instance isolée.
 
 1. **Avant de changer d'image**, regarder dans le journal du backend si la mise à jour a appliqué une migration. Ce journal disparaît quand le conteneur est recréé, donc par le changement de tag :
 

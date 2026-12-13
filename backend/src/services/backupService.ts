@@ -16,7 +16,12 @@ import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
 import { APP_STATE_ID } from './upgradeNoticeService';
 import { BACKUP_LIMITS, BackupBudget } from '../validation/backup';
-import { backfillImageVariants, derivedVariantNames } from './cocktail/imageVariants';
+import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
+import {
+  backfillImageVariants,
+  canDecodeStoredPhoto,
+  derivedVariantNames,
+} from './cocktail/imageVariants';
 
 /** Format of the backup archive, written to metadata.json. Every published version wrote 1. */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -350,11 +355,11 @@ const UPLOADS_ASIDE_PREFIX = '.pre-restore-';
 
 // Count actual bytes passing through the stream. Neither file stats nor a sum of
 // the photo sizes accounts for compression, ZIP headers and the central directory.
-function countBytes(add: (size: number) => void): Transform {
+function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
   return new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       try {
-        add(chunk.length);
+        inspect(chunk);
         callback(null, chunk);
       } catch (error) {
         callback(error as Error);
@@ -371,19 +376,32 @@ async function writeEntries(
   budget: BackupBudget,
   signal: AbortSignal,
 ): Promise<void> {
-  // Process one file at a time: an aborted archive must not leave open readers.
-  async function addFile(file: string, name: string) {
+  const sources = new Set(copies.values());
+  const decodable = new Set<string>();
+
+  // Only capture the actual bytes sent to the archive, one source at a time.
+  // Above the upload limit, keep the copies instead of buffering a large file.
+  async function addFile(file: string, name: string, source?: string) {
     signal.throwIfAborted();
     budget.addEntry();
     const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
     const input = handle.createReadStream();
-    const counted = countBytes((size) => budget.addExtractedBytes(size));
+    let chunks: Buffer[] | undefined = source ? [] : undefined;
+    let size = 0;
+    const counted = inspectChunks((chunk) => {
+      budget.addExtractedBytes(chunk.length);
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) chunks = undefined;
+      chunks?.push(chunk);
+    });
     const appended = once(archive, 'entry', { signal });
     archive.append(counted, { name });
     await Promise.all([pipeline(input, counted, { signal }), appended]);
+    if (source && chunks && (await canDecodeStoredPhoto(Buffer.concat(chunks)))) {
+      decodable.add(source);
+    }
   }
 
-  const archived = new Set<string>();
   const deferred = new Map<string, string>();
   async function addUploads(dir: string, prefix: string) {
     for await (const entry of await fs.promises.opendir(dir)) {
@@ -413,8 +431,8 @@ async function writeEntries(
         const original = dir === config.uploadDir && copies.get(entry.name);
         if (original) deferred.set(entry.name, original);
         else {
-          await addFile(file, name);
-          if (dir === config.uploadDir) archived.add(entry.name);
+          const verify = dir === config.uploadDir && sources.has(entry.name);
+          await addFile(file, name, verify ? entry.name : undefined);
         }
       }
     }
@@ -425,9 +443,9 @@ async function writeEntries(
   await once(archive, 'entry', { signal });
   await addFile(snapshotPath, 'database.db');
   if (fs.existsSync(config.uploadDir)) await addUploads(config.uploadDir, 'uploads');
-  // Drop a regenerable copy only after its original has actually been archived.
+  // Without a decodable original, these could be the last usable photos.
   for (const [name, original] of deferred) {
-    if (!archived.has(original))
+    if (!decodable.has(original))
       await addFile(path.join(config.uploadDir, name), `uploads/${name}`);
   }
   await archive.finalize();
@@ -452,7 +470,7 @@ export async function withBackupArchive(
     const writing = AbortSignal.any([signal, stop.signal]);
     const output = pipeline(
       archive,
-      countBytes((size) => budget.addZipBytes(size)),
+      inspectChunks((chunk) => budget.addZipBytes(chunk.length)),
       fs.createWriteStream(zipPath),
       { signal: writing },
     );
