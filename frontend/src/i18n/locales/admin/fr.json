@@ -719,6 +719,8 @@
       "importing": "Restauration en cours...",
       "selectFile": "Sélectionner un fichier ZIP",
       "confirmRestore": "Cela remplacera TOUTES les données actuelles (base de données, images et compte administrateur). Cette action est irréversible. Vous devrez ensuite vous reconnecter avec l'email et le mot de passe en vigueur à la date de la sauvegarde. Continuer ?",
+      "limits": "Le ZIP peut contenir jusqu’à 5 000 entrées et peser jusqu’à 200 Mio compressé et 500 Mio après extraction. Au-delà, arrêtez le backend et copiez les deux volumes comme indiqué dans docs/operations.md.",
+      "zipTooLarge": "Le ZIP dépasse la limite de restauration de 200 Mio. Consultez docs/operations.md pour sauvegarder et récupérer les volumes.",
       "exportSuccess": "Sauvegarde exportée avec succès",
       "exportTimeout": "La préparation de la sauvegarde a pris trop de temps : le proxy placé devant le serveur a cessé d'attendre. Un nouvel essai tout de suite échouera sans doute de la même façon. Réessayez plus tard, quand le serveur est moins occupé. Si l'échec se répète, consultez les journaux du backend et le délai d'attente du proxy inverse placé devant Carta Cocktail, s'il y en a un.",
       "exportNoAnswer": "La connexion au serveur a été coupée avant la fin du téléchargement de la sauvegarde. L'export ne modifie rien sur le serveur : vérifiez votre connexion et réessayez.",

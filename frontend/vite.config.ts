@@ -134,7 +134,20 @@ export default defineConfig({
               cacheName: 'public-api',
               networkTimeoutSeconds: 3,
               expiration: { maxEntries: 100, maxAgeSeconds: THIRTY_DAYS_IN_SECONDS },
-              cacheableResponse: { statuses: [200] },
+              // A 404 for a menu or recipe supersedes the last 200 even offline. NetworkFirst
+              // still checks for a newly published version as soon as the network is back.
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ request, response }) => {
+                    if (response.status === 200) return response;
+                    const path = new URL(request.url).pathname;
+                    return response.status === 404 &&
+                      /^\/api\/public\/(menus|cocktails)\/[^/]+$/.test(path)
+                      ? response
+                      : null;
+                  },
+                },
+              ],
             },
           },
           {

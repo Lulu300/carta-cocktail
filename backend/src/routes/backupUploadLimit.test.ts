@@ -53,6 +53,6 @@ describe('POST /api/backup/import - upload limit', () => {
     const res = await importArchiveOf(UPLOAD_LIMIT + 1);
 
     expect(res.status).toBe(413);
-    expect(res.body.error).toBe('The file or request is too large');
+    expect(res.body.error).toMatch(/ZIP exceeds the restore limit of 200 MiB/);
   });
 });
