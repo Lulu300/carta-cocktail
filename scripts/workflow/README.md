@@ -49,3 +49,10 @@ Use inline Markdown links and simple headings, as in the plan. The check fails
 on broken local paths or Markdown heading fragments in the three agent guides,
 their specialist notes, the plan guide and this file. External links stay offline.
 It warns above 12 KiB for the root guide plus each package guide separately.
+
+## Offline issue simulation
+
+Run `node scripts/workflow/issues.mjs docs/plan/github/exemple.json` for the
+fictional two-page snapshot. The [simulation guide](../../docs/plan/github/README.md)
+covers triage, combining the snapshot with the local plan, and Markdown export.
+Both verification modes and the Backend job run `node --test scripts/workflow/issues.test.mjs`.

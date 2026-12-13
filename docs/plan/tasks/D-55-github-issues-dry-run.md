@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [D-54]
-touches: [docs/plan/github/, scripts/workflow/, .github/workflows/ci.yml]
+touches: [docs/plan/github/, docs/plan/build.mjs, scripts/workflow/, .github/workflows/ci.yml]
 sources: ["10-workflow.md §Tickets"]
 branch:
 pr:
@@ -45,3 +45,4 @@ Garder les formulaires hors de `.github/ISSUE_TEMPLATE/` jusqu’au pilote accep
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-13 · Ajout de `docs/plan/build.mjs` au périmètre pour partager la validation du graphe, les exclusions et les conflits de D-52 entre les deux lecteurs.

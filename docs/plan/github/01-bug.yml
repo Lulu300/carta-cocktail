@@ -1,0 +1,59 @@
+{
+  "name": "Report a bug",
+  "description": "Help us reproduce a problem in Carta Cocktail.",
+  "labels": [
+    "bug"
+  ],
+  "body": [
+    {
+      "type": "markdown",
+      "attributes": {
+        "value": "This issue is public. Use made-up data. Keep passwords, tokens, backups, logs with personal information and sensitive security reports private."
+      }
+    },
+    {
+      "type": "input",
+      "id": "version",
+      "attributes": {
+        "label": "Carta Cocktail version",
+        "placeholder": "v1.23.0"
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "steps",
+      "attributes": {
+        "label": "Steps to reproduce",
+        "description": "Include the page, the browser if relevant, and the smallest example that shows the problem."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "expected",
+      "attributes": {
+        "label": "Expected result",
+        "description": "What should someone using the app see or be able to do?"
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "actual",
+      "attributes": {
+        "label": "Actual result",
+        "description": "Describe the impact and whether the problem happens every time."
+      },
+      "validations": {
+        "required": true
+      }
+    }
+  ]
+}

@@ -63,6 +63,10 @@ jobs:
         working-directory: .
         run: node --test scripts/workflow/guides.test.mjs
 
+      - name: Offline issue simulation tests
+        working-directory: .
+        run: node --test scripts/workflow/issues.test.mjs
+
       # The postinstall script generates the Prisma client
       - run: npm ci
 
