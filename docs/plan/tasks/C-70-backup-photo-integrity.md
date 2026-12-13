@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [C-69]
 touches: [backend/src/routes/backup.ts, backend/src/services/backupService.ts, backend/src/i18n/, docs/operations.md, frontend/src/pages/admin/SettingsPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/services/api.ts, backend/src/services/uploadsCheck.ts, backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/validation/backup.ts, e2e/tests/backup.spec.ts]
 sources: ["11-fiabilite.md §Q2"]
-branch:
-pr:
+branch: feature/C-70-backup-photo-integrity
+pr: 354
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Comparer les références du cliché SQLite aux photos principales archivées pu
 
 ## Critères d'acceptation
 
-- [ ] Une photo principale absente est signalée avant de remplacer quoi que ce soit. Aucun remplacement silencieux.
-- [ ] Une ancienne archive sans miniature reste exploitable et les copies sont régénérées.
-- [ ] La restauration nominale conserve A et sa photo, retire B créé après l’export et invalide l’ancienne session.
+- [x] Une photo principale absente est signalée avant de remplacer quoi que ce soit. Aucun remplacement silencieux.
+- [x] Une ancienne archive sans miniature reste exploitable et les copies sont régénérées.
+- [x] La restauration nominale conserve A et sa photo, retire B créé après l’export et invalide l’ancienne session.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,7 @@ Garder une issue de secours pour les sauvegardes déjà incomplètes. Demander u
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-13 — PR #354. L’export compare les références du cliché SQLite aux photos principales archivées. L’import compare celles de la base extraite aux fichiers écrits avant la bascule. Le contrôle réutilise celui du démarrage et indique le nombre de fichiers manquants en français et en anglais. Les miniatures, les liens symboliques et les homonymes dans des sous-dossiers ne remplacent pas une photo principale.
+- 2026-12-13 — Les 170 tests backend ciblés passent, dont le remplacement par un vrai téléversement pendant la suspension de l’export juste après le cliché. L’import incomplet conserve la base, les photos, les sessions et les jetons d’API. Les 26 contrôles Playwright passent sur une pile jetable. Le parcours retrouve A et sa photo à l’octet près, supprime B et la photo de remplacement et vérifie le refus de l’ancienne session.
+- 2026-12-13 — Récupération hors ligne vérifiée sur des données synthétiques. Le ZIP incomplet passe `unzip -t` et échoue à l’import. La requête SQLite en lecture seule identifie le nom manquant. Une copie complétée avec le JPEG d’origine se restaure et retrouve ses trois variantes. Sans original, conserver le ZIP intact, consulter la copie de la base en lecture seule et récupérer séparément les fichiers disponibles. Aucune restauration partielle sur les volumes actifs.
+- 2026-12-13 — Notes de version — Avant la mise à jour, suspendre le cron, conserver le dernier ZIP sain, copier à froid les deux volumes et épingler les deux images sur la version mineure visée. Après la mise à jour, vérifier la version du backend et restaurer un nouvel export sur une installation isolée avant de réactiver le cron. Relancer un export interrompu par une modification une fois les photos stabilisées. Si des photos manquent encore, suivre la [récupération hors ligne](../../operations.md#photos-principales-manquantes). En cas de retour à une version sans ces contrôles, laisser le cron suspendu.
