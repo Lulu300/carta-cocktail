@@ -4,7 +4,7 @@
 # ($BUILDPLATFORM): the compiled JavaScript and the generated Prisma client do
 # not depend on the CPU, so the multi-platform release build compiles once,
 # natively, instead of once per platform under QEMU emulation.
-FROM --platform=$BUILDPLATFORM node:26.13-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26.15-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 # The postinstall script generates the Prisma client from prisma/schema.prisma
@@ -30,7 +30,7 @@ RUN node_modules/.bin/esbuild prisma.config.ts --bundle --platform=node --packag
 # Pruning keeps what `npm ci` installed and built without a second download.
 # No --omit=optional: sharp gets its libvips binary from an optional dependency, one
 # per platform. The optional peers that only the dev tooling uses are cut below instead.
-FROM node:26.13-alpine AS prod-deps
+FROM node:26.15-alpine AS prod-deps
 # The release builds this stage for arm64 under QEMU, which emulates by default
 # its "max" CPU, with the memory copy instructions of FEAT_MOPS. V8 14 (Node 26)
 # compiles WebAssembly memory.copy to them when the CPU has them, and under QEMU
@@ -110,7 +110,7 @@ RUN node -e "require('quickjs-emscripten-core').newQuickJSWASMModuleFromVariant(
       if (quickjs.evalCode('6 * 7') !== 42) throw new Error('QuickJS answered wrong'); }) \
     .catch((error) => { console.error(error); process.exit(1); })"
 
-FROM node:26.13-alpine AS runtime
+FROM node:26.15-alpine AS runtime
 # tini forwards SIGTERM to the entrypoint, then to Node once the entrypoint has exec'd it
 RUN apk add --no-cache tini
 ENV NODE_ENV=production
