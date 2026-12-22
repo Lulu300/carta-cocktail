@@ -48,7 +48,7 @@ describe('public menu history', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['cached', 'refetched', 'storage blocked'])(
+  it.each(['cached', 'refetched', 'storage blocked', 'available only'])(
     'renders the matching recipe and count before restoring the position (%s)',
     async (scenario) => {
       if (scenario === 'storage blocked') {
@@ -59,8 +59,19 @@ describe('public menu history', () => {
         vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
         vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
       }
+      // The filter alone narrows the menu there: restored too late, it would leave both recipes
+      const availableOnly = scenario === 'available only';
+      if (availableOnly) {
+        const soldOut = { ...classic, cocktail: { ...classic.cocktail, available: false } };
+        mockApiResponse('get', '/api/public/menus/summer', {
+          ...menu,
+          cocktails: [dessert, soldOut],
+        });
+      }
       const { client, user } = visitMenu();
-      await user.type(await screen.findByRole('searchbox'), 'creme brulee');
+      const search = await screen.findByRole('searchbox');
+      if (availableOnly) await user.click(screen.getByRole('switch', { name: 'Available' }));
+      else await user.type(search, 'creme brulee');
       await screen.findByText('1 result');
       vi.stubGlobal('scrollY', 480);
       await user.click(screen.getByRole('link', { name: dessert.cocktail.name }));
@@ -70,6 +81,7 @@ describe('public menu history', () => {
       vi.stubGlobal('scrollY', 0);
       const scroll = vi.fn(() => ({
         query: screen.queryByRole<HTMLInputElement>('searchbox')?.value,
+        filter: screen.queryByRole('switch')?.getAttribute('aria-checked'),
         count: screen.queryByText('1 result')?.textContent,
         results: screen.queryAllByRole('heading', { level: 2 }).map((node) => node.textContent),
       }));
@@ -79,7 +91,8 @@ describe('public menu history', () => {
 
       expect(scroll).toHaveBeenCalledExactlyOnceWith(0, 480);
       expect(scroll).toHaveReturnedWith({
-        query: 'creme brulee',
+        query: availableOnly ? '' : 'creme brulee',
+        filter: String(availableOnly),
         count: '1 result',
         results: [dessert.cocktail.name],
       });
