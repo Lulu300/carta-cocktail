@@ -1,7 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
+import { type Labels } from '../support/labels';
+import { expectFitsScreen } from '../support/layout';
 
-async function openFilteredMenu(page: Page, request: APIRequestContext) {
+async function openFilteredMenu(page: Page, request: APIRequestContext, labels: Labels) {
   const dessertName = uniqueName('Crème Brûlée Martini');
   const classicName = uniqueName('Mojito');
   const menuName = uniqueName('Search');
@@ -20,10 +22,10 @@ async function openFilteredMenu(page: Page, request: APIRequestContext) {
   ]);
   const path = `/menu/${menu.slug}`;
   await page.goto(path);
-  const search = page.getByRole('searchbox', { name: 'Search recipes...' });
+  const search = page.getByRole('searchbox', { name: labels.search });
   const result = page.getByRole('link', { name: dessertName });
   const excluded = page.getByRole('link', { name: classicName });
-  const count = page.getByText('7 results', { exact: true });
+  const count = page.getByText(labels.results(7), { exact: true });
   await expect(result).toBeVisible();
   await expect(excluded).toBeVisible();
 
@@ -51,7 +53,7 @@ async function openFilteredMenu(page: Page, request: APIRequestContext) {
     await expect.poll(position).toBe(saved);
     await expect(result).toBeInViewport();
   };
-  const back = page.getByRole('link', { name: `Back to menu, ${menuName}` });
+  const back = page.getByRole('link', { name: labels.backToMenu(menuName) });
   const classicHeading = page.getByRole('heading', { level: 1, name: classicName });
   return {
     path,
@@ -67,14 +69,17 @@ async function openFilteredMenu(page: Page, request: APIRequestContext) {
   };
 }
 
-test('a guest returns to the same filtered menu by link or browser history', async ({
+test('a guest returns to the same filtered menu by link or browser history @matrix', async ({
   page,
   request,
   isMobile,
+  labels,
 }) => {
   if (isMobile) await page.setViewportSize({ width: 375, height: 812 });
-  const menu = await openFilteredMenu(page, request);
+  const menu = await openFilteredMenu(page, request, labels);
+  await expectFitsScreen(page);
   await menu.openRecipe();
+  await expectFitsScreen(page);
   await menu.back.click();
   await menu.expectRestored();
 
@@ -83,11 +88,11 @@ test('a guest returns to the same filtered menu by link or browser history', asy
   await menu.expectRestored();
 
   await menu.search.fill('zzzz');
-  await expect(page.getByText('No results for “zzzz”')).toBeVisible();
+  await expect(page.getByText(labels.noResults('zzzz'))).toBeVisible();
   await expect(menu.result).toBeHidden();
 
   // The empty state offers a clear button too: the one of the field has a title
-  await page.getByTitle('Clear search').click();
+  await page.getByTitle(labels.clearSearch).click();
   await menu.excluded.click();
   await expect(menu.classicHeading).toBeVisible();
   await page.goBack();
@@ -171,8 +176,9 @@ test('a guest can return to a search with session storage blocked', async ({ pag
 test('a second direct visit leaves the earlier search and position intact', async ({
   page,
   request,
+  labels,
 }) => {
-  const menu = await openFilteredMenu(page, request);
+  const menu = await openFilteredMenu(page, request, labels);
   await menu.openRecipe();
 
   await page.goto(menu.path);

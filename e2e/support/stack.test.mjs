@@ -23,6 +23,28 @@ async function fakeApp(t, requests) {
   return `http://127.0.0.1:${app.address().port}`;
 }
 
+/** The environment and the launch record of a running stack, as run.mjs leaves them. */
+function recordStack(dir, env, url) {
+  const project = 'carta-e2e-0123456789abcdef';
+  const owner = 'test-owner';
+  Object.assign(env, {
+    COMPOSE_PROJECT_NAME: project,
+    COMPOSE_FILE: composeFile,
+    COMPOSE_DISABLE_ENV_FILE: '1',
+    CARTA_TEST_ID: owner,
+    CARTA_TEST_DIR: dir,
+    ADMIN_PASSWORD: 'fake',
+    JWT_SECRET: 'fake',
+    BASE_URL: url,
+    TEST_PORT: new URL(url).port,
+  });
+  writeFileSync(join(dir, 'state'), 'running');
+  writeFileSync(
+    join(dir, 'stack.json'),
+    JSON.stringify({ project, owner, url, frontend: 'nginx' }),
+  );
+}
+
 for (const scenario of ['setup', 'backup', 'different baseURL']) {
   test(`an alternate Playwright config cannot send requests through ${scenario}`, async (t) => {
     const { dir, env } = fakeDocker(t, scenario);
@@ -38,23 +60,7 @@ for (const scenario of ['setup', 'backup', 'different baseURL']) {
     let expected = /Use node scripts\/test-stack\/run.mjs e2e/;
     if (scenario === 'different baseURL') {
       // The launcher target is valid, but the Playwright fixture chose another app.
-      const project = 'carta-e2e-0123456789abcdef';
-      const url = await fakeApp(t, requests);
-      const owner = 'test-owner';
-      Object.assign(env, {
-        COMPOSE_PROJECT_NAME: project,
-        COMPOSE_FILE: composeFile,
-        COMPOSE_DISABLE_ENV_FILE: '1',
-        CARTA_TEST_ID: owner,
-        JWT_SECRET: 'fake',
-        BASE_URL: url,
-        TEST_PORT: new URL(url).port,
-      });
-      writeFileSync(join(dir, 'state'), 'running');
-      writeFileSync(
-        join(dir, 'stack.json'),
-        JSON.stringify({ project, owner, url, frontend: 'nginx' }),
-      );
+      recordStack(dir, env, await fakeApp(t, requests));
       expected = /Playwright baseURL does not match the test stack/;
     }
     const args =
@@ -70,3 +76,43 @@ for (const scenario of ['setup', 'backup', 'different baseURL']) {
     );
   });
 }
+
+async function listTests(t, browser) {
+  const { dir, env } = fakeDocker(t, 'success');
+  recordStack(dir, env, 'http://127.0.0.1:41234');
+  if (browser) env.E2E_BROWSER = browser;
+  const { stdout } = await promisify(execFile)(playwright, ['test', '--list'], {
+    cwd: join(root, 'e2e'),
+    env,
+    timeout: 15000,
+  });
+  return stdout.split('\n').filter((line) => line.includes(' › '));
+}
+
+test('the main suite runs in Chromium without the journeys of the matrix', async (t) => {
+  const tests = await listTests(t);
+  assert.ok(tests.some((line) => line.includes('[chromium]') && line.includes('@matrix')));
+  assert.ok(tests.every((line) => /\[(setup|chromium|mobile)\]/.test(line)));
+  assert.ok(tests.every((line) => !line.includes('@matrix-only')));
+});
+
+for (const browser of ['chromium', 'firefox', 'webkit']) {
+  test(`E2E_BROWSER=${browser} runs the matrix in that engine alone`, async (t) => {
+    const [setup, ...journeys] = await listTests(t, browser);
+    assert.match(setup, /\[setup\]/);
+    assert.ok(journeys.every((line) => line.includes(`[${browser}-fr-375]`)));
+    for (const file of ['login-logout', 'publish-menu', 'search.public', 'guest-french-phone']) {
+      assert.ok(
+        journeys.some((line) => line.includes(`${file}.spec.ts`)),
+        file,
+      );
+    }
+  });
+}
+
+test('an unknown E2E_BROWSER is refused instead of running another suite', async (t) => {
+  await assert.rejects(listTests(t, 'safari'), (error) => {
+    assert.match(error.stdout + error.stderr, /E2E_BROWSER must be one of chromium, firefox/);
+    return true;
+  });
+});
