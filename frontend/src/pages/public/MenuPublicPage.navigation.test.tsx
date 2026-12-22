@@ -86,6 +86,43 @@ describe('public menu history', () => {
     },
   );
 
+  it('returns to the available cocktails, and shows another menu whole', async () => {
+    const soldOut = buildPublicMenuCocktail({
+      id: 3,
+      cocktail: { name: 'Negroni', available: false },
+    });
+    mockApiResponse('get', '/api/public/menus/summer', {
+      ...menu,
+      cocktails: [...menu.cocktails, soldOut],
+    });
+    mockApiResponse(
+      'get',
+      '/api/public/menus/winter',
+      buildPublicMenu({ id: menu.id + 1, name: 'Winter', slug: 'winter', cocktails: [soldOut] }),
+    );
+    const { user, router } = visitMenu();
+    const filter = () => screen.findByRole('switch', { name: 'Available' });
+    await user.click(await filter());
+    await user.type(screen.getByRole('searchbox'), 'martini');
+    await screen.findByText('1 result');
+
+    await user.click(screen.getByRole('link', { name: dessert.cocktail.name }));
+    await user.click(await screen.findByRole('link', { name: 'Back to menu, Summer' }));
+    expect(await filter()).toBeChecked();
+    expect(screen.getByRole('searchbox')).toHaveValue('martini');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await screen.findByText('2 results');
+
+    await act(() => router.navigate('/menu/winter'));
+    await screen.findByRole('heading', { name: 'Winter' });
+    expect(await filter()).not.toBeChecked();
+    expect(screen.getByRole('link', { name: /Negroni/ })).toBeVisible();
+
+    await act(() => router.navigate(-1));
+    expect(await filter()).toBeChecked();
+    expect(screen.queryByRole('link', { name: /Negroni/ })).not.toBeInTheDocument();
+  });
+
   it.each(['/Menu/summer', '/%6Denu/summer'])(
     'separates direct visits to the same menu at %s',
     async (pathname) => {

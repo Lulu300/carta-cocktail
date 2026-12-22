@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '../support/test';
+import { expectAccessible } from '../support/a11y';
 import { AdminApi, uniqueName } from '../support/api';
 import { openFilteredMenu } from '../support/filteredMenu';
+import { tabTo } from '../support/keyboard';
 import { expectFitsScreen } from '../support/layout';
 
 test('a guest returns to the same filtered menu by link or browser history @matrix', async ({
@@ -34,6 +36,76 @@ test('a guest returns to the same filtered menu by link or browser history @matr
   await expect(menu.excluded).toBeVisible();
   await expect(menu.result).toBeVisible();
   await expect(menu.count).toBeHidden();
+});
+
+test('a guest keeps the available cocktails, searches them and resets with the keyboard @matrix', async ({
+  page,
+  request,
+  isMobile,
+  labels,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 375, height: 812 });
+  const api = new AdminApi(request);
+  const soldOut = ['Negroni', 'Gin Sour'].map(uniqueName);
+  // Not in alphabetical order: the filter must keep the order of the admin
+  const available = ['Spritz', 'Americano', 'Pisco Sour', 'Daiquiri'].map(uniqueName);
+  const soldOutIds: number[] = [];
+  for (const name of soldOut) soldOutIds.push((await api.createUnavailableCocktail(name)).id);
+  const availableIds: number[] = [];
+  for (const name of available) availableIds.push((await api.createCocktail(name)).id);
+  const sectionName = uniqueName('Signatures');
+  const { slug } = await api.createPublicMenu(
+    uniqueName('Available'),
+    [...soldOutIds, ...availableIds],
+    sectionName,
+    soldOutIds,
+  );
+
+  await page.goto(`/menu/${slug}`);
+  const filter = page.getByRole('switch', { name: labels.availableOnly });
+  const search = page.getByRole('searchbox', { name: labels.search });
+  const recipes = page.getByTestId(/^public-cocktails-/).getByRole('link');
+  const section = page.getByRole('heading', { name: sectionName });
+  await expect(filter).not.toBeChecked();
+  await expect(recipes).toContainText([...soldOut, ...available]);
+  await expect(section).toBeVisible();
+
+  await search.focus();
+  await tabTo(page, filter);
+  await page.keyboard.press('Space');
+  const expectAvailable = async () => {
+    await expect(filter).toBeChecked();
+    await expect(recipes).toContainText(available);
+    await expect(recipes).toHaveCount(available.length);
+    await expect(section).toBeHidden();
+    await expect(page.getByText(labels.results(4), { exact: true })).toBeVisible();
+    await expectFitsScreen(page);
+  };
+  await expectAvailable();
+  const views = page.getByRole('group', { name: labels.viewMode });
+  await views.getByRole('button', { pressed: false }).click();
+  await expectAvailable();
+
+  await recipes.first().click();
+  await expect(page.getByRole('heading', { level: 1, name: available[0] })).toBeVisible();
+  await page.goBack();
+  await expectAvailable();
+
+  await search.fill(soldOut[0]!);
+  await expect(page.getByText(labels.noResults(soldOut[0]!))).toBeVisible();
+  await expect(page.getByText(labels.results(0), { exact: true })).toBeVisible();
+  await expectFitsScreen(page);
+  await expectAccessible(page);
+  await tabTo(page, page.getByRole('button', { name: labels.showWholeMenu }));
+  await page.keyboard.press('Enter');
+  await expect(search).toHaveValue('');
+  await expect(filter).not.toBeChecked();
+  await expect(filter).toBeFocused();
+  await expect(recipes).toHaveCount(soldOut.length + available.length);
+
+  await page.goto(`/menu/${slug}/cocktail/${soldOutIds[0]}`);
+  await expect(page.getByRole('heading', { level: 1, name: soldOut[0] })).toBeVisible();
+  await expect(page.getByText(labels.unavailable)).toBeVisible();
 });
 
 test('direct links to this menu or another menu start without a previous filter', async ({

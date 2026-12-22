@@ -126,6 +126,11 @@ export class AdminApi {
     });
   }
 
+  /** A cocktail the admin switched off: on the menu, but the bar cannot make it now. */
+  createUnavailableCocktail(name: string): Promise<Entity> {
+    return this.send('post', '/api/cocktails', { name, isAvailable: false, ingredients: [] });
+  }
+
   async listCocktailNames(): Promise<string[]> {
     const cocktails = await this.send<{ name: string }[]>('get', '/api/cocktails');
     return cocktails.map((cocktail) => cocktail.name);
@@ -135,8 +140,16 @@ export class AdminApi {
     return this.send('put', `/api/menus/${id}`, { isPublic });
   }
 
-  /** A public menu holding the cocktails, in a section when a name is given. */
-  async createPublicMenu(name: string, cocktailIds: number[], sectionName?: string) {
+  /**
+   * A public menu holding the cocktails. When a section name is given, the section holds
+   * `inSection`, every cocktail by default.
+   */
+  async createPublicMenu(
+    name: string,
+    cocktailIds: number[],
+    sectionName?: string,
+    inSection = cocktailIds,
+  ) {
     const slug = toSlug(name);
     const menu = await this.send<Entity>('post', '/api/menus', { name, slug, isPublic: true });
     const section = sectionName
@@ -145,7 +158,10 @@ export class AdminApi {
         })
       : undefined;
     await this.send('put', `/api/menus/${menu.id}`, {
-      cocktails: cocktailIds.map((cocktailId) => ({ cocktailId, menuSectionId: section?.id })),
+      cocktails: cocktailIds.map((cocktailId) => ({
+        cocktailId,
+        menuSectionId: inSection.includes(cocktailId) ? section?.id : undefined,
+      })),
     });
     return { ...menu, slug };
   }
