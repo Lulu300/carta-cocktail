@@ -12,12 +12,16 @@ const RESTORED_ROUTES = [
 const SCROLL_PREFIX = 'carta:scroll:';
 const SEARCH_PREFIX = 'carta:menu-search:';
 
-interface MenuSearch {
-  menuId: number;
+/** What a guest narrowed a menu down to. */
+export interface MenuSearch {
   query: string;
+  availableOnly: boolean;
 }
 
-type EntryValue = number | MenuSearch | null;
+/** The whole menu, as a guest first sees it. */
+export const WHOLE_MENU: MenuSearch = { query: '', availableOnly: false };
+
+type EntryValue = number | (MenuSearch & { menuId: number }) | null;
 
 // If the browser blocks storage or the quota is full, back/forward still work
 // in this document. Keep clears here too, in case an older value remains on disk.
@@ -74,17 +78,21 @@ prepareHistoryEntry();
 export function useMenuSearch(menuId: number) {
   const { key } = useLocation();
   const storageKey = SEARCH_PREFIX + key;
-  const [query, setQuery] = useState(() => {
-    const saved = readEntry(storageKey) as MenuSearch | null;
-    return saved?.menuId === menuId && typeof saved.query === 'string' ? saved.query : '';
+  const [search, setSearch] = useState<MenuSearch>(() => {
+    const saved = readEntry(storageKey) as Partial<MenuSearch & { menuId: number }> | null;
+    if (saved?.menuId !== menuId) return WHOLE_MENU;
+    return {
+      query: typeof saved.query === 'string' ? saved.query : '',
+      availableOnly: saved.availableOnly === true,
+    };
   });
 
-  function changeQuery(value: string) {
-    setQuery(value);
-    saveEntry(storageKey, value ? { menuId, query: value } : null);
+  function changeSearch(value: MenuSearch) {
+    setSearch(value);
+    saveEntry(storageKey, value.query || value.availableOnly ? { menuId, ...value } : null);
   }
 
-  return [query, changeQuery] as const;
+  return [search, changeSearch] as const;
 }
 
 /**

@@ -17,8 +17,8 @@ function cocktailMenu(
   return buildPublicMenu({ type: 'COCKTAILS', cocktails, ...overrides });
 }
 
-function filter(menu: PublicMenu, query = '') {
-  return renderHook(() => useMenuFilter(menu, query)).result.current;
+function filter(menu: PublicMenu, query = '', availableOnly = false) {
+  return renderHook(() => useMenuFilter(menu, query, availableOnly)).result.current;
 }
 
 const amer = buildCategory({ id: 1, name: 'Amer' });
@@ -206,6 +206,76 @@ describe('useMenuFilter on a cocktail menu', () => {
     expect(cocktailBlocks[0]!.items.map((item) => item.cocktail?.name)).toEqual(['Mojito']);
     expect(resultCount).toBe(1);
     expect(hasItems).toBe(true);
+  });
+});
+
+describe('useMenuFilter on the available cocktails', () => {
+  const cocktail = (
+    id: number,
+    name: string,
+    menuSectionId: number | null,
+    available = true,
+  ): PublicMenuCocktail =>
+    buildPublicMenuCocktail({ id, menuSectionId, cocktail: { name, available } });
+
+  // Out of alphabetical and id order, as an admin may leave them
+  const sixCocktails = cocktailMenu(
+    [
+      cocktail(6, 'Spritz', 10),
+      cocktail(2, 'Negroni', 10, false),
+      cocktail(5, 'Americano', 10),
+      cocktail(1, 'Gin Sour', 20, false),
+      cocktail(4, 'Pisco Sour', 30),
+      cocktail(3, 'Daiquiri', null),
+    ],
+    {
+      sections: [
+        buildMenuSection({ id: 10, name: 'Classics' }),
+        buildMenuSection({ id: 20, name: 'Signatures' }),
+        buildMenuSection({ id: 30, name: 'Sours' }),
+      ],
+    },
+  );
+
+  const outline = (menu: PublicMenu, query: string, availableOnly: boolean) =>
+    filter(menu, query, availableOnly).cocktailBlocks.map((block) => [
+      block.title,
+      block.items.map((item) => item.cocktail.name),
+    ]);
+
+  it('shows the whole menu unless asked otherwise', () => {
+    expect(filter(sixCocktails).resultCount).toBe(6);
+  });
+
+  it('keeps four cocktails out of six, in the admin order and without the emptied section', () => {
+    expect(outline(sixCocktails, '', true)).toEqual([
+      ['Classics', ['Spritz', 'Americano']],
+      ['Sours', ['Pisco Sour']],
+      ['', ['Daiquiri']],
+    ]);
+    expect(filter(sixCocktails, '', true).resultCount).toBe(4);
+  });
+
+  it('combines with the search', () => {
+    expect(outline(sixCocktails, 'sour', false)).toEqual([
+      ['Signatures', ['Gin Sour']],
+      ['Sours', ['Pisco Sour']],
+    ]);
+    expect(outline(sixCocktails, 'sour', true)).toEqual([['Sours', ['Pisco Sour']]]);
+  });
+
+  it('counts zero, on a menu that still has items, when the search leaves unavailable ones', () => {
+    expect(filter(sixCocktails, 'negroni', true)).toMatchObject({
+      cocktailBlocks: [],
+      resultCount: 0,
+      hasItems: true,
+    });
+  });
+
+  it('leaves a bottle menu whole', () => {
+    expect(filter(bottleMenu([menuBottle(1), menuBottle(2)]), '', true).bottleBlocks).toEqual(
+      filter(bottleMenu([menuBottle(1), menuBottle(2)])).bottleBlocks,
+    );
   });
 });
 

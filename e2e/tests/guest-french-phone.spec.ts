@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '../support/test';
+import { expect, test } from '../support/test';
 import { expectAccessible, seriousViolations } from '../support/a11y';
 import { AdminApi, uniqueName } from '../support/api';
+import { tabKey, tabTo } from '../support/keyboard';
 import { expectFitsScreen } from '../support/layout';
 import { TIMING } from '../support/summary';
-import type { Locator } from '@playwright/test';
 
 /** Always the same amount of data, so that the durations of two runs compare. */
 const COCKTAILS = 12;
@@ -28,21 +28,6 @@ async function timed(name: string, step: () => Promise<void>) {
   await step();
   const description = `${name} ${Math.round(performance.now() - start)} ms`;
   test.info().annotations.push({ type: TIMING, description });
-}
-
-/** WebKit on macOS keeps links out of the Tab order by default: Option+Tab goes through them. */
-function tabKey(page: Page) {
-  const isWebKit = page.context().browser()?.browserType().name() === 'webkit';
-  return isWebKit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
-}
-
-/** Presses Tab until the element has the focus, as a guest without a pointer does. */
-async function tabTo(page: Page, target: Locator, limit = 10) {
-  const isFocused = () => target.evaluate((element) => element === document.activeElement);
-  for (let presses = 0; presses < limit && !(await isFocused()); presses++) {
-    await page.keyboard.press(tabKey(page));
-  }
-  await expect(target).toBeFocused();
 }
 
 test('a guest searches the French menu and comes back with the keyboard alone @matrix-only', async ({
@@ -90,6 +75,7 @@ test('the French pages stay readable and named in each of their themes @matrix-o
     - searchbox "${labels.search}"
     - group "${labels.viewMode}":
       - button "${labels.gridView}"
+    - switch "${labels.availableOnly}"
     - link /${cocktailName}/
   `);
   const names = await main.ariaSnapshot();
