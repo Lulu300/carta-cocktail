@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [docs/plan/tasks/D-69-frontend-coverage-diagnosis.md]
 sources: []
 branch: chore/D-69-frontend-coverage-diagnosis
-pr:
+pr: 381
 ---
 
 ## Contexte
@@ -36,8 +36,8 @@ Les quatre autres jobs de la CI après fusion avaient réussi. Aucune annotation
 
 ## Critères d'acceptation
 
-- [ ] Le résultat final et les durées de l’étape sont documentés et comparés aux deux exécutions témoins.
-- [ ] Chaque hypothèse est confrontée aux traces disponibles. Le diagnostic indique ce qui reste à établir et la prochaine vérification utile.
+- [x] Le résultat final et les durées de l’étape sont documentés et comparés aux deux exécutions témoins.
+- [x] Chaque hypothèse est confrontée aux traces disponibles. Le diagnostic indique ce qui reste à établir et la prochaine vérification utile.
 
 ## Tests à ajouter ou adapter
 
@@ -89,3 +89,4 @@ Ne pas annuler ou relancer un job, changer le workflow, les seuils ou les délai
   **Conclusion et limites.** La cause reste indéterminée. Une seule occurrence de ce type figure dans les jobs relevés. Les faits ne justifient pas de fiche corrective ; aucune n’est ouverte.
 
   **Prochaine vérification utile**, à la prochaine attente anormale (étape au-delà de 5 min) : pendant que le job tourne, noter les dernières lignes horodatées du journal affiché dans l’interface GitHub et l’état de la page GitHub Status. Dès sa fin, enregistrer le journal, l’archive de l’exécution, les annotations, le nom du runner et l’image. Le dernier fichier de test affiché et la présence du bilan `Test Files` départageront un blocage pendant les tests d’une attente après eux. Si le cas se répète, ouvrir une fiche pour mesurer mémoire et CPU pendant l’étape et borner la durée du job.
+- 2026-12-22 · Intégration de `develop` (`0a61068a`) sans conflit sur la fiche ; le diff de la branche reste limité à celle-ci. Les deux critères sont satisfaits : résultat et durées comparés, hypothèses confrontées aux traces, inconnues et prochaine vérification notées. La cause reste indéterminée. Aucun job relancé, aucun workflow ni seuil modifié. La validation complète du commit final est reportée dans la PR.
