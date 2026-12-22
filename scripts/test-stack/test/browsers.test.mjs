@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -16,8 +17,9 @@ import { root } from '../stack.mjs';
 import { fakeDocker } from './fixture.mjs';
 
 const guides = [
-  { file: 'scripts/test-stack/README.md', browser: 'chromium' },
-  { file: 'docs/agents/frontend.md', browser: 'webkit' },
+  { file: 'scripts/test-stack/README.md', browser: 'chromium', installed: false },
+  // This guide announces `npm ci` as a prerequisite of its block.
+  { file: 'docs/agents/frontend.md', browser: 'webkit', installed: true },
 ];
 
 function documentedBlock(file) {
@@ -28,46 +30,66 @@ function documentedBlock(file) {
   return blocks[0];
 }
 
-// Offline stand-ins for the parts of npm and Playwright the guides rely on: `npm ci` drops
-// node_modules, an install collects the other revisions of its registry unless told not to,
-// and a launch looks for the browser where the current environment points.
-const registry = `
-if [[ "\${PLAYWRIGHT_BROWSERS_PATH:-}" == 0 ]]; then
-  registry="$COPY/e2e/node_modules/playwright-core/.local-browsers"
-else
-  registry="\${PLAYWRIGHT_BROWSERS_PATH:-$HOME/shared-cache}"
-fi`;
+// Offline stand-ins for the parts of npm and Playwright the guides rely on. They never delete
+// anything and only write inside the sandbox. Each broken rule is recorded and ends the stub:
+// an explicit exit, since Bash 3.2 (macOS) ignores a failed `[[ ]]` under `set -e`.
+const prelude = `
+fail() { echo "$1" | tee -a "$SANDBOX/violations" >&2; exit 9; }
+local_registry="$COPY/e2e/node_modules/playwright-core/.local-browsers"
+check_registry() {
+  if [[ "\${PLAYWRIGHT_BROWSERS_PATH:-}" == 0 ]]; then
+    registry="$local_registry"
+  else
+    registry="\${PLAYWRIGHT_BROWSERS_PATH:-}"
+    [[ "$registry" == "$CACHE" ]] || fail "unexpected browser path: $registry"
+  fi
+}`;
 const stubs = {
-  npm: `[[ "$*" == ci ]]
-rm -rf node_modules
-mkdir node_modules`,
-  npx: `[[ "$1 $2" == "playwright install" ]]
-${registry}
-if [[ "\${PLAYWRIGHT_SKIP_BROWSER_GC:-}" != 1 ]]; then rm -rf "$registry"/*; fi
-mkdir -p "$registry/$3"`,
-  node: `[[ "$1" == scripts/test-stack/run.mjs ]]
+  npm: `[[ "$*" == ci ]] || fail "unexpected npm $*"
+[[ "$PWD" == "$COPY/e2e" ]] || fail "npm ran outside e2e"
+mkdir -p node_modules`,
+  npx: `[[ $# == 3 && "$1 $2" == "playwright install" ]] || fail "unexpected npx $*"
+[[ "$3" == chromium || "$3" == webkit ]] || fail "unexpected browser $3"
+[[ "$PWD" == "$COPY/e2e" ]] || fail "npx ran outside e2e"
+[[ -d node_modules ]] || fail "npx ran without node_modules"
+check_registry
+if [[ "\${PLAYWRIGHT_SKIP_BROWSER_GC:-}" != 1 ]]; then
+  # What a real collection would hit, marked rather than removed.
+  mkdir -p "$registry"
+  touch "$registry/collected"
+  fail "install would collect unused browsers"
+fi
+mkdir -p "$registry"
+touch "$registry/$3"
+[[ "$registry" == "$local_registry" ]] || fail "install left the worktree"`,
+  node: `[[ $# == 2 && "$1" == scripts/test-stack/run.mjs ]] || fail "unexpected node $*"
+[[ "$PWD" == "$COPY" ]] || fail "launcher ran outside the worktree root"
 [[ "$2" == e2e ]] || exit 0
-${registry}
-test -d "$registry/\${E2E_BROWSER:-chromium}"
+check_registry
+[[ "$registry" == "$local_registry" ]] || fail "launch left the worktree"
+[[ "\${PLAYWRIGHT_SKIP_BROWSER_GC:-}" == 1 ]] || fail "launch may collect unused browsers"
+[[ -f "$registry/\${E2E_BROWSER:-chromium}" ]] || fail "browser missing"
 echo "$registry" >> "$COPY/launches"`,
 };
 
 function sandbox(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'carta.'));
+  // Physical path: the stubs compare it with $PWD, and macOS symlinks its temporary root.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'carta.')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   for (const [name, body] of Object.entries(stubs)) {
-    writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+    writeFileSync(join(bin, name), `#!/bin/bash\nset -eu${prelude}\n${body}\n`, { mode: 0o755 });
   }
   // Another session's browser, in a cache the developer's shell already points at.
   const cache = join(dir, 'third-party-cache');
-  mkdirSync(join(cache, 'chromium-other'), { recursive: true });
-  writeFileSync(join(cache, 'chromium-other', 'marker'), 'other session');
+  mkdirSync(cache);
+  writeFileSync(join(cache, 'chromium-other'), 'other session');
+  const violations = join(dir, 'violations');
 
-  function copy(name) {
+  function copy(name, { installed = false } = {}) {
     const path = join(dir, name);
-    mkdirSync(join(path, 'e2e'), { recursive: true });
+    mkdirSync(join(path, 'e2e', installed ? 'node_modules' : ''), { recursive: true });
     return path;
   }
   function run(path, script) {
@@ -78,49 +100,73 @@ function sandbox(t) {
       env: {
         PATH: `${bin}:/usr/bin:/bin`,
         HOME: dir,
+        SANDBOX: dir,
         COPY: path,
+        CACHE: cache,
         PLAYWRIGHT_BROWSERS_PATH: cache,
       },
     });
     assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
+    const broken = existsSync(violations) ? readFileSync(violations, 'utf8') : '';
+    return { ...result, broken };
   }
-  const assertCacheIntact = () => {
-    assert.deepEqual(readdirSync(cache), ['chromium-other']);
-    assert.equal(readFileSync(join(cache, 'chromium-other', 'marker'), 'utf8'), 'other session');
-    assert.equal(existsSync(join(dir, 'shared-cache')), false);
-  };
-  return { cache, copy, run, assertCacheIntact };
+  return { cache, copy, run };
 }
 
-for (const { file, browser } of guides) {
+for (const { file, browser, installed } of guides) {
   test(`${file} installs and launches the browser of each worktree`, (t) => {
-    const { copy, run, assertCacheIntact } = sandbox(t);
+    const { cache, copy, run } = sandbox(t);
     const script = documentedBlock(file);
-    const copies = ['first', 'second'].map(copy);
-    for (const path of copies) run(path, script);
+    const copies = ['first', 'second'].map((name) => copy(name, { installed }));
+    const passes = (path, commands) => {
+      const { status, stderr, broken } = run(path, commands);
+      assert.equal(broken, '');
+      assert.equal(status, 0, stderr);
+    };
+    for (const path of copies) passes(path, script);
 
-    // Launch again after both installs: neither one removed the other's browser.
+    // Launch again after both installs: neither one touched the other's browser.
     const relaunch = script.replace(/^.*playwright install.*$/m, '');
     for (const path of copies) {
-      run(path, relaunch);
+      passes(path, relaunch);
       const local = join(path, 'e2e/node_modules/playwright-core/.local-browsers');
-      assert.ok(existsSync(join(local, browser)));
+      assert.deepEqual(readdirSync(local), [browser]);
       assert.deepEqual(readFileSync(join(path, 'launches'), 'utf8').trim().split('\n'), [
         local,
         local,
       ]);
     }
-    assertCacheIntact();
+    assert.deepEqual(readdirSync(cache), ['chromium-other']);
+    assert.equal(readFileSync(join(cache, 'chromium-other'), 'utf8'), 'other session');
   });
 }
 
-test('without the documented variables an install collects the third-party browser', (t) => {
-  const { cache, copy, run } = sandbox(t);
-  const script = documentedBlock(guides[0].file).replace(/^export PLAYWRIGHT_.*$/m, '');
-  run(copy('unprotected'), script);
-  assert.deepEqual(readdirSync(cache), ['chromium']);
-});
+const regressions = [
+  { name: 'no variables', remove: /^export .*$/m, expected: /would collect/, cache: 'collected' },
+  { name: 'no GC guard', remove: 'PLAYWRIGHT_SKIP_BROWSER_GC=1', expected: /would collect/ },
+  {
+    name: 'no local path',
+    remove: 'PLAYWRIGHT_BROWSERS_PATH=0',
+    expected: /install left the worktree/,
+    cache: 'chromium',
+  },
+  { name: 'no cd', remove: 'cd e2e && ', expected: /outside e2e/ },
+  { name: 'no npm ci', remove: 'npm ci && ', expected: /without node_modules/ },
+];
+
+for (const { name, remove, expected, cache: added } of regressions) {
+  test(`the documented flow check catches a regression: ${name}`, (t) => {
+    const { cache, copy, run } = sandbox(t);
+    const script = documentedBlock(guides[0].file);
+    const broken = script.replace(remove, '');
+    assert.notEqual(broken, script);
+    assert.match(run(copy('regressed'), broken).broken, expected);
+    assert.deepEqual(
+      readdirSync(cache).sort(),
+      ['chromium-other', ...(added ? [added] : [])].sort(),
+    );
+  });
+}
 
 test('the launcher hands the browser settings to Playwright', (t) => {
   const { dir, env } = fakeDocker(t, 'pass');

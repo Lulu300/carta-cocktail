@@ -39,13 +39,15 @@ Run [the isolated E2E launcher](../../scripts/test-stack/README.md) for browser 
 
 The browser matrix replays the journeys tagged `@matrix` in French at 375 px. `E2E_BROWSER` picks its engine, `chromium`, `firefox` or `webkit`. Launch once per engine, so each gets its own stack, session and API quota:
 
+Install the e2e dependencies first (`npm ci` in `e2e/`): the block below only adds the browser.
+
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_SKIP_BROWSER_GC=1
 (cd e2e && npx playwright install webkit)
 E2E_BROWSER=webkit node scripts/test-stack/run.mjs e2e
 ```
 
-The two variables keep the browser in the worktree, as in [the launcher instructions](../../scripts/test-stack/README.md), which also install the e2e dependencies.
+The two variables keep the browser in the worktree, as explained in [the launcher instructions](../../scripts/test-stack/README.md).
 
 - A `@matrix` journey takes its texts from the `labels` fixture. Add both languages to `support/labels.ts`, written out so that a wrong translation fails.
 - Tag a journey `@matrix-only` to keep it out of the main suite, whose stack is close to the API quota (D-68).
