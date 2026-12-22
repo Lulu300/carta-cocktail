@@ -258,8 +258,8 @@ describe('runInSandbox', () => {
 
     it('should stop a very deep result with a stack overflow, within the stack of the worker', async () => {
       // JSON.stringify looks for a cycle among all the parents of each object: reaching the
-      // overflow takes about 200 ms of computing, which a loaded machine can stretch past the
-      // CPU limit. That limit has its own tests: here only the wall time bounds the run.
+      // overflow took 200 ms of CPU on an Apple M5 Pro. The CPU limit counts elapsed time, which a
+      // loaded machine stretches past 1 s. It has its own tests: only the wall time bounds this run.
       const patient = { ...SANDBOX_LIMITS, cpuTimeMs: SANDBOX_LIMITS.wallTimeMs };
       const deep = 'let o = {}; for (let i = 0; i < 100000; i++) o = { o };';
 
