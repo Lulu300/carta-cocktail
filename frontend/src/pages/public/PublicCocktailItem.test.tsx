@@ -9,6 +9,11 @@ import {
   buildIngredient,
   buildPublicMenuCocktail,
 } from '../../test/factories';
+import {
+  buildMeasuredLine,
+  FORMER_IN_STOCK,
+  FORMER_OUT_OF_STOCK,
+} from '../../test/formerAvailabilities';
 import type { CocktailIngredient } from '../../types';
 import PublicCocktailItem from './PublicCocktailItem';
 
@@ -216,6 +221,52 @@ describe('PublicCocktailItem', () => {
       expect(screen.getByText(french)).toHaveClass('on-media');
     },
   );
+
+  it.each([...FORMER_IN_STOCK, ...FORMER_OUT_OF_STOCK])(
+    'reads a response from before the flag, in both languages: $name',
+    async ({ availability, en, fr }) => {
+      render(
+        <MemoryRouter>
+          <PublicCocktailItem
+            menuCocktail={buildPublicMenuCocktail({
+              id: 1,
+              cocktail: { available: availability.availableToGuests },
+            })}
+            menuSlug="summer"
+            viewMode="grid"
+            showAvailability
+            availability={availability}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getByText(en)).toHaveClass('on-media');
+      const unavailable = availability.isAvailable ? 0 : 1;
+      expect(screen.queryAllByText('Currently unavailable')).toHaveLength(unavailable);
+
+      await act(() => i18n.changeLanguage('fr'));
+      expect(screen.getByText(fr)).toHaveClass('on-media');
+    },
+  );
+
+  it.each([
+    [false, '999 servings'],
+    [true, 'No stock limit'],
+  ])('follows an explicit flag (%s) whatever the lines', (unlimitedServings, text) => {
+    // Lines that say the opposite of the flag
+    const lines = unlimitedServings ? { ingredients: [buildMeasuredLine(999)] } : {};
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({ id: 1 })}
+          menuSlug="summer"
+          viewMode="list"
+          showAvailability
+          availability={buildAvailability({ maxServings: 999, unlimitedServings, ...lines })}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
 
   it('shows a signed-in admin no servings for a cocktail switched off, only that it is unavailable (E-66)', () => {
     render(

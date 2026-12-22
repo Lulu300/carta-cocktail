@@ -1,5 +1,5 @@
 import type { CocktailAvailability, SourceType } from '../../../types';
-import { describeServings, isLowServings } from '../../../utils/servings';
+import { hasUnlimitedServings, isLowServings } from '../../../utils/servings';
 import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
 
 const INGREDIENTS_PATH = '/admin/ingredients';
@@ -75,10 +75,8 @@ export function matchesAvailabilityFilter(
  */
 export function servingsRank(availability: CocktailAvailability | undefined): number {
   if (!availability || !availability.offered) return -1;
-  const { maxServings, unlimitedServings } = availability;
-  const { unlimited } = describeServings(maxServings, unlimitedServings);
   // Not Infinity: the sort subtracts two ranks
-  return unlimited ? Number.MAX_SAFE_INTEGER : maxServings;
+  return hasUnlimitedServings(availability) ? Number.MAX_SAFE_INTEGER : availability.maxServings;
 }
 
 /**

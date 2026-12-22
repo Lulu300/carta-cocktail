@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { describeServings, isLowServings } from './servings';
+import { buildAvailability } from '../test/factories';
+import {
+  buildMeasuredLine,
+  FORMER_IN_STOCK,
+  FORMER_OUT_OF_STOCK,
+} from '../test/formerAvailabilities';
+import { describeServings, hasUnlimitedServings, isLowServings } from './servings';
+
+const measured = (maxServings: number) =>
+  buildAvailability({ maxServings, ingredients: [buildMeasuredLine(maxServings)] });
 
 describe('describeServings', () => {
   it.each([
@@ -9,34 +18,40 @@ describe('describeServings', () => {
     [4, 'success'],
     [999, 'success'],
   ])('gives %i servings the %s tone', (maxServings, tone) => {
-    expect(describeServings(maxServings).tone).toBe(tone);
+    expect(describeServings(measured(maxServings)).tone).toBe(tone);
   });
 
   it('shows the number of servings, with the count for the plural form', () => {
-    expect(describeServings(3)).toEqual({ tone: 'warning', count: 3, unlimited: false });
+    expect(describeServings(measured(3))).toEqual({ tone: 'warning', count: 3, unlimited: false });
   });
 
   it.each([0, 998, 999, 1166])('keeps %i measured servings a number (C-78)', (maxServings) => {
-    expect(describeServings(maxServings, false)).toMatchObject({
+    expect(describeServings(measured(maxServings))).toMatchObject({
       count: maxServings,
       unlimited: false,
     });
   });
 
   it('says "no stock limit" when the API flags it (U18)', () => {
-    expect(describeServings(999, true)).toEqual({ tone: 'success', count: 999, unlimited: true });
+    const unmeasured = buildAvailability({ maxServings: 999, unlimitedServings: true });
+    expect(describeServings(unmeasured)).toEqual({ tone: 'success', count: 999, unlimited: true });
   });
+});
 
-  it.each([
-    [0, false],
-    [998, false],
-    [999, true],
-    [1166, false],
-  ])(
-    'reads %i servings of a response from before the flag, unlimited: %s',
-    (servings, unlimited) => {
-      expect(describeServings(servings).unlimited).toBe(unlimited);
-      expect(describeServings(servings, undefined).unlimited).toBe(unlimited);
+describe('hasUnlimitedServings', () => {
+  it.each([...FORMER_IN_STOCK, ...FORMER_OUT_OF_STOCK])(
+    'reads the lines of a response from before the flag: $name, $unlimited',
+    ({ availability, unlimited }) => {
+      expect(availability).not.toHaveProperty('unlimitedServings');
+      expect(hasUnlimitedServings(availability)).toBe(unlimited);
+    },
+  );
+
+  it.each([...FORMER_IN_STOCK, ...FORMER_OUT_OF_STOCK])(
+    'follows the explicit flag, true or false, whatever the lines: $name',
+    ({ availability }) => {
+      expect(hasUnlimitedServings({ ...availability, unlimitedServings: true })).toBe(true);
+      expect(hasUnlimitedServings({ ...availability, unlimitedServings: false })).toBe(false);
     },
   );
 });

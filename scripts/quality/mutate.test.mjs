@@ -74,16 +74,18 @@ test('selects the only form of a rule that the revision contains', () => {
 
 // Fake installers and runner keep these CLI checks offline and independent of the product rule.
 const cli = join(import.meta.dirname, 'mutate.mjs');
-function project(t) {
+const FORMER_RULE = 'maxServings >= UNLIMITED_SERVINGS';
+const CURRENT_RULE = 'ingredients.every(isUnmeasured)';
+function project(t, rule = FORMER_RULE) {
   const { cwd, write, commit, git } = repository(t);
   const file = 'frontend/src/utils/servings.ts';
-  write(file, 'maxServings <= LOW_SERVINGS; maxServings >= UNLIMITED_SERVINGS;');
+  write(file, 'maxServings <= LOW_SERVINGS; ' + rule);
   write(
     'frontend/vitest.mjs',
     `
     import { readFileSync, writeFileSync } from 'node:fs';
     const source = readFileSync('src/utils/servings.ts', 'utf8');
-    const detected = source.includes('< LOW_SERVINGS');
+    const detected = ['< LOW_SERVINGS', 'ingredients.some('].some((text) => source.includes(text));
     if (detected && process.env.HOLD) {
       console.error('running mutation');
       setInterval(() => {}, 1000);
@@ -125,8 +127,32 @@ test('runs each mutation against the original commit and cleans up afterwards', 
     ['detected', 'survived'],
   );
   assert.deepEqual(pilot.results[0].failed, ['example']);
+  assert.equal(pilot.results[1].before, FORMER_RULE);
+  assert.equal(pilot.results[1].after, 'maxServings === UNLIMITED_SERVINGS');
   assert.match(pilot.results[1].classification, /rule to clarify \(C-78\)/);
   assert.ok(pilot.durationMs > 0);
+  check();
+});
+
+test('mutates the rule on the lines in a revision from C-78 on', (t) => {
+  const { cwd, env, check } = project(t, CURRENT_RULE);
+  const [pilot] = JSON.parse(execFileSync(process.execPath, [cli], { cwd, env }));
+  assert.deepEqual(
+    pilot.results.map(({ after, status }) => [after, status]),
+    [
+      ['maxServings < LOW_SERVINGS', 'detected'],
+      ['ingredients.some(', 'detected'],
+    ],
+  );
+  check();
+});
+
+test('stops on a revision that has neither form of the rule', (t) => {
+  const { cwd, env, check } = project(t, 'unlimitedServings');
+  assert.throws(
+    () => execFileSync(process.execPath, [cli], { cwd, env, stdio: 'pipe' }),
+    /Expected exactly one form of maxServings >= UNLIMITED_SERVINGS/,
+  );
   check();
 });
 

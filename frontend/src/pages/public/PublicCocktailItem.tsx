@@ -53,14 +53,7 @@ function PublicCocktailItem({
   // they go next to the name, as a dot and a text.
   const badges = (
     <>
-      {stock && (
-        <ServingsBadge
-          maxServings={stock.maxServings}
-          unlimited={stock.unlimitedServings}
-          onMedia={!isList}
-          bare={isList}
-        />
-      )}
+      {stock && <ServingsBadge availability={stock} onMedia={!isList} bare={isList} />}
       {isUnavailable && (
         <Badge tone="danger" onMedia={!isList} bare={isList}>
           {t('public.unavailable')}

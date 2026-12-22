@@ -20,10 +20,10 @@ const mutations = [
       after: 'maxServings === UNLIMITED_SERVINGS',
       survivor: 'rule to clarify (C-78)',
     },
-    // Since C-78, only for a response without the explicit flag
+    // Since C-78: a response without the flag is unlimited only when no line at all is measured
     {
-      before: 'maxServings === UNLIMITED_SERVINGS',
-      after: 'maxServings >= UNLIMITED_SERVINGS',
+      before: 'ingredients.every(',
+      after: 'ingredients.some(',
       survivor: 'test gap',
     },
   ],

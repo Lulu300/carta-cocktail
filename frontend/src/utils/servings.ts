@@ -1,5 +1,5 @@
-// What the backend sends as `maxServings` when no measured stock limits the cocktail.
-const UNLIMITED_SERVINGS = 999;
+import type { CocktailAvailability } from '../types';
+
 // At or under this many servings, the stock runs low.
 const LOW_SERVINGS = 3;
 
@@ -13,20 +13,33 @@ export interface ServingsDescription {
   unlimited: boolean;
 }
 
+/** The availability of a cocktail, whose `unlimitedServings` a server from before C-78 leaves out. */
+export type ServingsSource = Pick<
+  CocktailAvailability,
+  'isAvailable' | 'maxServings' | 'ingredients'
+> &
+  Partial<Pick<CocktailAvailability, 'unlimitedServings'>>;
+
 /**
- * Tone and text of a servings badge: the same rule on the public menu and in the admin.
- *
- * `unlimited` is the `unlimitedServings` of the API. A response from before that field lacks it:
- * any other number than 999 was measured, and 999, which could be either, keeps its former label.
+ * No measured stock limits the cocktail. `maxServings` cannot tell: a measured stock can give the
+ * same number. Without the explicit flag, the lines answer: a single count means a measured stock.
  */
-export function describeServings(
-  maxServings: number,
-  unlimited: boolean = maxServings === UNLIMITED_SERVINGS,
-): ServingsDescription {
+export function hasUnlimitedServings({
+  isAvailable,
+  ingredients,
+  unlimitedServings,
+}: ServingsSource): boolean {
+  if (unlimitedServings !== undefined) return unlimitedServings;
+  return isAvailable && ingredients.every(({ availableCount }) => availableCount === null);
+}
+
+/** Tone and text of a servings badge: the same rule on the public menu and in the admin. */
+export function describeServings(availability: ServingsSource): ServingsDescription {
+  const { maxServings } = availability;
   return {
     tone: servingsTone(maxServings),
     count: maxServings,
-    unlimited,
+    unlimited: hasUnlimitedServings(availability),
   };
 }
 
