@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [backend/src/routes/cocktails.test.ts, backend/src/test/setup.ts]
+touches: [backend/src/routes/cocktails.test.ts, backend/src/test/setup.ts, docs/plan/tasks/B-29-guard-test-upload-cleanups.md]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
 branch: feature/B-27-normalized-test-upload-path
 pr:
@@ -43,3 +43,4 @@ Ne jamais affaiblir l’isolation afin de rendre un test vert.
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
 - 2026-12-22 — Phase légère : le contrôle exige désormais un enfant direct du répertoire temporaire, sur chemins normalisés ; la présence effective de la photo reste vérifiée. `setup.ts` n'a pas eu à changer et `touches` n'est pas étendu. Test de remplacement avec TMPDIR à double séparateur : échec avant, réussite après ; réussite avant et après avec la forme simple. Restent l'intégration de la base à jour et la validation complète.
+- 2026-12-22 — Retour de relecture : le parent direct ne distinguait pas deux dossiers du même répertoire temporaire. `setup.ts` publie désormais le dossier qu'il crée dans `CARTA_TEST_UPLOAD_DIR` et `emptyUploadDir` de `cocktails.test.ts` refuse tout autre dossier avant suppression. Les nettoyages de `backup.test.ts` et `imageVariants.test.ts` ne sont pas couverts : fiche B-29 créée et ajoutée à `touches` pour ce suivi.

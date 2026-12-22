@@ -15,6 +15,8 @@ process.env.NODE_ENV = 'test';
 // Uploads go to a throwaway folder so tests never write into <repo>/uploads
 const testUploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-uploads-'));
 process.env.UPLOAD_DIR = testUploadDir;
+// Lets tests check, before clearing a folder, that it is the one created here whatever the config says
+process.env.CARTA_TEST_UPLOAD_DIR = testUploadDir;
 
 afterAll(() => {
   fs.rmSync(testUploadDir, { recursive: true, force: true });
