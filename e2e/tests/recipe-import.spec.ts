@@ -1,7 +1,8 @@
 import { crc32 } from 'node:zlib';
-import { expect, test } from '../support/test';
+import type { Locator } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, adminToken, uniqueName } from '../support/api';
-import { tabTo } from '../support/keyboard';
+import { tabKey } from '../support/keyboard';
 
 test.use({ storageState: ADMIN_STATE_FILE });
 
@@ -112,6 +113,45 @@ function zipOf(files: Record<string, unknown>): Buffer {
   return Buffer.concat([...entries, ...directory, Buffer.from('PK\x05\x06'), end]);
 }
 
+/** Tells the active element, and whether it is in the import dialog. */
+function readFocus(page: Page) {
+  return page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) return { element: 'BODY', inDialog: false };
+    const name = element.getAttribute('aria-label') ?? element.textContent ?? '';
+    return {
+      element: `${element.tagName} ${name.trim().slice(0, 60)}`.trim(),
+      inDialog: !!element.closest('dialog[open]'),
+    };
+  });
+}
+
+/** Notes where a change of screen leaves the focus. The journey does not expect a given place. */
+async function noteFocus(page: Page, moment: string) {
+  const { element, inDialog } = await readFocus(page);
+  const description = `${moment}: ${element} (${inDialog ? 'in' : 'outside'} the dialog)`;
+  test.info().annotations.push({ type: 'focus', description });
+  console.log(`focus, ${description}`);
+}
+
+/**
+ * Presses Tab until the element has the focus. Every stop on the way must be in the dialog: the
+ * checks are soft, so that one run reports all the stops outside.
+ */
+async function tabInDialogTo(page: Page, target: Locator, limit = 20) {
+  const isFocused = () => target.evaluate((element) => element === document.activeElement);
+  const stops: string[] = [];
+  const outside: string[] = [];
+  while (stops.length < limit && !(await isFocused())) {
+    await page.keyboard.press(tabKey(page));
+    const { element, inDialog } = await readFocus(page);
+    stops.push(element);
+    if (!inDialog) outside.push(`stop ${stops.length}, ${element}`);
+  }
+  expect.soft(outside, `Tab left the dialog. Stops: ${stops.join(' > ')}`).toEqual([]);
+  await expect(target).toBeFocused();
+}
+
 test('refreshing a recipe of a batch asks again for the bottle in doubt and keeps the other choices', async ({
   page,
   request,
@@ -167,28 +207,39 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await confirm.click();
   const refresh = dialog.getByRole('button', { name: 'Refresh matches' });
   await expect(refresh).toBeVisible();
-  await tabTo(page, refresh);
+  await noteFocus(page, 'after the refused confirmation');
+  await tabInDialogTo(page, refresh);
   await page.keyboard.press('Enter');
 
   await expect(maison).toContainText('Choice required');
+  await noteFocus(page, 'after Refresh matches');
   await expect(next).toBeDisabled();
   await expect(dialog.getByLabel('Existing entry').first()).toHaveValue(String(rum.id));
   await expect(dialog.getByLabel(/Capacity/)).toHaveValue('800');
 
-  // The row folds, unfolds and takes a choice with the keyboard, without losing the focus
-  await tabTo(page, maison, 20);
-  // Already folded if the preview came before the refreshed stock: the bottle was still a match
-  if ((await maison.getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Enter');
-  await expect(maison).toHaveAttribute('aria-expanded', 'false');
-  await expect(maison).toBeFocused();
-  await page.keyboard.press('Enter');
+  // Enter and Space fold and unfold the row, which keeps the focus
+  await tabInDialogTo(page, maison);
+  // Folded if the preview came before the refreshed stock: the bottle was still a match (E-86)
+  const wasOpen = (await maison.getAttribute('aria-expanded')) === 'true';
+  for (const [key, isOpen] of [
+    ['Enter', !wasOpen],
+    ['Space', wasOpen],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(maison).toHaveAttribute('aria-expanded', String(isOpen));
+    await expect(maison).toBeFocused();
+  }
+  if (!wasOpen) await page.keyboard.press('Enter');
+
+  // Tab reaches the list. Its option is set by Playwright: the keys of a native list depend on
+  // the system, so this journey does not cover them
   const choice = dialog.getByLabel('Existing entry').last();
   await expect(choice).toHaveValue('');
-  await tabTo(page, choice);
+  await tabInDialogTo(page, choice);
   await choice.selectOption(String(namesake.id));
   await expect(choice).toBeFocused();
   await expect(maison).toContainText('Choice made');
-  await tabTo(page, next, 20);
+  await tabInDialogTo(page, next);
   await page.keyboard.press('Enter');
   await confirm.click();
 

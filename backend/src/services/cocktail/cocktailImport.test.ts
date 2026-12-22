@@ -755,6 +755,88 @@ describe('bottle choices at confirmation', () => {
     });
   });
 
+  it('refuses a creation sent under another category of the recipe', async () => {
+    const [rum, gin] = [await seedCategory({ name: 'Rum' }), await seedCategory({ name: 'Gin' })];
+    const input = recipe([
+      rumBottleLine,
+      { sourceType: 'CATEGORY', sourceName: 'Gin', quantity: 1, unit: CL },
+    ]);
+    const submit = (categoryName: string) =>
+      confirmImport(
+        input,
+        resolutions({
+          ...withUnit,
+          categories: { rum: use(rum.id), gin: use(gin.id) },
+          bottleOccurrences: {
+            '0': { action: 'create', explicit: true, data: { capacityMl: 700, categoryName } },
+          },
+        }),
+      );
+    const before = await rowCounts();
+    await expect(submit('Gin')).rejects.toMatchObject({
+      status: 400,
+      i18nKey: 'errors.importBottleCategory',
+    });
+    expect(await rowCounts()).toEqual(before);
+    const saved = await submit('RUM');
+    expect(saved.ingredients[0].bottle).toMatchObject({ name: 'Havana', categoryId: rum.id });
+  });
+
+  it('refuses a bottle when no category of the stock has the name in the file', async () => {
+    const gin = await seedCategory({ name: 'Gin' });
+    const bottle = await seedBottle({ name: 'Havana', categoryId: gin.id });
+    const before = await rowCounts();
+    for (const categories of [{}, { rum: { action: 'skip' } }]) {
+      await expect(
+        confirmImport(
+          file,
+          resolutions({
+            ...withUnit,
+            categories,
+            bottleOccurrences: { '0': { ...use(bottle.id), explicit: true } },
+          }),
+        ),
+      ).rejects.toMatchObject({ status: 400, i18nKey: 'errors.importBottleCategory' });
+    }
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it('matches a bottle of any category when the file gives none', async () => {
+    const gin = await seedCategory({ name: 'Gin' });
+    const havana = await seedBottle({ name: 'Havana', categoryId: gin.id });
+    const other = await seedBottle({ name: 'Other', categoryId: gin.id });
+    const input = recipe([{ sourceType: 'BOTTLE', sourceName: 'Havana', quantity: 4, unit: CL }]);
+    expect((await previewImport(input)).bottles[0].existingMatch).toMatchObject({ id: havana.id });
+    for (const choice of [use(havana.id), { ...use(other.id), explicit: true }]) {
+      const saved = await confirmImport(
+        input,
+        resolutions({ ...withUnit, bottleOccurrences: { '0': choice } }),
+      );
+      expect(saved.ingredients[0].bottleId).toBe(choice.existingId);
+    }
+  });
+
+  it.each([
+    ['an existing bottle without id', { action: 'use_existing', explicit: true }],
+    ['an existing bottle with a null id', { action: 'use_existing', existingId: null }],
+    ['a creation without data', { action: 'create', explicit: true }],
+  ])('names the line of an incomplete choice: %s', async (_case, choice) => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const before = await rowCounts();
+    await expectUnresolved(
+      confirmImport(
+        file,
+        resolutions({
+          ...withUnit,
+          categories: { rum: use(rum.id) },
+          bottleOccurrences: { '0': choice },
+        }),
+      ),
+      [{ line: 0, kind: 'bottle', name: 'Havana' }],
+    );
+    expect(await rowCounts()).toEqual(before);
+  });
+
   it.each([
     ['both formats', { bottles: { havana: 'skip' }, bottleOccurrences: { '0': 'skip' } }],
     ['two names equal ignoring case', { bottles: { havana: 'skip', HAVANA: 'skip' } }],

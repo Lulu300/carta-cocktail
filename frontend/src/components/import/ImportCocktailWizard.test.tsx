@@ -428,7 +428,7 @@ describe('ImportCocktailWizard', () => {
     });
   });
 
-  it('keeps the category and the other bottles of a refreshed recipe, with the keyboard only', async () => {
+  it('keeps the category and the other bottles of a refreshed recipe, its buttons pressed from the keyboard', async () => {
     const category = buildCategory({ id: 10, name: 'Rhum' });
     const stock = [buildBottle({ id: 1, name: 'Maison', category })];
     mockApiResponse('get', '/api/bottles', stock);
