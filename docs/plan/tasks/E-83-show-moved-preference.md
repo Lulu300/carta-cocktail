@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-75]
 touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts, frontend/src/queries/, frontend/src/i18n/locales/admin/]
 sources: []
-branch:
-pr:
+branch: feature/E-83-show-moved-preference
+pr: 388
 ---
 
 ## Contexte
@@ -71,3 +71,10 @@ Compléter `CocktailFormPage.test.tsx` avec et sans autre bouteille dans la cat�
 ## Journal
 
 - 2026-12-22 — Créée pendant C-75 à partir d’essais du formulaire dans jsdom et de l’API sur une base de test.
+- 2026-12-22 — Une bouteille cochée reste listée sur sa ligne quand elle est dans une autre catégorie, avec la mention « maintenant dans … ». Une fois décochée, elle disparaît, comme une préférée vide. L’aide de la ligne explique en plus qu’elle ne compte plus, sauf si elle revient. Quand il ne reste que des bouteilles déplacées, l’aide continue de dire que la catégorie est vide.
+- 2026-12-22 — `ApiError.foreignPreferences()` lit les `details` de `preferredBottleCategory` et `refusalDetails` nomme la ligne, sans annoncer d’élément supprimé. Comme pour les autres refus, la notification montre la première ligne fautive. La confirmation d’un import, qui peut recevoir le même 400, affiche aussi ces phrases.
+- 2026-12-22 — Après ce refus seulement, la création et l’édition relisent les bouteilles, et rien d’autre (`invalidatesOnError` dans `queries/crud.ts`). La relecture a lieu même si la liste indique déjà une autre catégorie, car la bouteille a pu être déplacée deux fois. Si elle échoue, le formulaire reste en place. La bouteille garde alors son ancien libellé et peut être décochée.
+- 2026-12-22 — Aucune extension de `touches`. Les tests ajoutés dans `api.test.ts`, `refusalDetails.test.ts` et `crud.test.tsx` sont associés aux fichiers prévus.
+- 2026-12-22 — Phase légère sous Node 26 : types, lint des fichiers modifiés, format et 600 tests ciblés réussis. Sans la correction de la ligne, 9 des 13 nouveaux tests du formulaire échouent, et 6 sans la relecture des bouteilles. Le poids gzip de `api.ts` seul augmente d’environ 42 octets, estimation à confirmer par le contrôle du budget de 140 ko.
+- 2026-12-22 — Restent la base finale, la vérification complète, la mesure du budget et le contrôle dans un navigateur avec deux onglets, en création, en édition et à 375 px. Les critères seront cochés après ces contrôles.
+- 2026-12-22 — Constat hors périmètre, non corrigé : en français, le formulaire titre ce groupe « Bouteilles favorites », alors que les messages de refus disent « Bouteilles préférées ». L’écart existait déjà pour un élément supprimé.
