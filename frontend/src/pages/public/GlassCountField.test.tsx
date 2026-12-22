@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import i18n from '../../i18n';
+import { axe } from '../../test/axe';
+import { render, screen } from '../../test/test-utils';
+import GlassCountField from './GlassCountField';
+
+const onChange = vi.fn<(glasses: number) => void>();
+
+/** Holds the number of glasses as the recipe page does. */
+function Recipe() {
+  const [glasses, setGlasses] = useState(1);
+  const handleChange = (count: number) => {
+    onChange(count);
+    setGlasses(count);
+  };
+  return <GlassCountField glasses={glasses} onChange={handleChange} />;
+}
+
+const field = () => screen.getByRole('spinbutton', { name: 'Number of glasses' });
+
+beforeEach(() => onChange.mockClear());
+
+describe('GlassCountField', () => {
+  it('starts at one glass and replaces the number as soon as the guest types', async () => {
+    const user = userEvent.setup();
+    render(<Recipe />);
+    expect(field()).toHaveValue(1);
+
+    await user.click(field());
+    await user.keyboard('4');
+
+    expect(field()).toHaveValue(4);
+    expect(onChange.mock.calls).toEqual([[4]]);
+  });
+
+  it.each(['0', '-2', '1.5', '1000', '1e2'])(
+    'refuses %s, says why, then goes back to the last number',
+    async (text) => {
+      const user = userEvent.setup();
+      render(<Recipe />);
+      await user.click(field());
+      await user.keyboard('4');
+      await user.clear(field());
+      onChange.mockClear();
+
+      // Pasted: each character typed on the way could be a valid number
+      await user.paste(text);
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(field()).toBeInvalid();
+      expect(field()).toHaveAccessibleDescription('Whole number from 1 to 999');
+
+      await user.tab();
+      expect(field()).toHaveValue(4);
+      expect(field()).toBeValid();
+      expect(screen.queryByText('Whole number from 1 to 999')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the last number when the field is left empty', async () => {
+    const user = userEvent.setup();
+    render(<Recipe />);
+    await user.click(field());
+    await user.keyboard('12');
+    onChange.mockClear();
+
+    await user.clear(field());
+    expect(field()).toBeInvalid();
+    await user.keyboard('abc');
+    await user.tab();
+
+    expect(field()).toHaveValue(12);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('accepts the largest number', async () => {
+    const user = userEvent.setup();
+    render(<Recipe />);
+    await user.click(field());
+    await user.keyboard('999');
+
+    expect(onChange).toHaveBeenLastCalledWith(999);
+    expect(field()).toBeValid();
+  });
+
+  it('reads in French, without a serious accessibility violation', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    const { container } = render(<Recipe />);
+    const count = screen.getByRole('spinbutton', { name: 'Nombre de verres' });
+
+    await user.clear(count);
+
+    expect(count).toHaveAccessibleDescription('Nombre entier de 1 à 999');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

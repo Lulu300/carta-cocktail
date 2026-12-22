@@ -296,6 +296,44 @@ describe('formatUnitQuantity', () => {
     },
   );
 
+  // F-23: `quantity` stays the one of the recipe, for one glass
+  describe('for several glasses', () => {
+    const bunch = buildUnit({
+      name: 'Botte',
+      abbreviation: 'bt',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+
+    it.each([
+      ['half a lemon becomes two lemons', 0.5, piece, 4, 'fr', '2'],
+      ['a fraction stays a glyph', 0.25, piece, 3, 'fr', '¾'],
+      ['a stored 0.33 counts as the third it shows', 0.33, piece, 3, 'fr', '1'],
+      ['a stored 0.67 counts as the two thirds it shows', 1.67, piece, 3, 'fr', '5'],
+      ['a name takes the plural', 0.5, leaf, 4, 'fr', '2 feuilles'],
+      ['a name takes the plural', 0.5, leaf, 4, 'en', '2 leaves'],
+      ['a name stays singular up to one', 0.33, leaf, 3, 'en', '1 leaf'],
+      ['a name without the plural it needs gives way', 1, bunch, 4, 'fr', '4 bt'],
+      ['a measure is multiplied', 2, clUnit, 4, 'fr', '8 cl'],
+      ['a measure keeps its decimals', 1.5, tablespoon, 3, 'fr', '4,5 cs'],
+      ['a measure hides binary rounding errors', 0.1, tablespoon, 3, 'en', '0.3 tbsp'],
+      ['a stored 0.33 stays as it reads in a measure', 0.33, tablespoon, 3, 'en', '0.99 tbsp'],
+    ])('%s: %s', (_rule, quantity, unit, glasses, language, text) => {
+      expect(formatUnitQuantity(quantity, unit, language, glasses)).toBe(text);
+    });
+
+    it.each([0, 0.004, 0.33, 0.5, 1, 1.249, 2.2, 1500])(
+      'writes %s for one glass as the recipe does',
+      (quantity) => {
+        for (const unit of [piece, leaf, tablespoon, bunch]) {
+          expect(formatUnitQuantity(quantity, unit, 'fr', 1)).toBe(
+            formatUnitQuantity(quantity, unit, 'fr'),
+          );
+        }
+      },
+    );
+  });
+
   // An offline menu may hold a unit cached before the migration, without menuDisplay
   it('should write the abbreviation of a unit that has no menu display', () => {
     const cached = buildUnit({ name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 10 });

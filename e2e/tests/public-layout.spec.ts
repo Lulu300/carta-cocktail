@@ -51,13 +51,27 @@ test.describe('on a 375 px phone', () => {
     await page.getByRole('button', { name: 'Light theme' }).click();
     await expectFitsScreen(page);
 
-    // A keyboard print shortcut can leave the list open. Only the chosen dose should print.
-    await cup.click();
-    const original = page.getByRole('button', { name: '1 dash' });
+    const glasses = page.getByRole('spinbutton', { name: 'Number of glasses' });
+    await glasses.fill('');
+    await expect(glasses).toHaveAccessibleDescription('Whole number from 1 to 999');
+    await expectFitsScreen(page);
+    await glasses.fill('4');
+    const scaledCup = page.getByRole('button', { name: '0.0096 cup' });
+    await expect(scaledCup).toBeVisible();
+
+    // A keyboard print shortcut can leave the list open. Only the chosen dose should print, with
+    // the number of glasses it is for.
+    await scaledCup.click();
+    const original = page.getByRole('button', { name: '4 dashes' });
     await expect(original).toBeVisible();
+    const printedCount = page.getByText('4', { exact: true });
+    await expect(printedCount).toBeHidden();
     await page.emulateMedia({ media: 'print' });
-    await expect(cup).toBeVisible();
-    await expect(page.getByRole('term')).toHaveText('0.0024 cup', { useInnerText: true });
+    await expect(scaledCup).toBeVisible();
+    await expect(page.getByRole('term')).toHaveText('0.0096 cup', { useInnerText: true });
+    await expect(page.getByText('Number of glasses')).toBeVisible();
+    await expect(printedCount).toBeVisible();
+    await expect(glasses).toBeHidden();
 
     await page.emulateMedia({ media: 'screen' });
     await original.click();

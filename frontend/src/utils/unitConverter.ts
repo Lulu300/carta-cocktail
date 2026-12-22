@@ -72,10 +72,21 @@ const FRACTION_GLYPHS: [number, string][] = [
   [3 / 4, '¾'],
 ];
 
+function commonFraction(quantity: number): [value: number, glyph: string] | undefined {
+  const fraction = quantity - Math.floor(quantity);
+  return FRACTION_GLYPHS.find(([value]) => Math.abs(fraction - value) < 0.01);
+}
+
+/** The exact value of a quantity read as a fraction: 1/3 for a stored 0.33, shown as "⅓". */
+function exactCount(quantity: number): number {
+  const fraction = commonFraction(quantity);
+  return fraction ? Math.floor(quantity) + fraction[0] : quantity;
+}
+
 /** A counted quantity, with its fraction as a glyph when it is a common one: "½", "1½", "2,2". */
 function formatCount(quantity: number, language: string): string {
   const whole = Math.floor(quantity);
-  const glyph = FRACTION_GLYPHS.find(([value]) => Math.abs(quantity - whole - value) < 0.01)?.[1];
+  const glyph = commonFraction(quantity)?.[1];
   if (!glyph) return formatQuantity(quantity, language);
   return whole > 0 ? formatQuantity(whole, language) + glyph : glyph;
 }
@@ -118,12 +129,21 @@ function unitName(unit: Unit, quantity: number, language: string): string | unde
  * "½" alone for a unit that counts the ingredient itself ("½ citron vert"), or "2 cl". The
  * abbreviation is also what a name without the plural it needs falls back on ("6 bt"), and
  * what a unit cached before E-69 gets, without `menuDisplay` (offline menu).
+ *
+ * `quantity` is for one glass. A count multiplies the fraction it shows: three times "⅓" is 1,
+ * even when the recipe stores 0.33.
  */
-export function formatUnitQuantity(quantity: number, unit: Unit, language: string): string {
-  if (unit.menuDisplay === 'NONE') return formatCount(quantity, language);
-  const name = unit.menuDisplay === 'NAME' && unitName(unit, quantity, language);
-  if (name) return `${formatCount(quantity, language)} ${name}`;
-  return `${formatQuantity(quantity, language)} ${unitAbbreviation(unit, language)}`;
+export function formatUnitQuantity(
+  quantity: number,
+  unit: Unit,
+  language: string,
+  glasses = 1,
+): string {
+  const count = exactCount(quantity) * glasses;
+  if (unit.menuDisplay === 'NONE') return formatCount(count, language);
+  const name = unit.menuDisplay === 'NAME' && unitName(unit, count, language);
+  if (name) return `${formatCount(count, language)} ${name}`;
+  return `${formatQuantity(quantity * glasses, language)} ${unitAbbreviation(unit, language)}`;
 }
 
 /**

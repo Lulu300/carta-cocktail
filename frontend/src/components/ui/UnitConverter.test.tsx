@@ -22,10 +22,10 @@ function unit(id: number, abbreviation: string, conversionFactorToMl: number | n
 const CENTILITER = unit(1, 'cl', 10);
 
 /** The units query reads the session: the converter needs its provider. */
-function converter(quantity: number, from: Unit) {
+function converter(quantity: number, from: Unit, glasses?: number) {
   return (
     <AuthProvider>
-      <UnitConverter quantity={quantity} unit={from} />
+      <UnitConverter quantity={quantity} unit={from} glasses={glasses} />
     </AuthProvider>
   );
 }
@@ -143,6 +143,42 @@ describe('UnitConverter', () => {
     await user.click(trigger);
     await user.click(screen.getByRole('button', { name: '0,06 ml' }));
     expect(trigger).toHaveAccessibleName('0,06 ml');
+  });
+
+  // F-23
+  describe('for several glasses', () => {
+    it('makes the chosen unit follow the number of glasses, and back to one', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(converter(2, CENTILITER));
+      const trigger = await screen.findByRole('button', { name: '2 cl' });
+      await user.click(trigger);
+      await user.click(screen.getByRole('button', { name: '20 ml' }));
+
+      rerender(converter(2, CENTILITER, 4));
+      expect(trigger).toHaveAccessibleName('80 ml');
+      await user.click(trigger);
+      expect(screen.getByRole('button', { name: /80 ml/, pressed: true })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '8 cl', pressed: false })).toBeInTheDocument();
+
+      rerender(converter(2, CENTILITER, 1));
+      expect(trigger).toHaveAccessibleName('20 ml');
+      await user.click(screen.getByRole('button', { name: '2 cl' }));
+      expect(trigger).toHaveAccessibleName('2 cl');
+    });
+
+    // 1 cl is 0.338 oz: rounded first, four glasses would read 1.36
+    it.each([
+      ['en', '1.35 oz'],
+      ['fr', '1,35 oz'],
+    ])('multiplies before it converts and rounds, in %s', async (language, ounces) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      render(converter(1, CENTILITER, 4));
+
+      await user.click(await screen.findByRole('button', { name: '4 cl' }));
+
+      expect(screen.getByRole('button', { name: ounces })).toBeInTheDocument();
+    });
   });
 
   it.each([

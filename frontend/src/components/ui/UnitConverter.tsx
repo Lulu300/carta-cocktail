@@ -13,13 +13,19 @@ import Icon from './Icon';
 import { useDisclosure } from './useDisclosure';
 
 interface UnitConverterProps {
+  /** For one glass, as the recipe stores it. */
   quantity: number;
   unit: Unit;
+  glasses?: number;
 }
 
-export default function UnitConverter({ quantity, unit: currentUnit }: UnitConverterProps) {
+export default function UnitConverter({
+  quantity,
+  unit: currentUnit,
+  glasses = 1,
+}: UnitConverterProps) {
   const { t, i18n } = useTranslation();
-  const original = formatUnitQuantity(quantity, currentUnit, i18n.language);
+  const original = formatUnitQuantity(quantity, currentUnit, i18n.language, glasses);
   const formatConversion = (value: number, unit: Unit) =>
     formatUnitQuantity(roundQuantity(value, unit), unit, i18n.language);
   const { isOpen, closeAndFocusTrigger, panelId, containerRef, handleKeyDown, triggerProps } =
@@ -28,7 +34,8 @@ export default function UnitConverter({ quantity, unit: currentUnit }: UnitConve
   const { data: units = [] } = usePublicUnits(isConvertible(currentUnit));
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
 
-  const conversions = getAllConversions(quantity, currentUnit, units);
+  // Multiplied before the conversion, whose result alone is rounded
+  const conversions = getAllConversions(quantity * glasses, currentUnit, units);
   if (conversions.length === 0) return <span>{original}</span>;
 
   const selected = conversions.find(({ unit }) => unit.id === selectedUnitId);

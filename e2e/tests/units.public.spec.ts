@@ -55,6 +55,15 @@ test('six convertible lines share one request for the units, which the next visi
   await expect(quantities.first()).toHaveText('10 ml');
   await expect(quantities.nth(1)).toHaveText('1 ml');
 
+  // Every line follows the number of glasses, in the unit it shows, without another request
+  const glasses = page.getByRole('spinbutton', { name: 'Number of glasses' });
+  await glasses.fill('4');
+  await expect(quantities.first()).toHaveText('40 ml');
+  await expect(quantities.nth(1)).toHaveText('4 ml');
+  await glasses.fill('1');
+  await expect(quantities.first()).toHaveText('10 ml');
+  await expect(quantities.nth(1)).toHaveText('1 ml');
+
   await backToMenu.click();
   await recipe(convertibleName).click();
   await expect(quantities.getByRole('button')).toHaveCount(6);
