@@ -9,6 +9,8 @@ interface EntityMutationOptions<Variables, Result> {
   mutationFn: (variables: Variables) => Promise<Result>;
   /** Queries that show the changed data: refreshed after a success. */
   invalidates: QueryKey[];
+  /** Queries a refusal proves out of date, refreshed after that failure. None by default. */
+  invalidatesOnError?: (error: Error) => QueryKey[];
   /** i18n key of the success toast. Left out when the page already shows the change, e.g. a toggle. */
   successMessage?: string;
   /** i18n key added to the error toast of an item in use, e.g. what to change before deleting it. */
@@ -35,6 +37,7 @@ export type EntityMutation<Variables, Result = unknown> = UseMutationResult<
 export function useEntityMutation<Variables, Result = unknown>({
   mutationFn,
   invalidates,
+  invalidatesOnError,
   successMessage,
   inUseHint,
   ignoreWhilePending = false,
@@ -51,6 +54,7 @@ export function useEntityMutation<Variables, Result = unknown>({
     },
     onError: (error) => {
       toast.error(describeMutationError(error, t, inUseHint && t(inUseHint)));
+      if (invalidatesOnError) invalidateQueries(invalidatesOnError(error));
     },
     onSettled: () => {
       inFlight.current = false;
