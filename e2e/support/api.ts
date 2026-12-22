@@ -141,26 +141,30 @@ export class AdminApi {
   }
 
   /**
-   * A public menu holding the cocktails. When a section name is given, the section holds
-   * `inSection`, every cocktail by default.
+   * A public menu holding the cocktails. A section name puts them all in that section, a record
+   * gives the cocktails of each section by name.
    */
   async createPublicMenu(
     name: string,
     cocktailIds: number[],
-    sectionName?: string,
-    inSection = cocktailIds,
+    sections: string | Record<string, number[]> = {},
   ) {
     const slug = toSlug(name);
     const menu = await this.send<Entity>('post', '/api/menus', { name, slug, isPublic: true });
-    const section = sectionName
-      ? await this.send<Entity>('post', `/api/menu-sections/menu/${menu.id}/sections`, {
-          name: sectionName,
-        })
-      : undefined;
+    const contents = typeof sections === 'string' ? { [sections]: cocktailIds } : sections;
+    const sectionOf = new Map<number, number>();
+    for (const [sectionName, ids] of Object.entries(contents)) {
+      const section = await this.send<Entity>(
+        'post',
+        `/api/menu-sections/menu/${menu.id}/sections`,
+        { name: sectionName },
+      );
+      for (const id of ids) sectionOf.set(id, section.id);
+    }
     await this.send('put', `/api/menus/${menu.id}`, {
       cocktails: cocktailIds.map((cocktailId) => ({
         cocktailId,
-        menuSectionId: inSection.includes(cocktailId) ? section?.id : undefined,
+        menuSectionId: sectionOf.get(cocktailId),
       })),
     });
     return { ...menu, slug };

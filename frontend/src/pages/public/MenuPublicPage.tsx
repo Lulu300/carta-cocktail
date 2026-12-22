@@ -150,7 +150,9 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
 
       {/*
         Under the sticky toolbar, not in it: a second row there would take too much of a phone.
-        The count stays in view. The scroll margin keeps the focused switch clear of the toolbar.
+        The count stays in view. The scroll margin brings the focused switch out from under the
+        toolbar with its ring. It exceeds the toolbar by the height of the switch, because
+        Firefox does not scroll to a control it sees in part.
       */}
       {!bottleMenu && hasItems && (
         <div className="-mt-3 mb-4 print:hidden">
@@ -159,7 +161,7 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
             checked={search.availableOnly}
             onChange={(availableOnly) => setSearch({ ...search, availableOnly })}
             label={t('public.availableOnly')}
-            className="min-h-11 scroll-mt-48"
+            className="min-h-11 scroll-mt-60"
           />
         </div>
       )}

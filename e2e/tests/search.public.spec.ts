@@ -2,8 +2,8 @@ import { expect, test, type Page } from '../support/test';
 import { expectAccessible } from '../support/a11y';
 import { AdminApi, uniqueName } from '../support/api';
 import { openFilteredMenu } from '../support/filteredMenu';
-import { tabTo } from '../support/keyboard';
-import { expectFitsScreen } from '../support/layout';
+import { tabKey, tabTo } from '../support/keyboard';
+import { expectFitsScreen, isFocusRingCovered } from '../support/layout';
 
 test('a guest returns to the same filtered menu by link or browser history @matrix', async ({
   page,
@@ -57,8 +57,7 @@ test('a guest keeps the available cocktails, searches them and resets with the k
   const { slug } = await api.createPublicMenu(
     uniqueName('Available'),
     [...soldOutIds, ...availableIds],
-    sectionName,
-    soldOutIds,
+    { [sectionName]: soldOutIds, [uniqueName('Classics')]: availableIds },
   );
 
   await page.goto(`/menu/${slug}`);
@@ -102,6 +101,17 @@ test('a guest keeps the available cocktails, searches them and resets with the k
   await expect(filter).not.toBeChecked();
   await expect(filter).toBeFocused();
   await expect(recipes).toHaveCount(soldOut.length + available.length);
+
+  // Back to the switch while the sticky toolbar covers its top: it comes out, focus ring included
+  await recipes.first().focus();
+  const sections = page.getByRole('main').getByRole('navigation');
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight }));
+  const [{ y: top }, links] = [(await filter.boundingBox())!, (await sections.boundingBox())!];
+  await page.evaluate((y) => window.scrollBy({ top: y }), top - links.y - links.height);
+  expect(await isFocusRingCovered(filter)).toBe(true);
+  await page.keyboard.press(`Shift+${tabKey(page)}`);
+  await expect(filter).toBeFocused();
+  await expect.poll(() => isFocusRingCovered(filter)).toBe(false);
 
   await page.goto(`/menu/${slug}/cocktail/${soldOutIds[0]}`);
   await expect(page.getByRole('heading', { level: 1, name: soldOut[0] })).toBeVisible();

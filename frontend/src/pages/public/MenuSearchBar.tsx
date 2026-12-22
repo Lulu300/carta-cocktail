@@ -36,8 +36,8 @@ export default function MenuSearchBar({
           controlClasses,
           // Taller than an admin field: the search leads the menu
           'h-12 pl-10 text-ellipsis [&::-webkit-search-cancel-button]:hidden',
-          // Room for the count, and for the clear button while a search runs
-          value || resultCount ? 'pr-32' : 'pr-4',
+          // Room for a count of three digits, and for the clear button while a search runs
+          value || resultCount ? 'pr-34' : 'pr-4',
         )}
       />
       <Icon
