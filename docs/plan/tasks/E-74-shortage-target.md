@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [frontend/src/components/admin/shortages/, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/ShortagesPage.test.tsx, docs/plan/tasks/E-82-unreachable-alert-hint.md, docs/plan/tasks/C-85-shortage-descriptions.md]
+touches: [frontend/src/components/admin/shortages/, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/ShortagesPage.test.tsx, docs/plan/tasks/E-82-unreachable-alert-hint.md, docs/plan/tasks/C-85-shortage-descriptions.md, docs/plan/tasks/E-84-shortage-section-landmarks.md]
 sources: ["13-produit.md §Le résumé de pénurie"]
 branch: fix/E-74-shortage-target
 pr:
@@ -47,3 +47,6 @@ Ne pas changer la règle serveur de déclenchement. Des capacités différentes 
 - 2026-12-22 — Ajout au périmètre des fiches [E-82](E-82-unreachable-alert-hint.md) (formulaire de catégorie annonçant « sous 0 bouteille ») et [C-85](C-85-shortage-descriptions.md) (descriptions OpenAPI et MCP confondant seuil et cible), pour consigner deux constats préexistants sans les corriger ici. Identifiants réservés par le coordinateur.
 - 2026-12-22 — Intégration de `develop` à `319d2030` par le commit de fusion `58c1511f`, sans conflit.
 - 2026-12-22 — Contrôle de rendu à 375 px en français et en anglais, dans Chromium avec une API simulée, sans pile. La barre presque pleine se lisait comme un objectif presque atteint alors qu'il manquait 0,8 bouteille : elle porte désormais la légende « Stock restant par rapport au seuil d'alerte ». Un nom de type long faisait défiler la page (479 px) : le badge est limité à la moitié de la carte et passe à la ligne, le nom coupe les mots trop longs. L'administration reste sombre quel que soit le thème choisi, comme prévu. Axe signale seulement `landmark-unique` : les sections « Bouteilles » et « Cocktails » de deux cartes au même total portent le même nom. Ce constat précède E-74 et n'est pas corrigé ici.
+- 2026-12-22 — Relecture intermédiaire de `9237ac5e`, changements demandés : le badge de type utilise désormais `rounded-card` au lieu de `rounded-xl`, hors des deux rayons documentés.
+- 2026-12-22 — Nouveau contrôle à 375 et 1024 px, français et anglais, avec les deux préférences système (l'administration ne rend que le thème sombre) et une API simulée. Montants corrects, aucun débordement ni chevauchement, badge long sans espace compris. Dans les cartes étroites à 1024 px, les noms et types extrêmes se coupent au milieu des mots. Le script sort en échec à cause du seul `landmark-unique`, préexistant.
+- 2026-12-22 — Ajout au périmètre de la fiche [E-84](E-84-shortage-section-landmarks.md) pour `landmark-unique`, non corrigé ici.

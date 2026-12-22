@@ -121,7 +121,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
           {localize(category)}
         </h2>
         <span
-          className={`shrink-0 max-w-1/2 break-words text-right px-2 py-1 rounded-xl text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
+          className={`shrink-0 max-w-1/2 break-words text-right px-2 py-1 rounded-card text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
         >
           {categoryTypeLabel(category.type, category.categoryType)}
         </span>
