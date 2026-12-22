@@ -30,10 +30,10 @@ async function timed(name: string, step: () => Promise<void>) {
   test.info().annotations.push({ type: TIMING, description });
 }
 
-/** Safari on macOS keeps links out of the Tab order by default: Option+Tab goes through them. */
+/** WebKit on macOS keeps links out of the Tab order by default: Option+Tab goes through them. */
 function tabKey(page: Page) {
-  const isSafari = page.context().browser()?.browserType().name() === 'webkit';
-  return isSafari && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  const isWebKit = page.context().browser()?.browserType().name() === 'webkit';
+  return isWebKit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 }
 
 /** Presses Tab until the element has the focus, as a guest without a pointer does. */
@@ -77,7 +77,7 @@ test('a guest searches the French menu and comes back with the keyboard alone @m
   await expect(search).toHaveValue('voyageur');
 });
 
-test('the French pages stay readable and named in both themes @matrix-only', async ({
+test('the French pages stay readable and named in each of their themes @matrix-only', async ({
   page,
   labels,
 }) => {
@@ -88,8 +88,8 @@ test('the French pages stay readable and named in both themes @matrix-only', asy
   await expect(main).toMatchAriaSnapshot(`
     - heading "${menuName}" [level=1]
     - searchbox "${labels.search}"
-    - group "Affichage":
-      - button "Vue grille"
+    - group "${labels.viewMode}":
+      - button "${labels.gridView}"
     - link /${cocktailName}/
   `);
   const names = await main.ariaSnapshot();
@@ -107,8 +107,12 @@ test('the French pages stay readable and named in both themes @matrix-only', asy
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expectAccessible(page);
 
+  // The sign-in page has a single theme: it stays dark for a guest who picked the light one
+  await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.goto('/login');
   await expect(page.getByRole('heading', { name: labels.signInTitle })).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'light');
   await expectAccessible(page);
 });
 

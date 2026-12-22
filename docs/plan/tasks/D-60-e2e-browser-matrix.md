@@ -11,7 +11,7 @@ depends_on: [D-54]
 touches: [.github/workflows/e2e.yml, e2e/playwright.config.ts, e2e/tests/, e2e/support/, e2e/package.json, e2e/package-lock.json, README.md, docs/agents/frontend.md]
 sources: ["10-workflow.md §Parcours"]
 branch: chore/D-60-e2e-browser-matrix
-pr:
+pr: 371
 ---
 
 ## Contexte
@@ -51,3 +51,7 @@ WebKit ne remplace pas un essai Safari 16. Les règles de fusion restent inchang
 - 2026-12-22 · Isolation. Une sauvegarde restaurée à 07:39:47 UTC sur la pile de la suite principale a coupé ses seules sessions. Au même moment, la pile WebKit a poursuivi ses écritures admin avec la session ouverte à 07:39:40 et réussi ses huit tests. Une pile d’une autre session démarrait aussi à cet instant.
 - 2026-12-22 · Témoins dans les sources. Avec un titre large de 420 px et le nom du bouton de vue retiré, quatre tests sur sept échouent sur la largeur et sur le nom manquant. Sources restaurées.
 - 2026-12-22 · Rejeu final interrompu au démarrage de Chromium par l’arrêt de la session, sans test exécuté. Pile orpheline supprimée après contrôle de propriété et d’inactivité. Restent à faire le rejeu des trois moteurs sur les sources restaurées, un passage de la matrice sous Linux et la vérification complète.
+- 2026-12-22 · Bloquée en attente du propriétaire. L’agent SSH refuse de signer et GitHub refuse le push HTTPS, car l’identité `gh` n’a pas le droit `workflow` nécessaire pour modifier `e2e.yml`. Question posée au propriétaire : peut-il déverrouiller son agent SSH ? Aucun droit n’est élargi. Reprise dès que le coordinateur confirme l’accès SSH, avec le push de `d880206e`, la PR en brouillon et l’essai sous Linux.
+- 2026-12-22 · Reprise après déverrouillage de l’agent SSH par le propriétaire. `d880206e` poussé sans force, [PR #371](https://github.com/Lulu300/carta-cocktail/pull/371) ouverte en brouillon et [essai Linux](https://github.com/Lulu300/carta-cocktail/actions/runs/51009442919) lancé.
+- 2026-12-22 · Essai Linux réussi sur `d880206e`, 8/8 pour chaque moteur et suite principale 35/35, sans relance. La touche Tab atteint bien les liens dans WebKit sous Linux. Tests en 9,8 s sous Chromium, 12,8 s sous Firefox et 18,3 s sous WebKit. Le job WebKit a duré 11 min 38 s, dont 9 min 7 s de téléchargement des paquets Ubuntu à 256 ko/s. Délai maximal de 20 min inchangé, à surveiller si cette lenteur revient.
+- 2026-12-22 · Relecture initiale favorable sur `d880206e`, cinq remarques non bloquantes traitées. `isWebKit` remplace `isSafari`, les deux libellés restants rejoignent `labels.ts`, une transition annulée ou une animation sans fin ne décide plus du résultat. La page de connexion n’a qu’un thème sombre, le test vérifie donc qu’elle le garde pour un invité en thème clair. Les contrastes qu’axe ne peut pas déterminer restent hors contrôle, la limite est écrite dans le code. Ces ajustements attendent le rejeu des trois moteurs.

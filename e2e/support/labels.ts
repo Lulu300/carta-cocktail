@@ -26,6 +26,8 @@ const en = {
   backToMenu: (menu: string) => `Back to menu, ${menu}`,
   skipToContent: 'Skip to content',
   lightTheme: 'Light theme',
+  viewMode: 'Display',
+  gridView: 'Grid view',
 };
 
 export type Labels = typeof en;
@@ -54,6 +56,8 @@ const fr: Labels = {
   backToMenu: (menu) => `Retour à la carte, ${menu}`,
   skipToContent: 'Aller au contenu',
   lightTheme: 'Thème clair',
+  viewMode: 'Affichage',
+  gridView: 'Vue grille',
 };
 
 /** The texts the app shows a browser set to `locale`. */

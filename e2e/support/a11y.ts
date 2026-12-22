@@ -3,7 +3,8 @@ import axe from 'axe-core';
 
 /**
  * Serious and critical axe violations of the page as the browser renders it, colours included:
- * the page tests of the frontend run in jsdom, which computes none.
+ * the page tests of the frontend run in jsdom, which computes none. A contrast axe cannot
+ * determine, such as a text over a photo, is not a violation.
  */
 export async function seriousViolations(page: Page): Promise<string[]> {
   // Evaluated rather than added as a script tag, which the CSP of nginx refuses.
@@ -18,9 +19,15 @@ export async function seriousViolations(page: Page): Promise<string[]> {
 }
 
 export async function expectAccessible(page: Page): Promise<void> {
-  // A colour halfway through its transition is not the one a guest reads.
+  // A colour halfway through its transition is not the one a guest reads. A cancelled transition
+  // rejects and an endless animation never finishes: neither may decide the result.
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((animation) => animation.finished)),
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity)
+        .map(({ finished }) => finished),
+    ).then(() => undefined),
   );
   expect(await seriousViolations(page)).toEqual([]);
 }
