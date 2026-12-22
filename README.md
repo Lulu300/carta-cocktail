@@ -425,12 +425,14 @@ This project uses a **feature branch** workflow:
 ## CI/CD
 
 **CI** (`.github/workflows/ci.yml`) runs on every PR and push to `main`/`develop`, in five jobs:
-- **Backend**: audit of the production dependencies, Prisma migrations in sync with `schema.prisma` (`npm run db:check`), TypeScript, ESLint, build, tests with coverage, delta coverage on PRs (80% of the changed lines)
+- **Backend**: audit of the production dependencies, Prisma migrations in sync with `schema.prisma` (`npm run db:check`), TypeScript, ESLint, build, tests with coverage, delta coverage on PRs (80% of the changed lines), release notes changed by a PR
 - **Frontend**: audit of the production dependencies, TypeScript (`tsc -b`), ESLint, build, size budget of the public menu, CSS readable by Safari 16, tests with coverage, delta coverage on PRs
 - **Docker build (backend)** and **Docker build (frontend)**: both images are built (`linux/amd64`, not pushed)
 - **Docker build (backend arm64 dependencies)**: the backend runtime dependencies (`prod-deps` stage) are built for `linux/arm64` under QEMU, as the release builds them
 
 **Smoke** (`.github/workflows/smoke.yml`) runs on every PR to `main`/`develop`, and in the Release workflow: it starts `docker-compose.yml` and checks login, photo upload, persistence after a backend recreation and backup export, then runs the backend under another uid.
+
+**Workflow lint** (`.github/workflows/workflow-lint.yml`) runs on PRs that change a workflow or a shell script, with pinned versions of actionlint and ShellCheck. It is not required. A new error fails it. New style diagnostics and those already in the base are only listed, separately, in the job summary. With both tools installed, run it on your commits with `node .github/scripts/workflow-lint.mjs origin/develop`.
 
 **E2E** (`.github/workflows/e2e.yml`) runs on every PR to `main`/`develop`: it drives the key journeys (sign-in, catalog, menus, public menu, offline, backup) with Playwright in Chromium (`e2e/`), first on a desktop, then the public pages on a phone. Each profile starts its own copy of the same stack, so its own API limit. It is not required yet. On demand and every week, an informational browser matrix replays the critical journeys in French on a 375 px screen, in Chromium, Firefox and WebKit.
 
@@ -447,7 +449,7 @@ The **Release** workflow (`.github/workflows/release.yml`) runs on version tags 
 
 Before pushing any image, the workflow runs the whole CI (`ci.yml`) and the compose smoke (`smoke.yml`) on the tagged commit, in parallel. The smoke builds the stack for `linux/amd64` from the tagged code: it stops the publication of a stack that does not start, but does not test the multi-architecture images pushed afterwards. Images are built for `linux/amd64` and `linux/arm64` (the CI builds the `amd64` images and only the backend dependencies stage for `arm64`, so the full `arm64` images are first built here), with SBOM and provenance attestations, and carry their version (`APP_VERSION`, shown in the admin and by `/api/health`; `dev` in any other build).
 
-1. **Notes first.** On `develop`, copy `docs/releases/TEMPLATE.md` to `docs/releases/vX.Y.Z.md` (summary, detailed changes, required actions before and after the upgrade, `breaking`), and add the version's section to `UPGRADING.md`. A pre-release uses the notes of its target version, unless `docs/releases/vX.Y.Z-rc.N.md` exists.
+1. **Notes first.** On `develop`, copy `docs/releases/TEMPLATE.md` to `docs/releases/vX.Y.Z.md` (summary, detailed changes, required actions before and after the upgrade, `breaking`), and add the version's section to `UPGRADING.md`. A pre-release uses the notes of its target version, unless `docs/releases/vX.Y.Z-rc.N.md` exists. The pull request and the tag check the file with the same rules; to run them first (needs [yq](https://github.com/mikefarah/yq) 4): `node .github/scripts/release-notes.mjs changed origin/develop`.
 2. **Pre-release.** Push `develop`, then tag it: `git tag vX.Y.Z-rc.N origin/develop && git push origin vX.Y.Z-rc.N`.
 3. **Final release.** Merge `develop` into `main` (pull request), then tag `main`: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 
