@@ -1,4 +1,5 @@
 import { appendFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Reporter, TestCase, TestResult } from '@playwright/test/reporter';
 
@@ -22,13 +23,15 @@ export default class SummaryReporter implements Reporter {
     const timings = result.annotations
       .filter(({ type }) => type === TIMING)
       .map(({ description }) => description ?? '');
-    const cause = stripVTControlCharacters(result.error?.message ?? '').split('\n')[0];
+    const { message = '', location } = result.error ?? {};
+    const cause = stripVTControlCharacters(message).split('\n')[0];
+    const line = location ? `${basename(location.file)}:${location.line}` : '';
     const columns = [
       test.parent.project()?.name ?? '',
       test.title,
       result.status,
       `${(result.duration / 1000).toFixed(1)} s`,
-      [...timings, cause].filter(Boolean).join(', '),
+      [...timings, cause, line].filter(Boolean).join(', '),
     ];
     this.rows.push(`| ${columns.map(cell).join(' | ')} |`);
   }

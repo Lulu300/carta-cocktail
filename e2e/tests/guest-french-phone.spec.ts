@@ -30,11 +30,17 @@ async function timed(name: string, step: () => Promise<void>) {
   test.info().annotations.push({ type: TIMING, description });
 }
 
+/** Safari on macOS keeps links out of the Tab order by default: Option+Tab goes through them. */
+function tabKey(page: Page) {
+  const isSafari = page.context().browser()?.browserType().name() === 'webkit';
+  return isSafari && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+}
+
 /** Presses Tab until the element has the focus, as a guest without a pointer does. */
 async function tabTo(page: Page, target: Locator, limit = 10) {
   const isFocused = () => target.evaluate((element) => element === document.activeElement);
   for (let presses = 0; presses < limit && !(await isFocused()); presses++) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tabKey(page));
   }
   await expect(target).toBeFocused();
 }
@@ -51,11 +57,11 @@ test('a guest searches the French menu and comes back with the keyboard alone @m
   });
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(page.getByRole('link', { name: labels.skipToContent })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(search).toBeFocused();
   await page.keyboard.type('voyageur');
 
@@ -124,8 +130,8 @@ test('the checks catch an overflow, an unnamed button and a faint text @matrix-o
   });
   await expect(expectFitsScreen(page)).rejects.toThrow(/width of the (page|content)/);
   expect(await seriousViolations(page)).toEqual([
-    'button-name: button:nth-child(1)',
-    'color-contrast: p',
+    'button-name: #witness > button',
+    'color-contrast: #witness > p',
   ]);
 
   await page.locator('#witness').evaluate((witness) => witness.remove());
