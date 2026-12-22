@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePagination } from '../../hooks/usePagination';
 import type { Cocktail } from '../../types';
 import ImportCocktailWizard from '../../components/import/ImportCocktailWizard';
+import { useExportFailure } from '../../hooks/useExportFailure';
 import { exportCocktailsAsZip } from '../../services/exportZip';
 import { cocktails as cocktailsApi } from '../../services/api';
 import Button from '../../components/ui/Button';
@@ -15,7 +16,6 @@ import MultiSelectDropdown from '../../components/ui/MultiSelectDropdown';
 import Pagination from '../../components/ui/Pagination';
 import SearchInput from '../../components/ui/SearchInput';
 import Select from '../../components/ui/Select';
-import { toast } from '../../components/ui/ToastStore';
 import LoadError from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
@@ -55,6 +55,7 @@ export default function CocktailsPage() {
   const { t } = useTranslation();
   const invalidateQueries = useInvalidateQueries();
   const confirmDelete = useConfirmDelete();
+  const reportExportFailure = useExportFailure({ batch: true });
   const cocktailsQuery = useCocktails();
   const availabilityQuery = useCocktailsAvailability();
   const remove = useDeleteCocktail();
@@ -101,7 +102,7 @@ export default function CocktailsPage() {
       await exportCocktailsAsZip([...selection.selected]);
       exitSelectionMode();
     } catch (error) {
-      toast.error(error);
+      void reportExportFailure(error);
     } finally {
       setIsExporting(false);
     }

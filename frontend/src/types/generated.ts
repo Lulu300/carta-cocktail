@@ -651,7 +651,6 @@ export type DeletionResponse = {
 
 export type ExportIngredient = {
   sourceType: SourceType;
-  /** Empty for a line whose source was deleted before v1.7.0. */
   sourceName: string;
   sourceDetail:
     | {
@@ -666,8 +665,7 @@ export type ExportIngredient = {
     | {
         icon: string | null;
         nameTranslations: Record<string, string> | null;
-      }
-    | Record<string, never>;
+      };
   quantity: number;
   unit: {
     name: string;
@@ -703,6 +701,21 @@ export type CocktailExportFormat = {
 export type CocktailExportFile = {
   filename: string;
   data: CocktailExportFormat;
+};
+
+export type MissingExportSources = {
+  cocktails: {
+    id: number;
+    name: string;
+    lines: {
+      /** Zero-based index in the recipe. */
+      line: number;
+      /** What the line named. A string: old data may hold another value than the known ones. */
+      sourceType: string;
+      quantity: number;
+      unitAbbreviation: string;
+    }[];
+  }[];
 };
 
 export type ImportPreviewResponse = {

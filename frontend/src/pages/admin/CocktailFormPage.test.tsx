@@ -28,7 +28,7 @@ import {
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
 import i18n from '../../i18n';
 import '../../i18n/admin';
-import type { CocktailDetail, CocktailInput } from '../../types';
+import type { CocktailDetail, CocktailInput, SourceType } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
 
 const RUM_CATEGORY = buildCategory({ id: 1, name: 'Rum', minimumPercent: 0 });
@@ -863,5 +863,143 @@ describe('CocktailFormPage, lines stored with a defect (C-21)', () => {
       await within(newRow).findByText(`${INCOMPLETE_LINE}Choose an item · Must be greater than 0`),
     ).toBeInTheDocument();
     expect(updated.count()).toBe(0);
+  });
+});
+
+describe('CocktailFormPage, line of an unknown source type (C-73)', () => {
+  const HELP =
+    'The source type of this line is not one the app knows. Choose a source, then the item, or remove the line.';
+
+  // Written by hand in an old database: the API sends the stored text as it is
+  const oldRecipe: CocktailDetail = {
+    ...mojito,
+    notes: 'For regulars only',
+    ingredients: [
+      {
+        ...buildCocktailIngredient({
+          id: 7,
+          cocktailId: 42,
+          quantity: 3,
+          ingredientId: 1,
+          ingredient: buildIngredient({ id: 1, name: 'Sugar syrup' }),
+          position: 0,
+        }),
+        sourceType: 'GARNISH' as SourceType,
+      },
+      buildCocktailIngredient({
+        id: 8,
+        cocktailId: 42,
+        quantity: 2,
+        ingredientId: 1,
+        ingredient: buildIngredient({ id: 1, name: 'Sugar syrup' }),
+        position: 1,
+      }),
+    ],
+  };
+  const validLine = expect.objectContaining({
+    sourceType: 'INGREDIENT',
+    ingredientId: 1,
+    quantity: 2,
+  });
+
+  beforeEach(() => {
+    mockCocktail(oldRecipe);
+  });
+
+  async function openRecipe() {
+    renderAt('/admin/cocktails/42');
+    await screen.findByRole('textbox', { name: /Name/ });
+    const [unknownRow] = ingredientRows();
+    return unknownRow!;
+  }
+  const save = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Save' }));
+
+  it('opens the recipe and shows the stored type without choosing another one', async () => {
+    const row = await openRecipe();
+
+    expect(ingredientRows()).toHaveLength(2);
+    const source = within(row).getByRole('combobox', { name: 'Source' });
+    expect(within(source).getByRole('option', { selected: true })).toHaveTextContent(
+      'Unknown source (GARNISH)',
+    );
+    expect(source).toHaveAccessibleDescription(HELP);
+    // No list of items before the admin says what the line is; the rest of the line is there
+    expect(within(row).getAllByRole('combobox')).toHaveLength(2);
+    expect(within(row).getByRole('spinbutton', { name: 'Qty' })).toHaveValue(3);
+    expect(within(row).getByRole('combobox', { name: 'Unit' })).toHaveValue('1');
+  });
+
+  it('refuses to save the line as it is, and sends nothing', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await save(user);
+
+    expect(await within(row).findByText(`${INCOMPLETE_LINE}Choose a source`)).toBeInTheDocument();
+    expect(within(row).getByRole('combobox', { name: 'Source' })).toBeInvalid();
+    expect(within(row).queryByText(/It is kept as is/)).not.toBeInTheDocument();
+    expect(updated.count()).toBe(0);
+  });
+
+  it('saves the line once the admin chose its source and its item', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await user.selectOptions(within(row).getByRole('combobox', { name: 'Source' }), 'CATEGORY');
+
+    // The id the line held is not carried over to the new source
+    const category = within(row).getByRole('combobox', { name: 'Category' });
+    expect(category).toHaveValue('');
+    await save(user);
+    expect(await within(row).findByText(`${INCOMPLETE_LINE}Choose an item`)).toBeInTheDocument();
+    expect(updated.count()).toBe(0);
+
+    await user.selectOptions(category, String(RUM_CATEGORY.id));
+    await save(user);
+
+    expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+    expect(await updated.recipe()).toEqual(
+      expect.objectContaining({
+        notes: 'For regulars only',
+        isAvailable: oldRecipe.isAvailable,
+        ingredients: [
+          {
+            sourceType: 'CATEGORY',
+            bottleId: null,
+            categoryId: RUM_CATEGORY.id,
+            ingredientId: null,
+            quantity: 3,
+            unitId: 1,
+            preferredBottleIds: [],
+          },
+          validLine,
+        ],
+      }),
+    );
+  });
+
+  it('saves the recipe without the line once the admin removed it', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    expect(ingredientRows()).toHaveLength(1);
+    await save(user);
+
+    expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+    expect((await updated.recipe()).ingredients).toEqual([validLine]);
+  });
+
+  it('speaks French', async () => {
+    await i18n.changeLanguage('fr');
+    renderAt('/admin/cocktails/42');
+
+    expect(
+      await screen.findByRole('option', { name: 'Source inconnue (GARNISH)', selected: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Choisissez une source, puis l’élément, ou retirez la ligne\./),
+    ).toBeVisible();
   });
 });

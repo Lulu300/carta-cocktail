@@ -85,6 +85,7 @@ export type {
   MenuType,
   MenuUpdateInput,
   MessageResponse,
+  MissingExportSources,
   ProfileInput,
   ProfileResponse,
   PublicCategory,

@@ -310,6 +310,17 @@ describe('lines stored with a defect (C-21)', () => {
     });
   });
 
+  it('never keeps a line of an unknown source type, and accepts it once corrected (C-73)', () => {
+    const unknown = loaded({ ...EMPTY_ROW, sourceType: 'GARNISH' as SourceType, ingredientId: 5 });
+    expect(isKeptStoredDefect(unknown)).toBe(false);
+    expect(errorsOf(formWith([unknown]))).toEqual({
+      'ingredients.0.sourceType': 'validation.sourceTypeRequired',
+    });
+
+    const corrected: IngredientRowValues = { ...unknown, sourceType: 'INGREDIENT' };
+    expect(errorsOf(formWith([corrected]))).toEqual({});
+  });
+
   it('takes the preferred bottles into account, whatever their order', () => {
     const row = loaded({ ...orphan, categoryId: 4, preferredBottleIds: [1, 2] });
     expect(isKeptStoredDefect({ ...row, preferredBottleIds: [2, 1] })).toBe(true);

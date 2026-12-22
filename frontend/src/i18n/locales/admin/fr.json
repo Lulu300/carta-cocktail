@@ -336,6 +336,18 @@
     "add": "Ajouter un cocktail",
     "edit": "Modifier le cocktail",
     "export": "Exporter",
+    "exportBlocked": {
+      "title": "Lignes à réparer avant l’export",
+      "message": "Ces lignes n’ont pas de bouteille, de catégorie ou d’ingrédient utilisable : le fichier exporté ne pourrait pas être importé. Modifiez la recette, choisissez une source pour chaque ligne ou retirez-la, puis exportez à nouveau.",
+      "batchMessage": "Ces lignes n’ont pas de bouteille, de catégorie ou d’ingrédient utilisable : les fichiers exportés ne pourraient pas être importés. Modifiez ces recettes, choisissez une source pour chaque ligne ou retirez-la, puis exportez à nouveau. Pour exporter les autres recettes dès maintenant, désélectionnez celles-ci.",
+      "edit": "Modifier « {{name}} »",
+      "line": {
+        "BOTTLE": "Ligne {{row}} : bouteille introuvable ({{quantity, number}} {{abbreviation}})",
+        "CATEGORY": "Ligne {{row}} : catégorie introuvable ({{quantity, number}} {{abbreviation}})",
+        "INGREDIENT": "Ligne {{row}} : ingrédient introuvable ({{quantity, number}} {{abbreviation}})",
+        "unknown": "Ligne {{row}} : source inconnue ({{quantity, number}} {{abbreviation}})"
+      }
+    },
     "name": "Nom",
     "description": "Description",
     "available": "Disponible",
@@ -442,6 +454,7 @@
     "search": "Rechercher un cocktail",
     "lowStock": "Stock faible",
     "unknownSource": "Source inconnue",
+    "unknownSourceType": "Source inconnue ({{type}})",
     "missing": "Manquant",
     "moreMissing_one": "+{{count}} autre",
     "moreMissing_other": "+{{count}} autres",
@@ -449,7 +462,8 @@
     "sourceHelp": {
       "BOTTLE": "Cette bouteille seulement : la ligne manque dès qu'elle est vide.",
       "CATEGORY": "N'importe quelle bouteille de la catégorie : les doses les comptent toutes.",
-      "INGREDIENT": "Citron, sucre, blanc d'œuf… : disponible tant que vous ne le marquez pas indisponible."
+      "INGREDIENT": "Citron, sucre, blanc d'œuf… : disponible tant que vous ne le marquez pas indisponible.",
+      "unknown": "Le type de source de cette ligne n’est pas reconnu par l’application. Choisissez une source, puis l’élément, ou retirez la ligne."
     },
     "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
     "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
@@ -835,6 +849,7 @@
     "required": "Obligatoire",
     "positive": "Doit être supérieur à 0",
     "sourceRequired": "Choisissez un élément",
+    "sourceTypeRequired": "Choisissez une source",
     "blank": "obligatoire",
     "issue": "{{field}} : {{rule}}",
     "issueInRow": "Ligne {{row}}, {{field}} : {{rule}}",
@@ -849,6 +864,7 @@
     },
     "fields": {
       "name": "Nom",
+      "sourceName": "Source",
       "slug": "Slug URL",
       "abbreviation": "Abréviation",
       "type": "Type",

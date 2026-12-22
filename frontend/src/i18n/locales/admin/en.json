@@ -336,6 +336,18 @@
     "add": "Add Cocktail",
     "edit": "Edit Cocktail",
     "export": "Export",
+    "exportBlocked": {
+      "title": "Lines to repair before the export",
+      "message": "These lines have no usable bottle, category or ingredient, so the exported file could not be imported. Edit the recipe, choose a source for each line or remove it, then export again.",
+      "batchMessage": "These lines have no usable bottle, category or ingredient, so the exported files could not be imported. Edit these recipes, choose a source for each line or remove it, then export again. To export the other recipes now, deselect these.",
+      "edit": "Edit “{{name}}”",
+      "line": {
+        "BOTTLE": "Row {{row}}: bottle not found ({{quantity, number}} {{abbreviation}})",
+        "CATEGORY": "Row {{row}}: category not found ({{quantity, number}} {{abbreviation}})",
+        "INGREDIENT": "Row {{row}}: ingredient not found ({{quantity, number}} {{abbreviation}})",
+        "unknown": "Row {{row}}: unknown source ({{quantity, number}} {{abbreviation}})"
+      }
+    },
     "name": "Name",
     "description": "Description",
     "available": "Available",
@@ -442,6 +454,7 @@
     "search": "Search cocktails",
     "lowStock": "Low stock",
     "unknownSource": "Unknown source",
+    "unknownSourceType": "Unknown source ({{type}})",
     "missing": "Missing",
     "moreMissing_one": "+{{count}} more",
     "moreMissing_other": "+{{count}} more",
@@ -449,7 +462,8 @@
     "sourceHelp": {
       "BOTTLE": "This bottle only: the line is missing once it is empty.",
       "CATEGORY": "Any bottle of the category: the servings count all of them.",
-      "INGREDIENT": "Lime, sugar, egg white…: available until you mark it unavailable."
+      "INGREDIENT": "Lime, sugar, egg white…: available until you mark it unavailable.",
+      "unknown": "The source type of this line is not one the app knows. Choose a source, then the item, or remove the line."
     },
     "preferredBottlesHelp": "Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.",
     "noBottleInCategory": "No bottle in this category yet.",
@@ -835,6 +849,7 @@
     "required": "Required",
     "positive": "Must be greater than 0",
     "sourceRequired": "Choose an item",
+    "sourceTypeRequired": "Choose a source",
     "blank": "required",
     "issue": "{{field}}: {{rule}}",
     "issueInRow": "Row {{row}}, {{field}}: {{rule}}",
@@ -849,6 +864,7 @@
     },
     "fields": {
       "name": "Name",
+      "sourceName": "Source",
       "slug": "URL slug",
       "abbreviation": "Abbreviation",
       "type": "Type",

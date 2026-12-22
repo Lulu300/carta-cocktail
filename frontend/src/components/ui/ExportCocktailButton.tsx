@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { cocktails as cocktailsApi, publicApi } from '../../services/api';
 import IconButton from './IconButton';
-import { toast } from './ToastStore';
+import { useExportFailure } from '../../hooks/useExportFailure';
 import { downloadBlob } from '../../utils/downloadBlob';
 
 interface ExportCocktailButtonProps {
@@ -16,6 +16,7 @@ export default function ExportCocktailButton({
   className,
 }: ExportCocktailButtonProps) {
   const { t } = useTranslation();
+  const reportFailure = useExportFailure();
 
   const handleExport = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -29,7 +30,7 @@ export default function ExportCocktailButton({
       const blob = new Blob([json], { type: 'application/json' });
       downloadBlob(blob, filename);
     } catch (error) {
-      toast.error(error);
+      await reportFailure(error);
     }
   };
 

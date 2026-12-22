@@ -6,6 +6,7 @@ import {
   type CocktailIngredient,
   type CocktailIngredientInput,
   type CocktailInput,
+  type SourceType,
   type Unit,
 } from '../../../types';
 import { parseTags } from '../../../utils/parseTags';
@@ -33,9 +34,18 @@ const Quantity = z
   .nullable()
   .pipe(z.number({ error: 'validation.quantityRequired' }));
 
+/**
+ * False for a source type the app does not know, which an old database may hold although the API
+ * types say otherwise. The admin says what such a line is, or removes it: nothing is guessed.
+ */
+export function isSourceType(value: string): value is SourceType {
+  return (SOURCE_TYPES as readonly string[]).includes(value);
+}
+
 /** The fields of a recipe line, as the form holds them. */
 const StoredLine = z.object({
-  sourceType: z.enum(SOURCE_TYPES),
+  // Any text: the stored line only tells whether the row changed
+  sourceType: z.string(),
   bottleId: z.number().nullable(),
   categoryId: z.number().nullable(),
   ingredientId: z.number().nullable(),
@@ -51,7 +61,7 @@ type StoredLineValues = z.infer<typeof StoredLine>;
  */
 const ingredientRow = z
   .object({
-    sourceType: z.enum(SOURCE_TYPES),
+    sourceType: z.enum(SOURCE_TYPES, { error: 'validation.sourceTypeRequired' }),
     bottleId: OptionalId,
     categoryId: OptionalId,
     ingredientId: OptionalId,
@@ -66,6 +76,7 @@ const ingredientRow = z
       // Like the backend since C-21: a defect the cocktail already has may stay, a new one may not.
       if (isKeptStoredDefect(row)) return;
       const sourceKey = SOURCE_KEYS[row.sourceType];
+      // An unknown source type has no key, and its own error
       if (sourceKey && row[sourceKey] == null) {
         ctx.addIssue({ code: 'custom', path: [sourceKey], message: 'validation.sourceRequired' });
       }
@@ -78,8 +89,12 @@ const ingredientRow = z
     { when: () => true },
   );
 
-/** A missing source (deleted before v1.8.0) or a quantity of 0, both refused on a new line. */
+/**
+ * An unknown source type, a missing source (deleted before v1.8.0) or a quantity of 0, all refused
+ * on a new line.
+ */
 function hasDefect(line: StoredLineValues): boolean {
+  if (!isSourceType(line.sourceType)) return true;
   return line[SOURCE_KEYS[line.sourceType]] == null || line.quantity === 0;
 }
 
@@ -98,12 +113,18 @@ function sameLine(a: StoredLineValues, b: StoredLineValues): boolean {
 
 /**
  * True for a line loaded with a defect and left as it was: it is saved as is,
- * with a warning. Once changed, the line is validated like a new one.
+ * with a warning. Once changed, the line is validated like a new one. A line of an unknown
+ * source type is never kept: the API refuses it.
  */
 export function isKeptStoredDefect(
   row: StoredLineValues & { storedLine: StoredLineValues | null },
 ): boolean {
-  return row.storedLine !== null && hasDefect(row) && sameLine(row, row.storedLine);
+  return (
+    isSourceType(row.sourceType) &&
+    row.storedLine !== null &&
+    hasDefect(row) &&
+    sameLine(row, row.storedLine)
+  );
 }
 
 export const cocktailFormSchema = z.object({
@@ -194,7 +215,8 @@ function fromCocktailIngredient(line: CocktailIngredient): IngredientRowValues {
     quantity: line.quantity,
     unitId: line.unitId,
   };
-  return { ...values, storedLine: hasDefect(values) ? values : null };
+  const storedLine = hasDefect(values) ? values : null;
+  return { ...values, sourceType: line.sourceType, storedLine };
 }
 
 export function fromCocktail(cocktail: Cocktail): CocktailFormValues {

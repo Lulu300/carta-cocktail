@@ -6,6 +6,7 @@ import CocktailsPage from './CocktailsPage';
 import i18n from '../../i18n';
 import { cocktailsWithAvailabilityPath } from '../../components/admin/cocktails/availabilityStatus';
 import { qk } from '../../queries/keys';
+import { ApiError } from '../../services/api';
 import {
   buildAvailability,
   buildCocktail,
@@ -391,6 +392,40 @@ describe('CocktailsPage', () => {
 
     expect(await screen.findByText('Export failed')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Mojito' })).toBeChecked();
+  });
+
+  it('names every recipe to repair when lines without source block a batch export', async () => {
+    const user = userEvent.setup();
+    const line = { line: 0, sourceType: 'BOTTLE', quantity: 4, unitAbbreviation: 'cl' };
+    const details = {
+      cocktails: [
+        { id: 1, name: 'Mojito', lines: [line] },
+        { id: 2, name: 'Negroni', lines: [{ ...line, line: 2, sourceType: 'GARNISH' }] },
+      ],
+    };
+    vi.mocked(exportCocktailsAsZip).mockRejectedValue(
+      new ApiError(409, 'Not possible', { error: 'Not possible', details }),
+    );
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    await user.click(screen.getByText('Batch export'));
+    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Negroni' }));
+    await user.click(screen.getByText(/Export ZIP \(.+\)/));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleDescription(/To export the other recipes now, deselect these/);
+    expect(within(dialog).getByText('Row 1: bottle not found (4 cl)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Row 3: unknown source (4 cl)')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Negroni' })).toHaveAttribute(
+      'href',
+      '/admin/cocktails/2',
+    );
+
+    // Closed, the selection is still there to change
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('checkbox', { name: 'Mojito' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Export ZIP/ })).toBeEnabled();
   });
 
   it('leaves the selection mode and clears the selection on cancel', async () => {
