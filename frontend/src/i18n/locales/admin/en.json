@@ -624,6 +624,7 @@
     "title": "Shortages",
     "noShortages": "All stock levels are sufficient!",
     "currentStock": "Stock left",
+    "barCaption": "Stock left compared with the alert threshold",
     "alertThreshold": "Alert threshold",
     "totalUsable": "Bottles not empty",
     "threshold": "Threshold of the last bottle",

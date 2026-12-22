@@ -624,6 +624,7 @@
     "title": "Pénuries",
     "noShortages": "Tous les niveaux de stock sont suffisants !",
     "currentStock": "Stock restant",
+    "barCaption": "Stock restant par rapport au seuil d'alerte",
     "alertThreshold": "Seuil d'alerte",
     "totalUsable": "Bouteilles non vides",
     "threshold": "Seuil de la dernière bouteille",

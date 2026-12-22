@@ -117,11 +117,11 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4"
     >
       <header className="flex items-start justify-between gap-3">
-        <h2 id={titleId} className="font-serif text-card font-semibold text-fg">
+        <h2 id={titleId} className="min-w-0 break-words font-serif text-card font-semibold text-fg">
           {localize(category)}
         </h2>
         <span
-          className={`shrink-0 px-2 py-1 rounded-full text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
+          className={`shrink-0 max-w-1/2 break-words text-right px-2 py-1 rounded-xl text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
         >
           {categoryTypeLabel(category.type, category.categoryType)}
         </span>
@@ -139,12 +139,15 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         </p>
       </div>
 
-      {/* Stock left against the alert threshold: the figures below give both. */}
-      <div aria-hidden="true" className="w-full h-2 bg-line-strong rounded-full overflow-hidden">
-        <div
-          className="h-full bg-danger rounded-full transition-all motion-reduce:transition-none"
-          style={{ width: `${fillPercent}%` }}
-        />
+      {/* Named because a nearly full bar may still be far from the desired stock of the summary. */}
+      <div className="space-y-1">
+        <p className="text-meta text-fg-muted">{t('shortages.barCaption')}</p>
+        <div aria-hidden="true" className="w-full h-2 bg-line-strong rounded-full overflow-hidden">
+          <div
+            className="h-full bg-danger rounded-full transition-all motion-reduce:transition-none"
+            style={{ width: `${fillPercent}%` }}
+          />
+        </div>
       </div>
       <dl className="space-y-2 text-sm">
         <StockRow label={t('shortages.currentStock')} value={bottleAmount(totalPercent)} />

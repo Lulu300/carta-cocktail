@@ -138,6 +138,8 @@ describe('ShortagesPage', () => {
 
     await screen.findByRole('heading', { name: 'Vodka' });
     const card = getCard('Vodka');
+    // The bar is unlabelled by itself: the card says what it compares
+    expect(within(card).getByText('Stock left compared with the alert threshold')).toBeVisible();
     expect(figureOf(card, 'Stock left')).toBe('1 bottle');
     expect(figureOf(card, 'Alert threshold')).toBe('2.3 bottles');
     expect(figureOf(card, 'Bottles not empty')).toBe('1');
@@ -425,6 +427,9 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
       expect(
         within(rumCard).getByRole('link', { name: 'Ajouter une bouteille' }),
+      ).toBeInTheDocument();
+      expect(
+        within(rumCard).getByText("Stock restant par rapport au seuil d'alerte"),
       ).toBeInTheDocument();
       expect(figureOf(rumCard, 'Stock restant')).toBe('0,9 bouteille');
       expect(figureOf(rumCard, "Seuil d'alerte")).toBe('1,3 bouteille');
