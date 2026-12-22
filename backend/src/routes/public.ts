@@ -206,7 +206,7 @@ router.get(
     },
     errors: {
       404: COCKTAIL_NOT_FOUND,
-      409: 'A recipe line lost its source. Only the signed-in admin gets `details`.',
+      409: 'A recipe line has no usable source. Only the signed-in admin gets `details`.',
     },
   }),
   async (req: AuthRequest, res: Response) => {

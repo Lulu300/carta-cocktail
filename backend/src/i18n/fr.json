@@ -49,7 +49,7 @@
     "importCategoryCollision": "Ce fichier désigne des catégories de stock distinctes dont les noms ne diffèrent que par la casse ou la forme Unicode. Donnez-leur des noms distincts et exportez à nouveau la recette.",
     "importDuplicatePreference": "Choisissez des bouteilles préférées distinctes sur une même ligne de recette ou ignorez le doublon.",
     "importNegativeQuantity": "La recette ne peut pas être importée : corrigez d’abord les quantités négatives.",
-    "exportMissingSource": "L’export est impossible : des lignes de recette ont perdu leur bouteille, catégorie ou ingrédient, supprimé dans une version antérieure. Modifiez la recette, choisissez une source pour ces lignes ou retirez-les, puis exportez à nouveau.",
+    "exportMissingSource": "L’export est impossible : des lignes de recette n’ont pas de bouteille, de catégorie ou d’ingrédient utilisable. Modifiez la recette, choisissez une source pour ces lignes ou retirez-les, puis exportez à nouveau.",
     "exportUnavailable": "Cette recette ne peut pas être exportée pour le moment.",
     "importUnresolved": "La recette ne peut pas être importée : certaines unités, bouteilles, catégories ou certains ingrédients ne sont ni associés à un élément existant ni créés (une nouvelle bouteille a aussi besoin de sa catégorie)",
     "ambiguousCategoryName": "Plusieurs catégories correspondent à « {{name}} » sans tenir compte de la casse, et aucune exactement : {{matches}}. Utilisez l’une d’elles, ou renommez-les pour que leurs noms diffèrent autrement que par la casse",

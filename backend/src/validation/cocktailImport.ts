@@ -198,8 +198,9 @@ export const CocktailExportFile = z.strictObject({
 });
 
 /**
- * `details` of an export refused with a 409, for the admin only: the recipe lines whose bottle,
- * category or ingredient was deleted before v1.8.0. The import could not read a file without it.
+ * `details` of an export refused with a 409, for the admin only: the recipe lines of the request
+ * without a usable source. Their bottle, category or ingredient is not set or no longer exists, or
+ * their source type is unknown. The import could not read the file.
  */
 export const MissingExportSources = z.strictObject({
   cocktails: z.array(

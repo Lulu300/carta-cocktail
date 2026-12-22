@@ -415,7 +415,7 @@ describe('CocktailsPage', () => {
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveAccessibleDescription(/To export the other recipes now, deselect these/);
-    expect(within(dialog).getByText('Row 1: deleted bottle (4 cl)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Row 1: bottle not found (4 cl)')).toBeInTheDocument();
     expect(within(dialog).getByText('Row 3: unknown source (4 cl)')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Negroni' })).toHaveAttribute(
       'href',

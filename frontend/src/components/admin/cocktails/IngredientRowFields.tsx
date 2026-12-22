@@ -6,7 +6,7 @@ import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Select from '../../ui/Select';
 import { SOURCE_KEYS, SOURCE_TYPES, type SourceType } from '../../../types';
-import { isKeptStoredDefect, type CocktailFormValues } from './cocktailFormSchema';
+import { isKeptStoredDefect, isSourceType, type CocktailFormValues } from './cocktailFormSchema';
 import { hasStock, type RecipeLists } from './recipeLists';
 import { useErrorText } from './useErrorText';
 
@@ -92,13 +92,15 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
   const path = `ingredients.${index}` as const;
   const row = useWatch({ control, name: path });
   const { sourceType, categoryId, bottleId } = row;
+  const isKnownSource = isSourceType(sourceType);
   const sourceKey = SOURCE_KEYS[sourceType];
 
   const rowErrors = errors.ingredients?.[index];
+  const sourceTypeError = errorText(rowErrors?.sourceType);
   const sourceError = errorText(rowErrors?.[sourceKey]);
   const quantityError = errorText(rowErrors?.quantity);
   const unitError = errorText(rowErrors?.unitId);
-  const messages = [sourceError, quantityError, unitError].filter(Boolean);
+  const messages = [sourceTypeError, sourceError, quantityError, unitError].filter(Boolean);
   const invalidProps = (error: string | undefined) =>
     error ? { 'aria-invalid': true, 'aria-describedby': errorId } : {};
 
@@ -120,10 +122,16 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
       <div className="grid gap-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_5.5rem_5.5rem_auto] md:items-center">
         <Select
           aria-label={t('cocktails.sourceType')}
-          aria-describedby={helpId}
+          aria-invalid={sourceTypeError ? true : undefined}
+          aria-describedby={sourceTypeError ? `${errorId} ${helpId}` : helpId}
           className={CONTROL_CLASSES}
           {...register(`${path}.sourceType`, { onChange: resetSource })}
         >
+          {!isKnownSource && (
+            <option value={sourceType}>
+              {t('cocktails.unknownSourceType', { type: sourceType })}
+            </option>
+          )}
           {SOURCE_TYPES.map((type) => (
             <option key={type} value={type}>
               {t(SOURCE_LABEL_KEYS[type])}
@@ -131,24 +139,29 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           ))}
         </Select>
 
-        <Select
-          // A new select for each source: it registers the id of that source.
-          key={sourceType}
-          aria-label={t(SOURCE_LABEL_KEYS[sourceType])}
-          className={CONTROL_CLASSES}
-          {...invalidProps(sourceError)}
-          {...register(`${path}.${sourceKey}`, {
-            setValueAs: toId,
-            onChange: sourceType === 'CATEGORY' ? clearPreferredBottles : undefined,
-          })}
-        >
-          <option value="">{t('cocktails.choose')}</option>
-          {sourceOptions(sourceType, lists, localize, bottleId).map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        {isKnownSource ? (
+          <Select
+            // A new select for each source: it registers the id of that source.
+            key={sourceType}
+            aria-label={t(SOURCE_LABEL_KEYS[sourceType])}
+            className={CONTROL_CLASSES}
+            {...invalidProps(sourceError)}
+            {...register(`${path}.${sourceKey}`, {
+              setValueAs: toId,
+              onChange: sourceType === 'CATEGORY' ? clearPreferredBottles : undefined,
+            })}
+          >
+            <option value="">{t('cocktails.choose')}</option>
+            {sourceOptions(sourceType, lists, localize, bottleId).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          // Keeps the columns in place: which items to list depends on the source
+          <span aria-hidden="true" className="hidden md:block" />
+        )}
 
         <Input
           type="number"
@@ -185,7 +198,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
       </div>
 
       <p id={helpId} className="text-xs text-fg-muted">
-        {t(SOURCE_HELP_KEYS[sourceType])}
+        {t(isKnownSource ? SOURCE_HELP_KEYS[sourceType] : 'cocktails.sourceHelp.unknown')}
       </p>
       {messages.length > 0 && (
         <p id={errorId} className="text-xs text-danger">

@@ -11,8 +11,10 @@ interface ExportFailureOptions {
 }
 
 /**
- * Reports a failed recipe export. When recipe lines lost their source, a dialog names each of
- * them and opens the recipe to repair; any other failure is a toast.
+ * Reports a failed recipe export. When recipe lines have no usable source, a dialog names those
+ * the refused request lists and opens the first recipe to repair; any other failure is a toast.
+ * A ZIP of more than 500 recipes takes several requests and stops at the first one refused
+ * (services/exportZip.ts): lines of later recipes only show on the next try.
  */
 export function useExportFailure({ batch = false }: ExportFailureOptions = {}) {
   const { t } = useTranslation();

@@ -15,8 +15,8 @@ function lineKey(sourceType: string): string {
 }
 
 /**
- * The recipe lines that block an export, under the recipe to edit. The rows are numbered as in
- * the recipe form, where such a line shows no source.
+ * The recipe lines that block an export, under the recipe to edit. A row is counted from the first
+ * line, in the order of the recipe form, which shows no numbers.
  */
 export default function MissingSourcesList({ cocktails }: MissingExportSources) {
   const { t } = useTranslation();

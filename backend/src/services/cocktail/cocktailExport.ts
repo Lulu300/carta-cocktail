@@ -13,7 +13,7 @@ import { buildPublicCocktailSelect } from './includes';
  * bottles), which a guest never gets. Inventory data such as a category's desired
  * stock is not part of the format; the import still accepts it in older files.
  *
- * A recipe with a line whose source is gone is not exported: the import would refuse the file.
+ * A recipe with a line that has no usable source is not exported: the import would refuse the file.
  */
 
 export const COCKTAIL_EXPORT_VERSION = 1;
@@ -69,11 +69,16 @@ function splitTags(tags: string): string[] {
     .filter(Boolean);
 }
 
-// The name of the line's source and what the import needs to create it again
-function describeSource(line: ExportedLine): {
+interface DescribedSource {
   sourceName: string;
   sourceDetail: Record<string, unknown>;
-} {
+}
+
+/**
+ * The name of the line's source and what the import needs to create it again. Null when the line
+ * has no usable source: old data may name none, a missing row or an unknown source type.
+ */
+function describeSource(line: ExportedLine): DescribedSource | null {
   if (line.sourceType === 'BOTTLE' && line.bottle) {
     const { category } = line.bottle;
     return {
@@ -103,14 +108,16 @@ function describeSource(line: ExportedLine): {
       },
     };
   }
-  // `refuseMissingSources` runs before any export: a file never carries a made-up source
-  throw new Error(`Recipe line without its ${line.sourceType} source`);
+  return null;
 }
 
 function exportLine(line: ExportedLine, { includePrivate }: ExportOptions) {
+  const source = describeSource(line);
+  // `refuseMissingSources` runs before any export: a file never carries a made-up source
+  if (!source) throw new Error(`Recipe line without its ${line.sourceType} source`);
   return {
     sourceType: line.sourceType,
-    ...describeSource(line),
+    ...source,
     quantity: line.quantity,
     unit: {
       name: line.unit.name,
@@ -163,30 +170,17 @@ export interface CocktailExportFile {
   payload: ReturnType<typeof buildCocktailExport>;
 }
 
-function hasSource(line: ExportedLine): boolean {
-  switch (line.sourceType) {
-    case 'BOTTLE':
-      return line.bottle !== null;
-    case 'CATEGORY':
-      return line.category !== null;
-    case 'INGREDIENT':
-      return line.ingredient !== null;
-    default:
-      return false;
-  }
-}
-
 type LoadedCocktail = ExportedCocktail & { id: number };
 
 /**
- * Recipes stored before v1.8.0 may hold lines whose source was deleted. The file could not name
- * it, so the import would refuse the whole recipe: the admin repairs those lines first. A guest
- * only learns that the export is not possible, as nothing in the answer would help them.
+ * The file could not name the source of these lines, so the import would refuse the whole recipe:
+ * the admin repairs them first. A guest only learns that the export is not possible, as nothing
+ * in the answer would help them.
  */
 function refuseMissingSources(cocktails: LoadedCocktail[], { includePrivate }: ExportOptions) {
   const incomplete = cocktails.flatMap(({ id, name, ingredients }) => {
     const lines = ingredients.flatMap((line, index) =>
-      hasSource(line)
+      describeSource(line)
         ? []
         : [
             {
@@ -214,7 +208,7 @@ function toExportFile(cocktail: LoadedCocktail, options: ExportOptions): Cocktai
 
 /**
  * Loads the first cocktail matching `where` and builds its export, or null when none matches.
- * Throws a 409 when a line lost its source.
+ * Throws a 409 when a line has no usable source.
  */
 export async function exportCocktail(
   where: Prisma.CocktailWhereInput,
@@ -233,7 +227,7 @@ export async function exportCocktail(
  * Builds the export of each cocktail of `ids` with one query, in the order of `ids`:
  * the files are the ones `exportCocktail` gives one by one. Returns null when one of
  * the cocktails does not exist, so that a batch is exported whole or not at all. Throws a 409
- * naming every recipe to repair when lines lost their source.
+ * naming every recipe of `ids` to repair when lines have no usable source.
  */
 export async function exportCocktails(
   ids: number[],

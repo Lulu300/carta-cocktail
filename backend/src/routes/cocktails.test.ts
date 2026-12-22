@@ -966,6 +966,46 @@ describe('exports of a recipe with a line whose source was deleted (C-73)', () =
     expect(res.body.details.cocktails[0].lines).toMatchObject([{ line: 1, sourceType: 'GARNISH' }]);
   });
 
+  // The recipe form makes the admin choose one of these two: the API takes no unknown type back
+  it.each(['corrected', 'removed'])(
+    'should export a recipe once its line of an unknown source type is %s',
+    async (repair) => {
+      const { cocktail, unit, rum, lime } = await seedOrphanRecipe();
+      await prisma.cocktailIngredient.updateMany({
+        where: { cocktailId: cocktail.id, position: 1 },
+        data: { sourceType: 'GARNISH' },
+      });
+      const url = `/api/cocktails/${cocktail.id}`;
+      const availability = async () =>
+        (await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader())).body;
+      const before = await availability();
+      const save = (lines: object[]) =>
+        request
+          .put(url)
+          .set(authHeader())
+          .send({ ingredients: lines.map((line) => ({ ...line, unitId: unit.id })) });
+      const limeLine = { sourceType: 'INGREDIENT', ingredientId: lime.id, quantity: 2 };
+
+      expect((await save([limeLine, { sourceType: 'GARNISH', quantity: 4 }])).status).toBe(400);
+      expect((await exportOne(cocktail.id)).status).toBe(409);
+      // Neither refusal changed the recipe nor what guests can order
+      expect(await availability()).toEqual(before);
+
+      const corrected = { sourceType: 'CATEGORY', categoryId: rum.id, quantity: 4 };
+      const saved = await save(repair === 'corrected' ? [corrected, limeLine] : [limeLine]);
+      expect(saved.status).toBe(200);
+      expect(saved.body.notes).toBe('Use the good rum');
+
+      const exported = await exportOne(cocktail.id);
+      expect(exported.status).toBe(200);
+      const preview = await request
+        .post('/api/cocktails/import/preview')
+        .set(authHeader())
+        .send(exported.body);
+      expect(preview.status).toBe(200);
+    },
+  );
+
   it('should name every recipe to repair in a batch, in the order of the ids', async () => {
     const { cocktail, havana } = await seedOrphanRecipe();
     const valid = await seedFullCocktail({

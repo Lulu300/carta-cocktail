@@ -45,7 +45,7 @@ const NOT_FOUND = 'No cocktail has this id.';
 const UNKNOWN_REFERENCE =
   'Invalid request, or a recipe line names a bottle, category, ingredient or unit that does not exist.';
 const MISSING_SOURCE =
-  'A recipe line lost its bottle, category or ingredient: `details` lists each line to repair.';
+  'A recipe line has no usable bottle, category or ingredient: `details` lists each line to repair.';
 const IMAGE_FIELD = 'image';
 
 router.get(

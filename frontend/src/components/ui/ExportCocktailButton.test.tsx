@@ -36,7 +36,7 @@ function mockExport(path: string) {
   );
 }
 
-// The recipe lost a category and an ingredient, deleted in an earlier version
+// Two lines of the recipe have no usable source
 const missingSources: MissingExportSources = {
   cocktails: [
     {
@@ -158,8 +158,8 @@ describe('ExportCocktailButton', () => {
         name: 'Lines to repair before the export',
       });
       expect(dialog).toHaveAccessibleDescription(/choose a source for each line or remove it/);
-      expect(within(dialog).getByText('Row 2: deleted category (1.5 cl)')).toBeInTheDocument();
-      expect(within(dialog).getByText('Row 4: deleted ingredient (2 dash)')).toBeInTheDocument();
+      expect(within(dialog).getByText('Row 2: category not found (1.5 cl)')).toBeInTheDocument();
+      expect(within(dialog).getByText('Row 4: ingredient not found (2 dash)')).toBeInTheDocument();
       expect(screen.queryByText('Not possible')).not.toBeInTheDocument();
       expect(downloads).toEqual([]);
 
@@ -189,7 +189,7 @@ describe('ExportCocktailButton', () => {
       const dialog = await screen.findByRole('alertdialog', {
         name: 'Lignes à réparer avant l’export',
       });
-      expect(within(dialog).getByText('Ligne 2 : catégorie supprimée (1,5 cl)')).toBeVisible();
+      expect(within(dialog).getByText('Ligne 2 : catégorie introuvable (1,5 cl)')).toBeVisible();
       expect(within(dialog).getByRole('button', { name: 'Modifier « Daiquiri »' })).toBeVisible();
     });
   });

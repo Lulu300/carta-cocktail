@@ -529,6 +529,20 @@ describe('GET /api/public/cocktails/:id/export - line without source (C-73)', ()
     });
   });
 
+  it('should give a guest the same answer for a line of an unknown source type', async () => {
+    const cocktail = await seedOrphanCocktail();
+    await addCocktailToMenu(cocktail.id);
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'CATEGORY' },
+      data: { sourceType: 'GARNISH' },
+    });
+
+    const res = await exportPublic(cocktail.id);
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: 'This recipe cannot be exported at the moment.' });
+  });
+
   it('should still answer 404 to a guest for a cocktail outside public menus', async () => {
     const cocktail = await seedOrphanCocktail();
     await addCocktailToMenu(cocktail.id, { isHidden: true });
