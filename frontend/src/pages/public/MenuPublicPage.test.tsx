@@ -470,6 +470,130 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByText('Cette carte est vide pour le moment')).toBeInTheDocument();
     });
 
+    describe('available cocktails only', () => {
+      const entry = (id: number, name: string, menuSectionId: number, available = true) =>
+        buildPublicMenuCocktail({ id, menuSectionId, cocktail: { name, available } });
+
+      const sixCocktails = cocktailMenu(
+        [
+          entry(6, 'Spritz', 10),
+          entry(2, 'Negroni', 10, false),
+          entry(5, 'Americano', 10),
+          entry(1, 'Gin Sour', 20, false),
+          entry(4, 'Pisco Sour', 30),
+          entry(3, 'Daiquiri', 30),
+        ],
+        {
+          sections: [
+            buildMenuSection({ id: 10, name: 'Classics' }),
+            buildMenuSection({ id: 20, name: 'Signatures' }),
+            buildMenuSection({ id: 30, name: 'Sours' }),
+          ],
+        },
+      );
+
+      const recipeNames = () =>
+        screen.getAllByRole('link').map((link) => within(link).getByRole('heading').textContent);
+
+      it.each(['grid', 'list'])('filters the %s view without its empty section', async (view) => {
+        localStorage.setItem(VIEW_MODE_STORAGE_KEY, view);
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        renderMenu('cocktails');
+
+        const filter = await screen.findByRole('switch', { name: 'Disponibles' });
+        expect(filter).not.toBeChecked();
+        expect(recipeNames()).toHaveLength(6);
+        expect(screen.queryByText(/résultat/)).not.toBeInTheDocument();
+
+        await user.click(filter);
+
+        expect(filter).toBeChecked();
+        expect(recipeNames()).toEqual(['Spritz', 'Americano', 'Pisco Sour', 'Daiquiri']);
+        expect(screen.getAllByTestId(`public-cocktails-${view}-view`)).toHaveLength(2);
+        expect(screen.getByText('4 résultats')).toHaveAttribute('aria-live', 'polite');
+        const nav = screen.getByRole('navigation', { name: 'Sections de la carte' });
+        expect(
+          within(nav)
+            .getAllByRole('button')
+            .map((link) => link.textContent),
+        ).toEqual(['Classics', 'Sours']);
+      });
+
+      it('combines with the search, then shows the whole menu again with the keyboard alone', async () => {
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        const { container } = renderMenu('cocktails');
+        const filter = await screen.findByRole('switch', { name: 'Disponibles' });
+        const search = screen.getByRole('searchbox');
+
+        filter.focus();
+        await user.keyboard(' ');
+        await user.type(search, 'sour');
+        await waitFor(() => expect(recipeNames()).toEqual(['Pisco Sour']));
+
+        await user.clear(search);
+        await user.type(search, 'negroni');
+        expect(await screen.findByText('Aucun résultat pour « negroni »')).toBeInTheDocument();
+        expect(screen.getByText('0 résultat')).toBeInTheDocument();
+        expect(
+          screen.getByText('Désactivez « Disponibles » ou modifiez votre recherche.'),
+        ).toBeInTheDocument();
+        expect(await axe(container)).toHaveNoViolations();
+
+        filter.focus();
+        await user.tab();
+        expect(screen.getByRole('button', { name: 'Afficher toute la carte' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+
+        expect(search).toHaveValue('');
+        expect(filter).not.toBeChecked();
+        expect(filter).toHaveFocus();
+        await waitFor(() => expect(recipeNames()).toHaveLength(6));
+        expect(screen.queryByText(/résultat/)).not.toBeInTheDocument();
+      });
+
+      it('keeps the filter when only the search is cleared', async () => {
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        renderMenu('cocktails');
+        await user.click(await screen.findByRole('switch', { name: 'Disponibles' }));
+        await user.type(screen.getByRole('searchbox'), 'sour');
+
+        await user.click(screen.getByRole('button', { name: 'Effacer la recherche' }));
+
+        expect(await screen.findByText('4 résultats')).toBeInTheDocument();
+        expect(screen.getByRole('switch', { name: 'Disponibles' })).toBeChecked();
+      });
+
+      it('says when the bar can make none of the cocktails, in the language of the guest', async () => {
+        await i18n.changeLanguage('en');
+        const user = userEvent.setup();
+        mockMenu(cocktailMenu([entry(1, 'Negroni', 10, false)]));
+        renderMenu('cocktails');
+
+        await user.click(await screen.findByRole('switch', { name: 'Available' }));
+
+        expect(screen.getByText('No cocktails available right now')).toBeInTheDocument();
+        expect(screen.getByText('0 results')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Show the whole menu' }));
+        expect(recipeNames()).toEqual(['Negroni']);
+      });
+
+      it('has nothing to filter on an empty menu or a bottle menu', async () => {
+        mockMenu(cocktailMenu([]));
+        const { unmount } = renderMenu('cocktails');
+        await screen.findByText('Cette carte est vide pour le moment');
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+        unmount();
+
+        mockMenu(suzeMenu);
+        renderMenu('aperitifs');
+        await screen.findAllByText(/B57/);
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+      });
+    });
+
     it('shows the section navigation from two sections on', async () => {
       mockMenu(
         cocktailMenu(

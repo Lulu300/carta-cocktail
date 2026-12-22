@@ -9,7 +9,7 @@ interface MenuSearchBarProps {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
-  /** "4 results" while a search runs, empty otherwise: shown at the right end of the field. */
+  /** "4 results" while a search or a filter runs, empty otherwise: at the right end of the field. */
   resultCount: string;
 }
 
@@ -35,9 +35,9 @@ export default function MenuSearchBar({
         className={cx(
           controlClasses,
           // Taller than an admin field: the search leads the menu
-          'h-12 pl-10 [&::-webkit-search-cancel-button]:hidden',
-          // Room for the count and the clear button while a search runs
-          value ? 'pr-32' : 'pr-4',
+          'h-12 pl-10 text-ellipsis [&::-webkit-search-cancel-button]:hidden',
+          // Room for a count of three digits, and for the clear button while a search runs
+          value || resultCount ? 'pr-34' : 'pr-4',
         )}
       />
       <Icon
