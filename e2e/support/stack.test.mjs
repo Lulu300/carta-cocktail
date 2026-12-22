@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { composeFile, root } from '../../scripts/test-stack/stack.mjs';
+import { PROFILES, composeFile, root } from '../../scripts/test-stack/stack.mjs';
 import { fakeDocker } from '../../scripts/test-stack/test/fixture.mjs';
 
 const playwright = join(root, 'e2e/node_modules/.bin/playwright');
@@ -77,10 +77,11 @@ for (const scenario of ['setup', 'backup', 'different baseURL']) {
   });
 }
 
-async function listTests(t, browser) {
+async function listTests(t, browser, profile) {
   const { dir, env } = fakeDocker(t, 'success');
   recordStack(dir, env, 'http://127.0.0.1:41234');
   if (browser) env.E2E_BROWSER = browser;
+  if (profile) env.E2E_PROFILE = profile;
   const { stdout } = await promisify(execFile)(playwright, ['test', '--list'], {
     cwd: join(root, 'e2e'),
     env,
@@ -94,6 +95,34 @@ test('the main suite runs in Chromium without the journeys of the matrix', async
   assert.ok(tests.some((line) => line.includes('[chromium]') && line.includes('@matrix')));
   assert.ok(tests.every((line) => /\[(setup|chromium|mobile)\]/.test(line)));
   assert.ok(tests.every((line) => !line.includes('@matrix-only')));
+});
+
+test('the stacks of the main suite run every journey once between them', async (t) => {
+  const [all, ...launches] = await Promise.all([
+    listTests(t),
+    ...PROFILES.map((profile) => listTests(t, undefined, profile)),
+  ]);
+  const setup = all.filter((line) => line.includes('[setup]'));
+  for (const [index, profile] of PROFILES.entries()) {
+    const journeys = launches[index].filter((line) => !setup.includes(line));
+    assert.equal(launches[index].length, journeys.length + setup.length);
+    assert.ok(journeys.length && journeys.every((line) => line.includes(`[${profile}]`)));
+    // Never behind an option: the back/forward cache is only checked there
+    assert.equal(journeys.filter((line) => line.includes('bfcache.public.spec.ts')).length, 1);
+  }
+  assert.deepEqual([...new Set(launches.flat())].sort(), all.toSorted());
+});
+
+test('an unknown E2E_PROFILE, or one next to E2E_BROWSER, is refused', async (t) => {
+  for (const [browser, profile, message] of [
+    [undefined, 'tablet', /E2E_PROFILE must be one of chromium, mobile/],
+    ['firefox', 'mobile', /Set E2E_BROWSER or E2E_PROFILE, not both/],
+  ]) {
+    await assert.rejects(listTests(t, browser, profile), (error) => {
+      assert.match(error.stdout + error.stderr, message);
+      return true;
+    });
+  }
 });
 
 for (const browser of ['chromium', 'firefox', 'webkit']) {

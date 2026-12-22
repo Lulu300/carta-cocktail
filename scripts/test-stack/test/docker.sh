@@ -37,7 +37,10 @@ if [[ "$1" == compose ]]; then
     port) echo "127.0.0.1:$port" ;;
     pause) echo paused > "$TMPDIR/state" ;;
     unpause) interrupt_group unpause; echo running > "$TMPDIR/state" ;;
-    ps|logs) echo "diagnostics $4" ;;
+    logs)
+      # The launcher reads the quota log of nginx alone, then all the logs after a failure.
+      if [[ "${!#}" == "$frontend" ]]; then cat "$TMPDIR/quota"; else echo "diagnostics $4"; fi ;;
+    ps) echo "diagnostics $4" ;;
     down)
       interrupt_group down
       if [[ "$SCENARIO" == stuck ]]; then exit 19; fi

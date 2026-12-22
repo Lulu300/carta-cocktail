@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { root } from '../stack.mjs';
 import { fakeDocker } from './fixture.mjs';
+import { quotaLog } from './quotaLog.mjs';
 
 const guides = [
   { file: 'scripts/test-stack/README.md', browser: 'chromium', installed: false },
@@ -170,18 +171,26 @@ for (const { name, remove, expected, cache: added } of regressions) {
 
 test('the launcher hands the browser settings to Playwright', (t) => {
   const { dir, env } = fakeDocker(t, 'pass');
+  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }]));
   writeFileSync(
     join(dir, 'npm'),
-    '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\n',
+    '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\necho "[]" > "$CARTA_TEST_DIR/journeys.json"\n',
     { mode: 0o755 },
   );
   const result = spawnSync(process.execPath, ['scripts/test-stack/run.mjs', 'e2e'], {
     cwd: root,
     encoding: 'utf8',
     timeout: 15_000,
-    env: { ...env, PLAYWRIGHT_BROWSERS_PATH: '0', PLAYWRIGHT_SKIP_BROWSER_GC: '1' },
+    env: {
+      ...env,
+      E2E_PROFILE: 'mobile',
+      PLAYWRIGHT_BROWSERS_PATH: '0',
+      PLAYWRIGHT_SKIP_BROWSER_GC: '1',
+    },
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(join(dir, 'browsers'), 'utf8'), '0 1\n');
+  const [project] = /carta-e2e-[a-f0-9]{16}/.exec(result.stdout);
+  t.after(() => rmSync(join(root, 'e2e/test-results', project), { recursive: true, force: true }));
 });

@@ -234,6 +234,31 @@ describe('ImportCocktailWizard', () => {
     );
   });
 
+  // The preview gives an old file without a target the default of 1
+  it.each([0, 1, 3])('confirms a new category with the previewed stock of %i', async (stock) => {
+    answerPreview = (name) =>
+      HttpResponse.json({
+        ...matchedPreview(name),
+        categories: [
+          {
+            ref: buildCategoryRef({ name: 'Gin', desiredStock: stock }),
+            existingMatch: null,
+            status: 'missing',
+          },
+        ],
+      } satisfies ImportPreviewResponse);
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(recipe('Gimlet'));
+    await goToConfirmation();
+    await confirmImport();
+
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    expect(confirmations).toMatchObject([
+      { resolutions: { categories: { gin: { action: 'create', data: { desiredStock: stock } } } } },
+    ]);
+  });
+
   it('keeps preferences separate and blocks a duplicate on the same row', async () => {
     const category = buildCategory({ id: 10, name: 'Rhum' });
     const matches = [31, 32].map((id) =>
