@@ -710,6 +710,7 @@ describe('ImportCocktailWizard', () => {
     expect(mint).toHaveAccessibleDescription('The file gives -1. Enter 0 or more.');
     expect(mint).toBeInvalid();
     expect(next).toBeDisabled();
+    expect(screen.queryByText('All dependencies are resolved')).not.toBeInTheDocument();
 
     await user.type(mint, '0');
     await user.type(sugar, '-3');
@@ -717,6 +718,8 @@ describe('ImportCocktailWizard', () => {
     await user.clear(sugar);
     await user.type(sugar, '0.5');
     expect(next).toBeEnabled();
+    expect(sugar).toBeValid();
+    expect(screen.getByText('All dependencies are resolved')).toBeInTheDocument();
 
     await user.click(next);
     await confirmImport();

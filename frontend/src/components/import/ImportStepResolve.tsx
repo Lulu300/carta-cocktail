@@ -108,6 +108,9 @@ export default function ImportStepResolve({
     );
   };
 
+  // The quantities have their own warning: "all resolved" would contradict the disabled button
+  const hideStatus = incompleteCount === 0 && uncorrected > 0;
+
   const statusMessage = () => {
     if (totalEntities === 0) return t('cocktails.importWizard.noDependencies');
     if (incompleteCount === 0) return t('cocktails.importWizard.allResolved');
@@ -124,7 +127,7 @@ export default function ImportStepResolve({
 
       {duplicate ? (
         <Alert tone="danger">{t('cocktails.importWizard.duplicatePreference')}</Alert>
-      ) : (
+      ) : hideStatus ? null : (
         <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
       )}
 
