@@ -139,7 +139,7 @@ describe('ShortagesPage', () => {
     await screen.findByRole('heading', { name: 'Vodka' });
     const card = getCard('Vodka');
     expect(figureOf(card, 'Stock left')).toBe('1 bottle');
-    expect(figureOf(card, 'Stock needed')).toBe('2.3 bottles');
+    expect(figureOf(card, 'Alert threshold')).toBe('2.3 bottles');
     expect(figureOf(card, 'Bottles not empty')).toBe('1');
     expect(figureOf(card, 'Desired stock')).toBe('3');
     expect(figureOf(card, 'Threshold of the last bottle')).toBe('30%');
@@ -148,26 +148,25 @@ describe('ShortagesPage', () => {
   });
 
   describe('summary in words', () => {
-    it('tells how many bottles are missing to reach the desired stock', async () => {
+    const summaryOf = (name: string) =>
+      within(getCard(name)).getByText(/^(You are missing|Il vous manque)/).textContent;
+
+    it('counts what is missing to reach the desired stock, not the alert threshold', async () => {
       mockShortages();
       render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Vodka' });
-      expect(
-        within(getCard('Vodka')).getByText(
-          'You are missing the equivalent of 1.3 bottles to reach 3 desired bottles.',
-        ),
-      ).toBeInTheDocument();
+      expect(summaryOf('Vodka')).toBe(
+        'You are missing the equivalent of 2 bottles to reach the desired stock of 3.',
+      );
       expect(
         within(getCard('Vodka')).getByText(
           'Alert when the stock falls below 2.3 bottles: 2 full bottles and a last one at 30%.',
         ),
       ).toBeInTheDocument();
-      expect(
-        within(getCard('Dry gin')).getByText(
-          'You are missing the equivalent of 0.1 bottles to reach 1 desired bottle.',
-        ),
-      ).toBeInTheDocument();
+      expect(summaryOf('Dry gin')).toBe(
+        'You are missing the equivalent of 0.8 bottles to reach the desired stock of 1.',
+      );
       expect(
         within(getCard('Dry gin')).getByText(
           'Alert when the stock falls below 0.3 bottles: a single bottle at 30%.',
@@ -175,32 +174,53 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
     });
 
-    it('rounds the missing stock up, never down to nothing', async () => {
-      mockShortages([{ ...rum, totalPercent: 129, requiredPercent: 130 }]);
+    it.each([
+      // desired, threshold, stock, required, missing, alert
+      [3, 0, 100, 200, '2 bottles', '2 bottles'],
+      [2, 100, 150, 200, '0.5 bottles', '2 bottles'],
+      [2, 30, 100, 130, '1 bottle', '1.3 bottles'],
+      // Rounded up to a tenth, never down to nothing
+      [1, 100, 99, 100, '0.1 bottles', '1 bottle'],
+      [3, 30, 115, 230, '1.9 bottles', '2.3 bottles'],
+    ])(
+      'with a desired stock of %i, a threshold of %i%% and %i%% left',
+      async (desiredStock, minimumPercent, totalPercent, requiredPercent, missing, alert) => {
+        mockShortages([
+          {
+            ...rum,
+            category: { ...rum.category, desiredStock, minimumPercent },
+            totalPercent,
+            requiredPercent,
+          },
+        ]);
+        render(<ShortagesPage />);
+
+        await screen.findByRole('heading', { name: 'Rum' });
+        expect(summaryOf('Rum')).toBe(
+          `You are missing the equivalent of ${missing} to reach the desired stock of ${desiredStock}.`,
+        );
+        expect(figureOf(getCard('Rum'), 'Alert threshold')).toBe(alert);
+      },
+    );
+
+    it('counts levels as bottle equivalents, whatever the capacities', async () => {
+      mockShortages([
+        {
+          ...rum,
+          totalPercent: 70,
+          bottles: [
+            buildShortageBottle({ id: 41, capacityMl: 1000, remainingPercent: 50 }),
+            buildShortageBottle({ id: 42, capacityMl: 200, remainingPercent: 20 }),
+          ],
+        },
+      ]);
       render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Rum' });
-      expect(
-        screen.getByText(
-          'You are missing the equivalent of 0.1 bottles to reach 2 desired bottles.',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Alert when the stock falls below 1.3 bottles: 1 full bottle and a last one at 30%.',
-        ),
-      ).toBeInTheDocument();
-    });
-
-    it('uses one bottle in the singular', async () => {
-      mockShortages([{ ...rum, totalPercent: 30 }]);
-      render(<ShortagesPage />);
-
-      expect(
-        await screen.findByText(
-          'You are missing the equivalent of 1 bottle to reach 2 desired bottles.',
-        ),
-      ).toBeInTheDocument();
+      // 2 - 0.5 - 0.2, not a sum of millilitres
+      expect(summaryOf('Rum')).toBe(
+        'You are missing the equivalent of 1.3 bottles to reach the desired stock of 2.',
+      );
     });
   });
 
@@ -350,7 +370,7 @@ describe('ShortagesPage', () => {
       const ginCard = getCard('Gin sec');
       expect(
         within(ginCard).getByText(
-          "Il vous manque l'équivalent de 0,1 bouteille pour atteindre 1 bouteille souhaitée.",
+          "Il vous manque l'équivalent de 0,8 bouteille pour atteindre le stock souhaité de 1.",
         ),
       ).toBeInTheDocument();
       expect(
@@ -364,7 +384,7 @@ describe('ShortagesPage', () => {
       const rumCard = getCard('Rum');
       expect(
         within(rumCard).getByText(
-          "Il vous manque l'équivalent de 0,4 bouteille pour atteindre 2 bouteilles souhaitées.",
+          "Il vous manque l'équivalent de 1,1 bouteille pour atteindre le stock souhaité de 2.",
         ),
       ).toBeInTheDocument();
       expect(
@@ -379,7 +399,7 @@ describe('ShortagesPage', () => {
         within(rumCard).getByRole('link', { name: 'Ajouter une bouteille' }),
       ).toBeInTheDocument();
       expect(figureOf(rumCard, 'Stock restant')).toBe('0,9 bouteille');
-      expect(figureOf(rumCard, 'Stock nécessaire')).toBe('1,3 bouteille');
+      expect(figureOf(rumCard, "Seuil d'alerte")).toBe('1,3 bouteille');
       expect(figureOf(getCard('Gin sec'), 'Seuil de la dernière bouteille')).toBe('30%');
       expect(
         within(rumCard).getByRole('link', { name: 'Voir les bouteilles de cette catégorie' }),

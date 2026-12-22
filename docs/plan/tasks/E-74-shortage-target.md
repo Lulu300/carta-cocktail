@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-54]
 touches: [frontend/src/components/admin/shortages/, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/ShortagesPage.test.tsx]
 sources: ["13-produit.md §Le résumé de pénurie"]
-branch:
+branch: fix/E-74-shortage-target
 pr:
 ---
 
@@ -42,3 +42,4 @@ Ne pas changer la règle serveur de déclenchement. Des capacités différentes 
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — Première phase. La carte annonce l'écart à la cible (`desiredStock × 100 − totalPercent`, arrondi au dixième supérieur) et garde le seuil à part, sous le libellé « Seuil d'alerte » au lieu de « Stock nécessaire ». La règle serveur ne change pas et la barre reste rapportée au seuil. Une alerte désactivée n'est jamais listée par le serveur (déjà testé côté backend) ; le texte affiché dans ce cas est testé en français et en anglais sur `useStockWording`. Tests ciblés, types, lint et format passent. Restent la validation complète, le contrôle de rendu à 375 px et la relecture indépendante.
