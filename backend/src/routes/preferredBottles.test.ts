@@ -189,8 +189,14 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
     request.put(`/api/cocktails/${cocktailId}`).set(authHeader()).send(body);
 
   it.each([
-    ['en', /preferred bottle does not belong to the category/],
-    ['fr', /bouteille préférée n’appartient pas à la catégorie/],
+    [
+      'en',
+      'A preferred bottle does not belong to the category of its recipe line: remove this preference or choose a bottle from the category of the line',
+    ],
+    [
+      'fr',
+      'Une bouteille préférée n’appartient pas à la catégorie de sa ligne de recette : retirez cette préférence ou choisissez une bouteille de la catégorie de la ligne',
+    ],
   ])('should refuse to create it and write nothing (%s)', async (language, message) => {
     const { unit, rum, whisky, havana } = await seedStock();
     const talisker = await seedBottle({ name: 'Talisker', categoryId: whisky.id });
@@ -208,9 +214,30 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(message);
+    expect(res.body.error).toBe(message);
     expect(res.body.details).toEqual([{ line: 1, categoryId: rum.id, bottleId: talisker.id }]);
     expect(await prisma.cocktail.count()).toBe(0);
+  });
+
+  // The refusal shows over the open form: reloading the page would drop what was typed
+  it.each(['en', 'fr'])('should not advise to reload the page (%s)', async (language) => {
+    const { unit, rum, whisky } = await seedStock();
+    const talisker = await seedBottle({ name: 'Talisker', categoryId: whisky.id });
+    const cocktail = await seedDaiquiri(unit.id, rum.id, []);
+    const recipe = { name: 'Broken', ingredients: [rumLine(unit.id, rum.id, [talisker.id])] };
+
+    const created = await request
+      .post('/api/cocktails')
+      .set(authHeader())
+      .set('Accept-Language', language)
+      .send(recipe)
+      .expect(400);
+    const updated = await update(cocktail.id, recipe).set('Accept-Language', language).expect(400);
+
+    for (const { body } of [created, updated]) {
+      expect(body.error).not.toMatch(/reload|refresh|recharg|actualis/i);
+      expect(body.details).toEqual([{ line: 0, categoryId: rum.id, bottleId: talisker.id }]);
+    }
   });
 
   it('should refuse to add it to a recipe, and leave the recipe as it was', async () => {
