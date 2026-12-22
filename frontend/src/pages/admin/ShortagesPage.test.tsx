@@ -147,10 +147,11 @@ describe('ShortagesPage', () => {
     expect(figureOf(getCard('Rum'), 'Stock left')).toBe('1.15 bottles');
   });
 
-  describe('summary in words', () => {
-    const summaryOf = (name: string) =>
-      within(getCard(name)).getByText(/^(You are missing|Il vous manque)/).textContent;
+  /** The sentence of a card that tells what is missing. */
+  const summaryOf = (name: string) =>
+    within(getCard(name)).getByText(/^(You are missing|Il vous manque)/).textContent;
 
+  describe('summary in words', () => {
     it('counts what is missing to reach the desired stock, not the alert threshold', async () => {
       mockShortages();
       render(<ShortagesPage />);
@@ -361,6 +362,33 @@ describe('ShortagesPage', () => {
     beforeEach(async () => {
       await i18n.changeLanguage('fr');
     });
+
+    it.each([
+      // threshold, desired, stock, required, missing, alert
+      [0, 3, 100, 200, '2 bouteilles', '2 bouteilles'],
+      [100, 2, 150, 200, '0,5 bouteille', '2 bouteilles'],
+      // The plural of the example of the task: a desired stock of 3 with 1 bottle left
+      [30, 3, 100, 230, '2 bouteilles', '2,3 bouteilles'],
+    ])(
+      'words a threshold of %i%% with a desired stock of %i',
+      async (minimumPercent, desiredStock, totalPercent, requiredPercent, missing, alert) => {
+        mockShortages([
+          {
+            ...rum,
+            category: { ...rum.category, desiredStock, minimumPercent },
+            totalPercent,
+            requiredPercent,
+          },
+        ]);
+        render(<ShortagesPage />);
+
+        await screen.findByRole('heading', { name: 'Rum' });
+        expect(summaryOf('Rum')).toBe(
+          `Il vous manque l'équivalent de ${missing} pour atteindre le stock souhaité de ${desiredStock}.`,
+        );
+        expect(figureOf(getCard('Rum'), "Seuil d'alerte")).toBe(alert);
+      },
+    );
 
     it('writes the summary, the bottles and the empty category in French', async () => {
       mockShortages([gin, { ...rum, totalPercent: 90 }]);
