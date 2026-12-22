@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { config } from '../config';
+import { config, resolveUploadDir } from '../config';
 import type { SourceType } from '../validation/cocktails';
 import {
   setupTestDatabase,
@@ -2034,7 +2034,7 @@ describe('POST /api/cocktails/:id/image - upload replacing existing', () => {
     expect(res.body.imagePath).toBeDefined();
     expect(res.body.imagePath).not.toBe('old-image-99999.jpg');
     // The upload must land in the temporary test folder, never in <repo>/uploads
-    expect(config.uploadDir.startsWith(os.tmpdir())).toBe(true);
+    expect(isDirectChild(os.tmpdir(), config.uploadDir)).toBe(true);
     expect(fs.existsSync(path.join(config.uploadDir, res.body.imagePath))).toBe(true);
   });
 
@@ -2065,6 +2065,39 @@ describe('GET /api/cocktails/:id/export - file name', () => {
     const cocktail = await seedCocktail({ name: 'モヒート' });
     const res = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
     expect(res.headers['content-disposition']).toContain(`cocktail-${cocktail.id}.json`);
+  });
+});
+
+/** Compares normalized paths, so a redundant separator or a sibling name prefix cannot mislead. */
+function isDirectChild(parent: string, directory: string): boolean {
+  return path.dirname(path.resolve(directory)) === path.resolve(parent);
+}
+
+describe('upload folder check', () => {
+  const tmp = path.join(path.sep, 'scratch', 'tmp');
+
+  it.each([
+    ['a plain temporary folder', tmp],
+    ['a redundant separator in the temporary folder', tmp.replace('tmp', `${path.sep}tmp`)],
+    ['a trailing separator', `${tmp}${path.sep}`],
+  ])('should accept the suite folder with %s', (_form, parent) => {
+    expect(isDirectChild(parent, path.join(tmp, 'carta-uploads-abc'))).toBe(true);
+  });
+
+  it.each([
+    [
+      'a folder under a sibling with the same prefix',
+      path.join(`${tmp}-other`, 'carta-uploads-abc'),
+    ],
+    ['a sibling with the same prefix', `${tmp}-other`],
+    ['the temporary folder itself', tmp],
+    ['a folder that climbs out', `${tmp}${path.sep}..${path.sep}uploads`],
+  ])('should refuse %s', (_case, directory) => {
+    expect(isDirectChild(tmp, directory)).toBe(false);
+  });
+
+  it('should refuse the repository uploads folder', () => {
+    expect(isDirectChild(os.tmpdir(), resolveUploadDir({}))).toBe(false);
   });
 });
 

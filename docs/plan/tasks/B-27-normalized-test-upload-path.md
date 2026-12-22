@@ -5,12 +5,12 @@ phase: B
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-54]
 touches: [backend/src/routes/cocktails.test.ts, backend/src/test/setup.ts]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
-branch:
+branch: feature/B-27-normalized-test-upload-path
 pr:
 ---
 
@@ -42,3 +42,4 @@ Ne jamais affaiblir l’isolation afin de rendre un test vert.
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — Phase légère : le contrôle exige désormais un enfant direct du répertoire temporaire, sur chemins normalisés ; la présence effective de la photo reste vérifiée. `setup.ts` n'a pas eu à changer et `touches` n'est pas étendu. Test de remplacement avec TMPDIR à double séparateur : échec avant, réussite après ; réussite avant et après avec la forme simple. Restent l'intégration de la base à jour et la validation complète.
