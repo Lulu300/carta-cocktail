@@ -11,7 +11,7 @@ depends_on: [E-77, C-70, C-71]
 touches: [frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/pages/public/GlassCountField.tsx, frontend/src/components/ui/UnitConverter.tsx, frontend/src/utils/unitConverter.ts, frontend/src/i18n/locales/public/, e2e/tests/units.public.spec.ts, e2e/tests/public-layout.spec.ts, e2e/tests/offline.public.spec.ts]
 sources: ["13-produit.md §2 · Préparer"]
 branch: feature/F-23-scale-recipe
-pr:
+pr: 391
 ---
 
 ## Contexte
@@ -47,4 +47,7 @@ Ne pas déduire le stock. Préserver le budget de la carte publique en contrôla
 - 2026-12-22 — **Calcul.** La quantité de la recette est multipliée, puis convertie, puis arrondie. Un tiers est souvent enregistré 0,33 et affiché « ⅓ ». Pour une unité écrite par son nom ou une pièce, la fraction affichée est multipliée, sinon trois fois « ⅓ » donnerait 0,99. Les mesures abrégées et toutes les conversions partent de la valeur enregistrée : trois fois 0,33 tasse affiche « 1 tasse » mais 247,5 ml.
 - 2026-12-22 — **Rappel.** Il apparaît dès deux verres si la recette a des étapes. Repérer les quantités dans un texte libre manquerait celles écrites en lettres, la phrase dit donc de multiplier celles qui y figurent.
 - 2026-12-22 — **Extensions de `touches`.** `GlassCountField.tsx` isole la saisie de la page. Les parcours `public-layout` et `offline` sont complétés, plutôt qu’un nouveau parcours, pour vérifier la largeur à 375 px, l’impression et la conversion hors ligne sans entamer davantage le quota de l’API. Le parcours hors ligne passe au centilitre et ajoute la requête des unités.
-- 2026-12-22 — **Phase légère.** 182 tests ciblés réussis. Arrondir avant de multiplier fait échouer les deux tests prévus. Poids estimé sans build à 0,56 ko gzip, à mesurer : la marge connue avant E-83 est de 0,78 ko. Restent le build et le budget, les parcours Playwright, le rendu des deux thèmes, l’impression A4 et la vérification complète.
+- 2026-12-22 — **Phase légère.** 182 tests ciblés réussis en local, sans pile ni navigateur. Arrondir avant de multiplier fait échouer les deux tests prévus. Aucune donnée, dépendance ni limite n’est modifiée.
+- 2026-12-22 — **CI de la PR.** Sur `deec4c8e`, 2 119 tests frontend et 42 parcours Playwright réussis, dont les trois parcours modifiés. Au plus 437 requêtes par client en 60 s pour un quota de 600. [Chargement initial](https://github.com/Lulu300/carta-cocktail/actions/runs/51184087776) de 139,74 ko gzip pour un budget de 140 ko, contre 139,21 ko sur la base. La marge de 0,26 ko est à mesurer de nouveau après l’intégration d’E-83, qui modifie aussi `api.ts`.
+- 2026-12-22 — **Labeler, suite de D-66.** [PR #391](https://github.com/Lulu300/carta-cocktail/pull/391) ouverte à 22:15:52 UTC sans étiquette. [L’exécution `pull_request`](https://github.com/Lulu300/carta-cocktail/actions/runs/51184087740) réussit et `github-actions[bot]` pose `feature` à 22:16:06 UTC. L’ancien déclencheur, encore sur `main`, échoue au démarrage comme prévu.
+- 2026-12-22 — **Phase finale à faire.** Intégrer `develop`, contrôler le rendu des deux thèmes à 375 px et sur ordinateur, l’impression A4, la conversion et le hors ligne, puis lancer la vérification complète.
