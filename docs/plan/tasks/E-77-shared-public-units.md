@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-73, E-76]
-touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/utils/unitConverter.ts, frontend/src/queries/public.ts, frontend/src/queries/keys.ts, frontend/src/services/api.ts, e2e/tests/units.public.spec.ts]
+touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/utils/unitConverter.ts, frontend/src/queries/public.ts, frontend/src/queries/keys.ts, frontend/src/services/api.ts, e2e/tests/units.public.spec.ts, frontend/src/pages/public/CocktailPublicPage.tsx, e2e/support/api.ts]
 sources: ["12-mesures.md §Observations dans Chromium"]
-branch:
-pr:
+branch: feature/E-77-shared-public-units
+pr: 373
 ---
 
 ## Contexte
@@ -42,3 +42,7 @@ Distinguer les requêtes applicatives du réchauffement initial du cache hors li
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — [PR #373](https://github.com/Lulu300/carta-cocktail/pull/373) en brouillon. Les lignes lisent les unités dans une requête commune, fraîche cinq minutes pour un invité et rafraîchie à chaque visite pour l’aperçu admin. `unitConverter.ts` reste inchangé, car E-76 calcule déjà la dose depuis la quantité courante et l’unité choisie.
+- 2026-12-22 — Ajout de `frontend/src/pages/public/CocktailPublicPage.tsx` au périmètre. Enregistrer une recette recrée ses lignes avec de nouveaux identifiants, ce qui effaçait l’unité choisie à l’arrivée d’une nouvelle quantité. La clé suit désormais le rang de la ligne dans la recette. Si l’admin réordonne les lignes pendant la lecture, l’unité choisie reste à son rang et la dose affichée reste juste.
+- 2026-12-22 — Ajout de `e2e/support/api.ts` au périmètre pour créer une recette de plusieurs lignes. `AdminApi` y lit aussi les unités une fois par parcours au lieu d’une fois par cocktail, afin de compenser les requêtes du nouveau parcours. Le quota de l’API ne change pas. Le total de la suite reste à mesurer sur une pile, voir [D-68](D-68-playwright-api-rate-limit.md).
+- 2026-12-22 — Avec les anciennes sources, trois des quatre nouveaux tests de page échouent, dont celui qui compte six requêtes au lieu d’une. Les 56 tests des trois fichiers concernés passent après correction. Chargement initial de 138,38 ko gzip pour un budget de 140 ko. Le parcours Playwright est écrit et typé, mais n’a pas encore été exécuté.
