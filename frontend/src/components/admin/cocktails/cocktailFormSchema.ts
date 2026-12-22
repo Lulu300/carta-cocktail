@@ -89,7 +89,10 @@ const ingredientRow = z
     { when: () => true },
   );
 
-/** A missing source (deleted before v1.8.0) or a quantity of 0, both refused on a new line. */
+/**
+ * An unknown source type, a missing source (deleted before v1.8.0) or a quantity of 0, all refused
+ * on a new line.
+ */
 function hasDefect(line: StoredLineValues): boolean {
   if (!isSourceType(line.sourceType)) return true;
   return line[SOURCE_KEYS[line.sourceType]] == null || line.quantity === 0;
