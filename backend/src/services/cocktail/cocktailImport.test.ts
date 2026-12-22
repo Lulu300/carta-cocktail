@@ -619,6 +619,39 @@ describe('bottle choices at confirmation', () => {
     expect(await prisma.cocktail.count()).toBe(0);
   });
 
+  it('refuses a preferred bottle moved to another category after the preview', async () => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const gin = await seedCategory({ name: 'Gin' });
+    const havana = await seedBottle({ name: 'Havana', categoryId: rum.id });
+    const input = recipe([
+      {
+        sourceType: 'CATEGORY',
+        sourceName: 'Rum',
+        unit: CL,
+        quantity: 1,
+        preferredBottles: [{ name: 'Havana', categoryName: 'Rum' }],
+      },
+    ]);
+    const { bottles } = await previewImport(input);
+    expect(bottles[0].existingMatch).toMatchObject({ id: havana.id });
+    await prisma.bottle.update({ where: { id: havana.id }, data: { categoryId: gin.id } });
+
+    const before = await rowCounts();
+    for (const explicit of [undefined, true]) {
+      await expect(
+        confirmImport(
+          input,
+          resolutions({
+            ...withUnit,
+            categories: { rum: use(rum.id) },
+            bottleOccurrences: { [bottles[0].ref.key]: { ...use(havana.id), explicit } },
+          }),
+        ),
+      ).rejects.toMatchObject({ status: 400, i18nKey: 'errors.importBottleCategory' });
+    }
+    expect(await rowCounts()).toEqual(before);
+  });
+
   it('rejects a preference that contradicts its category line before matching', async () => {
     const inconsistent = recipe([
       {

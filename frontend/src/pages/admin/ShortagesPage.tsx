@@ -3,6 +3,7 @@ import { useShortages } from '../../queries/shortages';
 import Alert from '../../components/ui/Alert';
 import PageContainer from '../../components/admin/PageContainer';
 import PageTitle from '../../components/admin/PageTitle';
+import ShoppingList from '../../components/admin/shortages/ShoppingList';
 import ShortageCard from '../../components/admin/shortages/ShortageCard';
 
 export default function ShortagesPage() {
@@ -49,7 +50,11 @@ export default function ShortagesPage() {
 
   return (
     <PageContainer width="list">
-      <PageTitle className="mb-6">{t('shortages.title')}</PageTitle>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <PageTitle>{t('shortages.title')}</PageTitle>
+        {/* Kept when a refresh fails: the list in progress must survive a network cut. */}
+        {items && items.length > 0 && <ShoppingList shortages={items} />}
+      </div>
       {renderContent()}
     </PageContainer>
   );

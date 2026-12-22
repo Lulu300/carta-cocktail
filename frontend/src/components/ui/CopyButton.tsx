@@ -9,6 +9,8 @@ interface CopyButtonProps {
   copiedMessage: string;
   /** Toast shown when the browser refuses (permission). */
   failedMessage: string;
+  /** While there is nothing valid to copy. */
+  disabled?: boolean;
   children: ReactNode;
 }
 
@@ -21,6 +23,7 @@ export default function CopyButton({
   text,
   copiedMessage,
   failedMessage,
+  disabled,
   children,
 }: CopyButtonProps) {
   if (!navigator.clipboard) return null;
@@ -35,7 +38,7 @@ export default function CopyButton({
   };
 
   return (
-    <Button variant="secondary" onClick={handleCopy}>
+    <Button variant="secondary" disabled={disabled} onClick={handleCopy}>
       {children}
     </Button>
   );

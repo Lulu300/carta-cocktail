@@ -42,8 +42,8 @@ const router = Router();
 const doc = apiDocs('Cocktails');
 
 const NOT_FOUND = 'No cocktail has this id.';
-const UNKNOWN_REFERENCE =
-  'Invalid request, or a recipe line names a bottle, category, ingredient or unit that does not exist.';
+const INVALID_REFERENCE =
+  'Invalid request, a recipe line names a bottle, category, ingredient or unit that does not exist, or a new preferred bottle is not in the category of its line.';
 const MISSING_SOURCE =
   'A recipe line has no usable bottle, category or ingredient: `details` lists each line to repair.';
 const IMAGE_FIELD = 'image';
@@ -184,7 +184,7 @@ router.post(
     operationId: 'createCocktail',
     summary: 'Create a cocktail',
     responses: { 201: Cocktail },
-    errors: { 400: UNKNOWN_REFERENCE },
+    errors: { 400: INVALID_REFERENCE },
   }),
   validate(createSchemas),
   async (_req: AuthRequest, res: Response) => {
@@ -203,7 +203,7 @@ router.put(
     description:
       'Only the fields present in the body change. Lists sent (ingredients, instructions) replace the stored ones.',
     responses: { 200: Cocktail },
-    errors: { 400: UNKNOWN_REFERENCE, 404: NOT_FOUND },
+    errors: { 400: INVALID_REFERENCE, 404: NOT_FOUND },
   }),
   validate(updateSchemas),
   async (_req: AuthRequest, res: Response) => {
