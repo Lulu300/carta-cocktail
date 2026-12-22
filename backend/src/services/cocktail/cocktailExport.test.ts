@@ -154,16 +154,10 @@ describe('buildCocktailExport', () => {
     });
   });
 
-  it('should export a line whose source is gone with an empty source name', () => {
-    const payload = buildCocktailExport(
-      { ...daiquiri, ingredients: [line({ sourceType: 'BOTTLE', bottle: null })] },
-      { includePrivate: false },
-    );
-    expect(payload.cocktail.ingredients[0]).toMatchObject({
-      sourceType: 'BOTTLE',
-      sourceName: '',
-      sourceDetail: {},
-    });
+  // exportCocktail refuses these recipes first (routes/cocktails.test.ts)
+  it('should never make up the source of a line whose source is gone', () => {
+    const orphan = { ...daiquiri, ingredients: [line({ sourceType: 'BOTTLE', bottle: null })] };
+    expect(() => buildCocktailExport(orphan, { includePrivate: false })).toThrow(/BOTTLE/);
   });
 });
 

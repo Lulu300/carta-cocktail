@@ -284,6 +284,32 @@ describe('API request helper', () => {
       expect(error.unknownReferences()).toEqual([{ line: 2, field: 'ingredientId', id: 7 }]);
     });
 
+    it('reads the recipe lines that block an export, from a 409 only', async () => {
+      const details = {
+        cocktails: [
+          {
+            id: 4,
+            name: 'Mojito',
+            lines: [{ line: 1, sourceType: 'BOTTLE', quantity: 2, unitAbbreviation: 'cl' }],
+          },
+        ],
+      };
+      const blocked = await failedRequest(409, { error: 'Not possible', details });
+      expect(blocked.missingExportSources()).toEqual(details);
+
+      const badRequest = await failedRequest(400, { error: 'Validation error', details });
+      expect(badRequest.missingExportSources()).toBeNull();
+    });
+
+    it.each([
+      ['no details', undefined],
+      ['no cocktail', { cocktails: [] }],
+      ['the impact of a deletion', { cocktails: [{ id: 4, name: 'Mojito', removedLines: 1 }] }],
+    ])('reads no blocking line from a 409 with %s', async (_case, details) => {
+      const error = await failedRequest(409, { error: 'Conflict', details });
+      expect(error.missingExportSources()).toBeNull();
+    });
+
     it('reads no references for another status', async () => {
       const error = await failedRequest(409, {
         error: 'In use',

@@ -152,7 +152,7 @@ const ExportedUnit = z.strictObject({
   nameTranslations: StoredTranslations,
 });
 
-/** What the import needs to create the source of a line again; empty for a line whose source is gone. */
+/** What the import needs to create the source of a line again. */
 const ExportedSourceDetail = z.union([
   z.strictObject({
     categoryName: z.string(),
@@ -161,12 +161,10 @@ const ExportedSourceDetail = z.union([
   }),
   z.strictObject({ type: z.string(), nameTranslations: StoredTranslations }),
   z.strictObject({ icon: z.string().nullable(), nameTranslations: StoredTranslations }),
-  z.strictObject({}),
 ]);
 
 export const ExportIngredient = z.strictObject({
   sourceType: SourceType,
-  /** Empty for a line whose source was deleted before v1.7.0. */
   sourceName: z.string(),
   sourceDetail: ExportedSourceDetail,
   quantity: z.number(),
@@ -198,6 +196,30 @@ export const CocktailExportFile = z.strictObject({
   filename: z.string(),
   data: CocktailExportFormat,
 });
+
+/**
+ * `details` of an export refused with a 409, for the admin only: the recipe lines whose bottle,
+ * category or ingredient was deleted before v1.8.0. The import could not read a file without it.
+ */
+export const MissingExportSources = z.strictObject({
+  cocktails: z.array(
+    z.strictObject({
+      id: Id,
+      name: z.string(),
+      lines: z.array(
+        z.strictObject({
+          /** Zero-based index in the recipe. */
+          line: z.number().int().nonnegative(),
+          /** What the line named. A string: old data may hold another value than the known ones. */
+          sourceType: z.string(),
+          quantity: z.number(),
+          unitAbbreviation: z.string(),
+        }),
+      ),
+    }),
+  ),
+});
+export type MissingExportSources = z.output<typeof MissingExportSources>;
 
 // What the preview sends back as `ref` for each entity (services/cocktail/importReferences.ts)
 

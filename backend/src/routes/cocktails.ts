@@ -44,6 +44,8 @@ const doc = apiDocs('Cocktails');
 const NOT_FOUND = 'No cocktail has this id.';
 const UNKNOWN_REFERENCE =
   'Invalid request, or a recipe line names a bottle, category, ingredient or unit that does not exist.';
+const MISSING_SOURCE =
+  'A recipe line lost its bottle, category or ingredient: `details` lists each line to repair.';
 const IMAGE_FIELD = 'image';
 
 router.get(
@@ -60,7 +62,7 @@ router.get(
         headers: { 'Content-Disposition': 'attachment; filename="<cocktail name>.json"' },
       },
     },
-    errors: { 404: NOT_FOUND },
+    errors: { 404: NOT_FOUND, 409: MISSING_SOURCE },
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
@@ -82,7 +84,7 @@ router.post(
     summary: 'Export several cocktails',
     description: 'One file per cocktail, as `GET /api/cocktails/{id}/export` gives it.',
     responses: { 200: z.array(CocktailExportFile) },
-    errors: { 404: 'One of the ids names no cocktail.' },
+    errors: { 404: 'One of the ids names no cocktail.', 409: MISSING_SOURCE },
   }),
   validate(exportBatchSchemas),
   async (_req: AuthRequest, res: Response) => {

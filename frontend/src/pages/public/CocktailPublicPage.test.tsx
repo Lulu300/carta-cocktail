@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
+import { renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
 import i18n from '../../i18n';
 import {
@@ -404,7 +405,8 @@ describe('CocktailPublicPage', () => {
 
   it('offers the export to the signed-in admin, as a secondary action next to print', async () => {
     mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
-    render(<CocktailPublicPage />);
+    // The export button asks through the confirmation dialog that main.tsx mounts
+    renderWithFeedback(<CocktailPublicPage />);
 
     const exportButton = await screen.findByTitle('Export');
 
@@ -516,7 +518,7 @@ describe('CocktailPublicPage accessibility', () => {
   it('has no serious accessibility violation', async () => {
     mockApiResponse('get', '/api/public/cocktails/:id', negroni);
     mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
-    const { container } = render(<CocktailPublicPage />);
+    const { container } = renderWithFeedback(<CocktailPublicPage />);
     await screen.findByText('Negroni');
 
     expect(await axe(container)).toHaveNoViolations();

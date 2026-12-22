@@ -679,7 +679,7 @@ describe('ImportCocktailWizard', () => {
     const line = (sourceName: string, quantity: number) => ({
       sourceType: 'INGREDIENT' as const,
       sourceName,
-      sourceDetail: {},
+      sourceDetail: { icon: null, nameTranslations: null },
       quantity,
       unit: {
         name: 'Centilitre',

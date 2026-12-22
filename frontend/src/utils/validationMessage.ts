@@ -6,6 +6,7 @@ import { ApiError, type ValidationIssue } from '../services/api';
 // does any issue outside the body (path or query string): the admin could not fix it from the form.
 export const KNOWN_FIELDS: readonly string[] = [
   'name',
+  'sourceName',
   'slug',
   'abbreviation',
   'type',
@@ -44,6 +45,8 @@ export const KNOWN_CODES: readonly string[] = [
 // which reads better as "required".
 const REQUIRED_TEXT_FIELDS: readonly string[] = [
   'name',
+  // A recipe file exported before C-73 may hold a line without source
+  'sourceName',
   'slug',
   'abbreviation',
   'type',

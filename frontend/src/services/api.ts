@@ -53,6 +53,7 @@ import type {
   MenuSyncResponse,
   MenuUpdateInput,
   MessageResponse,
+  MissingExportSources,
   ProfileInput,
   ProfileResponse,
   PublicCocktail,
@@ -131,6 +132,20 @@ function isUnknownReference(value: unknown): value is UnknownReference {
   );
 }
 
+function isMissingExportSources(value: unknown): value is MissingExportSources {
+  const cocktails = (value as Partial<MissingExportSources> | null | undefined)?.cocktails;
+  return (
+    Array.isArray(cocktails) &&
+    cocktails.length > 0 &&
+    cocktails.every(
+      (cocktail) =>
+        typeof cocktail?.id === 'number' &&
+        typeof cocktail.name === 'string' &&
+        Array.isArray(cocktail.lines),
+    )
+  );
+}
+
 /** HTTP error that keeps the server message and status code. */
 export class ApiError extends Error {
   readonly status: number;
@@ -169,6 +184,13 @@ export class ApiError extends Error {
     return this.badRequestDetails()
       .filter(isUnknownReference)
       .map(({ line, field, id }) => ({ line, field, id }));
+  }
+
+  /** The recipe lines without source that block an export (409), null for any other error. */
+  missingExportSources(): MissingExportSources | null {
+    if (this.status !== 409) return null;
+    const details = (this.body as { details?: unknown } | undefined)?.details;
+    return isMissingExportSources(details) ? details : null;
   }
 
   // Each 400 sends its own shape of details: the callers keep the entries of the shape they read.

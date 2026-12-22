@@ -139,6 +139,19 @@ describe('answers of the admin routes', () => {
     expectDocumented(await request.get('/api/availability/cocktails').set(authHeader()));
   });
 
+  it('an export blocked by a line without source answers the documented 409', async () => {
+    const orphan = await seedFullCocktail({ ingredients: [{ sourceType: 'CATEGORY' }] });
+    const menu = await seedMenu({ isPublic: true });
+    await addCocktailToMenu(menu.id, orphan.id);
+
+    const admin = await request.get(`/api/cocktails/${orphan.id}/export`).set(authHeader());
+    const guest = await request.get(`/api/public/cocktails/${orphan.id}/export`);
+
+    expect([admin.status, guest.status]).toEqual([409, 409]);
+    expectDocumented(admin);
+    expectDocumented(guest);
+  });
+
   it('menus, menu sections and menu bottles', async () => {
     const menu = await seedMenu();
     const aperitifs = await findSystemMenu('aperitifs');

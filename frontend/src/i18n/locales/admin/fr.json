@@ -336,6 +336,18 @@
     "add": "Ajouter un cocktail",
     "edit": "Modifier le cocktail",
     "export": "Exporter",
+    "exportBlocked": {
+      "title": "Lignes à réparer avant l’export",
+      "message": "Ces lignes ont perdu leur bouteille, catégorie ou ingrédient, supprimé dans une version antérieure : le fichier exporté ne pourrait pas être importé. Modifiez la recette, choisissez une source pour chaque ligne ou retirez-la, puis exportez à nouveau.",
+      "batchMessage": "Ces lignes ont perdu leur bouteille, catégorie ou ingrédient, supprimé dans une version antérieure : les fichiers exportés ne pourraient pas être importés. Modifiez ces recettes, choisissez une source pour chaque ligne ou retirez-la, puis exportez à nouveau. Pour exporter les autres recettes dès maintenant, désélectionnez celles-ci.",
+      "edit": "Modifier « {{name}} »",
+      "line": {
+        "BOTTLE": "Ligne {{row}} : bouteille supprimée ({{quantity, number}} {{abbreviation}})",
+        "CATEGORY": "Ligne {{row}} : catégorie supprimée ({{quantity, number}} {{abbreviation}})",
+        "INGREDIENT": "Ligne {{row}} : ingrédient supprimé ({{quantity, number}} {{abbreviation}})",
+        "unknown": "Ligne {{row}} : source inconnue ({{quantity, number}} {{abbreviation}})"
+      }
+    },
     "name": "Nom",
     "description": "Description",
     "available": "Disponible",
@@ -849,6 +861,7 @@
     },
     "fields": {
       "name": "Nom",
+      "sourceName": "Source",
       "slug": "Slug URL",
       "abbreviation": "Abréviation",
       "type": "Type",

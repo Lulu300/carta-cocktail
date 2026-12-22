@@ -204,7 +204,10 @@ router.get(
         headers: { 'Content-Disposition': 'attachment; filename="<cocktail name>.json"' },
       },
     },
-    errors: { 404: COCKTAIL_NOT_FOUND },
+    errors: {
+      404: COCKTAIL_NOT_FOUND,
+      409: 'A recipe line lost its source. Only the signed-in admin gets `details`.',
+    },
   }),
   async (req: AuthRequest, res: Response) => {
     const id = parseCocktailId(req.params.id);

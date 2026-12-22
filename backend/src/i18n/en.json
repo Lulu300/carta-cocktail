@@ -49,6 +49,8 @@
     "importCategoryCollision": "This file refers to distinct stock categories whose names differ only by case or Unicode spelling. Give them distinct names and export the recipe again.",
     "importDuplicatePreference": "Choose different preferred bottles on the same recipe line or skip the duplicate.",
     "importNegativeQuantity": "The recipe cannot be imported: correct the negative quantities first.",
+    "exportMissingSource": "The export is not possible: some recipe lines lost their bottle, category or ingredient, deleted in an earlier version. Edit the recipe, choose a source for these lines or remove them, then export again.",
+    "exportUnavailable": "This recipe cannot be exported at the moment.",
     "importUnresolved": "The recipe cannot be imported: some of its units, bottles, categories or ingredients are neither matched with an existing one nor created (a new bottle also needs its category)",
     "ambiguousCategoryName": "Several categories match \"{{name}}\" when case is ignored, and none exactly: {{matches}}. Use one of them, or rename them so that their names differ by more than case",
     "ambiguousUnitAbbreviation": "Several units match the abbreviation \"{{name}}\" when case is ignored, and none exactly: {{matches}}. Use one of them, or change their abbreviations so that they differ by more than case",

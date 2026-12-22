@@ -37,6 +37,7 @@ import {
   CocktailExportFile,
   CocktailExportFormat,
   ImportPreviewResponse,
+  MissingExportSources,
 } from '../validation/cocktailImport';
 import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
 import { DeletionImpact, DeletionResponse, MessageResponse } from '../validation/common';
@@ -809,12 +810,6 @@ describe('response contracts of the profile route', () => {
 describe('response contracts of the cocktail exports and imports', () => {
   it('the exports of one cocktail answer CocktailExportFormat, for the admin and for a guest', async () => {
     const { cocktail } = await seedPublishedMenus();
-    // A line whose source was deleted exports an empty source detail
-    await prisma.cocktailIngredient.updateMany({
-      where: { cocktailId: cocktail.id, sourceType: 'INGREDIENT' },
-      data: { ingredientId: null },
-    });
-
     const admin = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
     const guest = await request.get(`/api/public/cocktails/${cocktail.id}/export`);
 
@@ -823,6 +818,25 @@ describe('response contracts of the cocktail exports and imports', () => {
     const guestExport = expectContract(CocktailExportFormat, guest.body);
     expect(adminExport.cocktail.ingredients[1]?.preferredBottles).toHaveLength(1);
     expect(guestExport.cocktail).not.toHaveProperty('notes');
+  });
+
+  it('the exports of a recipe with a line without source answer MissingExportSources', async () => {
+    const { cocktail } = await seedPublishedMenus();
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'INGREDIENT' },
+      data: { ingredientId: null },
+    });
+
+    const single = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
+    const batch = await request
+      .post('/api/cocktails/export')
+      .set(authHeader())
+      .send({ ids: [cocktail.id] });
+
+    for (const res of [single, batch]) {
+      expect(res.status).toBe(409);
+      expectContract(MissingExportSources, res.body.details);
+    }
   });
 
   it('POST /api/cocktails/export answers CocktailExportFile[]', async () => {

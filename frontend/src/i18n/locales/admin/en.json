@@ -336,6 +336,18 @@
     "add": "Add Cocktail",
     "edit": "Edit Cocktail",
     "export": "Export",
+    "exportBlocked": {
+      "title": "Lines to repair before the export",
+      "message": "These lines lost their bottle, category or ingredient, deleted in an earlier version: the exported file could not be imported. Edit the recipe, choose a source for each line or remove it, then export again.",
+      "batchMessage": "These lines lost their bottle, category or ingredient, deleted in an earlier version: the exported files could not be imported. Edit these recipes, choose a source for each line or remove it, then export again. To export the other recipes now, deselect these.",
+      "edit": "Edit “{{name}}”",
+      "line": {
+        "BOTTLE": "Row {{row}}: deleted bottle ({{quantity, number}} {{abbreviation}})",
+        "CATEGORY": "Row {{row}}: deleted category ({{quantity, number}} {{abbreviation}})",
+        "INGREDIENT": "Row {{row}}: deleted ingredient ({{quantity, number}} {{abbreviation}})",
+        "unknown": "Row {{row}}: unknown source ({{quantity, number}} {{abbreviation}})"
+      }
+    },
     "name": "Name",
     "description": "Description",
     "available": "Available",
@@ -849,6 +861,7 @@
     },
     "fields": {
       "name": "Name",
+      "sourceName": "Source",
       "slug": "URL slug",
       "abbreviation": "Abbreviation",
       "type": "Type",

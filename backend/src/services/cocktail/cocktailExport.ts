@@ -1,6 +1,8 @@
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
+import { ConflictError } from '../../errors';
 import { parseTranslations } from '../../utils/translations';
+import type { MissingExportSources } from '../../validation/cocktailImport';
 import { buildPublicCocktailSelect } from './includes';
 
 /**
@@ -10,6 +12,8 @@ import { buildPublicCocktailSelect } from './includes';
  * for a given cocktail they only differ by the private fields (notes and preferred
  * bottles), which a guest never gets. Inventory data such as a category's desired
  * stock is not part of the format; the import still accepts it in older files.
+ *
+ * A recipe with a line whose source is gone is not exported: the import would refuse the file.
  */
 
 export const COCKTAIL_EXPORT_VERSION = 1;
@@ -99,8 +103,8 @@ function describeSource(line: ExportedLine): {
       },
     };
   }
-  // A line whose source was deleted before v1.7.0
-  return { sourceName: '', sourceDetail: {} };
+  // `refuseMissingSources` runs before any export: a file never carries a made-up source
+  throw new Error(`Recipe line without its ${line.sourceType} source`);
 }
 
 function exportLine(line: ExportedLine, { includePrivate }: ExportOptions) {
@@ -159,17 +163,59 @@ export interface CocktailExportFile {
   payload: ReturnType<typeof buildCocktailExport>;
 }
 
-function toExportFile(
-  cocktail: ExportedCocktail & { id: number },
-  options: ExportOptions,
-): CocktailExportFile {
+function hasSource(line: ExportedLine): boolean {
+  switch (line.sourceType) {
+    case 'BOTTLE':
+      return line.bottle !== null;
+    case 'CATEGORY':
+      return line.category !== null;
+    case 'INGREDIENT':
+      return line.ingredient !== null;
+    default:
+      return false;
+  }
+}
+
+type LoadedCocktail = ExportedCocktail & { id: number };
+
+/**
+ * Recipes stored before v1.8.0 may hold lines whose source was deleted. The file could not name
+ * it, so the import would refuse the whole recipe: the admin repairs those lines first. A guest
+ * only learns that the export is not possible, as nothing in the answer would help them.
+ */
+function refuseMissingSources(cocktails: LoadedCocktail[], { includePrivate }: ExportOptions) {
+  const incomplete = cocktails.flatMap(({ id, name, ingredients }) => {
+    const lines = ingredients.flatMap((line, index) =>
+      hasSource(line)
+        ? []
+        : [
+            {
+              line: index,
+              sourceType: line.sourceType,
+              quantity: line.quantity,
+              unitAbbreviation: line.unit.abbreviation,
+            },
+          ],
+    );
+    return lines.length > 0 ? [{ id, name, lines }] : [];
+  });
+  if (incomplete.length === 0) return;
+  if (!includePrivate) throw new ConflictError('errors.exportUnavailable');
+  const details: MissingExportSources = { cocktails: incomplete };
+  throw new ConflictError('errors.exportMissingSource', details);
+}
+
+function toExportFile(cocktail: LoadedCocktail, options: ExportOptions): CocktailExportFile {
   return {
     filename: exportFilename(cocktail.name, cocktail.id),
     payload: buildCocktailExport(cocktail, options),
   };
 }
 
-/** Loads the first cocktail matching `where` and builds its export, or null when none matches. */
+/**
+ * Loads the first cocktail matching `where` and builds its export, or null when none matches.
+ * Throws a 409 when a line lost its source.
+ */
 export async function exportCocktail(
   where: Prisma.CocktailWhereInput,
   options: ExportOptions,
@@ -179,13 +225,15 @@ export async function exportCocktail(
     select: buildPublicCocktailSelect(options.includePrivate),
   });
   if (!cocktail) return null;
+  refuseMissingSources([cocktail], options);
   return toExportFile(cocktail, options);
 }
 
 /**
  * Builds the export of each cocktail of `ids` with one query, in the order of `ids`:
  * the files are the ones `exportCocktail` gives one by one. Returns null when one of
- * the cocktails does not exist, so that a batch is exported whole or not at all.
+ * the cocktails does not exist, so that a batch is exported whole or not at all. Throws a 409
+ * naming every recipe to repair when lines lost their source.
  */
 export async function exportCocktails(
   ids: number[],
@@ -196,11 +244,12 @@ export async function exportCocktails(
     select: buildPublicCocktailSelect(options.includePrivate),
   });
   const cocktailsById = new Map(cocktails.map((cocktail) => [cocktail.id, cocktail]));
-  const files: CocktailExportFile[] = [];
+  const ordered: LoadedCocktail[] = [];
   for (const id of ids) {
     const cocktail = cocktailsById.get(id);
     if (!cocktail) return null;
-    files.push(toExportFile(cocktail, options));
+    ordered.push(cocktail);
   }
-  return files;
+  refuseMissingSources(ordered, options);
+  return ordered.map((cocktail) => toExportFile(cocktail, options));
 }
