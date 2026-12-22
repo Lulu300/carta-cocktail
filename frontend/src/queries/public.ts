@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, publicApi } from '../services/api';
-import type { PublicCocktail, PublicMenu, MenuSummary } from '../types';
+import type { PublicCocktail, PublicMenu, MenuSummary, Unit } from '../types';
 import { qk, type PublicViewer } from './keys';
 
 // A menu rarely changes during an evening: a guest coming back from a cocktail
@@ -101,4 +101,19 @@ export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail | n
   return usePublicDetail(viewer, qk.publicCocktail(id, viewer), (signal) =>
     publicApi.getCocktail(id, signal),
   );
+}
+
+/**
+ * The units a recipe converts its quantities into, shared by its lines and by the next recipes.
+ * `enabled` is false for a line that cannot be converted: such a recipe never requests them.
+ */
+export function usePublicUnits(enabled: boolean): UseQueryResult<Unit[], Error> {
+  const viewer = usePublicViewer();
+  return useQuery({
+    queryKey: qk.publicUnits,
+    queryFn: ({ signal }) => publicApi.listUnits(signal),
+    staleTime: staleTimeFor(viewer),
+    enabled,
+    ...OFFLINE_FIRST,
+  });
 }
