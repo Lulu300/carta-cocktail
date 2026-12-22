@@ -182,8 +182,8 @@ export class ApiError extends Error {
 
   /**
    * The issues of a 400 refused by the backend's validation, empty for any other error.
-   * Other 400s send `details` of another shape (unresolved or unknown references, foreign preferences): their
-   * entries are left out, `body` keeps them as sent.
+   * Other 400s send `details` of another shape (unresolved or unknown references, foreign
+   * preferences): their entries are left out, `body` keeps them as sent.
    */
   validationIssues(): ValidationIssue[] {
     return this.badRequestDetails()
