@@ -43,3 +43,4 @@ Ne pas réintroduire le stock dans les exports actuels. Le cas concerne les fich
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
 - 2026-12-22 — `?? 1` réserve le défaut au champ absent. Test de régression sur la route (aperçu, confirmation, base, pénuries) en échec pour zéro avant correction. L’assistant conservait déjà la valeur ; un test le vérifie pour 0, 1 et 3. Validation complète en attente du créneau après D-68.
+- 2026-12-22 — Test du schéma d’import ajouté : champ absent ou zéro conservé, `null`, -1, 1,5, `"0"`, chaîne vide et `false` refusés sur `desiredStock`. Limites préexistantes, inchangées : dans un fichier manuel à catégorie répétée, la dernière ligne l’emporte (une ligne sans cible redonne 1) ; une création par l’API sans cible reçoit le défaut de la base.

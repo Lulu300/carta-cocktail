@@ -37,9 +37,28 @@ function issuePaths(result: { error?: { issues: { path: PropertyKey[] }[] } }) {
   return result.error?.issues.map((issue) => issue.path.join('.')) ?? [];
 }
 
+function withDesiredStock(desiredStock: unknown) {
+  const line = {
+    ...recipe.cocktail.ingredients[0],
+    sourceDetail: { type: 'SPIRIT', desiredStock },
+  };
+  return { ...recipe, cocktail: { ...recipe.cocktail, ingredients: [line] } };
+}
+
 describe('ImportRecipeV1', () => {
   it('accepts a recipe written by the export', () => {
     expect(ImportRecipeV1.safeParse(recipe).success).toBe(true);
+  });
+
+  // The preview defaults an absent target only, so the schema must not turn another value into one
+  it.each([undefined, 0])('keeps a desired stock of %s as sent', (desiredStock) => {
+    const parsed = ImportRecipeV1.parse(withDesiredStock(desiredStock));
+    expect(parsed.cocktail.ingredients?.[0].sourceDetail?.desiredStock).toBe(desiredStock);
+  });
+
+  it.each([null, -1, 1.5, '0', '', false])('rejects a desired stock of %j', (desiredStock) => {
+    const result = ImportRecipeV1.safeParse(withDesiredStock(desiredStock));
+    expect(issuePaths(result)).toEqual(['cocktail.ingredients.0.sourceDetail.desiredStock']);
   });
 
   it('accepts version 1 only', () => {
