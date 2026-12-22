@@ -135,14 +135,16 @@ describe('importCocktailReducer', () => {
     it('keeps the bottles picked by hand whose matches did not change', () => {
       const automatic: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
       const state = refresh(
-        withBottles(1, 2, null),
-        { bottles: { '0': automatic, '1': pick, '2': pick } },
-        withBottles(5, 6, null),
+        withBottles(1, 2, null, 4),
+        // The last one was deduced from the category, not picked: it is worked out again
+        { bottles: { '0': automatic, '1': pick, '2': pick, '3': automatic } },
+        withBottles(5, 6, null, 4),
       );
       expect(state.resolutions.bottles).toEqual({
         '0': { action: 'use_existing', existingId: 5 },
         '1': { action: 'use_existing', existingId: 6 },
         '2': pick,
+        '3': { action: 'use_existing', existingId: 4 },
       });
     });
 
