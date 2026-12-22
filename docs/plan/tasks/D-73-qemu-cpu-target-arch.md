@@ -22,34 +22,38 @@ QEMU lit cette variable au démarrage de chaque processus émulé, quelle que so
 
 | Machine | Cible | Émulateur | Effet de `cortex-a53` |
 | --- | --- | --- | --- |
-| amd64 (CI, publication) | arm64 | `qemu-aarch64` | Nécessaire |
+| amd64 (CI, publication) | arm64 | `qemu-aarch64` | Évite le modèle `max`, qui a causé des échecs |
 | arm64 (Mac Apple Silicon) | amd64 | `qemu-x86_64` | Processeur inconnu, échec |
 | Identique à la cible | amd64 ou arm64 | Aucun | Aucun, variable ignorée |
 
-Pour la cible arm64, ce choix doit rester. Le processeur `max` que QEMU émule par défaut possède les instructions de copie FEAT_MOPS. V8 14 (Node 26) les emploie pour `memory.copy` en WebAssembly, le module de schéma de Prisma renvoie alors un JSON corrompu et `prisma generate` échoue avec « Unable to parse JSON ». Le Cortex-A53 (Raspberry Pi 3) n’a pas ces instructions. C’est aussi le plus ancien cœur 64 bits pris en charge, et les contrôles des modules natifs s’exécutent donc dessus.
+Pour la cible arm64, le projet garde ce choix. [D-47](D-47-dependabot-ignored-majors.md) a relevé que le processeur `max`, que QEMU 9.2.2 et 10.2.3 émulent par défaut, annonce les instructions de copie FEAT_MOPS. V8 14 (Node 26) les emploie pour `memory.copy` en WebAssembly, le module de schéma de Prisma renvoie alors un JSON corrompu et `prisma generate` échoue avec « Unable to parse JSON ». D-47 a aussi relevé que les modèles nommés essayés, de `cortex-a53` à `neoverse-n2`, fonctionnaient. `cortex-a53` n’est donc pas le seul modèle possible. Le projet le retient parce que le Cortex-A53 (Raspberry Pi 3) n’a pas ces instructions et que c’est le plus ancien cœur 64 bits pris en charge : les contrôles des modules natifs s’exécutent ainsi dessus.
 
 ## Problème constaté
 
-Constat fait le 2026-12-22 pendant la vérification complète de [C-75](C-75-reclassified-preferred-bottle.md), sur un Mac arm64 avec un moteur Docker qui émule amd64 par QEMU. C-75 ne modifie pas ce fichier.
+Constat fait le 2026-12-22 sur un Mac arm64, pendant la vérification complète de [C-75](C-75-reclassified-preferred-bottle.md). C-75 ne modifie pas `backend/Dockerfile`. Les trois sources ci-dessous n’ont pas la même portée.
 
-La commande de `verify.mjs --full` suivante échoue à la première instruction `RUN` de `prod-deps` :
+**Ce que montre la sonde minimale**, une instruction `RUN node -p` :
+
+| Cible | `QEMU_CPU=cortex-a53` | Sans la variable |
+| --- | --- | --- |
+| amd64 | Échec, `qemu-x86_64: unable to find CPU model 'cortex-a53'` | Réussite |
+| arm64 | Réussite | Non essayé |
+
+La sonde ne couvre pas Rosetta.
+
+**Ce qu’indiquait le rapport de l’auteur de C-75** (brouillon de cette fiche et [PR #382](https://github.com/Lulu300/carta-cocktail/pull/382)) :
+
+- La sonde a tourné sur le même moteur que la vérification, qui émulait amd64 par QEMU, avec l’image `node:26.13-alpine`.
+- La commande ci-dessous, lancée par `verify.mjs --full`, a échoué avec le même message, à la première instruction `RUN` de `prod-deps`.
+- Sur le même moteur temporaire passé à Rosetta, `verify --full` a ensuite réussi ses 39 commandes sur 39. Le cache du build amd64, préparé juste avant, a été réutilisé.
 
 ```sh
 docker buildx build --output=type=cacheonly --platform=linux/amd64 --build-context=releases=./docs/releases ./backend
 ```
 
-```text
-qemu-x86_64: unable to find CPU model 'cortex-a53'
-```
+Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les moteurs arm64.
 
-Essai minimal sur le même moteur, avec la même image `node:26.13-alpine` et un simple `node -p` :
-
-| Cible | `QEMU_CPU=cortex-a53` | Sans la variable |
-| --- | --- | --- |
-| amd64 (émulée) | Échec, même message | Réussite |
-| arm64 (native) | Réussite | Non essayé |
-
-L’essai minimal n’a pas couvert Rosetta. La CI et la publication ne sont pas touchées, car elles construisent amd64 sans émulation. Seul un poste arm64 qui émule amd64 par QEMU ne peut pas terminer `verify.mjs --full`.
+**Ce qu’on déduit du Dockerfile :** `ENV QEMU_CPU` précède tous les `RUN` de `prod-deps`, donc chaque processus émulé par QEMU dans cet étage lit la variable. L’étage `build` s’exécute sur la plateforme de la machine et ne la définit pas. La CI et la publication construisent amd64 sans émulation et ne sont donc pas concernées. Le problème constaté se limite à l’émulation d’amd64 par QEMU.
 
 ## Ce qu'il faut faire
 
@@ -73,7 +77,7 @@ L’essai minimal n’a pas couvert Rosetta. La CI et la publication ne sont pas
 
 ## Points d'attention
 
-- Ne pas retirer ni remplacer `cortex-a53` pour la cible arm64 : la publication échouerait de nouveau.
+- Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le retour au modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
 - Ne pas modifier `.github/workflows/release.yml` ni les images publiées. Son commentaire renvoie à `QEMU_CPU` dans `backend/Dockerfile` et doit rester exact.
 - Changer un étage de base invalide le cache des dépendances. Prévoir un premier build plus long.
 - Il n’est pas établi que QEMU amd64 mène le build complet à terme une fois la variable retirée. Seul un `node -p` a été essayé.
@@ -82,3 +86,4 @@ L’essai minimal n’a pas couvert Rosetta. La CI et la publication ne sont pas
 ## Journal
 
 - 2026-12-22 — Préparée pendant C-75, à la demande du coordinateur.
+- 2026-12-23 — Sources séparées (sonde, rapport de C-75, Dockerfile) et résultat avec Rosetta de la PR #382 ajouté, après la relecture intermédiaire de la PR #392.
