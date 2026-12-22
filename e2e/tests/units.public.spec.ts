@@ -66,5 +66,9 @@ test('six convertible lines share one request for the units, which the next visi
   await backToMenu.click();
   await recipe(convertibleName).click();
   await expect(quantities.getByRole('button')).toHaveCount(6);
+  // The cache shows the buttons at once, before a refresh would be seen. The recipe sends its
+  // requests as it opens, so all of them are counted by the time the menu is back.
+  await backToMenu.click();
+  await expect(recipe(convertibleName)).toBeVisible();
   expect(unitsRequests, 'a second visit').toBe(1);
 });

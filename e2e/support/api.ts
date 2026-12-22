@@ -103,23 +103,23 @@ export class AdminApi {
   async createCocktail(name: string, ...unitAbbreviations: string[]): Promise<Entity> {
     this.units ??= this.send<SeededUnit[]>('get', '/api/units');
     const units = await this.units;
-    const lineUnits = unitAbbreviations.length
-      ? unitAbbreviations.map((wanted) => units.find(({ abbreviation }) => abbreviation === wanted))
-      : [units[0]];
+    const wanted = unitAbbreviations.length ? unitAbbreviations : [units[0]?.abbreviation];
+    const unitIds = wanted.map((name) => {
+      const unit = units.find(({ abbreviation }) => abbreviation === name);
+      expect(unit, `the seed creates the unit ${name}`).toBeDefined();
+      return unit!.id;
+    });
     const ingredient = await this.send<Entity>('post', '/api/ingredients', {
       name: uniqueName('Lime'),
     });
     return this.send('post', '/api/cocktails', {
       name,
-      ingredients: lineUnits.map((unit) => {
-        expect(unit, 'the seed creates the units').toBeDefined();
-        return {
-          sourceType: 'INGREDIENT',
-          ingredientId: ingredient.id,
-          quantity: 1,
-          unitId: unit!.id,
-        };
-      }),
+      ingredients: unitIds.map((unitId) => ({
+        sourceType: 'INGREDIENT',
+        ingredientId: ingredient.id,
+        quantity: 1,
+        unitId,
+      })),
     });
   }
 
