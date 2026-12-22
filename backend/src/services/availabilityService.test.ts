@@ -232,6 +232,22 @@ describe('computeAvailability', () => {
     expect(result.ingredients[0].preferredAvailable).toBe(true);
   });
 
+  it('ignores a preferred bottle that moved to another category, but keeps the warning', () => {
+    const moved = bottle(1, { categoryId: GIN.id });
+    const lineOfRum = categoryLine(RUM.id, 40, ML, [1]);
+
+    const alone = computeAvailability(1, [lineOfRum], stock([moved]));
+    expect(alone.ingredients[0]).toMatchObject({
+      isAvailable: false,
+      missingReason: 'noBottle',
+      preferredAvailable: false,
+    });
+
+    const withAnother = computeAvailability(1, [lineOfRum], stock([moved, bottle(2)]));
+    expect(withAnother.isAvailable).toBe(true);
+    expect(withAnother.ingredients[0].preferredAvailable).toBe(false);
+  });
+
   it('leaves preferredAvailable out of lines without preferred bottles', () => {
     const result = computeAvailability(1, [categoryLine(RUM.id, 40)], stock([bottle(1)]));
 
