@@ -9,6 +9,7 @@ on:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
       - ".github/scripts/annotation.mjs"
+      - ".github/scripts/repository-fixture.mjs"
       - ".github/scripts/workflow-lint*.mjs"
       - "**/*.sh"
       - "**/*.bash"

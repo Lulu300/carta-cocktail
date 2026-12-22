@@ -21,9 +21,28 @@ jobs:
 `;
 }
 
+/** Runs the lint as the job does: the report goes to the summary, annotations to the log. */
+function runInJob(repo, base) {
+  const GITHUB_STEP_SUMMARY = join(repo.cwd, '.git/summary');
+  const result = repo.run('workflow-lint.mjs', [base], { GITHUB_STEP_SUMMARY });
+  return { ...result, summary: readFileSync(GITHUB_STEP_SUMMARY, 'utf8') };
+}
+
+/**
+ * Commands the runner reads in a log, as [name, properties]. It trims a line
+ * before looking for `::name properties::`, then looks for the older
+ * `##[name properties]` anywhere in it (ActionCommand.cs of actions/runner).
+ */
+function commands(log) {
+  return log.split('\n').flatMap((line) => {
+    const command = /^\s*::([^\s:]+) ?(.*?)::/.exec(line) ?? /##\[([^\s\]]+) ?(.*?)\]/.exec(line);
+    return command ? [command.slice(1)] : [];
+  });
+}
+
 /** Report sections as { errors, style, historical }, each a list of lines. */
-function sections(result) {
-  const [, errors, style, historical] = result.stdout.split(/^### .*$/m).map((section) =>
+function sections(report) {
+  const [, errors, style, historical] = report.split(/^### .*$/m).map((section) =>
     section
       .split('\n')
       .filter((line) => line.startsWith('    '))
@@ -87,12 +106,15 @@ test(
 
     const result = repo.run('workflow-lint.mjs', [base]);
     assert.equal(result.status, 1, result.stdout);
-    const { errors } = sections(result);
+    const { errors } = sections(result.stdout);
     assert.ok(
       errors.some((line) => line.startsWith(`${WORKFLOW}:`) && line.includes(' job-needs ')),
     );
     assert.ok(errors.some((line) => /^tools\/broken\.sh:\d+ SC1\d+ \(error\)/.test(line)));
-    assert.match(result.stdout, /^::error file=tools\/broken\.sh,line=\d+,title=SC1\d+::/m);
+    assert.match(
+      runInJob(repo, base).stdout,
+      /^::error file=tools\/broken\.sh,line=\d+,title=SC1\d+::/m,
+    );
     assert.equal(existsSync(marker), false);
   },
 );
@@ -104,16 +126,18 @@ test('style diagnostics are informational, in scripts and in run blocks', { skip
   repo.write('style.sh', '#!/bin/sh\necho $1\n');
   repo.commit();
 
-  const summary = join(repo.cwd, '.git/summary');
-  const result = repo.run('workflow-lint.mjs', [base], { GITHUB_STEP_SUMMARY: summary });
+  const result = repo.run('workflow-lint.mjs', [base]);
   assert.equal(result.status, 0, result.stdout);
-  const { errors, style } = sections(result);
+  const { errors, style } = sections(result.stdout);
   assert.deepEqual(errors, []);
   assert.equal(style.length, 2);
   assert.match(style[0], /^\.github\/workflows\/check\.yml:6 SC2086 \(info\) Double quote/);
   assert.match(style[1], /^style\.sh:2 SC2086 \(info\) Double quote/);
-  assert.match(result.stdout, /^::notice file=style\.sh,line=2,title=SC2086::/m);
-  assert.match(readFileSync(summary, 'utf8'), /style\.sh:2 SC2086/);
+
+  const job = runInJob(repo, base);
+  assert.equal(job.status, 0, job.stdout);
+  assert.deepEqual(sections(job.summary), sections(result.stdout));
+  assert.match(job.stdout, /^::notice file=style\.sh,line=2,title=SC2086::/m);
 });
 
 test('what the merge base already had is reported apart, even as an error', { skip }, (t) => {
@@ -127,7 +151,7 @@ test('what the merge base already had is reported apart, even as an error', { sk
 
   const result = repo.run('workflow-lint.mjs', [base]);
   assert.equal(result.status, 0, result.stdout);
-  const { errors, style, historical } = sections(result);
+  const { errors, style, historical } = sections(result.stdout);
   assert.deepEqual([errors, style], [[], []]);
   assert.equal(historical.length, 2);
   assert.doesNotMatch(result.stdout, /^::/m);
@@ -147,7 +171,7 @@ test('an unchanged workflow that a change breaks is a new error', { skip }, (t) 
   const result = repo.run('workflow-lint.mjs', [base]);
   assert.equal(result.status, 1, result.stdout);
   assert.match(
-    sections(result).errors.join('\n'),
+    sections(result.stdout).errors.join('\n'),
     /^\.github\/workflows\/caller\.yml:4 workflow-call/,
   );
 });
@@ -165,9 +189,45 @@ test('unusual names are checked, links and .shellcheckrc are not followed', { sk
 
   const result = repo.run('workflow-lint.mjs', [base]);
   assert.equal(result.status, 0, result.stdout);
-  assert.equal(sections(result).style.length, 3);
+  assert.equal(sections(result.stdout).style.length, 3);
   assert.doesNotMatch(result.stdout, /link\.sh/);
   assert.doesNotMatch(result.stdout, /^::error/m);
+});
+
+test('names and messages cannot forge a command in the log of the job', { skip }, (t) => {
+  const repo = repository(t);
+  const names = [
+    '::error::forged.sh',
+    '::stop-commands::x.sh',
+    '##[error]forged.sh',
+    'a ##[group]b.sh',
+  ];
+  repo.write('::warning::old.sh', '#!/bin/sh\necho $1\n');
+  const base = repo.commit();
+  for (const name of names) repo.write(name, '#!/bin/sh\necho $1\n');
+  repo.write(WORKFLOW, workflow('echo ok', { needs: '["::error::x", "##[error]y"]' }));
+  repo.commit();
+
+  // The report is for a terminal: names stay as they are, without annotations
+  const local = repo.run('workflow-lint.mjs', [base]);
+  assert.equal(local.status, 1, local.stdout);
+  const { errors, style, historical } = sections(local.stdout);
+  assert.equal(errors.length, 4);
+  assert.deepEqual(style.map((line) => line.replace(/:2 SC2086 .*/, '')).sort(), names.sort());
+  assert.equal(historical.length, 1);
+  assert.doesNotMatch(local.stdout, /^::(error|notice) file=/m);
+
+  // One annotation per new finding and nothing else, not even a historical name
+  const job = runInJob(repo, base);
+  assert.equal(job.status, 1, job.stdout);
+  const log = commands(job.stdout + job.stderr);
+  assert.deepEqual(log.map(([name]) => name).sort(), [
+    ...errors.map(() => 'error'),
+    ...style.map(() => 'notice'),
+  ]);
+  assert.ok(log.every(([, properties]) => /^file=[^:]+,line=\d+,title=[\w-]+$/.test(properties)));
+  assert.equal(job.stdout.trim().split('\n').length, log.length);
+  assert.deepEqual(sections(job.summary), sections(local.stdout));
 });
 
 test('a linter that is missing, crashes or prints no report fails the check', (t) => {

@@ -4,6 +4,7 @@
 // reported apart. A new error fails the check, a new style diagnostic does not.
 //
 // Usage, from the repository root: workflow-lint.mjs <base ref>
+// Prints the report, or in a GitHub job adds it to the summary and prints annotations.
 // Exit code: 1 on a new error, 2 when the check could not run.
 //
 // It reads committed files and never runs them. A pull request can silence a
@@ -129,6 +130,9 @@ function renamedFiles(base, head) {
 export function classify(before, after, renames = new Map()) {
   // Line numbers move with unrelated edits: the text of the line identifies a
   // finding. Some actionlint messages quote the position of another line.
+  // Limit: actionlint only gives the `run: |` line for a finding inside a block.
+  // One fixed in a block hides the same one, error or not, added to another
+  // block of the file that starts with the same line.
   const fingerprint = ({ file, rule, message, source }) =>
     JSON.stringify([file, rule, message.replace(/line:\d+,col:\d+/g, ''), source]);
 
@@ -177,13 +181,17 @@ function main() {
   const groups = classify(lint(base), lint(head), renamedFiles(base, head));
 
   const report = markdown({ base, head, tools, groups });
-  console.log(report);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
-  }
-  for (const { file, line, rule, level, message } of [...groups.errors, ...groups.style]) {
-    const type = { error: 'error', warning: 'warning' }[level] ?? 'notice';
-    console.log(annotation(type, { file, line, title: rule }, message));
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) {
+    // The runner looks for commands in the log, and the report quotes names and
+    // messages as they are: only escaped annotations may go there.
+    appendFileSync(summary, `${report}\n`);
+    for (const { file, line, rule, level, message } of [...groups.errors, ...groups.style]) {
+      const type = { error: 'error', warning: 'warning' }[level] ?? 'notice';
+      console.log(annotation(type, { file, line, title: rule }, message));
+    }
+  } else {
+    console.log(report);
   }
   if (groups.errors.length) process.exitCode = 1;
 }
