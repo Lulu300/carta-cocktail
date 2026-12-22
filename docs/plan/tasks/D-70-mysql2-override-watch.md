@@ -5,13 +5,13 @@ phase: D
 lane: deps
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [B-28, D-65]
 touches: [scripts/workflow/dependency-watch.mjs, scripts/workflow/dependency-watch.test.mjs, docs/agents/dependencies.md]
 sources: []
-branch:
-pr:
+branch: chore/D-70-mysql2-override-watch
+pr: 372
 ---
 
 ## Contexte
@@ -34,11 +34,11 @@ B-28 a ajouté à `backend/package.json` la surcharge `"prisma": { "mysql2": "^3
 
 ## Critères d'acceptation
 
-- [ ] Une version stable de Prisma qui demande `mysql2` ≥ 3.25.0, ou qui n'en dépend plus, est signalée une seule fois avec sa version et le prochain contrôle.
-- [ ] Une préversion de Prisma ou de `mysql2`, ou une borne basse inférieure à 3.25.0, ne signale rien.
-- [ ] Une panne du registre ou des métadonnées incomplètes ne valent jamais confirmation, ni suppression de la dépendance.
-- [ ] Les conditions déjà suivies et un historique écrit avant l'ajout de cette condition continuent de fonctionner.
-- [ ] La veille ne modifie aucun manifeste, verrou, Dockerfile ou statut de fiche.
+- [x] Une version stable de Prisma qui demande `mysql2` ≥ 3.25.0, ou qui n'en dépend plus, est signalée une seule fois avec sa version et le prochain contrôle.
+- [x] Une préversion de Prisma ou de `mysql2`, ou une borne basse inférieure à 3.25.0, ne signale rien.
+- [x] Une panne du registre ou des métadonnées incomplètes ne valent jamais confirmation, ni suppression de la dépendance.
+- [x] Les conditions déjà suivies et un historique écrit avant l'ajout de cette condition continuent de fonctionner.
+- [x] La veille ne modifie aucun manifeste, verrou, Dockerfile ou statut de fiche.
 
 ## Tests à ajouter ou adapter
 
@@ -54,3 +54,6 @@ Dans `scripts/workflow/dependency-watch.test.mjs`, hors ligne et avec des métad
 ## Journal
 
 - 2026-12-22 : tâche créée dans la PR #370 (B-28), à la demande du coordinateur, après la remarque du relecteur sur la veille.
+- 2026-12-22 : PR #372. Condition `mysql2` ajoutée à la veille, avec la ligne du tableau et la vérification humaine dans `docs/agents/dependencies.md`. Un `mysql2` déplacé vers `optionalDependencies` ou `peerDependencies` n'est pas compté comme supprimé : sa plage est comparée au même seuil. Seul l'historique sans la clé `mysql2` est accepté, les autres valeurs absentes ou invalides font toujours échouer l'exécution. Tests hors ligne sur données synthétiques. Une exécution en lecture seule sur le registre réel ne signale rien (`mysql2: false`). Aucun manifeste, verrou ni Dockerfile modifié.
+- 2026-12-22 : réserves mineures de la relecture de b0641a4e traitées. Test de priorité de `optionalDependencies` dans les deux sens, qui échoue si l'ordre est inversé. Documentation du peer optionnel, du signal par transition, de l'approbation D-47 pour Prisma 8 et de la limite des anciens historiques (une valeur `mysql2` perdue peut répéter un signal). Comportement de la veille et format de l'historique inchangés.
+- 2026-12-22 : `develop` (54e27b91, D-67 inclus) intégré par un commit de fusion, sans conflit. `verify.mjs D-70 --targeted` passe sur 87c6b44b. Le bilan complet du commit final est consigné dans la PR #372. Périmètre inchangé : les trois fichiers de `touches` et cette fiche.

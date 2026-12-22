@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: []
-touches: [scripts/test-stack/README.md, docs/agents/frontend.md, scripts/test-stack/test/]
+touches: [scripts/test-stack/README.md, docs/agents/frontend.md, scripts/test-stack/test/, docs/plan/tasks/D-71-verify-browser-isolation.md]
 sources: []
-branch:
-pr:
+branch: chore/D-67-playwright-local-install
+pr: 375
 ---
 
 ## Contexte
@@ -29,8 +29,8 @@ Pendant C-70, l’installation manuelle de Chromium 1255 a retiré automatiqueme
 
 ## Critères d'acceptation
 
-- [ ] L’installation et le lancement manuels utilisent le navigateur du worktree.
-- [ ] Deux installations dans des worktrees distincts restent utilisables indépendamment, sans intervention dans le cache partagé.
+- [x] L’installation et le lancement manuels utilisent le navigateur du worktree.
+- [x] Deux installations dans des worktrees distincts restent utilisables indépendamment, sans intervention dans le cache partagé.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,6 @@ Ne modifier ni vider le cache global. Maintenir l’usage du lanceur isolé pour
 ## Journal
 
 - 2026-12-13 · Incident observé pendant C-70 et consigné avec D-61. Révision 1254 rétablie et vérifiée par le coordinateur.
+- 2026-12-22 · Les deux guides exportent `PLAYWRIGHT_BROWSERS_PATH=0` et `PLAYWRIGHT_SKIP_BROWSER_GC=1` avant l’installation et le lancement. `scripts/test-stack/test/browsers.test.mjs` rejoue leurs blocs sur deux copies avec un faux cache tiers, sans réseau ni suppression, et vérifie que chaque régression (variable, `cd e2e` ou `npm ci` omis) est détectée.
+- 2026-12-22 · Essais réels dans deux copies jetables, avec un shell pointant sur un faux cache : installation et parcours Chromium (35/35 dans chaque copie) puis WebKit (matrice française), relance de la première copie après l’installation de la seconde. Chaque exécutable résolu est sous `e2e/node_modules` de sa copie et le faux cache est resté intact. Le cache réel n’a pas été utilisé.
+- 2026-12-22 · Extension de `touches` à la fiche D-71, à la demande du coordinateur : `verify` respecte un `PLAYWRIGHT_BROWSERS_PATH` hérité et ne fixe pas `PLAYWRIGHT_SKIP_BROWSER_GC`. `verify` n’est pas modifié ici.
