@@ -72,6 +72,10 @@ test.describe('on a 375 px phone', () => {
     await expect(page.getByText('Number of glasses')).toBeVisible();
     await expect(printedCount).toBeVisible();
     await expect(glasses).toBeHidden();
+    // Beside the title: a line of its own would push an ingredient or a step to the next small page
+    const title = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
+    const count = await printedCount.boundingBox();
+    expect(count!.y).toBeLessThan(title!.y + title!.height);
 
     await page.emulateMedia({ media: 'screen' });
     await original.click();

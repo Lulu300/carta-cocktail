@@ -186,8 +186,11 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
           {cocktail.ingredients && cocktail.ingredients.length > 0 && (
             <section className="flex flex-col gap-3.5">
-              <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
-              <GlassCountField glasses={glasses} onChange={setGlasses} />
+              {/* On paper, one line for both: another would push a line to the next small page */}
+              <div className="flex flex-col gap-3.5 print:flex-row print:gap-6">
+                <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
+                <GlassCountField glasses={glasses} onChange={setGlasses} />
+              </div>
               {/* One column of quantities, aligned, in tabular figures. */}
               <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
                 {keyedLines(cocktail).map(([key, ing]) => (
