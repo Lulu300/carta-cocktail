@@ -766,6 +766,13 @@ export type ImportPreviewResponse = {
     /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Ingredient[];
   }[];
+  negativeQuantities: {
+    /** Zero-based index in the file's ingredients array. */
+    line: number;
+    sourceName: string;
+    quantity: number;
+    unitAbbreviation: string | null;
+  }[];
 };
 
 export type BottleImportCategoryRecord = {

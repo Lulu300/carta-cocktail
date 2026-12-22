@@ -26,6 +26,7 @@ const preview: ImportPreviewResponse = {
       existingMatch: null,
     },
   ],
+  negativeQuantities: [],
 };
 
 describe('recipeBottleChoices', () => {

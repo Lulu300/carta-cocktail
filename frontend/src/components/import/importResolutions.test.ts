@@ -47,6 +47,7 @@ function preview(overrides: Partial<ImportPreviewResponse> = {}): ImportPreviewR
     categories: [],
     bottles: [],
     ingredients: [],
+    negativeQuantities: [],
     ...overrides,
   };
 }
@@ -170,6 +171,7 @@ describe('buildAutoResolutions', () => {
         ingredients: [
           { ref: buildIngredientRef({ name: 'Mint' }), existingMatch: null, status: 'missing' },
         ],
+        negativeQuantities: [],
       }),
     );
 
@@ -445,6 +447,7 @@ describe('countIncompleteResolutions', () => {
         { ref: buildIngredientRef({ name: 'Mint' }), existingMatch: null, status: 'missing' },
         { ref: buildIngredientRef({ name: 'Lime' }), existingMatch: null, status: 'missing' },
       ],
+      negativeQuantities: [],
     });
     const resolutions = buildAutoResolutions(recipePreview);
     expect(countIncompleteResolutions(recipePreview, resolutions, rows())).toBe(0);

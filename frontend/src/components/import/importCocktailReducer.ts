@@ -5,6 +5,7 @@ import {
   IMPORT_ENTITY_TYPES,
   type ImportResolutions,
 } from './importResolutions';
+import type { QuantityCorrections } from './quantityCorrections';
 
 /** `previewing`: the preview of the current recipe is requested; the wizard sends it. */
 export type CocktailImportStep =
@@ -22,6 +23,7 @@ export interface CocktailImportState {
   currentIndex: number;
   preview: ImportPreviewResponse | null;
   resolutions: ImportResolutions;
+  quantityCorrections: QuantityCorrections;
   /** By recipe index: retrying a recipe replaces its result instead of adding one. */
   results: Record<number, ImportResult>;
   error: string | null;
@@ -43,6 +45,7 @@ export type CocktailImportAction =
   | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse }
   | ({ type: 'PREVIEW_FAILED' } & ImportRefusal)
   | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions }
+  | { type: 'QUANTITY_CORRECTED'; line: number; value: string }
   | { type: 'NEXT' }
   | { type: 'CONFIRM_OK'; cocktail: { id: number; name: string } }
   | ({ type: 'CONFIRM_FAILED' } & ImportRefusal)
@@ -62,6 +65,7 @@ export const initialCocktailImportState: CocktailImportState = {
   currentIndex: 0,
   preview: null,
   resolutions: emptyResolutions(),
+  quantityCorrections: {},
   results: {},
   ...NO_ERROR,
 };
@@ -125,6 +129,7 @@ function advance(
     currentIndex: state.currentIndex + 1,
     preview: null,
     resolutions: emptyResolutions(),
+    quantityCorrections: {},
     ...NO_ERROR,
   };
 }
@@ -171,6 +176,11 @@ export function importCocktailReducer(
       };
     case 'RESOLUTIONS_CHANGED':
       return { ...state, resolutions: action.resolutions };
+    case 'QUANTITY_CORRECTED':
+      return {
+        ...state,
+        quantityCorrections: { ...state.quantityCorrections, [action.line]: action.value },
+      };
     case 'NEXT':
       return state.step === 'resolve' ? { ...state, step: 'confirm' } : state;
     case 'CONFIRM_OK': {

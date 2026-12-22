@@ -34,6 +34,7 @@ const preview: ImportPreviewResponse = {
   ingredients: [
     { ref: buildIngredientRef({ name: 'Lime' }), existingMatch: null, status: 'missing' },
   ],
+  negativeQuantities: [],
 };
 
 const lists: ImportReferenceLists = {

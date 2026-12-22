@@ -1299,3 +1299,58 @@ describe('ingredients to create that an ingredient already holds', () => {
     ).toEqual([{ name: 'Lime' }, { name: 'lime' }]);
   });
 });
+
+describe('negative quantities', () => {
+  const line = (sourceName: string, quantity: number) => ({
+    sourceType: 'INGREDIENT',
+    sourceName,
+    quantity,
+    unit: CL,
+  });
+  const choices = resolutions({
+    units: { cl: { action: 'create', data: {} } },
+    ingredients: {
+      lime: { action: 'create', data: {} },
+      mint: { action: 'create', data: {} },
+    },
+  });
+
+  it('should list each negative line in the preview, by its position in the file', async () => {
+    const preview = await previewImport(
+      recipe([
+        line('Lime', 0),
+        line('Mint', -1),
+        line('Lime', 0.5),
+        { ...line('Mint', -0.25), unit: null },
+      ]),
+    );
+
+    expect(preview.negativeQuantities).toEqual([
+      { line: 1, sourceName: 'Mint', quantity: -1, unitAbbreviation: 'cl' },
+      { line: 3, sourceName: 'Mint', quantity: -0.25, unitAbbreviation: null },
+    ]);
+  });
+
+  it('should refuse the confirmation without writing anything, even without a preview', async () => {
+    const before = await rowCounts();
+
+    await expect(
+      confirmImport(recipe([line('Lime', 2), line('Mint', -1)]), choices),
+    ).rejects.toMatchObject({
+      status: 400,
+      i18nKey: 'errors.importNegativeQuantity',
+      details: [{ path: 'body.recipe.cocktail.ingredients.1.quantity', code: 'too_small' }],
+    });
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it('should persist zero and a positive fraction as given', async () => {
+    const cocktail = await confirmImport(recipe([line('Lime', 0), line('Mint', 0.25)]), choices);
+
+    const lines = await prisma.cocktailIngredient.findMany({
+      where: { cocktailId: cocktail.id },
+      orderBy: { position: 'asc' },
+    });
+    expect(lines.map((stored) => stored.quantity)).toEqual([0, 0.25]);
+  });
+});

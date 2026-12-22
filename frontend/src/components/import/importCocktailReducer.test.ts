@@ -26,6 +26,7 @@ const preview: ImportPreviewResponse = {
   ingredients: [
     { ref: buildIngredientRef({ name: 'Mint' }), existingMatch: null, status: 'missing' },
   ],
+  negativeQuantities: [],
 };
 
 function run(state: CocktailImportState, ...actions: CocktailImportAction[]): CocktailImportState {
@@ -43,6 +44,19 @@ const toConfirm: CocktailImportAction[] = [
 ];
 
 describe('importCocktailReducer', () => {
+  it('keeps the corrected quantities through a new preview, and drops them for the next recipe', () => {
+    const corrected = run(
+      loaded('Mojito', 'Punch'),
+      ...toConfirm,
+      { type: 'QUANTITY_CORRECTED', line: 1, value: '2' },
+      { type: 'PREVIEW_REQUESTED' },
+      { type: 'PREVIEW_OK', preview },
+    );
+    expect(corrected.quantityCorrections).toEqual({ 1: '2' });
+
+    expect(run(corrected, { type: 'SKIP' }).quantityCorrections).toEqual({});
+  });
+
   it('loads the recipes and starts over', () => {
     const previous = run(loaded('Mojito'), ...toConfirm, {
       type: 'CONFIRM_FAILED',

@@ -67,6 +67,7 @@ function matchedPreview(name: string): ImportPreviewResponse {
     ],
     bottles: [],
     ingredients: [],
+    negativeQuantities: [],
   };
 }
 
@@ -672,6 +673,78 @@ describe('ImportCocktailWizard', () => {
         'Some existing entries could not be loaded: they are missing from the lists.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('asks to correct each negative quantity, and sends zero or a fraction', async () => {
+    const line = (sourceName: string, quantity: number) => ({
+      sourceType: 'INGREDIENT' as const,
+      sourceName,
+      sourceDetail: {},
+      quantity,
+      unit: {
+        name: 'Centilitre',
+        abbreviation: 'cl',
+        conversionFactorToMl: 10,
+        nameTranslations: null,
+      },
+      position: 0,
+    });
+    const file = recipe('Daiquiri');
+    file.cocktail.ingredients = [line('Lime', 0), line('Mint', -1), line('Sugar', -2)];
+    answerPreview = (name) =>
+      HttpResponse.json({
+        ...matchedPreview(name),
+        negativeQuantities: [
+          { line: 1, sourceName: 'Mint', quantity: -1, unitAbbreviation: 'cl' },
+          { line: 2, sourceName: 'Sugar', quantity: -2, unitAbbreviation: null },
+        ],
+      });
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(file);
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    const mint = await screen.findByRole('spinbutton', { name: 'Row 2, Mint: quantity (cl)' });
+    const sugar = screen.getByRole('spinbutton', { name: 'Row 3, Sugar: quantity' });
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(mint).toHaveAccessibleDescription('The file gives -1. Enter 0 or more.');
+    expect(mint).toBeInvalid();
+    expect(next).toBeDisabled();
+
+    await user.type(mint, '0');
+    await user.type(sugar, '-3');
+    expect(next).toBeDisabled();
+    await user.clear(sugar);
+    await user.type(sugar, '0.5');
+    expect(next).toBeEnabled();
+
+    await user.click(next);
+    await confirmImport();
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    expect(confirmations.at(0)?.recipe.cocktail.ingredients.map((sent) => sent.quantity)).toEqual([
+      0, 0, 0.5,
+    ]);
+  });
+
+  it('names the row of a negative quantity the confirmation refuses', async () => {
+    answerConfirm = () =>
+      HttpResponse.json(
+        {
+          error: 'Correct the negative quantities',
+          details: [{ path: 'body.recipe.cocktail.ingredients.1.quantity', code: 'too_small' }],
+        },
+        { status: 400 },
+      );
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(recipe('Daiquiri'));
+    await goToConfirmation();
+    await confirmImport();
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('listitem')).toHaveTextContent(
+      'Row 2, Quantity: value too small',
+    );
   });
 
   it('lists each reference a refused confirmation names, then goes back to the choices', async () => {

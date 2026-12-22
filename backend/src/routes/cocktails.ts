@@ -103,7 +103,7 @@ router.post(
     operationId: 'previewCocktailImport',
     summary: 'Preview the import of a cocktail file',
     description:
-      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. Nothing is written.',
+      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. Lines with a negative quantity are listed in negativeQuantities. Nothing is written.',
     responses: { 200: ImportPreviewResponse },
   }),
   validate(importPreviewSchemas),
@@ -121,10 +121,10 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Correct negative quantities in the recipe first: they are refused.',
     responses: { 201: Cocktail },
     errors: {
-      400: 'Invalid request, unresolved or ambiguous references, or duplicate preferred bottles.',
+      400: 'Invalid request, negative quantities, unresolved or ambiguous references, or duplicate preferred bottles.',
     },
   }),
   validate(importConfirmSchemas),
