@@ -20,7 +20,10 @@ interface ServerProcess {
 }
 
 let tmpDir: string;
-const children: ChildProcess[] = [];
+let servers: ServerProcess[] = [];
+
+// Limit of afterEach, which waits for the servers it kills
+const CLEANUP_TIMEOUT_MS = 10_000;
 
 function startServer(port: number, double?: ServerDouble): ServerProcess {
   const preloads = [
@@ -38,7 +41,6 @@ function startServer(port: number, double?: ServerDouble): ServerProcess {
       JWT_SECRET: '0123456789abcdef0123456789abcdef',
     },
   });
-  children.push(child);
   let output = '';
   child.stdout?.on('data', (chunk) => {
     output += chunk;
@@ -50,7 +52,9 @@ function startServer(port: number, double?: ServerDouble): ServerProcess {
   const exitCode = new Promise<number | null>((resolve) =>
     child.on('close', (code) => resolve(code)),
   );
-  return { child, output: () => output, exitCode };
+  const server = { child, output: () => output, exitCode };
+  servers.push(server);
+  return server;
 }
 
 async function waitForOutput(server: ServerProcess, text: string): Promise<void> {
@@ -72,11 +76,15 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-server-'));
 });
 
-afterEach(() => {
+afterEach(async () => {
   // A test that failed or timed out may leave its server running (no effect on an ended one)
-  children.splice(0).forEach((child) => child.kill('SIGKILL'));
+  const started = servers;
+  servers = [];
+  started.forEach(({ child }) => child.kill('SIGKILL'));
+  // The database folder goes only once no server can use it any more
+  await Promise.all(started.map(({ exitCode }) => exitCode));
   fs.rmSync(tmpDir, { recursive: true, force: true });
-});
+}, CLEANUP_TIMEOUT_MS);
 
 describe('server process', () => {
   it('should close the server and exit with code 0 on SIGTERM', async () => {
@@ -112,7 +120,8 @@ describe('server process', () => {
     expect(server.output()).not.toContain('unhandledRejection');
   });
 
-  it('should exit with code 1 after 10 seconds when closing the database never ends', async () => {
+  it('should exit with code 1 when closing the database never ends', async () => {
+    // The double checks the 10 s of the real timer, then shortens it to 200 ms
     const server = startServer(0, 'disconnect-hangs');
     await waitForOutput(server, 'API running on port');
 
@@ -123,7 +132,22 @@ describe('server process', () => {
     expect(server.output()).toContain('Shutdown not finished after 10000 ms');
   });
 
-  it('should exit with code 1 before listening when the translations fail to load', async () => {
+  it('should ignore a second signal during the shutdown', async () => {
+    const server = startServer(0, 'disconnect-waits-for-sigint');
+    await waitForOutput(server, 'API running on port');
+
+    server.child.kill('SIGTERM');
+    await waitForOutput(server, '[double] disconnect called');
+    server.child.kill('SIGINT');
+
+    expect(await server.exitCode).toBe(0);
+    expect(server.output()).not.toContain('SIGINT received');
+    expect(server.output().split('[double] disconnect called')).toHaveLength(2);
+    expect(fs.readdirSync(tmpDir)).toEqual(['server.db']);
+  });
+
+  it('should wait for the i18n promise before listening', async () => {
+    // A simulated rejection, which the installed i18next never produces
     const server = startServer(0, 'i18n-rejects');
 
     expect(await server.exitCode).toBe(1);

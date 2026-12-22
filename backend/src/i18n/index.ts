@@ -49,9 +49,10 @@ const options: InitOptions = {
 };
 
 /**
- * Settles once the messages can be served: the server waits for it before listening. With the
- * bundled messages above, i18next is ready as soon as init() returns. It resolves this promise
- * even when loading failed and gives the error to the callback only, so the callback throws it.
+ * With the bundled messages above, init() is synchronous: i18next is ready when it returns, and
+ * an exception it throws fails the import. i18next gives a loading error to the callback, never
+ * to this promise, so the callback throws it. No loader is used today: an asynchronous one would
+ * need its own error handling. The server still awaits the promise before it listens.
  */
 export const i18nReady = i18next.use(middleware.LanguageDetector).init(options, (error) => {
   if (error) throw error;

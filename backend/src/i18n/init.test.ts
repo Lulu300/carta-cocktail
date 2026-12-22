@@ -16,8 +16,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// What the installed i18next does, on separate instances
 describe('i18next contract', () => {
-  it('resolves init() even when loading fails, with the error for the callback only', async () => {
+  it('is ready when init() returns with bundled messages', async () => {
+    const instance = i18next.createInstance();
+
+    const resources = { en: { translation: { hello: 'Hello' } } };
+    const initialized = instance.init({ lng: 'en', resources });
+
+    expect(instance.isInitialized).toBe(true);
+    expect(instance.t('hello')).toBe('Hello');
+    await initialized;
+  });
+
+  it('throws from init() itself when a synchronous step fails', () => {
+    const instance = i18next.createInstance();
+    instance.use({
+      type: 'languageDetector',
+      init: () => {},
+      detect: () => {
+        throw new Error('simulated detector failure');
+      },
+      cacheUserLanguage: () => {},
+    });
+
+    expect(() => instance.init({ resources: {} })).toThrow('simulated detector failure');
+  });
+
+  it('resolves init() even when a backend fails, with the error for the callback only', async () => {
     const loadError = new Error('simulated load failure');
     const onInit = vi.fn();
     const instance = i18next.createInstance();
@@ -34,6 +60,7 @@ describe('i18next contract', () => {
   });
 });
 
+// How src/i18n/index.ts handles each outcome of a simulated init()
 describe('i18nReady', () => {
   it('fails the import when i18next reports an error to the callback', async () => {
     vi.spyOn(i18next, 'init').mockImplementation(((_options: InitOptions, callback: Callback) => {
@@ -44,7 +71,7 @@ describe('i18nReady', () => {
     await expect(loadI18nModule()).rejects.toThrow('simulated i18n failure');
   });
 
-  it('passes on a rejection of init()', async () => {
+  it('passes on a rejection of init(), which the installed i18next never produces', async () => {
     vi.spyOn(i18next, 'init').mockImplementation(() => Promise.reject(new Error('simulated')));
 
     // Read in the same step as the import, as src/index.ts does: nothing is left unhandled

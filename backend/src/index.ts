@@ -52,7 +52,8 @@ async function main(): Promise<void> {
       );
     });
     // Keeps the process alive (no unref): with nothing else left to wait for, Node would
-    // exit with code 0 while the database is still not closed
+    // exit with code 0 while the database is still not closed. A synchronous SQLite call
+    // blocks the event loop, and so delays this timer.
     setTimeout(() => {
       console.error(`Shutdown not finished after ${SHUTDOWN_TIMEOUT_MS} ms`);
       process.exit(1);
