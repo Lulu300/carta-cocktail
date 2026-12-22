@@ -37,6 +37,18 @@ Page tests check serious and critical axe violations with `expect(await axe(cont
 
 Run [the isolated E2E launcher](../../scripts/test-stack/README.md) for browser and server behavior. Playwright checks English text and roles in Chromium, including a Pixel 7 profile for `*.public.spec.ts`. Keep labels in sync. Journeys do not count toward Vitest coverage.
 
+The browser matrix replays the journeys tagged `@matrix` in French at 375 px. `E2E_BROWSER` picks its engine, `chromium`, `firefox` or `webkit`. Launch once per engine, so each gets its own stack, session and API quota:
+
+```sh
+(cd e2e && npx playwright install webkit)
+E2E_BROWSER=webkit node scripts/test-stack/run.mjs e2e
+```
+
+- A `@matrix` journey takes its texts from the `labels` fixture. Add both languages to `support/labels.ts`, written out so that a wrong translation fails.
+- Tag a journey `@matrix-only` to keep it out of the main suite, whose stack is close to the API quota (D-68).
+- Check the width with `expectFitsScreen` (`support/layout.ts`), axe and rendered colors with `expectAccessible` (`support/a11y.ts`).
+- Playwright's WebKit is recent. It does not stand in for a check on Safari 16.
+
 - Import `test` from `../support/test` so Playwright verifies the stack URL. Use `AdminApi` in `support/api.ts` and `uniqueName()` to create the scenario. Click through the UI only for the behavior under test.
 - Search for the item because the database retains data from other journeys. Never reset it. Fix flaky tests without retries.
 - The admin signs in once in `auth.setup.ts`. Restoring a backup ends every session, so that journey signs in again. Remember the failed-login limit and the backup limit of 10 requests per 15 minutes. A fresh launcher invocation gets a new backend.
