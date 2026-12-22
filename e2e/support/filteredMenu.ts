@@ -57,6 +57,8 @@ export async function openFilteredMenu(page: Page, request: APIRequestContext, l
   const classicHeading = page.getByRole('heading', { level: 1, name: classicName });
   return {
     path,
+    menuData: `/api/public/menus/${menu.slug}`,
+    recipeData: `/api/public/cocktails/${dessert.id}`,
     recipe,
     search,
     result,

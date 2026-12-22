@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { minimalLog } from '../quota.mjs';
 import { root } from '../stack.mjs';
 import { fakeDocker } from './fixture.mjs';
 import { quotaLog } from './quotaLog.mjs';
@@ -12,6 +13,7 @@ import { quotaLog } from './quotaLog.mjs';
 const client = `#!/usr/bin/env bash
 set -eu
 cp "$CARTA_TEST_DIR/stack.json" "$TMPDIR/record"
+echo '[]' > "$CARTA_TEST_DIR/journeys.json"
 if [[ "$SCENARIO" == wrong-url ]]; then export BASE_URL=http://localhost; fi
 node scripts/test-stack/stack.mjs e2e
 echo verified >> "$TMPDIR/calls"
@@ -27,7 +29,7 @@ esac`;
 function fixture(t, scenario) {
   const { dir, env } = fakeDocker(t, scenario);
   writeFileSync(join(dir, 'npm'), client, { mode: 0o755 });
-  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 599 }]));
+  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }]));
   function run(args = [process.execPath, 'scripts/test-stack/run.mjs', 'e2e'], extra = {}) {
     const result = spawnSync(args[0], args.slice(1), {
       cwd: root,
@@ -111,11 +113,12 @@ test('a session records only its own resources and drops them once', (t) => {
   assert.ok(stack.resources.every(({ name }) => name.startsWith(stack.project)));
   assert.ok(calls.includes('verified'));
   assert.deepEqual(steps, ['up', 'port', 'port', 'logs', 'down']);
-  assert.match(stdout, /\| 1 \| 172\.18\.0\.1 \| 600 in 60 s \| 1 \| 1 \| 599 \|/);
+  assert.match(stdout, /\| 1 \| client 1 \| 600 \| 1 \| 0 \| 1 \| 599 \|/);
   assert.equal(
     readFileSync(join(results, 'quota.log'), 'utf8'),
-    readFileSync(join(dir, 'quota'), 'utf8'),
+    minimalLog(readFileSync(join(dir, 'quota'), 'utf8')),
   );
+  assert.equal(readFileSync(join(results, 'journeys.json'), 'utf8').trim(), '[]');
   assert.ok(calls.includes(`compose -p ${stack.project} down -v --remove-orphans --rmi local`));
   assert.deepEqual(dirs, []);
 });
@@ -187,12 +190,22 @@ test('a failed teardown returns an error and keeps its recovery record', (t) => 
 
 test('a request over the limit fails a suite whose journeys all passed', (t) => {
   const { dir, run } = fixture(t, 'success');
-  const refused = { uri: '/internal/embed-origins', status: 200, upstream: '429', remaining: 0 };
-  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 0 }, refused]));
+  const refused = { uri: '/internal/embed-origins', upstream: '429', hit: 2, limit: 1 };
+  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1, limit: 1 }, refused]));
   const { status, stderr, steps, dirs } = run();
   assert.equal(status, 1);
   assert.match(stderr, /HTTP 429 for 1 requests over a limit:\nGET \/api\/public\/embed-origins/);
   assert.deepEqual(steps, ['up', 'port', 'port', 'logs', 'ps', 'logs', 'down']);
+  assert.deepEqual(dirs, []);
+});
+
+test('a quota log with a lost line fails a suite whose journeys all passed', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }, { hit: 3 }]));
+  const { status, stdout, stderr, dirs } = run();
+  assert.equal(status, 1);
+  assert.match(stdout, /Counted by the API/);
+  assert.match(stderr, /The quota measure is not reliable:\nThe API counted 3 requests/);
   assert.deepEqual(dirs, []);
 });
 

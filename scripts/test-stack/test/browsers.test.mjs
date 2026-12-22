@@ -171,10 +171,10 @@ for (const { name, remove, expected, cache: added } of regressions) {
 
 test('the launcher hands the browser settings to Playwright', (t) => {
   const { dir, env } = fakeDocker(t, 'pass');
-  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 599 }]));
+  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }]));
   writeFileSync(
     join(dir, 'npm'),
-    '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\n',
+    '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\necho "[]" > "$CARTA_TEST_DIR/journeys.json"\n',
     { mode: 0o755 },
   );
   const result = spawnSync(process.execPath, ['scripts/test-stack/run.mjs', 'e2e'], {

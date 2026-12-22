@@ -46,17 +46,39 @@ first request and lasts 60 seconds. Every `/api` request counts except
 `/uploads` and static files do not count.
 
 After the journeys, the launcher prints the usage of each window from an extra
-nginx log (`quota-log.conf`) and compares it with the count of the backend.
-An HTTP 429 fails the run, even when every journey passed. The log stays in
-`e2e/test-results/<project>/quota.log`. Read it again by journey and by route:
+nginx log (`quota-log.conf`), next to the count the backend gives in its
+`RateLimit` headers. An HTTP 429 fails the run, even when every journey passed.
+So does a measure that does not hold together:
+
+- the backend counted more requests than the log holds
+- two requests have the same place in a window, or two windows overlap
+- a journey has no start mark, or more than one
+
+The log can also hold more requests than the backend's last count. Login and
+backup answers carry the headers of their own limiter, and a request cancelled
+before its answer has none. The report lists the latter as "No answer" and
+takes them as counted in "Left at worst". A line lost after the last answer of a
+window cannot be detected.
+
+The launcher keeps the API lines and journey marks, without client addresses,
+menu addresses or ids, in `e2e/test-results/<project>`. Read them again by
+journey and by route:
 
 ```sh
-node scripts/test-stack/quota.mjs e2e/test-results/<project>/quota.log
+node scripts/test-stack/quota.mjs e2e/test-results/<project>
 ```
 
 "API client" is the preparation and the checks sent by Playwright itself,
 "Browser" the pages. Requests of a `beforeAll` hook appear under the previous
 journey. Never raise the limit, forge a client address or retry to make room.
+
+`E2E_EXTRA=1` adds the journeys tagged `@extra` to the main suite. Compare both
+suites on the same commit, one stack each:
+
+```sh
+node scripts/test-stack/run.mjs e2e
+E2E_EXTRA=1 node scripts/test-stack/run.mjs e2e
+```
 
 ## Recovery after a hard stop
 

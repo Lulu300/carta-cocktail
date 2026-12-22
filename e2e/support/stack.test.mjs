@@ -77,10 +77,11 @@ for (const scenario of ['setup', 'backup', 'different baseURL']) {
   });
 }
 
-async function listTests(t, browser) {
+async function listTests(t, browser, extra) {
   const { dir, env } = fakeDocker(t, 'success');
   recordStack(dir, env, 'http://127.0.0.1:41234');
   if (browser) env.E2E_BROWSER = browser;
+  if (extra) env.E2E_EXTRA = extra;
   const { stdout } = await promisify(execFile)(playwright, ['test', '--list'], {
     cwd: join(root, 'e2e'),
     env,
@@ -94,6 +95,26 @@ test('the main suite runs in Chromium without the journeys of the matrix', async
   assert.ok(tests.some((line) => line.includes('[chromium]') && line.includes('@matrix')));
   assert.ok(tests.every((line) => /\[(setup|chromium|mobile)\]/.test(line)));
   assert.ok(tests.every((line) => !line.includes('@matrix-only')));
+});
+
+test('E2E_EXTRA=1 only adds the extra journeys, on both profiles', async (t) => {
+  const [standard, enriched] = await Promise.all([listTests(t), listTests(t, undefined, '1')]);
+  const added = enriched.filter((line) => !standard.includes(line));
+  assert.deepEqual(
+    added.map((line) => /\[(\w+)\] › (\w+)/.exec(line).slice(1)),
+    [
+      ['chromium', 'bfcache'],
+      ['mobile', 'bfcache'],
+    ],
+  );
+  assert.deepEqual(
+    enriched.filter((line) => !added.includes(line)),
+    standard,
+  );
+  await assert.rejects(listTests(t, 'firefox', '1'), (error) => {
+    assert.match(error.stdout + error.stderr, /E2E_EXTRA must be 1, without E2E_BROWSER/);
+    return true;
+  });
 });
 
 for (const browser of ['chromium', 'firefox', 'webkit']) {

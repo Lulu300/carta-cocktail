@@ -8,6 +8,13 @@ const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 /** Journeys of the browser matrix alone: they would eat into the API quota of the main suite. */
 const MATRIX_ONLY = /@matrix-only/;
 
+/** Journeys added to the main suite by `E2E_EXTRA=1`, to compare both on the same code (D-68). */
+const EXTRA = /@extra/;
+const extra = process.env.E2E_EXTRA;
+if (extra && (extra !== '1' || process.env.E2E_BROWSER)) {
+  throw new Error('E2E_EXTRA must be 1, without E2E_BROWSER');
+}
+
 const ENGINES = {
   chromium: devices['Desktop Chrome'],
   firefox: devices['Desktop Firefox'],
@@ -21,13 +28,14 @@ const mainSuite = [
   {
     name: 'chromium',
     testMatch: /\.spec\.ts$/,
-    grepInvert: MATRIX_ONLY,
+    grepInvert: extra ? MATRIX_ONLY : [MATRIX_ONLY, EXTRA],
     use: { ...devices['Desktop Chrome'] },
     dependencies: ['setup'],
   },
   {
     name: 'mobile',
     testMatch: PUBLIC_SPECS,
+    grepInvert: extra ? undefined : EXTRA,
     // Pixel 7 runs on Chromium: a single browser keeps the job short
     use: { ...devices['Pixel 7'] },
     dependencies: ['setup'],
@@ -73,6 +81,7 @@ export default defineConfig({
   retries: 0,
   reporter: [
     ['list'],
+    ['./support/journeys.ts'],
     ...(process.env.CI
       ? [
           [

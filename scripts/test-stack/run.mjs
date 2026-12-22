@@ -2,12 +2,21 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { docker } from '../upgrade-test/lib/docker.mjs';
 import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
-import { quotaReport } from './quota.mjs';
+import { assertWithinQuota, minimalLog, quotaReport } from './quota.mjs';
 import { composeArgs, composeFile, inventory, root, target } from './stack.mjs';
 
 const env = process.env;
@@ -85,7 +94,7 @@ function collectLogs() {
 
 // Measured by nginx, after the journeys whatever their result. A refused request fails the run
 // even when every journey passed: some are silent, such as the subrequest of a /menu/ page.
-function reportQuota(project) {
+function reportQuota(project, launch) {
   try {
     const { stdout } = cleanupDocker(
       composeArgs('logs', '--no-color', '--no-log-prefix', FRONTEND_SERVICE),
@@ -93,20 +102,19 @@ function reportQuota(project) {
     // Next to Playwright's own results: kept after the teardown, and uploaded by the CI on failure
     const dir = join(root, 'e2e/test-results', project);
     mkdirSync(dir, { recursive: true });
-    const log = join(dir, 'quota.log');
-    writeFileSync(log, stdout);
-    const { usage, details, refusals } = quotaReport(stdout);
+    const log = minimalLog(stdout);
+    writeFileSync(join(dir, 'quota.log'), log);
+    copyFileSync(join(launch, 'journeys.json'), join(dir, 'journeys.json'));
+    const ran = JSON.parse(readFileSync(join(launch, 'journeys.json'), 'utf8'));
+    const report = quotaReport(log, ran);
+    const { usage, details } = report;
     const title = `API limit of ${project}`;
     console.log(`\n${title}\n${usage}`);
-    console.log(`By journey and route: node scripts/test-stack/quota.mjs ${relative(root, log)}`);
+    console.log(`By journey and route: node scripts/test-stack/quota.mjs ${relative(root, dir)}`);
     if (env.GITHUB_STEP_SUMMARY) {
       appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${title}\n\n${usage}\n${details}\n`);
     }
-    if (refusals.length) {
-      throw new Error(
-        `HTTP 429 for ${refusals.length} requests over a limit:\n${refusals.join('\n')}`,
-      );
-    }
+    assertWithinQuota(report);
   } catch (error) {
     console.error(error.message);
     process.exitCode ||= 1;
@@ -181,7 +189,7 @@ async function main(suite) {
       try {
         await run('npm', ['--prefix', 'e2e', 'test']);
       } finally {
-        if (!interrupted) reportQuota(project);
+        if (!interrupted) reportQuota(project, dir);
       }
     }
   } catch (error) {
