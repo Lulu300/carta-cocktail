@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [C-71]
-touches: [backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts]
+touches: [backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, backend/src/mcp/__snapshots__/tools.json]
 sources: ["11-fiabilite.md §Q4"]
-branch:
-pr:
+branch: fix/C-72-import-quantity
+pr: 367
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Laisser la lecture des anciens fichiers possible. Repérer la ligne à corriger 
 
 ## Critères d'acceptation
 
-- [ ] Une valeur négative est identifiée à l’aperçu et ne peut pas être écrite.
-- [ ] Une correction positive permet import puis édition. Le traitement historique de zéro est conservé.
+- [x] Une valeur négative est identifiée à l’aperçu et ne peut pas être écrite.
+- [x] Une correction positive permet import puis édition. Le traitement historique de zéro est conservé.
 
 ## Tests à ajouter ou adapter
 
@@ -42,3 +42,7 @@ Conserver les décisions de C-21 et les formats historiques. Éviter de durcir i
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — PR [#367](https://github.com/Lulu300/carta-cocktail/pull/367). Le fichier v1 reste lisible. L’aperçu liste les lignes négatives et l’assistant demande pour chacune une quantité nulle ou positive, envoyée à la confirmation sans modifier le fichier. La confirmation refuse toute quantité négative avant d’ouvrir la transaction, avec une erreur traduite et le chemin de chaque ligne, même sans aperçu. Zéro reste accepté (C-21).
+- 2026-12-22 — Extension à `backend/src/mcp/__snapshots__/tools.json` : la sortie de l’outil d’aperçu gagne `negativeQuantities`. Types régénérés depuis les schémas.
+- 2026-12-22 — Tests ciblés : 421 backend et 618 frontend passent, avec lint, format et types. Les vérifications `--targeted` et `--full` attendent le signal du coordinateur après intégration de la nouvelle base ; leurs résultats seront consignés dans la PR.
+- Notes de version : importer une recette qui contient une quantité négative demande désormais de la corriger ; les clients de l’API ou de MCP qui en envoient reçoivent un 400. Aucune action requise, pas de `breaking: true`.
