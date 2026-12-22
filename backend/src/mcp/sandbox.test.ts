@@ -145,9 +145,10 @@ describe('runInSandbox', () => {
         'an endless loop that catches',
         'async () => { for (;;) { try { while (true) {} } catch {} } }',
       ],
+      // The callback returns nothing: returning its promise would chain them all and fill the memory
       [
         'endless promise callbacks',
-        'async () => { const loop = () => Promise.resolve().then(loop); loop(); await new Promise(() => {}) }',
+        'async () => { const loop = () => { Promise.resolve().then(loop) }; loop(); await new Promise(() => {}) }',
       ],
       // A native function of QuickJS that never checks for an interruption
       ['a native search', 'async () => "a".repeat(2 ** 24).indexOf("a".repeat(2 ** 12) + "b")'],
@@ -168,6 +169,20 @@ describe('runInSandbox', () => {
 
       expect(result).toEqual({ ok: false, reason: 'wallTime' });
       expect(elapsedMs).toBeGreaterThanOrEqual(FAST.wallTimeMs - 50);
+    });
+
+    it('should reach the wall time limit once promise callbacks run out of memory', async () => {
+      // Each callback waits for the next one: the heap fills far before the CPU limit, then the
+      // code has nothing left to compute
+      const { result, elapsedMs, pauseMs } = await observe(
+        'async () => { const loop = () => Promise.resolve().then(loop); loop(); await new Promise(() => {}) }',
+        {},
+        { ...FAST, memoryBytes: 1024 * 1024 },
+      );
+
+      expect(result).toEqual({ ok: false, reason: 'wallTime' });
+      expect(elapsedMs).toBeGreaterThanOrEqual(FAST.wallTimeMs - 50);
+      expect(pauseMs).toBeLessThan(MAX_EVENT_LOOP_PAUSE_MS);
     });
 
     it('should stop a host call that never answers, and abort it', async () => {
