@@ -40,6 +40,23 @@ function sectionName(menu: PublicMenu | undefined, cocktailId: number): string |
   return menu?.sections.find((section) => section.id === sectionId)?.name;
 }
 
+/**
+ * The recipe lines, each with a key that survives a refresh. Saving a recipe gives its lines new
+ * ids, so a line is known by its source: the unit a guest chose, the open list and the focus
+ * follow it when its quantity or its place changes. Lines of the same source are told apart by
+ * their order only: if they are swapped, or the first one removed, the choice stays at its order.
+ */
+function keyedLines({ id, ingredients }: PublicCocktail): [string, PublicCocktailIngredient][] {
+  const occurrences = new Map<string, number>();
+  return ingredients.map((line) => {
+    const sourceId = (line.bottle ?? line.category ?? line.ingredient)?.id;
+    const source = `${id}-${line.sourceType}-${sourceId}`;
+    const occurrence = occurrences.get(source) ?? 0;
+    occurrences.set(source, occurrence + 1);
+    return [`${source}-${occurrence}`, line];
+  });
+}
+
 export default function CocktailPublicPage() {
   const { t } = useTranslation();
   const { id, slug } = useParams();
@@ -167,10 +184,8 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
               <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
               {/* One column of quantities, aligned, in tabular figures. */}
               <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
-                {cocktail.ingredients.map((ing, index) => (
-                  // Saving a recipe gives its lines new ids: the rank keeps the unit the guest
-                  // chose for a line when a refresh brings a new quantity.
-                  <Fragment key={`${cocktail.id}-${index}`}>
+                {keyedLines(cocktail).map(([key, ing]) => (
+                  <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">
                       <UnitConverter quantity={ing.quantity} unit={ing.unit} />
                     </dt>

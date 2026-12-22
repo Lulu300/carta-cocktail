@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
@@ -29,6 +29,7 @@ import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
 const mockUseAuth = vi.fn();
+const mockParams = { id: '42', slug: 'summer-menu' };
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
@@ -38,7 +39,7 @@ vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
-    useParams: () => ({ id: '42', slug: 'summer-menu' }),
+    useParams: () => ({ ...mockParams }),
     useNavigate: () => mockNavigate,
   };
 });
@@ -526,12 +527,12 @@ describe('CocktailPublicPage', () => {
     const SIX_QUANTITIES = [1, 2, 3, 4, 5, 6];
     const ORIGINALS = SIX_QUANTITIES.map((quantity) => `${quantity} cl`);
 
-    function recipe(quantities: number[], unit = cl, firstLineId = 1) {
+    function recipe(quantities: number[], unit = cl) {
       return buildPublicCocktail({
         id: 42,
         name: 'Negroni',
         ingredients: quantities.map((quantity, index) =>
-          buildCocktailIngredient({ id: firstLineId + index, position: index, quantity, unit }),
+          buildCocktailIngredient({ id: index + 1, position: index, quantity, unit }),
         ),
       });
     }
@@ -591,22 +592,187 @@ describe('CocktailPublicPage', () => {
       expect(requests.count()).toBe(1);
     });
 
-    it('converts each line on its own, and converts a new quantity to the chosen unit', async () => {
+    it('converts each line on its own', async () => {
       const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
-      render(<CocktailPublicPage />, { queryClient });
+      render(<CocktailPublicPage />);
 
       await user.click(await screen.findByRole('button', { name: '2 cl' }));
       await user.click(screen.getByRole('button', { name: '20 ml' }));
+
       expect(shownQuantities()).toEqual(['1 cl', '20 ml', '3 cl', '4 cl', '5 cl', '6 cl']);
+    });
 
-      // Saving a recipe replaces its lines: the server sends them back with new ids
-      mockApiResponse('get', '/api/public/cocktails/:id', recipe([1, 2.5, 3, 4, 5, 6], cl, 101));
-      await act(() => queryClient.invalidateQueries({ queryKey: qk.publicCocktail(42, 'guest') }));
+    // Saving a recipe replaces its lines: the server sends them back with new ids
+    describe('when a refresh brings an edited recipe', () => {
+      type Line = [source: 'Gin' | 'Vermouth' | 'Rum' | 'Sherry', quantity: number];
 
-      await waitFor(() =>
-        expect(shownQuantities()).toEqual(['1 cl', '25 ml', '3 cl', '4 cl', '5 cl', '6 cl']),
-      );
+      // Sherry is a category with the id of Gin, an ingredient: only the source type differs
+      const SOURCES = {
+        Gin: { ingredient: buildIngredient({ id: 1, name: 'Gin' }) },
+        Vermouth: { ingredient: buildIngredient({ id: 2, name: 'Vermouth' }) },
+        Rum: { ingredient: buildIngredient({ id: 3, name: 'Rum' }) },
+        Sherry: {
+          sourceType: 'CATEGORY' as const,
+          ingredient: null,
+          category: buildCategory({ id: 1, name: 'Sherry' }),
+        },
+      };
+      let nextLineId = 1;
+
+      function edited(lines: Line[], id = 42) {
+        return buildPublicCocktail({
+          id,
+          name: `Recipe ${id}`,
+          ingredients: lines.map(([source, quantity], position) =>
+            buildCocktailIngredient({
+              ...SOURCES[source],
+              id: nextLineId++,
+              position,
+              quantity,
+              unit: cl,
+            }),
+          ),
+        });
+      }
+
+      /** The lines as the guest reads them: "20 ml Gin". */
+      function shownLines() {
+        const names = screen.getAllByRole('definition').map((name) => name.textContent);
+        return shownQuantities().map((quantity, index) => `${quantity} ${names[index]}`);
+      }
+
+      async function openRecipe(lines: Line[]) {
+        const queryClient = createTestQueryClient();
+        mockApiResponse('get', '/api/public/cocktails/:id', edited(lines));
+        const { rerender } = render(<CocktailPublicPage />, { queryClient });
+        await waitFor(() => expect(screen.getAllByRole('button', { name: / cl$/ })).toBeTruthy());
+        const refresh = async (newLines: Line[]) => {
+          mockApiResponse('get', '/api/public/cocktails/:id', edited(newLines));
+          await act(() =>
+            queryClient.invalidateQueries({ queryKey: qk.publicCocktail(42, 'guest') }),
+          );
+        };
+        return { queryClient, rerender, refresh };
+      }
+
+      async function chooseMilliliters(lineIndex: number, converted: string) {
+        const user = userEvent.setup();
+        const line = within(screen.getAllByRole('term')[lineIndex]!);
+        await user.click(line.getByRole('button'));
+        await user.click(line.getByRole('button', { name: converted }));
+      }
+
+      afterEach(() => {
+        mockParams.id = '42';
+      });
+
+      it.each<{ edit: string; lines: Line[]; expected: string[] }>([
+        {
+          edit: 'a new quantity',
+          lines: [
+            ['Gin', 2.5],
+            ['Vermouth', 3],
+          ],
+          expected: ['25 ml Gin', '3 cl Vermouth'],
+        },
+        {
+          edit: 'another order',
+          lines: [
+            ['Vermouth', 3],
+            ['Gin', 2],
+          ],
+          expected: ['3 cl Vermouth', '20 ml Gin'],
+        },
+        {
+          edit: 'a line added before it',
+          lines: [
+            ['Rum', 1],
+            ['Gin', 2],
+            ['Vermouth', 3],
+          ],
+          expected: ['1 cl Rum', '20 ml Gin', '3 cl Vermouth'],
+        },
+        {
+          edit: 'another source in its place',
+          lines: [
+            ['Rum', 1],
+            ['Vermouth', 3],
+          ],
+          expected: ['1 cl Rum', '3 cl Vermouth'],
+        },
+        {
+          edit: 'a source of another type with the same id in its place',
+          lines: [
+            ['Sherry', 1],
+            ['Vermouth', 3],
+          ],
+          expected: ['1 cl Sherry', '3 cl Vermouth'],
+        },
+        {
+          edit: 'its line removed',
+          lines: [['Vermouth', 3]],
+          expected: ['3 cl Vermouth'],
+        },
+      ])('keeps the unit chosen for Gin on Gin alone after $edit', async ({ lines, expected }) => {
+        const { refresh } = await openRecipe([
+          ['Gin', 2],
+          ['Vermouth', 3],
+        ]);
+        await chooseMilliliters(0, '20 ml');
+        expect(shownLines()).toEqual(['20 ml Gin', '3 cl Vermouth']);
+
+        await refresh(lines);
+
+        await waitFor(() => expect(shownLines()).toEqual(expected));
+      });
+
+      it('tells apart two lines of the same source by their order', async () => {
+        const { refresh } = await openRecipe([
+          ['Gin', 2],
+          ['Gin', 3],
+        ]);
+        await chooseMilliliters(1, '30 ml');
+
+        await refresh([
+          ['Rum', 1],
+          ['Gin', 2],
+          ['Gin', 3.5],
+        ]);
+
+        await waitFor(() => expect(shownLines()).toEqual(['1 cl Rum', '2 cl Gin', '35 ml Gin']));
+      });
+
+      it('keeps the open panel and the focus on their line when the order changes', async () => {
+        const { refresh } = await openRecipe([
+          ['Gin', 2],
+          ['Vermouth', 3],
+        ]);
+        await userEvent.setup().click(screen.getByRole('button', { name: '2 cl' }));
+
+        await refresh([
+          ['Vermouth', 3],
+          ['Gin', 2],
+        ]);
+
+        await waitFor(() =>
+          expect(screen.getAllByRole('definition')[0]).toHaveTextContent('Vermouth'),
+        );
+        const gin = screen.getByRole('button', { name: '2 cl', expanded: true });
+        expect(gin).toHaveFocus();
+        expect(screen.getByRole('button', { name: '3 cl', expanded: false })).toBeInTheDocument();
+      });
+
+      it('does not carry the chosen unit over to another recipe', async () => {
+        const { queryClient, rerender } = await openRecipe([['Gin', 2]]);
+        await chooseMilliliters(0, '20 ml');
+        queryClient.setQueryData(qk.publicCocktail(43, 'guest'), edited([['Gin', 2]], 43));
+
+        mockParams.id = '43';
+        rerender(<CocktailPublicPage />);
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Recipe 43' })).toBeInTheDocument();
+        expect(shownLines()).toEqual(['2 cl Gin']);
+      });
     });
   });
 });
