@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: basse
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [.github/workflows/ci.yml, .github/workflows/release.yml, .github/scripts/, scripts/smoke/, scripts/upgrade-test/, .github/workflows/workflow-lint.yml, README.md, docs/plan/tasks/D-72-closing-front-matter-delimiter.md]
 sources: ["10-workflow.md §Outillage"]
 branch: chore/D-64-workflow-release-validation
-pr:
+pr: 386
 ---
 
 ## Contexte
@@ -29,8 +29,8 @@ Une erreur de format peut remonter tard et les changements de scripts échappent
 
 ## Critères d'acceptation
 
-- [ ] Une note invalide est détectée avant publication. Le tag conserve les mêmes motifs de refus.
-- [ ] Le contrôle indique le fichier et la règle concernés. Les nouveaux diagnostics de style sont informatifs pendant le pilote.
+- [x] Une note invalide est détectée avant publication. Le tag conserve les mêmes motifs de refus.
+- [x] Le contrôle indique le fichier et la règle concernés. Les nouveaux diagnostics de style sont informatifs pendant le pilote.
 
 ## Tests à ajouter ou adapter
 
@@ -52,3 +52,6 @@ Aucun tag jetable, aucune diffusion et aucune modification de notes publiées. P
 - 2026-12-22 · Relecture de `7b56162c`, modifications demandées. `changed` lit aussi les notes jamais ajoutées à Git et non ignorées, sans toucher à l’index. Une note créée depuis le modèle échoue donc avant `git add` comme après. La CI n’était pas concernée.
 - 2026-12-22 · Dans un job, le rapport du lint va seulement dans le résumé et le journal ne reçoit que les annotations échappées. Un nom ou un message qui contient `::commande::` ou `##[commande]` ne peut plus y former une commande du runner. En local, le rapport reste affiché tel quel. `repository-fixture.mjs` déclenche aussi le lint.
 - 2026-12-22 · Limite du lint : pour un bloc `run: |`, actionlint ne donne que cette première ligne. Si un diagnostic disparaît d’un bloc et que le même apparaît dans un autre bloc du fichier au début identique, il est classé dans l’existant, même s’il s’agit d’une erreur. À observer pendant le pilote.
+- 2026-12-22 · Seconde relecture, sur `8c6ea4b1` : code approuvé sur le fond, une réserve sur les tableaux de D-72, corrigée dans cette branche. Aucun motif de refus ajouté dans D-64.
+- 2026-12-22 · Fusion de `develop` (`75682280`) sans conflit. `--targeted` réussi sur cette base, 126 tests de scripts sans cas ignoré avec yq 4.55.1, actionlint 1.7.12 et ShellCheck 0.12.0. Parité avec l’ancienne étape du tag sur 41 cas, 20 notes publiées valides et inchangées. Critères cochés. Le bilan de `--full` sur le commit de clôture est consigné dans la PR #386.
+- 2026-12-22 · Limite : le job `verify` de `release.yml` n’a pas été exécuté en réel, faute de tag. Le premier tag autorisé par l’humain le fera. Le contrôle du lint reste facultatif.
