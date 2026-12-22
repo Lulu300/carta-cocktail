@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import i18n from '../../i18n';
 import {
   buildAvailability,
   buildCocktailIngredient,
@@ -185,15 +186,15 @@ describe('PublicCocktailItem', () => {
   });
 
   it.each([
-    [3, false, '3 servings', 'bg-warning'],
-    [998, false, '998 servings', 'bg-success'],
-    [999, false, '999 servings', 'bg-success'],
-    [1166, false, '1166 servings', 'bg-success'],
-    [999, true, 'No stock limit', 'bg-success'],
-    [0, false, '0 servings', 'bg-danger'],
+    [3, false, '3 servings', '3 doses', 'bg-warning'],
+    [998, false, '998 servings', '998 doses', 'bg-success'],
+    [999, false, '999 servings', '999 doses', 'bg-success'],
+    [1166, false, '1166 servings', '1166 doses', 'bg-success'],
+    [999, true, 'No stock limit', 'Sans limite de stock', 'bg-success'],
+    [0, false, '0 servings', '0 dose', 'bg-danger'],
   ])(
     'shows %i servings (unlimited: %s) to a signed-in admin by the shared rule',
-    (maxServings, unlimitedServings, text, toneClass) => {
+    async (maxServings, unlimitedServings, text, french, toneClass) => {
       render(
         <MemoryRouter>
           <PublicCocktailItem
@@ -210,6 +211,9 @@ describe('PublicCocktailItem', () => {
       const pill = screen.getByText(text);
       expect(pill).toHaveClass('on-media');
       expect(pill.querySelector('[aria-hidden="true"]')).toHaveClass(toneClass);
+
+      await act(() => i18n.changeLanguage('fr'));
+      expect(screen.getByText(french)).toHaveClass('on-media');
     },
   );
 
