@@ -5,12 +5,12 @@ phase: F
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-74, C-70, C-71]
-touches: [frontend/src/components/admin/shortages/, frontend/src/pages/admin/ShortagesPage.tsx, frontend/src/i18n/locales/admin/]
+touches: [frontend/src/components/admin/shortages/, frontend/src/pages/admin/ShortagesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/components/ui/CopyButton.tsx]
 sources: ["13-produit.md §3 · Emporter"]
-branch:
+branch: feature/F-24-shopping-list
 pr:
 ---
 
@@ -43,3 +43,8 @@ Expliquer les équivalents de bouteilles. L’achat effectif est enregistré sé
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — Première phase. Un bouton « Liste des courses » ouvre un panneau au-dessus des cartes : une ligne par catégorie, cochée au départ, avec l'écart de E-74 arrondi à l'entier supérieur et modifiable. Le calcul de E-74 passe de `ShortageCard.tsx` à `missingBottles.ts` pour être partagé, sans changement. La copie et le document imprimé reçoivent les mêmes lignes « quantité × nom de catégorie » et rien d'autre. Aucune requête d'écriture.
+- 2026-12-22 — Les choix sont rattachés à l'identifiant de la catégorie. Après actualisation, une quantité saisie reste sur sa catégorie, les autres suivent la nouvelle suggestion. Une catégorie sortie des pénuries perd son choix. Une alerte désactivée n'est jamais listée par le serveur (déjà testé côté backend) et sort donc de la liste. Si l'actualisation échoue, la liste en cours reste affichée.
+- 2026-12-22 — Impression par `window.print()`, comme les recettes. La feuille est hors de la page et porte ses propres règles d'impression : `index.css` impose à toutes les pages le format 15 × 10 cm des fiches de recette. Tant que le panneau est ouvert avec une liste valide, l'impression du navigateur donne aussi la liste.
+- 2026-12-22 — Ajout au périmètre de `CopyButton.tsx` et de son test : la propriété `disabled` évite de copier une liste vide ou une quantité invalide. Les autres usages ne changent pas.
+- 2026-12-22 — Tests ciblés, types et lint des fichiers modifiés passent. Restent, au signal du coordinateur, l'intégration de la dernière base, le contrôle au navigateur (français et anglais, 375 et 1024 px, clavier, refus du presse-papiers, aperçu d'impression), la validation complète et la relecture indépendante.

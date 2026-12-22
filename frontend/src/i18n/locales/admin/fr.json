@@ -641,7 +641,24 @@
     "addBottle": "Ajouter une bouteille",
     "viewBottles": "Voir les bouteilles de cette catégorie",
     "cocktailsTitle": "Cocktails qui l'utilisent ({{total}})",
-    "noCocktails": "Aucun cocktail n'utilise cette catégorie."
+    "noCocktails": "Aucun cocktail n'utilise cette catégorie.",
+    "shoppingList": {
+      "open": "Liste des courses",
+      "title": "Liste des courses (bouteilles)",
+      "explanation": "Les quantités sont des équivalents de bouteilles : les niveaux de vos bouteilles s'additionnent, quelle que soit leur contenance. La suggestion est arrondie à l'entier supérieur pour atteindre le stock souhaité. Ajustez-la selon les contenances achetées.",
+      "stockUnchanged": "Cette liste ne modifie pas votre stock : ajoutez les bouteilles une fois achetées.",
+      "missing_one": "Il manque {{count, number}} bouteille. Suggestion : {{suggested, number}}.",
+      "missing_other": "Il manque {{count, number}} bouteilles. Suggestion : {{suggested, number}}.",
+      "quantity": "Bouteilles à acheter : {{name}}",
+      "invalidQuantity": "Saisissez un nombre entier d'au moins 1 ou décochez la catégorie.",
+      "line": "{{quantity}} × {{name}}",
+      "nothingSelected": "Sélectionnez au moins une catégorie pour copier ou imprimer la liste.",
+      "copy": "Copier la liste",
+      "copied": "Liste copiée",
+      "copyFailed": "La liste n'a pas pu être copiée. Vous pouvez l'imprimer.",
+      "copyUnavailable": "Votre navigateur n'autorise la copie qu'en HTTPS. Vous pouvez toujours imprimer la liste.",
+      "print": "Imprimer la liste"
+    }
   },
   "settings": {
     "title": "Paramètres",

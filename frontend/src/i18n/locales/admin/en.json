@@ -641,7 +641,24 @@
     "addBottle": "Add a bottle",
     "viewBottles": "See the bottles of this category",
     "cocktailsTitle": "Cocktails that use it ({{total}})",
-    "noCocktails": "No cocktail uses this category."
+    "noCocktails": "No cocktail uses this category.",
+    "shoppingList": {
+      "open": "Shopping list",
+      "title": "Shopping list (bottles)",
+      "explanation": "Quantities are bottle equivalents: the levels of your bottles are added up, whatever their sizes. The suggestion is rounded up to reach the desired stock. Adjust it to the sizes you buy.",
+      "stockUnchanged": "This list does not change your stock: add the bottles once you have bought them.",
+      "missing_one": "Missing: {{count, number}} bottle. Suggested: {{suggested, number}}.",
+      "missing_other": "Missing: {{count, number}} bottles. Suggested: {{suggested, number}}.",
+      "quantity": "Bottles to buy: {{name}}",
+      "invalidQuantity": "Enter a whole number of 1 or more, or uncheck the category.",
+      "line": "{{quantity}} × {{name}}",
+      "nothingSelected": "Select at least one category to copy or print the list.",
+      "copy": "Copy the list",
+      "copied": "List copied",
+      "copyFailed": "The list could not be copied. You can print it instead.",
+      "copyUnavailable": "Your browser only allows copying over HTTPS. You can still print the list.",
+      "print": "Print the list"
+    }
   },
   "settings": {
     "title": "Settings",

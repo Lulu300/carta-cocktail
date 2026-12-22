@@ -8,19 +8,11 @@ import { getBadgeClasses } from '../../../utils/colors';
 import Badge from '../../ui/Badge';
 import { RemainingBar } from '../bottles/BottleRow';
 import { bottleEditPath, bottlesInCategoryPath, newBottlePath } from '../bottles/bottleLinks';
+import { missingBottles } from './missingBottles';
 import { useStockWording } from './useStockWording';
 
 const LINK_CLASSES =
   'inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
-
-/**
- * The stock missing to reach the desired stock, not merely to clear the alert threshold.
- * Levels are summed whatever the capacities, so these are bottle equivalents. Rounded up to
- * a tenth: a gap of 1% still asks for something to buy, never "0 bottle".
- */
-function missingBottles(desiredStock: number, totalPercent: number): number {
-  return Math.ceil((desiredStock * 100 - totalPercent) / 10) / 10;
-}
 
 function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
   const { t } = useTranslation();
