@@ -10,7 +10,8 @@ import { captureRequest, mockApiError, mockApiResponse } from '../../test/msw/ut
 import { OPENAPI_DOCUMENT } from '../../test/msw/handlers';
 import ApiDocsPage from './ApiDocsPage';
 // The page loads the viewer on demand: thousands of modules that block the thread, for seconds on a
-// busy machine. Loaded here first, they do not use up the time a test waits for the rendering.
+// busy machine. Loaded here first, they do not use up the time a test waits for the rendering. The
+// page still goes through its own import(), which then answers at once.
 import '../../components/admin/ApiReference';
 
 /** Shown once the providers have their answers: GET /api/auth/me and GET /api/public/settings. */
@@ -70,7 +71,8 @@ describe('ApiDocsPage', () => {
     await userEvent.click(retry);
 
     await waitFor(() => expect(request.count()).toBe(1));
-    // The viewer itself mounts once per test file in jsdom: its rendering is checked above
+    // Only the end of the error is checked here. The viewer can mount again in this file, but its
+    // module keeps state from one mount to the next: the first test checks its rendering
     await waitFor(() => expect(screen.queryByText('An error occurred')).not.toBeInTheDocument());
   });
 
