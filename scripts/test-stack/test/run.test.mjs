@@ -17,6 +17,7 @@ echo '[]' > "$CARTA_TEST_DIR/journeys.json"
 if [[ "$SCENARIO" == wrong-url ]]; then export BASE_URL=http://localhost; fi
 node scripts/test-stack/stack.mjs e2e
 echo verified >> "$TMPDIR/calls"
+echo "$E2E_PROFILE" >> "$TMPDIR/profiles"
 case "$SCENARIO" in
   fail|interrupt|group-*)
     docker compose -p "$COMPOSE_PROJECT_NAME" pause carta-cocktail-backend
@@ -40,6 +41,8 @@ function fixture(t, scenario) {
         ...env,
         RUNNER_TEMP: dir,
         GITHUB_ACTIONS: 'true',
+        // One stack, unless a test checks how the launches follow each other
+        E2E_PROFILE: 'chromium',
         ...extra,
       },
     });
@@ -47,13 +50,17 @@ function fixture(t, scenario) {
     const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
     const compose = calls.filter((line) => line.startsWith('compose '));
     for (const command of compose) assert.match(command, /^compose -p carta-e2e-[a-f0-9]{16} /);
-    const project = compose[0]?.split(' ')[2];
-    const results = project && join(root, 'e2e/test-results', project);
+    const projects = [...new Set(compose.map((line) => line.split(' ')[2]))];
     // The launcher keeps the quota log there after the teardown
-    if (results) t.after(() => rmSync(results, { recursive: true, force: true }));
+    const [results, ...others] = projects.map((name) => join(root, 'e2e/test-results', name));
+    t.after(() => {
+      for (const path of [results, ...others].filter(Boolean)) {
+        rmSync(path, { recursive: true, force: true });
+      }
+    });
     const steps = compose.map((line) => line.split(' ')[3]);
     const dirs = readdirSync(dir).filter((name) => name.startsWith('carta.'));
-    return { ...result, calls, steps, dirs, results };
+    return { ...result, calls, steps, dirs, results, projects };
   }
   return { dir, run };
 }
@@ -217,3 +224,45 @@ test('a suite without any measured request fails rather than report a free quota
   assert.match(stderr, /The quota log holds no API request/);
   assert.deepEqual(dirs, []);
 });
+
+const lifecycle = ['up', 'port', 'port', 'logs', 'down'];
+
+test('each profile runs on its own stack, one after the other', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: '' });
+  assert.equal(status, 0, stderr);
+  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium\nmobile\n');
+  assert.equal(projects.length, 2);
+  assert.deepEqual(steps, [...lifecycle, ...lifecycle]);
+  assert.deepEqual(dirs, []);
+});
+
+test('the matrix keeps a single stack for its browser', (t) => {
+  const { run } = fixture(t, 'success');
+  const { status, stderr, steps } = run(undefined, { E2E_PROFILE: '', E2E_BROWSER: 'webkit' });
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(steps, lifecycle);
+});
+
+test('a failed profile fails the run, still shows the other one and keeps both logs', (t) => {
+  const { dir, run } = fixture(t, 'fail');
+  const { status, dirs, projects } = run(undefined, { E2E_PROFILE: '' });
+  assert.equal(status, 1);
+  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium\nmobile\n');
+  const logs = readFileSync(join(dir, 'compose.log'), 'utf8');
+  assert.ok(projects.length === 2 && projects.every((project) => logs.includes(project)));
+  assert.deepEqual(dirs, []);
+});
+
+for (const [scenario, reason] of [
+  ['interrupt', 'an interrupted run'],
+  ['partial', 'a stack that cannot start'],
+  ['stuck', 'a failed teardown'],
+]) {
+  test(`${reason} never launches the next profile`, (t) => {
+    const { run } = fixture(t, scenario);
+    const { status, projects } = run(undefined, { E2E_PROFILE: '' });
+    assert.notEqual(status, 0);
+    assert.equal(projects.length, 1);
+  });
+}

@@ -7,6 +7,11 @@ const LINE_START = '{"quota":1,';
 /** Subrequest of nginx for each /menu/ page. The backend sees a GET of the public route. */
 const EMBED_SUBREQUEST = '/internal/embed-origins';
 const EMBED_ROUTE = '/api/public/embed-origins';
+/**
+ * A page left during that subrequest: nginx logs the page alone, still under its own address, and
+ * never the subrequest, which the backend may have counted.
+ */
+const isLeftDuringEmbed = ({ uri, status }) => uri.startsWith('/menu/') && status === '499';
 /** Before the first journey: the sign-in of a custom setup, or a hand-made request. */
 const NO_JOURNEY = { project: '-', title: 'before the first journey' };
 /**
@@ -39,7 +44,7 @@ function parseLines(log) {
 /** One path for all the entities of a route: ids and menu addresses vary. */
 function route(path) {
   return path
-    .replace(/^(\/api\/public\/(?:share\/menu|menus)\/)[^/]+/, '$1:slug')
+    .replace(/^(\/api\/public\/(?:share\/menu|menus)\/|\/menu\/)[^/]+/, '$1:slug')
     .replace(/\/\d+(?=\/|$)/g, '/:id');
 }
 
@@ -52,7 +57,7 @@ export function minimalLog(log) {
   const kept = [];
   for (const line of parseLines(log)) {
     const uri = line.uri === EMBED_SUBREQUEST ? EMBED_ROUTE : line.uri;
-    if (!line.journey && !uri.startsWith('/api/')) continue;
+    if (!line.journey && !uri.startsWith('/api/') && !isLeftDuringEmbed(line)) continue;
     if (!clients.has(line.client)) clients.set(line.client, `client ${clients.size + 1}`);
     kept.push(JSON.stringify({ ...line, uri: route(uri), client: clients.get(line.client) }));
   }
@@ -99,7 +104,7 @@ export function readRequests(log) {
       journeys.push(journey);
       continue;
     }
-    const path = line.uri === EMBED_SUBREQUEST ? EMBED_ROUTE : line.uri;
+    const path = line.uri === EMBED_SUBREQUEST || isLeftDuringEmbed(line) ? EMBED_ROUTE : line.uri;
     const counted = countedByApi(line);
     if (!path.startsWith('/api/') || counted === 'no') continue;
     requests.push({

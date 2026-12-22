@@ -181,7 +181,12 @@ test('the launcher hands the browser settings to Playwright', (t) => {
     cwd: root,
     encoding: 'utf8',
     timeout: 15_000,
-    env: { ...env, PLAYWRIGHT_BROWSERS_PATH: '0', PLAYWRIGHT_SKIP_BROWSER_GC: '1' },
+    env: {
+      ...env,
+      E2E_PROFILE: 'mobile',
+      PLAYWRIGHT_BROWSERS_PATH: '0',
+      PLAYWRIGHT_SKIP_BROWSER_GC: '1',
+    },
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);

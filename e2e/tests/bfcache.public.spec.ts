@@ -9,7 +9,7 @@ test.use({
   launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] },
 });
 
-test('a page the browser kept in memory leads back to the earlier search and position @extra', async ({
+test('a page the browser kept in memory leads back to the earlier search and position', async ({
   page,
   request,
   labels,

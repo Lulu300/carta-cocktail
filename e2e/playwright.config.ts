@@ -5,15 +5,8 @@ import { stack } from './support/stack';
 /** Pages a guest sees: they also run on a phone, where the public menu is mostly used. */
 const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
-/** Journeys of the browser matrix alone: they would eat into the API quota of the main suite. */
+/** Journeys of the browser matrix alone. */
 const MATRIX_ONLY = /@matrix-only/;
-
-/** Journeys added to the main suite by `E2E_EXTRA=1`, to compare both on the same code (D-68). */
-const EXTRA = /@extra/;
-const extra = process.env.E2E_EXTRA;
-if (extra && (extra !== '1' || process.env.E2E_BROWSER)) {
-  throw new Error('E2E_EXTRA must be 1, without E2E_BROWSER');
-}
 
 const ENGINES = {
   chromium: devices['Desktop Chrome'],
@@ -23,24 +16,34 @@ const ENGINES = {
 
 const setup = { name: 'setup', testMatch: /auth\.setup\.ts$/ };
 
-const mainSuite = [
-  setup,
+const profiles = [
   {
     name: 'chromium',
     testMatch: /\.spec\.ts$/,
-    grepInvert: extra ? MATRIX_ONLY : [MATRIX_ONLY, EXTRA],
+    grepInvert: MATRIX_ONLY,
     use: { ...devices['Desktop Chrome'] },
     dependencies: ['setup'],
   },
   {
     name: 'mobile',
     testMatch: PUBLIC_SPECS,
-    grepInvert: extra ? undefined : EXTRA,
     // Pixel 7 runs on Chromium: a single browser keeps the job short
     use: { ...devices['Pixel 7'] },
     dependencies: ['setup'],
   },
 ];
+
+/**
+ * `E2E_PROFILE` picks one profile of the main suite. The launcher runs both, each on its own
+ * stack: together they send more requests than the API allows one client in a minute (D-68).
+ */
+function mainSuite(profile?: string) {
+  const picked = profiles.filter(({ name }) => !profile || name === profile);
+  if (!picked.length) {
+    throw new Error(`E2E_PROFILE must be one of ${profiles.map(({ name }) => name).join(', ')}`);
+  }
+  return [setup, ...picked];
+}
 
 /**
  * `E2E_BROWSER` picks one engine of the browser matrix: the journeys tagged @matrix, in French
@@ -67,7 +70,8 @@ function matrixSuite(browser: string) {
   ];
 }
 
-const browser = process.env.E2E_BROWSER;
+const { E2E_BROWSER: browser, E2E_PROFILE: profile } = process.env;
+if (browser && profile) throw new Error('Set E2E_BROWSER or E2E_PROFILE, not both');
 
 export default defineConfig({
   testDir: './tests',
@@ -99,5 +103,5 @@ export default defineConfig({
     // The interface and the assertions are in English whatever the browser language
     locale: 'en-US',
   },
-  projects: browser ? matrixSuite(browser) : mainSuite,
+  projects: browser ? matrixSuite(browser) : mainSuite(profile),
 });

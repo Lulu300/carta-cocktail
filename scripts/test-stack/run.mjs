@@ -17,7 +17,7 @@ import { join, relative } from 'node:path';
 import { docker } from '../upgrade-test/lib/docker.mjs';
 import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
 import { assertWithinQuota, minimalLog, quotaReport } from './quota.mjs';
-import { composeArgs, composeFile, inventory, root, target } from './stack.mjs';
+import { PROFILES, composeArgs, composeFile, inventory, root, target } from './stack.mjs';
 
 const env = process.env;
 let child;
@@ -60,6 +60,7 @@ function prepare(suite, project, owner) {
     'TRUST_PROXY',
     'CORS_ORIGIN',
     'PUBLIC_BASE_URL',
+    'BASE_URL',
   ]) {
     delete env[key];
   }
@@ -80,7 +81,8 @@ function cleanupDocker(args, options) {
   return docker(args, { ...options, detached: true });
 }
 
-function collectLogs() {
+// Appended: the stack of the other profile may have failed too.
+function collectLogs(project) {
   if (!process.exitCode || !env.GITHUB_ACTIONS || !env.RUNNER_TEMP) return;
   const logs = [
     ['ps', '--all'],
@@ -89,7 +91,7 @@ function collectLogs() {
     const { stdout, stderr } = cleanupDocker(composeArgs(...args), { allowFailure: true });
     return stdout + stderr;
   });
-  writeFileSync(join(env.RUNNER_TEMP, 'compose.log'), logs.join('\n'));
+  appendFileSync(join(env.RUNNER_TEMP, 'compose.log'), [project, ...logs, ''].join('\n'));
 }
 
 // Measured by nginx, after the journeys whatever their result. A refused request fails the run
@@ -125,7 +127,7 @@ function cleanup(project, owner, dir) {
   const resources = inventory(project, owner, cleanupDocker);
   if (resources.length) {
     try {
-      collectLogs();
+      collectLogs(project);
     } catch (error) {
       console.error(error.message);
     }
@@ -142,22 +144,20 @@ function cleanup(project, owner, dir) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-async function main(suite) {
-  if (!['smoke', 'e2e'].includes(suite) || process.argv.length !== 3) {
-    throw new Error('Usage: node scripts/test-stack/run.mjs smoke|e2e');
-  }
-  if (env.BASE_URL || env.COMPOSE_PROJECT_NAME || env.CARTA_TEST_DIR) {
-    throw new Error(
-      'Unset BASE_URL, COMPOSE_PROJECT_NAME and CARTA_TEST_DIR before launching a test stack',
-    );
-  }
+/**
+ * Each profile of the main suite gets its own stack, so its own API quota (D-68). One launch
+ * still runs the matrix in one browser, or the profile picked by hand.
+ */
+function profiles(suite) {
+  return suite === 'smoke' || env.E2E_BROWSER || env.E2E_PROFILE ? [undefined] : PROFILES;
+}
 
-  process.chdir(root);
-  process.on('SIGINT', interrupt);
-  process.on('SIGTERM', interrupt);
+/** One stack, from its creation to its teardown. Tells whether the tests could start. */
+async function launch(suite, profile) {
   const project = `carta-${suite}-${randomBytes(8).toString('hex')}`;
   const owner = randomBytes(16).toString('hex');
   prepare(suite, project, owner);
+  if (profile) env.E2E_PROFILE = profile;
   // A remote daemon's loopback address could point at an unrelated local app.
   const endpoint = docker([
     'context',
@@ -197,6 +197,27 @@ async function main(suite) {
     process.exitCode ||= 1;
   } finally {
     cleanup(project, owner, dir);
+  }
+  return Boolean(env.BASE_URL);
+}
+
+async function main(suite) {
+  if (!['smoke', 'e2e'].includes(suite) || process.argv.length !== 3) {
+    throw new Error('Usage: node scripts/test-stack/run.mjs smoke|e2e');
+  }
+  if (env.BASE_URL || env.COMPOSE_PROJECT_NAME || env.CARTA_TEST_DIR) {
+    throw new Error(
+      'Unset BASE_URL, COMPOSE_PROJECT_NAME and CARTA_TEST_DIR before launching a test stack',
+    );
+  }
+
+  process.chdir(root);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
+  // One after the other, whatever the result of the first one, to show all the failures
+  for (const profile of profiles(suite)) {
+    const started = await launch(suite, profile);
+    if (!started || interrupted) return;
   }
 }
 

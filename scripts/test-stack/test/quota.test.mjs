@@ -59,6 +59,20 @@ test('a request without an answer may count, and is never taken for one that doe
   assert.equal(cut.answered, true);
 });
 
+test('a page left during its subrequest, which nginx never logs, may count too', () => {
+  // As nginx logged it: the page under its own address, whereas a served page is /index.html
+  const left = { uri: '/menu/summer', status: '499', upstream: '', forwarded: '' };
+  const served = { uri: '/index.html', status: '499', upstream: '', forwarded: '' };
+  const log = quotaLog([{ hit: 1 }, left, served, { hit: 3 }]);
+  for (const text of [log, minimalLog(log)]) {
+    const { usage, details, problems } = quotaReport(text);
+    assert.match(usage, /\| 600 \| 2 \| 1 \| 3 \| 597 \|/);
+    assert.match(details, /\| GET \/api\/public\/embed-origins \| 1 \|/);
+    assert.deepEqual(problems, []);
+  }
+  assert.doesNotMatch(minimalLog(log), /summer/);
+});
+
 test('a line lost by the log fails the measure', () => {
   const lost = quotaReport(quotaLog([{ hit: 1 }, { hit: 2 }, { hit: 4 }]));
   assert.match(lost.problems.join(), /counted 4 requests of .* 1 of them missing from the log/);
