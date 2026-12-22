@@ -11,7 +11,7 @@ depends_on: [D-67]
 touches: [scripts/workflow/verify.mjs, scripts/workflow/workflow.test.mjs, scripts/workflow/README.md, docs/plan/tasks/D-73-qemu-cpu-target-arch.md]
 sources: []
 branch: chore/D-71-verify-browser-isolation
-pr:
+pr: 392
 ---
 
 ## Contexte
@@ -45,3 +45,4 @@ Ne modifier ni vider le cache global pendant les essais.
 - 2026-12-22 : tâche créée dans la PR de D-67, à la demande du coordinateur.
 - 2026-12-22 · Règle retenue : `verify` impose `PLAYWRIGHT_BROWSERS_PATH=0` et `PLAYWRIGHT_SKIP_BROWSER_GC=1` à toutes ses commandes, même si l’appelant a choisi un autre emplacement. La règle de la machine partagée et D-67 le justifient. Les workflows CI n’appellent pas `verify` et ne changent pas.
 - 2026-12-22 · Extension de `touches` à la fiche [D-73](D-73-qemu-cpu-target-arch.md), à la demande du coordinateur : limite des prérequis locaux de `verify --full` sur un poste arm64. Seule la fiche est ajoutée.
+- 2026-12-22 · PR #392 ouverte en brouillon après la phase légère (tests hors ligne). Restent l’intégration de la dernière base et la validation complète.
