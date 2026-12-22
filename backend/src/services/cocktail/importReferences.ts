@@ -101,7 +101,7 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
     refs.categories.set(key, {
       name: line.sourceName,
       type: detail?.type || 'SPIRIT',
-      desiredStock: detail?.desiredStock || 1,
+      desiredStock: detail?.desiredStock ?? 1,
       nameTranslations: detail?.nameTranslations || null,
     });
   } else {
