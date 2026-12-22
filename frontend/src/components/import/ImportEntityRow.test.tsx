@@ -450,6 +450,55 @@ describe('ImportEntityRow', () => {
     });
   });
 
+  it('is operated with the keyboard, the focus staying on the control used', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        entity={{
+          ...missingBottle,
+          ref: { ...missingBottle.ref, key: '0', line: 0 },
+          status: 'ambiguous',
+        }}
+        type="bottles"
+        existingOptions={[1, 2].map((id) => ({ id, name: 'Havana 3', category: { name: 'Rhum' } }))}
+      />,
+    );
+    const header = screen.getByRole('button', {
+      name: /^Havana 3 · Rhum · Row 1.*Choice required$/,
+    });
+    await user.tab();
+    expect(header).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(header).toHaveFocus();
+    await user.keyboard(' ');
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Use existing' })).toHaveFocus();
+    await user.tab();
+    const create = screen.getByRole('button', { name: 'Create' });
+    expect(create).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(create).toHaveFocus();
+    expect(create).toHaveAttribute('aria-pressed', 'true');
+    expect(header).toHaveAccessibleName(/^Havana 3 · Rhum · Row 1.*Choice made$/);
+
+    await user.tab();
+    await user.tab();
+    const name = screen.getByLabelText(/Name \(brand\)/);
+    expect(name).toHaveFocus();
+    await user.keyboard('Havana 7');
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Havana 7');
+    await user.tab();
+    const capacity = screen.getByLabelText(/Capacity \(ml\)/);
+    await user.keyboard('{Backspace}');
+    expect(capacity).toHaveFocus();
+    expect(capacity).toBeInvalid();
+    expect(capacity).toHaveAccessibleDescription('Enter a whole number of ml, greater than 0');
+  });
+
   it('picks an icon for an ingredient to create', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

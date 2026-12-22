@@ -468,6 +468,8 @@
     "preferredBottlesHelp": "Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.",
     "noBottleInCategory": "No bottle in this category yet.",
     "allBottlesEmpty": "Every bottle of this category is empty.",
+    "movedBottle": "{{name}} (now in {{category}})",
+    "movedBottlesHelp": "A ticked bottle now in another category does not count for this line unless it comes back. Untick it to remove it.",
     "incompleteLine": "Incomplete line, complete it or remove it: {{problems}}",
     "offeredToGuests": "Offered to guests",
     "offeredToGuestsHelp": "Off: the cocktail shows as unavailable on the menus, whatever the stock.",
@@ -873,6 +875,7 @@
     "issueInRow": "Row {{row}}, {{field}}: {{rule}}",
     "issueInCategoryRow": "Category {{row}}, {{field}}: {{rule}}",
     "unknownReference": "Row {{row}}, {{field}}: this item no longer exists, choose another one",
+    "foreignPreference": "Row {{row}}, {{field}}: a bottle is not in the category of this row, remove it or choose another one",
     "unresolved": {
       "unit": "Row {{row}}: unit \"{{name}}\" is neither matched nor created",
       "noUnit": "Row {{row}}: no unit",

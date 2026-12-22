@@ -3,15 +3,21 @@ name: Labeler
 # Labels a pull request for the release notes (.github/release.yml) from its
 # branch prefix and changed files (.github/labeler.yml).
 #
-# SECURITY: pull_request_target runs with the rights of the base branch, also
-# for a fork. This workflow must therefore never check out or run anything
-# from the pull request: the action only reads .github/labeler.yml of the base
-# branch and the list of changed files through the API.
+# SECURITY: GitHub blocks pull_request_target by default in public
+# repositories (since 2026-12-02), and pull_request is enough here. Never check
+# out or run anything from the pull request: the action only reads
+# .github/labeler.yml and the list of changed files through the API.
+#
+# Skipped pull requests:
+# - from a fork: the token is read-only, so label them by hand;
+# - by Dependabot: they arrive labeled, and `permissions` below would give an
+#   updated action a write token before review. The condition tests the author,
+#   because github.actor becomes whoever reopens the pull request.
 #
 # Not a required check: a missing label must never block a merge. Labels are
-# only added (no sync-labels), so a label set by hand is never removed.
+# only added (no sync-labels), so a label set by hand is kept.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
 
 permissions: {}
@@ -19,6 +25,7 @@ permissions: {}
 jobs:
   label:
     name: Label pull request
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

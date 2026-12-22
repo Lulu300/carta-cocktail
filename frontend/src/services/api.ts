@@ -110,6 +110,16 @@ export interface UnknownReference {
   id: number;
 }
 
+/**
+ * A preferred bottle outside the category of its recipe line, from the `details` of a
+ * `preferredBottleCategory` 400: `line` is its index in the request, `categoryId` the line's.
+ */
+export interface ForeignPreference {
+  line: number;
+  categoryId: number;
+  bottleId: number;
+}
+
 function isLineIndex(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0;
 }
@@ -129,6 +139,15 @@ function isUnknownReference(value: unknown): value is UnknownReference {
     isLineIndex(reference?.line) &&
     typeof reference.field === 'string' &&
     typeof reference.id === 'number'
+  );
+}
+
+function isForeignPreference(value: unknown): value is ForeignPreference {
+  const preference = value as Partial<ForeignPreference> | null;
+  return (
+    isLineIndex(preference?.line) &&
+    typeof preference.categoryId === 'number' &&
+    typeof preference.bottleId === 'number'
   );
 }
 
@@ -163,8 +182,8 @@ export class ApiError extends Error {
 
   /**
    * The issues of a 400 refused by the backend's validation, empty for any other error.
-   * Other 400s send `details` of another shape (unresolved or unknown references): their
-   * entries are left out, `body` keeps them as sent.
+   * Other 400s send `details` of another shape (unresolved or unknown references, foreign
+   * preferences): their entries are left out, `body` keeps them as sent.
    */
   validationIssues(): ValidationIssue[] {
     return this.badRequestDetails()
@@ -184,6 +203,13 @@ export class ApiError extends Error {
     return this.badRequestDetails()
       .filter(isUnknownReference)
       .map(({ line, field, id }) => ({ line, field, id }));
+  }
+
+  /** The preferences of a recipe refused with `preferredBottleCategory`, empty for any other error. */
+  foreignPreferences(): ForeignPreference[] {
+    return this.badRequestDetails()
+      .filter(isForeignPreference)
+      .map(({ line, categoryId, bottleId }) => ({ line, categoryId, bottleId }));
   }
 
   /** The recipe lines without source that block an export (409), null for any other error. */

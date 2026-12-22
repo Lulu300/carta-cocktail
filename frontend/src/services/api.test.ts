@@ -284,6 +284,27 @@ describe('API request helper', () => {
       expect(error.unknownReferences()).toEqual([{ line: 2, field: 'ingredientId', id: 7 }]);
     });
 
+    it('lists the foreign preferences of a recipe, and only those', async () => {
+      const details = [
+        { line: 1, categoryId: 1, bottleId: 2 },
+        { line: 3, categoryId: 1, bottleId: 4 },
+        { line: -1, categoryId: 1, bottleId: 2 },
+        { line: 0, categoryId: null, bottleId: 2 },
+        { line: 0, categoryId: 1 },
+        { line: 2, field: 'preferredBottleIds', id: 4 },
+        null,
+      ];
+      const error = await failedRequest(400, { error: 'Refused', details });
+      expect(error.foreignPreferences()).toEqual([
+        { line: 1, categoryId: 1, bottleId: 2 },
+        { line: 3, categoryId: 1, bottleId: 4 },
+      ]);
+      expect(error.unknownReferences()).toEqual([{ line: 2, field: 'preferredBottleIds', id: 4 }]);
+      expect((await failedRequest(409, { error: 'In use', details })).foreignPreferences()).toEqual(
+        [],
+      );
+    });
+
     it('reads the recipe lines that block an export, from a 409 only', async () => {
       const details = {
         cocktails: [
