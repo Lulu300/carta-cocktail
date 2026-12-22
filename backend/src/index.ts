@@ -1,5 +1,6 @@
 import app from './app';
 import { appVersion, config } from './config';
+import { i18nReady } from './i18n';
 import { configureSqlite, prisma } from './lib/prisma';
 import { reportUploadsCheck } from './services/uploadsCheck';
 import { resolveDatabasePath } from './lib/databasePath';
@@ -12,6 +13,7 @@ import { backfillImageVariants } from './services/cocktail/imageVariants';
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main(): Promise<void> {
+  await i18nReady;
   const journalMode = await configureSqlite();
   console.log(`SQLite journal mode: ${journalMode}`);
   // The entrypoint has run the migrations: the tokenVersion column exists by now
@@ -40,11 +42,21 @@ async function main(): Promise<void> {
     shuttingDown = true;
     console.log(`${signal} received, shutting down`);
     // Stops accepting connections and waits for in-flight requests
-    server.close(async () => {
-      await prisma.$disconnect();
-      process.exit(0);
+    server.close(() => {
+      prisma.$disconnect().then(
+        () => process.exit(0),
+        (err) => {
+          console.error('Cannot close the database:', err);
+          process.exit(1);
+        },
+      );
     });
-    setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
+    // Keeps the process alive (no unref): with nothing else left to wait for, Node would
+    // exit with code 0 while the database is still not closed
+    setTimeout(() => {
+      console.error(`Shutdown not finished after ${SHUTDOWN_TIMEOUT_MS} ms`);
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
   };
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));

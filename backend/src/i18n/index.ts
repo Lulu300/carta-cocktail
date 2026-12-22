@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import i18next, { type InitOptions } from 'i18next';
 import middleware from 'i18next-http-middleware';
 import en from './en.json';
 import fr from './fr.json';
@@ -29,7 +29,7 @@ function toSupportedLanguage(code: string): string {
   return SUPPORTED_LANGUAGES.includes(baseLanguage) ? baseLanguage : '';
 }
 
-i18next.use(middleware.LanguageDetector).init({
+const options: InitOptions = {
   resources: {
     en: { translation: en },
     fr: { translation: fr },
@@ -46,6 +46,15 @@ i18next.use(middleware.LanguageDetector).init({
   // Messages go out as JSON and the frontend renders them as text: HTML-escaping
   // the interpolated values would show `&amp;` instead of `&`.
   interpolation: { escapeValue: false },
+};
+
+/**
+ * Settles once the messages can be served: the server waits for it before listening. With the
+ * bundled messages above, i18next is ready as soon as init() returns. It resolves this promise
+ * even when loading failed and gives the error to the callback only, so the callback throws it.
+ */
+export const i18nReady = i18next.use(middleware.LanguageDetector).init(options, (error) => {
+  if (error) throw error;
 });
 
 export default i18next;

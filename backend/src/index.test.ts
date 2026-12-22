@@ -4,6 +4,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
+import type { ServerDouble } from './test/serverDoubles';
 
 // index.ts starts the server and registers process handlers as soon as it is
 // imported, so these tests run it in a child process. They start Node directly:
@@ -19,17 +20,25 @@ interface ServerProcess {
 }
 
 let tmpDir: string;
+const children: ChildProcess[] = [];
 
-function startServer(port: number): ServerProcess {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+function startServer(port: number, double?: ServerDouble): ServerProcess {
+  const preloads = [
+    '--import',
+    'tsx',
+    ...(double ? ['--import', './src/test/serverDoubles.ts'] : []),
+  ];
+  const child = spawn(process.execPath, [...preloads, 'src/index.ts'], {
     cwd: BACKEND_DIR,
     env: {
       ...process.env,
+      SERVER_DOUBLE: double,
       PORT: String(port),
       DATABASE_URL: `file:${path.join(tmpDir, 'server.db')}`,
       JWT_SECRET: '0123456789abcdef0123456789abcdef',
     },
   });
+  children.push(child);
   let output = '';
   child.stdout?.on('data', (chunk) => {
     output += chunk;
@@ -64,6 +73,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A test that failed or timed out may leave its server running (no effect on an ended one)
+  children.splice(0).forEach((child) => child.kill('SIGKILL'));
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -88,6 +99,36 @@ describe('server process', () => {
     expect(server.output()).toContain('[uploads] Startup check of');
     server.child.kill('SIGTERM');
     expect(await server.exitCode).toBe(0);
+  });
+
+  it('should exit with code 1 when the database cannot be closed', async () => {
+    const server = startServer(0, 'disconnect-rejects');
+    await waitForOutput(server, 'API running on port');
+
+    server.child.kill('SIGTERM');
+
+    expect(await server.exitCode).toBe(1);
+    expect(server.output()).toContain('Cannot close the database: Error: simulated disconnect');
+    expect(server.output()).not.toContain('unhandledRejection');
+  });
+
+  it('should exit with code 1 after 10 seconds when closing the database never ends', async () => {
+    const server = startServer(0, 'disconnect-hangs');
+    await waitForOutput(server, 'API running on port');
+
+    server.child.kill('SIGTERM');
+
+    expect(await server.exitCode).toBe(1);
+    expect(server.output()).toContain('[double] 10000 ms timer shortened');
+    expect(server.output()).toContain('Shutdown not finished after 10000 ms');
+  });
+
+  it('should exit with code 1 before listening when the translations fail to load', async () => {
+    const server = startServer(0, 'i18n-rejects');
+
+    expect(await server.exitCode).toBe(1);
+    expect(server.output()).toContain('simulated i18n failure');
+    expect(server.output()).not.toContain('API running on port');
   });
 
   it('should exit with code 1 when the port is already in use', async () => {
