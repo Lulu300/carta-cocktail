@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [C-75]
-touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts, frontend/src/i18n/locales/admin/]
+touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts, frontend/src/queries/, frontend/src/i18n/locales/admin/]
 sources: []
 branch:
 pr:
@@ -29,14 +29,15 @@ Reproduit par un test du formulaire dans jsdom, avec une API simulée. Le code d
 
 Une modification du nom renvoie la préférence déplacée. Cocher une autre bouteille envoie les deux. L’API de C-75 accepte ces envois et conserve le lien. Il n’y a donc pas de perte de données.
 
-### Bouteille déplacée pendant l’édition
+### Bouteille déplacée pendant la création ou l’édition
 
-Scénario signalé par la relecture de C-75. L’administrateur coche une bouteille, puis la déplace dans un autre onglet avant d’enregistrer.
+Scénario signalé par la relecture de C-75. L’administrateur coche une bouteille dans une nouvelle recette ou une recette existante, puis la déplace dans un autre onglet avant d’enregistrer.
 
-- Reproduit dans jsdom avec une API simulée : après le déplacement, le formulaire envoie toujours la bouteille cochée. Le 400 `preferredBottleCategory` de C-75, simulé lui aussi, affiche le message général en français comme en anglais. Ni la ligne ni la bouteille ne sont nommées. Un second enregistrement envoie la même liste.
+- Reproduit dans jsdom pour l’édition, avec une API simulée : après le déplacement, le formulaire envoie toujours la bouteille cochée. Le 400 `preferredBottleCategory` de C-75, simulé lui aussi, affiche le message général en français comme en anglais. Ni la ligne ni la bouteille ne sont nommées. Un second enregistrement envoie la même liste.
 - Si les listes ne sont pas rechargées, la case reste cochée comme si la bouteille était encore dans la catégorie. Si elles le sont, la case disparaît alors que l’identifiant est toujours envoyé. L’application ne les recharge pas au retour sur l’onglet (`refetchOnWindowFocus: false`).
-- Le refus par l’API est vérifié séparément par les tests de route de C-75. Avant C-75, l’API acceptait cet envoi.
-- Non vérifié : le parcours réel entre deux onglets d’un navigateur.
+- Limite de cette sonde : elle répondait avec une version tronquée de l’ancien message, sans son conseil de recharger la page. Elle montre que le message de l’API s’affiche tel quel, sans la ligne. Elle ne vérifie pas le texte complet.
+- Les tests de route de C-75 vérifient séparément le refus par l’API à la création et à l’édition, avec le texte complet dans les deux langues. Le message demande de retirer la préférence ou de choisir une bouteille de la catégorie de la ligne. Il ne conseille plus de recharger la page, ce qui ferait perdre la saisie. Avant C-75, l’API acceptait cet envoi.
+- Non vérifié : le formulaire de création, qui utilise le même composant de ligne, et le parcours réel entre deux onglets d’un navigateur.
 
 Les `details` du refus portent `line`, `categoryId` et `bottleId`. `refusalDetails` ne reconnaît pas cette forme.
 
@@ -44,7 +45,9 @@ Les `details` du refus portent `line`, `categoryId` et `bottleId`. `refusalDetai
 
 1. Lister aussi les bouteilles cochées de la ligne qui ne sont pas dans sa catégorie, avec une mention de leur catégorie actuelle. Réutiliser la règle des préférées vides. Le cas vaut pour une préférence enregistrée comme pour une case cochée pendant l’édition.
 2. Lire les `details` du 400 `preferredBottleCategory` dans `refusalDetails` pour nommer la ligne fautive. Ne pas les confondre avec ceux de `unknownReference`, qui annoncent un élément supprimé.
-3. Traduire les textes en français et en anglais.
+3. Après ce refus, relire seulement les bouteilles si c’est nécessaire pour connaître leur catégorie actuelle. Garder la saisie et les autres choix. Ne pas recharger la page ni le conseiller.
+4. Couvrir la création comme l’édition.
+5. Traduire les textes en français et en anglais.
 
 ## Critères d'acceptation
 
@@ -52,12 +55,12 @@ Les `details` du refus portent `line`, `categoryId` et `bottleId`. `refusalDetai
 - [ ] La décocher puis enregistrer retire cette seule préférence.
 - [ ] Une modification sans rapport envoie toujours la préférence déplacée.
 - [ ] Une bouteille d’une autre catégorie qui n’est pas cochée n’est jamais proposée.
-- [ ] Après le refus d’une bouteille déplacée pendant l’édition, le message nomme la ligne fautive en français et en anglais. La bouteille reste visible et peut être décochée.
-- [ ] Ce refus n’efface ni les autres préférées ni les autres saisies du formulaire.
+- [ ] Après le refus d’une bouteille déplacée pendant la création ou l’édition, le message nomme la ligne fautive en français et en anglais, sans conseiller de recharger la page. La bouteille reste visible avec sa catégorie actuelle et peut être décochée.
+- [ ] Ce refus, et la relecture des bouteilles qui peut le suivre, n’effacent ni les autres préférées ni les autres saisies du formulaire.
 
 ## Tests à ajouter ou adapter
 
-Compléter `CocktailFormPage.test.tsx` avec et sans autre bouteille dans la catégorie, plusieurs préférées dont une déplacée, une préférée déplacée et vide, et le retour dans la catégorie. Vérifier les corps envoyés et le nom accessible de la case. Ajouter le déplacement pendant l’édition, le refus dans les deux langues, avec et sans rechargement des listes, puis un enregistrement réussi après avoir décoché la bouteille. Compléter les tests de `refusalDetails` avec cette forme de `details`, une ligne autre que la première et plusieurs lignes fautives.
+Compléter `CocktailFormPage.test.tsx` avec et sans autre bouteille dans la catégorie, plusieurs préférées dont une déplacée, une préférée déplacée et vide, et le retour dans la catégorie. Vérifier les corps envoyés et le nom accessible de la case. Ajouter le déplacement pendant la création et pendant l’édition, le refus dans les deux langues, avec le texte complet renvoyé par l’API, avec et sans relecture des bouteilles, puis un enregistrement réussi après avoir décoché la bouteille. Compléter les tests de `refusalDetails` avec cette forme de `details`, une ligne autre que la première et plusieurs lignes fautives.
 
 ## Points d'attention
 
