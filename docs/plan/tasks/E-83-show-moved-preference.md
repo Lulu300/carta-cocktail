@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-75]
 touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts, frontend/src/queries/, frontend/src/i18n/locales/admin/, docs/plan/tasks/E-85-preference-untick-focus.md]
@@ -51,12 +51,12 @@ Les `details` du refus portent `line`, `categoryId` et `bottleId`. `refusalDetai
 
 ## Critères d'acceptation
 
-- [ ] Une préférée déplacée est visible sur sa ligne, avec sa catégorie actuelle, que la catégorie de la ligne contienne ou non d’autres bouteilles.
-- [ ] La décocher puis enregistrer retire cette seule préférence.
-- [ ] Une modification sans rapport envoie toujours la préférence déplacée.
-- [ ] Une bouteille d’une autre catégorie qui n’est pas cochée n’est jamais proposée.
-- [ ] Après le refus d’une bouteille déplacée pendant la création ou l’édition, le message nomme la ligne fautive en français et en anglais, sans conseiller de recharger la page. La bouteille reste visible avec sa catégorie actuelle et peut être décochée.
-- [ ] Ce refus, et la relecture des bouteilles qui peut le suivre, n’effacent ni les autres préférées ni les autres saisies du formulaire.
+- [x] Une préférée déplacée est visible sur sa ligne, avec sa catégorie actuelle, que la catégorie de la ligne contienne ou non d’autres bouteilles.
+- [x] La décocher puis enregistrer retire cette seule préférence.
+- [x] Une modification sans rapport envoie toujours la préférence déplacée.
+- [x] Une bouteille d’une autre catégorie qui n’est pas cochée n’est jamais proposée.
+- [x] Après le refus d’une bouteille déplacée pendant la création ou l’édition, le message nomme la ligne fautive en français et en anglais, sans conseiller de recharger la page. La bouteille reste visible avec sa catégorie actuelle et peut être décochée.
+- [x] Ce refus, et la relecture des bouteilles qui peut le suivre, n’effacent ni les autres préférées ni les autres saisies du formulaire.
 
 ## Tests à ajouter ou adapter
 
@@ -85,3 +85,9 @@ Compléter `CocktailFormPage.test.tsx` avec et sans autre bouteille dans la cat�
 - 2026-12-22 — Focus : dans les cinq cas où la case décochée au clavier disparaît, il passe sur `BODY`. La touche suivante mène au contrôle voisin, dans le formulaire et avec un contour visible : Tab au bouton « Ajouter une étape », Maj+Tab à la case précédente de la ligne. Le critère fixé avant les essais accepte provisoirement ce résultat. Le focus n’est donc pas modifié ici.
 - 2026-12-22 — Limites de ces essais : la case retirée était toujours la dernière de son groupe, sur la dernière ligne de la recette, et le script lui donnait le focus. Le milieu du groupe, la seule case d’une ligne, une préférée vide, un lecteur d’écran et un autre navigateur n’ont pas été essayés. Axe ne juge pas l’ordre du focus.
 - 2026-12-22 — Extension de `touches` : la fiche [E-85](E-85-preference-untick-focus.md) est ajoutée pour suivre ce constat sans le corriger ici. La disparition d’une préférée vide décochée existait avant E-83, et la solution doit valoir pour les deux cas. Restent la dernière base, la vérification complète et une nouvelle relecture. Les critères seront cochés ensuite.
+- 2026-12-22 — Portée d’axe dans le contrôle du navigateur : cinq parcours sur six, avant et après le déplacement. Il n’a pas été passé pendant la coupure du réseau ni avec la notification affichée.
+- 2026-12-22 — Relecture intermédiaire favorable sur le fond pour `a9733b2a`, sans correction demandée, et caduque depuis les commits suivants. Elle a examiné les preuves et les 11 captures sans rejouer les tests, et reprend les limites ci-dessus sur le focus et le lecteur d’écran.
+- 2026-12-22 — Phase finale. `develop` intégré à `620beaed` par le commit de fusion `d2f7543e`, sans conflit. Les preuves du navigateur sur `ebeef070` restent applicables : `frontend/`, `e2e/`, `docker-compose.yml` et `scripts/test-stack/` sont identiques. Les deux seuls fichiers backend modifiés sont des fichiers de test exclus de l’image, et aucun Dockerfile ne change. Le contrôle temporaire n’a donc pas été rejoué.
+- 2026-12-22 — Vérification ciblée réussie sur `d2f7543e` avec Node 26.15.0 : 2 096 tests frontend, 342 tests de scripts sans aucun ignoré, Smoke, Playwright 28/28 sur ordinateur et 14/14 sur téléphone. Il reste au moins 160 et 374 requêtes sur 600, sans 429. Deux requêtes de la pile de bureau n’ont pas reçu de réponse et sont comptées dans ce reste.
+- 2026-12-22 — Une première passe ciblée sur le même commit est exclue de ce bilan. Une erreur de l’auteur l’avait lancée avec Node 24, sur un autre moteur Docker que celui prévu et sans `yq`, ce qui ignorait 23 tests. Les variables sont depuis contrôlées dans le processus qui lance la vérification.
+- 2026-12-22 — Critères couverts par les tests du formulaire et par le contrôle du navigateur. Le focus après décochage est suivi dans E-85. Le bilan complet de la tête finale, la couverture et le budget figurent dans la PR.
