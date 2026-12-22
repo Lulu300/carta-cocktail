@@ -157,6 +157,44 @@ test('a pull request only answers for the notes it changes', { skip }, (t) => {
   assert.deepEqual(rules(repo.run('release-notes.mjs', ['changed', target])), [`${FILE} version`]);
 });
 
+test('a new note is validated before git add, and only once after it', { skip }, (t) => {
+  const repo = repository(t);
+  repo.write('.gitignore', 'docs/releases/v1.7.0.md\n');
+  const base = repo.commit();
+  // Copied from the template, as the README asks, and not added yet
+  repo.write(FILE, notes({ version: '9.9.9' }).replaceAll('\n', '\r\n'));
+  repo.write(RC_FILE, notes({ version: '1.5.0-rc.2' }));
+  repo.write('docs/releases/v1.6.md', notes());
+  repo.write('docs/releases/v1.7.0.md', 'ignored and invalid');
+  repo.write('docs/releases/draft.md', 'not notes');
+
+  const expected = [`${FILE} line-endings`, 'docs/releases/v1.6.md file-name'];
+  const check = () => {
+    const result = repo.run('release-notes.mjs', ['changed', base]);
+    assert.equal(result.status, 1, result.stdout);
+    assert.deepEqual(rules(result).sort(), expected);
+    assert.equal(result.stdout.match(/v1\.5\.0-rc\.2\.md: valid/g)?.length, 1);
+    assert.doesNotMatch(result.stdout, /v1\.7\.0|draft/);
+  };
+
+  const index = readFileSync(join(repo.cwd, '.git/index'));
+  check();
+  assert.deepEqual(readFileSync(join(repo.cwd, '.git/index')), index);
+  repo.git('add', '--intent-to-add', 'docs/releases');
+  check();
+  repo.git('add', 'docs/releases');
+  check();
+  repo.commit();
+  check();
+
+  // Out of the index but still on disk, and known to the base
+  const head = repo.git('rev-parse', 'HEAD');
+  repo.git('rm', '-q', '--cached', RC_FILE);
+  const removed = repo.run('release-notes.mjs', ['changed', head]);
+  assert.equal(removed.status, 0, removed.stdout);
+  assert.equal(removed.stdout.match(/v1\.5\.0-rc\.2\.md: valid/g)?.length, 1);
+});
+
 test('a renamed file is validated under its new name', { skip }, (t) => {
   const repo = repository(t);
   repo.write(FILE, notes());

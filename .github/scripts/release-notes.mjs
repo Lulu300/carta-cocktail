@@ -107,28 +107,28 @@ function checkTag(version) {
   return problems;
 }
 
+function listFiles(...args) {
+  // Without the option, git diff may refresh the author's index
+  const command = ['--no-optional-locks', ...args, '--', `${DIR}/`];
+  const output = execFileSync('git', command, { encoding: 'utf8' });
+  return output.split('\0').filter(Boolean);
+}
+
+/** Notes of the working tree that differ from the merge base, before or after `git add`. */
+function changedNotes(baseRef) {
+  // A renamed file counts as a new one, a deleted file has nothing to validate
+  const options = ['--name-only', '--no-renames', '--diff-filter=d', '-z', '--end-of-options'];
+  const files = new Set([
+    ...listFiles('diff', '--merge-base', ...options, baseRef),
+    // git diff leaves out a file that was never added
+    ...listFiles('ls-files', '--others', '--exclude-standard', '-z'),
+  ]);
+  // A digit tells notes from the template or a README
+  return [...files].filter((file) => /\d.*\.md$/is.test(basename(file)));
+}
+
 function checkChanged(baseRef) {
-  // Compares the working tree, so that an author can run it before committing.
-  // A renamed file counts as a new one, a deleted file has nothing to validate.
-  const files = execFileSync(
-    'git',
-    [
-      'diff',
-      '--merge-base',
-      '--name-only',
-      '--no-renames',
-      '--diff-filter=d',
-      '-z',
-      '--end-of-options',
-      baseRef,
-      '--',
-      `${DIR}/`,
-    ],
-    { encoding: 'utf8' },
-  )
-    .split('\0')
-    // A digit tells notes from the template or a README
-    .filter((file) => /\d.*\.md$/is.test(basename(file)));
+  const files = changedNotes(baseRef);
   if (!files.length) console.log('No release notes changed');
 
   return files.flatMap((file) => {
