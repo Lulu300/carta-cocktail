@@ -20,6 +20,8 @@ worktree exists, use `verify` there, including after marking the task done.
 - `--targeted` (default) checks the diff, plan and Node suites. It installs
   and tests changed packages. Runtime, stack or journey changes select both
   [isolated stacks](../test-stack/README.md) with all Playwright journeys.
+  Neither mode passes on `E2E_PROFILE` or `E2E_BROWSER`, which would select
+  only some of them.
 - `--full` needs a clean commit. It runs both package jobs, all Node suites,
   cache-only Docker builds (Buildx with amd64 and arm64 support), Smoke and
   Playwright. Install the launcher's host prerequisites first, including the

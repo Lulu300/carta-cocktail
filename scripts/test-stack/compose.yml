@@ -16,6 +16,8 @@ services:
       labels: *owner
     ports: !override
       - "127.0.0.1::8080"
+    volumes:
+      - ./scripts/test-stack/quota-log.conf:/etc/nginx/conf.d/00-quota-log.conf:ro
 
 volumes:
   db-data:

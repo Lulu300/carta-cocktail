@@ -4,6 +4,8 @@ import { docker } from '../upgrade-test/lib/docker.mjs';
 import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
+/** Projects of the main suite in e2e/playwright.config.ts, each launched on its own stack. */
+export const PROFILES = ['chromium', 'mobile'];
 export const composeFile = [
   join(root, 'docker-compose.yml'),
   join(import.meta.dirname, 'compose.yml'),
