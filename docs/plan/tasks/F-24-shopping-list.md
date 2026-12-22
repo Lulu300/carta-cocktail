@@ -11,7 +11,7 @@ depends_on: [E-74, C-70, C-71]
 touches: [frontend/src/components/admin/shortages/, frontend/src/pages/admin/ShortagesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/components/ui/CopyButton.tsx]
 sources: ["13-produit.md §3 · Emporter"]
 branch: feature/F-24-shopping-list
-pr:
+pr: 384
 ---
 
 ## Contexte
