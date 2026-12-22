@@ -15,7 +15,9 @@ function fixture() {
   const add = (name, version, dependencies = {}) => {
     const data = (index[name] ??= { name, versions: {} });
     data['dist-tags'] = { latest: version };
-    data.versions[version] = { name, version, dependencies };
+    // Every Prisma release declares mysql2 unless a test removes it.
+    const defaults = name === 'prisma' ? { mysql2: '3.24.4' } : {};
+    data.versions[version] = { name, version, dependencies: { ...defaults, ...dependencies } };
     return data.versions[version];
   };
   add('archiver', '8.0.0', { 'readdir-glob': '^3.0.0' });
@@ -27,6 +29,8 @@ function fixture() {
   add('prisma', '7.10.1', { [config]: '7.10.1' });
   add(config, '7.10.1', { effect: '3.20.0' });
   add('effect', '3.22.5');
+  add('mysql2', '3.24.4');
+  add('mysql2', '3.27.0');
   add('@prisma/client', '7.10.1');
   add(adapter, '7.10.1', { [sqlite]: '^12.6.0' });
   add(sqlite, '13.2.0');
@@ -58,7 +62,14 @@ test('the first observation compares with the blocked plan and ignores unstable 
   add('workbox-build', '7.4.2-rc.1', { glob: '^14.0.4' });
   const { messages, state } = await run();
   assert.deepEqual(messages, []);
-  assert.deepEqual(state, { minimatch: false, glob: false, effect: false, prisma: false, typescript: false });
+  assert.deepEqual(state, {
+    minimatch: false,
+    glob: false,
+    effect: false,
+    mysql2: false,
+    prisma: false,
+    typescript: false,
+  });
   assert.equal(reads.filter((name) => name === 'prisma').length, 1);
 });
 
@@ -156,7 +167,7 @@ test('network errors, malformed metadata and invalid ranges never confirm a cand
   index.typescript = new Response('bad json');
   add('workbox-build', '9.0.0', { glob: 'latest' });
   const { messages, state } = await run();
-  assert.equal(messages.length, 5);
+  assert.equal(messages.length, 6);
   for (const message of messages) assert.match(message, /Verification unavailable/);
   assert.ok(Object.values(state).every((value) => value === false));
 });
@@ -216,6 +227,116 @@ test('D-47 follows the adapter range, including a stable SQLite 12 and a newer u
   const uncertain = await run(first.state);
   assert.match(uncertain.messages[0], /D-47.*Verification unavailable/);
   assert.equal(uncertain.state.prisma, first.state.prisma);
+});
+
+test('B-28 reports once when a stable Prisma accepts a fixed mysql2', async () => {
+  const { add, run } = fixture();
+  add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  const first = await run();
+  assert.equal(first.messages.length, 1);
+  assert.match(
+    first.messages[0],
+    /^B-28 · mysql2 — Candidate found — prisma@7\.11\.0 → mysql2@3\.27\.0\..*tree and audits.*CLI and migrations.*prisma:mysql2.*Dockerfile/,
+  );
+  assert.deepEqual(await run(first.state), { state: first.state, messages: [] });
+  add('prisma', '7.12.0', { [config]: '7.10.1', mysql2: '3.27.0' });
+  assert.deepEqual((await run(first.state)).messages, []);
+});
+
+test('B-28 reports a stable Prisma that no longer depends on mysql2, wherever it was listed', async () => {
+  const { add, run } = fixture();
+  const release = add('prisma', '7.11.0');
+  release.dependencies = { [config]: '7.10.1' };
+  for (const field of ['optionalDependencies', 'peerDependencies']) {
+    release[field] = { mysql2: '^3.24.0' };
+    assert.deepEqual((await run()).messages, []);
+    delete release[field];
+  }
+  const first = await run();
+  assert.equal(first.messages.length, 1);
+  assert.match(first.messages[0], /B-28.*prisma@7\.11\.0 no longer depends on mysql2\..*Dockerfile/);
+  assert.deepEqual(await run(first.state), { state: first.state, messages: [] });
+});
+
+test('B-28 ignores prereleases, older releases and lower bounds under 3.25.0', async () => {
+  const { add, run, index } = fixture();
+  add('prisma', '7.10.0').dependencies = {};
+  add('prisma', '8.0.0-rc.45').dependencies = {};
+  add('prisma', '7.11.0-dev.1', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: '>=3.24.9' });
+  add('prisma', '7.11.1', { [config]: '7.10.1', mysql2: '^3.25.0-beta.1' });
+  add('prisma', '7.11.2', { [config]: '7.10.1', mysql2: '*' });
+  assert.deepEqual((await run()).messages, []);
+  // Only a prerelease answers the range: nothing to move to yet.
+  delete index.mysql2.versions['3.27.0'];
+  add('mysql2', '3.26.0-canary.1');
+  add('prisma', '7.12.0', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  assert.deepEqual(await run(), {
+    state: {
+      minimatch: false,
+      glob: false,
+      effect: false,
+      mysql2: false,
+      prisma: false,
+      typescript: false,
+    },
+    messages: [],
+  });
+});
+
+test('B-28 never takes an outage or incomplete metadata for a removal', async () => {
+  const { add, run, index } = fixture();
+  add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  const { state } = await run();
+  delete index.prisma.versions['7.11.0'];
+  const broken = [
+    (pkg) => delete pkg.dependencies,
+    (pkg) => (pkg.dependencies = null),
+    (pkg) => (pkg.dependencies = []),
+    (pkg) => (pkg.dependencies = { mysql2: null }),
+    (pkg) => (pkg.dependencies = { mysql2: 'latest' }),
+    (pkg) => ((pkg.dependencies = {}), (pkg.peerDependencies = 'mysql2')),
+    (pkg) => (pkg.name = 'wrong-package'),
+  ];
+  for (const damage of broken) {
+    damage(add('prisma', '7.11.0'));
+    for (const previous of [{}, state]) {
+      const result = await run(previous);
+      const message = result.messages.find((text) => text.startsWith('B-28'));
+      assert.match(message, /Verification unavailable.*Retry/);
+      assert.equal(result.state.mysql2, previous.mysql2 ?? false);
+    }
+  }
+  // The same holds when either registry entry cannot be read.
+  add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  for (const name of ['prisma', 'mysql2']) {
+    const saved = index[name];
+    index[name] = new Response('', { status: 503 });
+    const result = await run(state);
+    assert.ok(result.messages.some((text) => /B-28.*Verification unavailable/.test(text)));
+    assert.equal(result.state.mysql2, state.mysql2);
+    index[name] = saved;
+  }
+});
+
+test('a history written before the mysql2 condition is resumed, then kept complete', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'carta.'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const path = join(directory, 'dependency-watch.json');
+  const { add, request } = fixture();
+  const old = { minimatch: false, glob: 'kept', effect: false, prisma: false, typescript: false };
+  add('workbox-build', '7.5.0', { glob: '^14.0.4' });
+  add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: '^3.25.0' });
+  writeFileSync(path, JSON.stringify(old));
+  const messages = await runWatch(directory, request);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /B-28.*prisma@7\.11\.0/);
+  assert.match(JSON.parse(readFileSync(path, 'utf8')).mysql2, /mysql2@3\.27\.0/);
+  assert.deepEqual(await runWatch(directory, request), []);
+  const damaged = JSON.stringify({ ...old, mysql2: null });
+  writeFileSync(path, damaged);
+  await assert.rejects(runWatch(directory, request), /Invalid watch history/);
+  assert.equal(readFileSync(path, 'utf8'), damaged);
 });
 
 const scheduled = {
