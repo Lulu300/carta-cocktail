@@ -233,6 +233,15 @@ const IngredientRef = z.strictObject({
   nameTranslations: StoredTranslations,
 });
 
+/** A line of the file the confirmation refuses until its quantity is corrected. */
+const NegativeQuantity = z.strictObject({
+  /** Zero-based index in the file's ingredients array. */
+  line: z.number().int().nonnegative(),
+  sourceName: z.string(),
+  quantity: z.number().negative(),
+  unitAbbreviation: z.string().nullable(),
+});
+
 /**
  * Each entity the recipe names, with the existing row it matches. The row of a unit is named
  * after its abbreviation, the value compared.
@@ -250,4 +259,5 @@ export const ImportPreviewResponse = z.strictObject({
   categories: z.array(importMatch(CategoryRef, Category)),
   bottles: z.array(importMatch(BottleRef, Bottle)),
   ingredients: z.array(importMatch(IngredientRef, Ingredient)),
+  negativeQuantities: z.array(NegativeQuantity),
 });

@@ -27,6 +27,7 @@ import {
 } from './importCocktailReducer';
 import { createsEntities, type ImportResolutions } from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
+import { applyCorrections } from './quantityCorrections';
 import { IMPORT_REFERENCE_KEYS, useImportReferenceLists } from './useImportReferenceLists';
 
 interface ConfirmVariables {
@@ -95,7 +96,10 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const handleConfirm = () => {
     if (!recipe || !active || confirmMutation.isPending) return;
     confirmMutation.mutate(
-      { recipe, resolutions: active.resolutions },
+      {
+        recipe: applyCorrections(recipe, state.quantityCorrections),
+        resolutions: active.resolutions,
+      },
       {
         onSuccess: (cocktail) => dispatch({ type: 'CONFIRM_OK', cocktail }),
         onError: (error) =>
@@ -130,6 +134,8 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
               resolutions={active.resolutions}
               reusable={active.reusable}
               onChange={(resolutions) => dispatch({ type: 'RESOLUTIONS_CHANGED', resolutions })}
+              corrections={state.quantityCorrections}
+              onCorrect={(line, value) => dispatch({ type: 'QUANTITY_CORRECTED', line, value })}
               lists={lists}
               canGoBack={canGoBack(state)}
               onBack={goBack}

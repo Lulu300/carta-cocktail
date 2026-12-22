@@ -946,6 +946,80 @@ describe('POST /api/cocktails/import/preview', () => {
   });
 });
 
+describe('import of a file with a negative quantity', () => {
+  const file = (quantities: number[]) => ({
+    version: 1,
+    cocktail: {
+      name: 'Old file',
+      ingredients: quantities.map((quantity, index) => ({
+        sourceType: 'INGREDIENT',
+        sourceName: `Ingredient ${index}`,
+        quantity,
+        unit: { abbreviation: 'cl' },
+      })),
+      instructions: [],
+    },
+  });
+
+  const resolutionsFor = (unitId: number) => ({
+    units: { cl: { action: 'use_existing', existingId: unitId } },
+    ingredients: Object.fromEntries(
+      [0, 1].map((index) => [`ingredient ${index}`, { action: 'create', data: {} }]),
+    ),
+  });
+
+  it('should name the row, then import and edit the corrected recipe', async () => {
+    const unit = await seedUnit({ name: 'Centilitre', abbreviation: 'cl' });
+    const confirm = (quantities: number[]) =>
+      request
+        .post('/api/cocktails/import/confirm')
+        .set(authHeader())
+        .set('Accept-Language', 'fr')
+        .send({ recipe: file(quantities), resolutions: resolutionsFor(unit.id) });
+
+    const preview = await request
+      .post('/api/cocktails/import/preview')
+      .set(authHeader())
+      .send(file([0, -1]));
+    expect(preview.status).toBe(200);
+    expect(ImportPreviewResponse.parse(preview.body).negativeQuantities).toEqual([
+      { line: 1, sourceName: 'Ingredient 1', quantity: -1, unitAbbreviation: 'cl' },
+    ]);
+
+    const refused = await confirm([0, -1]);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe(
+      'La recette ne peut pas être importée : corrigez d’abord les quantités négatives.',
+    );
+    expect(refused.body.details).toMatchObject([
+      { path: 'body.recipe.cocktail.ingredients.1.quantity', code: 'too_small' },
+    ]);
+    expect(await prisma.cocktail.count()).toBe(0);
+    expect(await prisma.ingredient.count()).toBe(0);
+
+    const imported = await confirm([0, 0.5]);
+    expect(imported.status).toBe(201);
+    const lines = await prisma.cocktailIngredient.findMany({ orderBy: { position: 'asc' } });
+    expect(lines.map((line) => line.quantity)).toEqual([0, 0.5]);
+
+    const edited = await request
+      .put(`/api/cocktails/${imported.body.id}`)
+      .set(authHeader())
+      .send({
+        name: 'Edited',
+        ingredients: lines.map(({ sourceType, ingredientId, unitId, quantity }) => ({
+          sourceType,
+          ingredientId,
+          unitId,
+          quantity,
+        })),
+      });
+    expect(edited.status).toBe(200);
+    const stored = await prisma.cocktailIngredient.findMany({ orderBy: { position: 'asc' } });
+    expect(stored.map((line) => line.quantity)).toEqual([0, 0.5]);
+  });
+});
+
 describe('GET /api/cocktails/:id/export - rich data with all source types', () => {
   it('should export BOTTLE, CATEGORY, and INGREDIENT ingredients with tags, description, notes, preferredBottles', async () => {
     const unit = await seedUnit();

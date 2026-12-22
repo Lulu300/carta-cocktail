@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { BadRequestError } from '../../errors';
 import { ImportRecipeV1, ImportResolutions } from '../../validation/cocktailImport';
 import { importedCategoryTypePath } from '../../validation/categories';
+import type { ValidationIssue } from '../../validation/validate';
 import { SOURCE_KEYS, SourceType } from '../../validation/cocktails';
 import { categoryTypeNameFor, createMissingCategoryType } from '../categoryTypeService';
 import { parseNameTranslations, serializeTranslations } from '../../utils/translations';
@@ -58,6 +59,37 @@ const SOURCE_KIND: Record<z.output<typeof SourceType>, EntityKind> = {
   CATEGORY: 'category',
   INGREDIENT: 'ingredient',
 };
+
+// --- Quantities ------------------------------------------------------------
+
+/**
+ * Files written before C-04 may hold a negative quantity, which the recipe form cannot save.
+ * The file still reads; zero stays accepted (C-21).
+ */
+function negativeQuantities(recipe: ImportedRecipe) {
+  return (recipe.ingredients ?? []).flatMap((line, index) =>
+    line.quantity < 0
+      ? [
+          {
+            line: index,
+            sourceName: line.sourceName,
+            quantity: line.quantity,
+            unitAbbreviation: line.unit?.abbreviation ?? null,
+          },
+        ]
+      : [],
+  );
+}
+
+/** Same `details` as a validation 400, so that each refused row is named. */
+function refuseNegativeQuantities(recipe: ImportedRecipe): void {
+  const issues: ValidationIssue[] = negativeQuantities(recipe).map(({ line }) => ({
+    path: `body.recipe.cocktail.ingredients.${line}.quantity`,
+    code: 'too_small',
+    message: 'Quantity must not be negative',
+  }));
+  if (issues.length > 0) throw new BadRequestError('errors.importNegativeQuantity', issues);
+}
 
 // --- Preview ---------------------------------------------------------------
 
@@ -149,6 +181,7 @@ export async function previewImport(recipe: ImportedRecipe) {
       ...previewMatch(match, (row) => existingRow(row, byName)),
     })),
     ingredients: matchReferences(refs.ingredients, byName, ingredients, byName),
+    negativeQuantities: negativeQuantities(recipe),
   };
 }
 
@@ -443,6 +476,7 @@ function toRecipeLines(lines: ImportedLine[], ids: ResolvedIds): IngredientLineV
 
 /** Creates the entities the admin asked for, then the cocktail, in one transaction. */
 export async function confirmImport(recipe: ImportedRecipe, resolutions: Resolutions | undefined) {
+  refuseNegativeQuantities(recipe);
   const refs = collectImportReferences(recipe);
   return prisma.$transaction(async (tx) => {
     const ids = await resolveAll(tx, refs, resolutions);

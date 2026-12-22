@@ -7745,6 +7745,39 @@
             ],
             "additionalProperties": false
           }
+        },
+        "negativeQuantities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sourceName": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "number",
+                "exclusiveMaximum": 0
+              },
+              "unitAbbreviation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "line",
+              "sourceName",
+              "quantity",
+              "unitAbbreviation"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -7752,7 +7785,8 @@
         "units",
         "categories",
         "bottles",
-        "ingredients"
+        "ingredients",
+        "negativeQuantities"
       ],
       "additionalProperties": false
     },

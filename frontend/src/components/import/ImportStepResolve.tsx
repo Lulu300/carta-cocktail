@@ -3,6 +3,8 @@ import type { EntityResolutionAction, ImportEntityRef, ImportPreviewResponse } f
 import { bottleDestinations } from './recipeBottleChoices';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
+import ImportQuantityCorrections from './ImportQuantityCorrections';
+import { countUncorrected, type QuantityCorrections } from './quantityCorrections';
 import {
   IMPORT_ENTITY_TYPES,
   countIncompleteResolutions,
@@ -19,6 +21,8 @@ interface ImportStepResolveProps {
   resolutions: ImportResolutions;
   reusable: Record<string, ImportEntityRef[]>;
   onChange: (resolutions: ImportResolutions) => void;
+  corrections: QuantityCorrections;
+  onCorrect: (line: number, value: string) => void;
   lists: ImportReferenceLists;
   canGoBack: boolean;
   onBack: () => void;
@@ -30,6 +34,8 @@ export default function ImportStepResolve({
   resolutions,
   reusable,
   onChange,
+  corrections,
+  onCorrect,
   lists,
   canGoBack,
   onBack,
@@ -66,6 +72,7 @@ export default function ImportStepResolve({
 
   const incompleteCount = countIncompleteResolutions(preview, resolutions, lists);
   const duplicate = hasDuplicatePreferences(preview, resolutions);
+  const uncorrected = countUncorrected(preview, corrections);
   const totalEntities = IMPORT_ENTITY_TYPES.reduce(
     (total, type) => total + preview[type].length,
     0,
@@ -101,6 +108,9 @@ export default function ImportStepResolve({
     );
   };
 
+  // The quantities have their own warning: "all resolved" would contradict the disabled button
+  const hideStatus = incompleteCount === 0 && uncorrected > 0;
+
   const statusMessage = () => {
     if (totalEntities === 0) return t('cocktails.importWizard.noDependencies');
     if (incompleteCount === 0) return t('cocktails.importWizard.allResolved');
@@ -117,11 +127,16 @@ export default function ImportStepResolve({
 
       {duplicate ? (
         <Alert tone="danger">{t('cocktails.importWizard.duplicatePreference')}</Alert>
-      ) : (
+      ) : hideStatus ? null : (
         <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
       )}
 
       <div className="space-y-6 max-h-[50vh] overflow-y-auto pr-1">
+        <ImportQuantityCorrections
+          lines={preview.negativeQuantities}
+          corrections={corrections}
+          onCorrect={onCorrect}
+        />
         {IMPORT_ENTITY_TYPES.map(renderSection)}
       </div>
 
@@ -133,7 +148,7 @@ export default function ImportStepResolve({
         ) : (
           <span />
         )}
-        <Button onClick={onNext} disabled={incompleteCount > 0 || duplicate}>
+        <Button onClick={onNext} disabled={incompleteCount > 0 || duplicate || uncorrected > 0}>
           {t('cocktails.importWizard.next')}
         </Button>
       </div>
