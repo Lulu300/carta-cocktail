@@ -5,7 +5,7 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [.github/workflows/e2e.yml, e2e/playwright.config.ts, e2e/tests/, e2e/support/, e2e/package.json, e2e/package-lock.json, README.md, docs/agents/frontend.md]
@@ -30,9 +30,9 @@ Tous les parcours actuels s’appuient sur les libellés anglais. La vérificati
 
 ## Critères d'acceptation
 
-- [ ] Les PR de chaque branche protégée reçoivent un résultat Chromium. Les autres moteurs produisent un rapport distinct et informatif.
-- [ ] Publication et lecture invitée, recherche et retour ainsi que connexion sont testés dans la matrice retenue. Les messages en français et la largeur réelle sont contrôlés.
-- [ ] Aucune relance automatique ne masque un échec. Les traces utiles sont disponibles sans données d’une instance réelle.
+- [x] Les PR de chaque branche protégée reçoivent un résultat Chromium. Les autres moteurs produisent un rapport distinct et informatif.
+- [x] Publication et lecture invitée, recherche et retour ainsi que connexion sont testés dans la matrice retenue. Les messages en français et la largeur réelle sont contrôlés.
+- [x] Aucune relance automatique ne masque un échec. Les traces utiles sont disponibles sans données d’une instance réelle.
 
 ## Tests à ajouter ou adapter
 
@@ -57,3 +57,6 @@ WebKit ne remplace pas un essai Safari 16. Les règles de fusion restent inchang
 - 2026-12-22 · Relecture initiale favorable sur `d880206e`, cinq remarques non bloquantes traitées. `isWebKit` remplace `isSafari`, les deux libellés restants rejoignent `labels.ts`, une transition annulée ou une animation sans fin ne décide plus du résultat. La page de connexion n’a qu’un thème sombre, le test vérifie donc qu’elle le garde pour un invité en thème clair. Les contrastes qu’axe ne peut pas déterminer restent hors contrôle, la limite est écrite dans le code. Ces ajustements attendent le rejeu des trois moteurs.
 - 2026-12-22 · [Second essai Linux](https://github.com/Lulu300/carta-cocktail/actions/runs/51011950469) réussi sur `4af1d1e0`, avec les ajustements de la relecture. 8/8 pour chaque moteur et suite principale 35/35, sans relance. Le job WebKit a duré 2 min 9 s, le miroir Ubuntu ayant retrouvé un débit normal. L’avis favorable sur `d880206e` est caduc.
 - 2026-12-22 · Coordinateur indisponible, choix de la base et du créneau laissé à l’auteur. Intégration de `develop` à `d1c668c7`, qui contient B-28 et C-80, sans attendre E-80 encore en brouillon. Le rejeu local attend la fin des mesures d’E-80. La vérification complète reste soumise au signal du coordinateur.
+- 2026-12-22 · Rejeu local sur `a518ba57`, sources restaurées et une pile à la fois. Chromium 8/8 en 7,3 s et 122 requêtes API hors santé, Firefox 8/8 en 10,4 s et 120, WebKit 8/8 en 9,2 s et 120, aucune réponse 429. Aucun chevauchement avec E-80, dont la dernière pile s’est arrêtée à 09:45:58, avant la première du rejeu à 09:47:20.
+- 2026-12-22 · Coordinateur de retour, `develop` intégré à `400d6766` avec E-80 sur son accord. Depuis `a518ba57`, seuls le test unitaire d’E-80 et sa fiche changent. Le code applicatif, le lanceur et la matrice sont identiques, le rejeu reste donc valable. Les résultats de la vérification complète et de l’essai Linux de la version intégrée figurent dans la PR.
+- 2026-12-22 · Limites. La matrice ne remplace pas un essai Safari 16. L’exécution hebdomadaire démarre quand le workflow atteint `main` et teste `develop`. Le déclenchement sur une PR vers `main` est configuré mais n’a pas encore été observé. La marge de la suite principale avant le quota reste faible, voir D-68.
