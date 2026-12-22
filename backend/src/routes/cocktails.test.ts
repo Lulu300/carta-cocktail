@@ -2255,3 +2255,63 @@ describe('DELETE /api/cocktails/:id - image file', () => {
     }
   });
 });
+
+describe('import of a category with a desired stock (C-74)', () => {
+  it.each([
+    { label: 'zero', fileStock: 0, desiredStock: 0, shortages: [] },
+    { label: 'absent', fileStock: undefined, desiredStock: 1, shortages: ['Rum'] },
+    { label: 'positive', fileStock: 3, desiredStock: 3, shortages: ['Rum'] },
+  ])(
+    'keeps a $label target from the preview to the shortages',
+    async ({ fileStock, desiredStock, shortages }) => {
+      const recipe = {
+        version: 1,
+        cocktail: {
+          name: 'Old file',
+          ingredients: [
+            {
+              sourceType: 'CATEGORY',
+              sourceName: 'Rum',
+              sourceDetail: { type: 'SPIRIT', desiredStock: fileStock },
+              quantity: 4,
+              unit: { abbreviation: 'cl' },
+            },
+          ],
+        },
+      };
+
+      const preview = await request
+        .post('/api/cocktails/import/preview')
+        .set(authHeader())
+        .send(recipe);
+      expect(preview.status).toBe(200);
+      const { ref } = ImportPreviewResponse.parse(preview.body).categories[0];
+      expect(ref.desiredStock).toBe(desiredStock);
+
+      // Like the wizard, which sends back what the preview proposed
+      const confirmed = await request
+        .post('/api/cocktails/import/confirm')
+        .set(authHeader())
+        .send({
+          recipe,
+          resolutions: {
+            units: { cl: { action: 'create', data: { abbreviation: 'cl' } } },
+            categories: {
+              rum: {
+                action: 'create',
+                data: { name: ref.name, type: ref.type, desiredStock: ref.desiredStock },
+              },
+            },
+          },
+        });
+      expect(confirmed.status).toBe(201);
+
+      const category = await prisma.category.findFirstOrThrow({ where: { name: 'Rum' } });
+      expect(category.desiredStock).toBe(desiredStock);
+      const short = await request.get('/api/shortages').set(authHeader());
+      expect(short.status).toBe(200);
+      expect(short.body).toMatchObject(shortages.map((name) => ({ category: { name } })));
+      expect(short.body).toHaveLength(shortages.length);
+    },
+  );
+});

@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-71]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, frontend/src/components/import/importResolutions.ts]
 sources: ["11-fiabilite.md §Q4"]
-branch:
+branch: fix/C-74-import-zero-stock
 pr:
 ---
 
@@ -42,3 +42,4 @@ Ne pas réintroduire le stock dans les exports actuels. Le cas concerne les fich
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-22 — `?? 1` réserve le défaut au champ absent. Test de régression sur la route (aperçu, confirmation, base, pénuries) en échec pour zéro avant correction. L’assistant conservait déjà la valeur ; un test le vérifie pour 0, 1 et 3. Validation complète en attente du créneau après D-68.
