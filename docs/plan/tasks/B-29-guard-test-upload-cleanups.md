@@ -11,7 +11,7 @@ depends_on: [B-27]
 touches: [backend/src/routes/backup.test.ts, backend/src/services/cocktail/imageVariants.test.ts, backend/src/routes/cocktails.test.ts, backend/src/test/]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
 branch: feature/B-29-guard-test-upload-cleanups
-pr:
+pr: "#390"
 ---
 
 ## Contexte
