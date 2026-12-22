@@ -101,7 +101,7 @@ test('the job condition is exactly the expected one', () => {
   assert.deepEqual(conditions, [`    if: ${condition}`]);
 });
 
-test('simulated condition: only pull requests by repository authors run', () => {
+test('simulated condition: runs for branches of this repository, except by Dependabot', () => {
   assert.deepEqual(mistakes(condition), []);
 });
 
