@@ -11,7 +11,7 @@ depends_on: [C-72]
 touches: [backend/src/routes/cocktails.ts, backend/src/routes/public.ts, backend/src/services/cocktail/cocktailExport.ts, backend/src/validation/cocktailImport.ts, frontend/src/components/ui/ExportCocktailButton.tsx, backend/src/i18n/, frontend/src/i18n/locales/admin/, frontend/src/i18n/locales/public/, backend/src/validation/errors.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/services/api.ts, frontend/src/hooks/useExportFailure.tsx, frontend/src/components/admin/cocktails/MissingSourcesList.tsx, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/utils/validationMessage.ts, docs/agents/backend.md, docs/plan/tasks/C-84-export-legacy-values.md, docs/plan/tasks/E-81-import-quantity-number-format.md]
 sources: ["11-fiabilite.md §Q4"]
 branch: feature/C-73-orphan-recipe-roundtrip
-pr:
+pr: 374
 ---
 
 ## Contexte
