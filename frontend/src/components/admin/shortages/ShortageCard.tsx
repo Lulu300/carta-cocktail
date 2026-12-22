@@ -14,11 +14,12 @@ const LINK_CLASSES =
   'inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
 
 /**
- * The stock missing, in bottles, rounded up to a tenth: a deficit of 1% still asks for
- * something to buy, never "0 bottle".
+ * The stock missing to reach the desired stock, not merely to clear the alert threshold.
+ * Levels are summed whatever the capacities, so these are bottle equivalents. Rounded up to
+ * a tenth: a gap of 1% still asks for something to buy, never "0 bottle".
  */
-function missingBottles(deficitPercent: number): number {
-  return Math.ceil(deficitPercent / 10) / 10;
+function missingBottles(desiredStock: number, totalPercent: number): number {
+  return Math.ceil((desiredStock * 100 - totalPercent) / 10) / 10;
 }
 
 function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
@@ -99,7 +100,7 @@ function StockRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A category short of stock: what is missing, in words and in figures, and its bottles. */
+/** A category short of stock: what to buy, when the alert goes off, and its bottles. */
 export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   const { t } = useTranslation();
   const localize = useLocalizedName();
@@ -107,7 +108,6 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   const { bottleAmount, thresholdHint } = useStockWording();
   const titleId = useId();
   const { category, totalPercent, requiredPercent, totalUsable, bottles, cocktails } = shortage;
-  const deficit = requiredPercent - totalPercent;
   const fillPercent =
     requiredPercent > 0 ? Math.min(100, (totalPercent / requiredPercent) * 100) : 100;
 
@@ -117,11 +117,11 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4"
     >
       <header className="flex items-start justify-between gap-3">
-        <h2 id={titleId} className="font-serif text-card font-semibold text-fg">
+        <h2 id={titleId} className="min-w-0 break-words font-serif text-card font-semibold text-fg">
           {localize(category)}
         </h2>
         <span
-          className={`shrink-0 px-2 py-1 rounded-full text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
+          className={`shrink-0 max-w-1/2 break-words text-right px-2 py-1 rounded-card text-xs font-medium ${getBadgeClasses(category.categoryType?.color)}`}
         >
           {categoryTypeLabel(category.type, category.categoryType)}
         </span>
@@ -130,8 +130,8 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       <div className="space-y-2">
         <p className="text-body text-fg-soft">
           {t('shortages.summary', {
-            count: missingBottles(deficit),
-            desired: t('shortages.bottleCount', { count: category.desiredStock }),
+            count: missingBottles(category.desiredStock, totalPercent),
+            desired: category.desiredStock,
           })}
         </p>
         <p className="text-small text-fg-muted">
@@ -139,16 +139,19 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         </p>
       </div>
 
-      {/* Stock left against stock needed: the figures below give both. */}
-      <div aria-hidden="true" className="w-full h-2 bg-line-strong rounded-full overflow-hidden">
-        <div
-          className="h-full bg-danger rounded-full transition-all motion-reduce:transition-none"
-          style={{ width: `${fillPercent}%` }}
-        />
+      {/* Named because a nearly full bar may still be far from the desired stock of the summary. */}
+      <div className="space-y-1">
+        <p className="text-meta text-fg-muted">{t('shortages.barCaption')}</p>
+        <div aria-hidden="true" className="w-full h-2 bg-line-strong rounded-full overflow-hidden">
+          <div
+            className="h-full bg-danger rounded-full transition-all motion-reduce:transition-none"
+            style={{ width: `${fillPercent}%` }}
+          />
+        </div>
       </div>
       <dl className="space-y-2 text-sm">
         <StockRow label={t('shortages.currentStock')} value={bottleAmount(totalPercent)} />
-        <StockRow label={t('shortages.required')} value={bottleAmount(requiredPercent)} />
+        <StockRow label={t('shortages.alertThreshold')} value={bottleAmount(requiredPercent)} />
         <StockRow label={t('shortages.totalUsable')} value={String(totalUsable)} />
         <StockRow label={t('categories.desiredStock')} value={String(category.desiredStock)} />
         <StockRow label={t('shortages.threshold')} value={`${category.minimumPercent}%`} />
