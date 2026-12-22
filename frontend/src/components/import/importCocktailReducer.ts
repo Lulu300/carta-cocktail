@@ -1,4 +1,8 @@
-import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
+import type {
+  CocktailExportFormat,
+  EntityResolutionAction,
+  ImportPreviewResponse,
+} from '../../types';
 import {
   buildAutoResolutions,
   emptyResolutions,
@@ -134,6 +138,45 @@ function advance(
   };
 }
 
+function sameContent(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A bottle picked by hand holds as long as its occurrence still has the same matches. */
+function isBottleChoiceCurrent(
+  key: string,
+  choice: EntityResolutionAction,
+  previous: ImportPreviewResponse,
+  preview: ImportPreviewResponse,
+): boolean {
+  const matchOf = ({ bottles }: ImportPreviewResponse) =>
+    bottles.find((bottle) => bottle.ref.key === key);
+  return choice.explicit === true && sameContent(matchOf(previous), matchOf(preview));
+}
+
+/**
+ * The first preview of a recipe starts from the suggestions. A refresh replaces the stale ones
+ * but keeps the admin's edits to unrelated dependencies.
+ */
+function resolutionsForPreview(
+  { preview: previous, resolutions: choices }: CocktailImportState,
+  preview: ImportPreviewResponse,
+): ImportResolutions {
+  const resolutions = buildAutoResolutions(preview);
+  if (!previous) return resolutions;
+  const oldSuggestions = buildAutoResolutions(previous);
+  for (const type of IMPORT_ENTITY_TYPES) {
+    for (const [key, choice] of Object.entries(choices[type])) {
+      const isKept =
+        type === 'bottles'
+          ? isBottleChoiceCurrent(key, choice, previous, preview)
+          : !sameContent(choice, oldSuggestions[type][key]);
+      if (isKept) resolutions[type][key] = choice;
+    }
+  }
+  return resolutions;
+}
+
 export function importCocktailReducer(
   state: CocktailImportState,
   action: CocktailImportAction,
@@ -143,30 +186,13 @@ export function importCocktailReducer(
       return { ...initialCocktailImportState, recipes: action.recipes };
     case 'PREVIEW_REQUESTED':
       return { ...state, step: 'previewing', ...NO_ERROR };
-    case 'PREVIEW_OK': {
-      const resolutions = buildAutoResolutions(action.preview);
-      if (state.preview) {
-        // On refresh, replace stale suggestions but keep edits to unrelated dependencies.
-        const oldDefaults = buildAutoResolutions(state.preview);
-        for (const type of IMPORT_ENTITY_TYPES) {
-          for (const [key, choice] of Object.entries(state.resolutions[type])) {
-            if (type === 'bottles') {
-              if (!choice.explicit) continue;
-              const prior = state.preview.bottles.find((bottle) => bottle.ref.key === key);
-              const fresh = action.preview.bottles.find((bottle) => bottle.ref.key === key);
-              if (JSON.stringify(prior) !== JSON.stringify(fresh)) continue;
-            } else if (JSON.stringify(choice) === JSON.stringify(oldDefaults[type][key])) continue;
-            resolutions[type][key] = choice;
-          }
-        }
-      }
+    case 'PREVIEW_OK':
       return {
         ...state,
         step: 'resolve',
         preview: action.preview,
-        resolutions,
+        resolutions: resolutionsForPreview(state, action.preview),
       };
-    }
     case 'PREVIEW_FAILED':
       return {
         ...state,
