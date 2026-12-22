@@ -6,10 +6,11 @@ import os from 'os';
 import path from 'path';
 
 // index.ts starts the server and registers process handlers as soon as it is
-// imported, so these tests run it in a child process, as `npm run dev` does.
+// imported, so these tests run it in a child process. They start Node directly:
+// the tsx command is a parent process that kills the server and exits with 143
+// when the server has not acknowledged a relayed SIGTERM within 30 ms.
 
 const BACKEND_DIR = path.resolve(__dirname, '..');
-const TSX = path.join(BACKEND_DIR, 'node_modules', '.bin', 'tsx');
 
 interface ServerProcess {
   child: ChildProcess;
@@ -20,7 +21,7 @@ interface ServerProcess {
 let tmpDir: string;
 
 function startServer(port: number): ServerProcess {
-  const child = spawn(TSX, ['src/index.ts'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: BACKEND_DIR,
     env: {
       ...process.env,
@@ -36,15 +37,16 @@ function startServer(port: number): ServerProcess {
   child.stderr?.on('data', (chunk) => {
     output += chunk;
   });
+  // Unlike `exit`, `close` waits until all the output has been read
   const exitCode = new Promise<number | null>((resolve) =>
-    child.on('exit', (code) => resolve(code)),
+    child.on('close', (code) => resolve(code)),
   );
   return { child, output: () => output, exitCode };
 }
 
 async function waitForOutput(server: ServerProcess, text: string): Promise<void> {
   while (!server.output().includes(text)) {
-    if (server.child.exitCode !== null) {
+    if (server.child.exitCode !== null || server.child.signalCode !== null) {
       throw new Error(`Server exited before printing "${text}":\n${server.output()}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
