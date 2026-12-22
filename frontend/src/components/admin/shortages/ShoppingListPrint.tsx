@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next';
 const PRINT_ID = 'shopping-list-print';
 
 // Printed alone, on the paper of the printer: index.css sets the small cards of the recipes for
-// every page. Written here, these rules only apply while the panel of the list is open.
+// every page. Written here, these rules only apply while the panel of the list is open. The dark
+// color scheme of the admin would fill the margins with black when the backgrounds are printed.
 const PRINT_STYLES = `
 @media print {
   @page { size: auto; margin: 1.5cm; }
+  :root { color-scheme: light; }
   body { overflow: visible !important; }
   body > :not(#${PRINT_ID}) { display: none !important; }
 }

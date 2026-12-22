@@ -172,6 +172,8 @@ describe('shopping list of the shortages page', () => {
     expect(printedTexts()).toEqual(['Shopping list (bottles)', '3 × Vodka', '2 × Rum']);
     // The list stands outside the page, which its styles hide on paper
     expect(printout()?.parentElement).toBe(document.body);
+    // White paper up to its edges, even with the backgrounds printed
+    expect(printout()?.querySelector('style')).toHaveTextContent(':root { color-scheme: light; }');
     expect(printout()?.querySelector('style')).toHaveTextContent(
       'body > :not(#shopping-list-print) { display: none !important; }',
     );
@@ -392,6 +394,7 @@ describe('shopping list of the shortages page', () => {
 
       expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
       expect(quantity('Vodka')).toHaveValue(6);
+      expect(printedTexts()).toEqual(['Shopping list (bottles)', '6 × Vodka', '1 × Dry gin']);
     });
   });
 
