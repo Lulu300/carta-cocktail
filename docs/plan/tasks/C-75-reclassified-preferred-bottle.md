@@ -11,7 +11,7 @@ depends_on: [C-71]
 touches: [backend/src/services/availabilityService.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, backend/src/routes/cocktails.ts, docs/agents/backend.md]
 sources: ["11-fiabilite.md §Q6"]
 branch: feature/C-75-reclassified-preferred-bottle
-pr:
+pr: 382
 ---
 
 ## Contexte
