@@ -2136,6 +2136,10 @@ describe('upload folder check', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('should refuse the folder of this test file under another parent', () => {
+    expect(isSuiteUploadDir(config.uploadDir, path.join(os.tmpdir(), 'elsewhere'))).toBe(false);
+  });
+
   it('should refuse the repository uploads folder even as a child of the given parent', () => {
     const uploads = resolveUploadDir({});
 
