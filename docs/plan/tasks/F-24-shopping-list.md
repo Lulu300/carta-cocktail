@@ -5,7 +5,7 @@ phase: F
 lane: frontend
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [E-74, C-70, C-71]
 touches: [frontend/src/components/admin/shortages/, frontend/src/pages/admin/ShortagesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/components/ui/CopyButton.tsx]
@@ -28,9 +28,9 @@ Créer une liste sélectionnable par catégorie avec quantité entière suggér�
 
 ## Critères d'acceptation
 
-- [ ] Une catégorie apparaît une seule fois même si plusieurs cocktails en dépendent. Les alertes désactivées sont exclues.
-- [ ] Aucun emplacement ni aucune note privée ne sont copiés. Le stock ne change pas.
-- [ ] L’impression reste possible si le presse-papiers est indisponible.
+- [x] Une catégorie apparaît une seule fois même si plusieurs cocktails en dépendent. Les alertes désactivées sont exclues.
+- [x] Aucun emplacement ni aucune note privée ne sont copiés. Le stock ne change pas.
+- [x] L’impression reste possible si le presse-papiers est indisponible.
 
 ## Tests à ajouter ou adapter
 
@@ -53,3 +53,8 @@ Expliquer les équivalents de bouteilles. L’achat effectif est enregistré sé
 - 2026-12-22 — Près des boutons, un message annoncé aux lecteurs d'écran nomme les catégories dont la quantité est à corriger. Tests ajoutés en français et en anglais : quantité invalide, rien de sélectionné, retour à la validité, fermeture et réouverture, actualisation. Tests ciblés, types et lint passent. Le rendu reste à contrôler au navigateur, avec le reste de la phase finale.
 - 2026-12-22 — Avis indépendant favorable sur le fond pour `8ca84c2d`, caduc depuis les changements ci-dessous. Test ajouté : une liste valide reste imprimée seule quand l'actualisation échoue.
 - 2026-12-22 — Contrôle de rendu dans Chromium, en français et en anglais, à 375 et 1024 px, avec une API simulée et les en-têtes de `security-headers.conf` servis localement, sans nginx réel. Textes imprimés exacts, format A4, 70 lignes sur trois pages sans coupure, aucune donnée privée, impression habituelle inchangée une fois le panneau fermé. Défaut trouvé et corrigé : avec l'option d'impression des arrière-plans, les marges sortaient presque noires à cause du thème sombre. Axe ne signale que les doublons `landmark-unique` des cartes, déjà suivis par E-84. Firefox, Safari et la vraie boîte d'impression ne sont pas couverts.
+- 2026-12-22 — Avis indépendants favorables sur le fond pour `5d273900`, puis pour `e34e2a45` après l'intégration de F-22 par ce commit de fusion. Les deux sont transcrits dans la PR et caducs depuis l'intégration suivante de `develop`. Les 12 scénarios et 70 PDF ont été rejoués sans constat sur `e34e2a45`.
+- 2026-12-22 — Phase finale. `develop` intégré à `4a5becb0` par le commit de fusion `08205110`, sans conflit ni fichier commun. L'arbre `frontend/`, en-têtes compris, est identique à celui de `e34e2a45` (`c65cbb2c`) : le contrôle de rendu reste valable et n'a pas été relancé. Un contrôle négatif ajouté au script temporaire confirme que seuls les doublons des cartes suivis par E-84 sont écartés. Un doublon placé ailleurs est signalé.
+- 2026-12-22 — Vérification ciblée réussie sur `08205110` : 2078 tests frontend, Smoke, Playwright 28/28 sur ordinateur et 14/14 sur téléphone, avec 158 et 375 requêtes restantes sur 600, aucun 429. Les trois critères sont couverts par `ShortagesPage.shoppingList.test.tsx`. L'exclusion des alertes désactivées vient du serveur, couverte par `shortages.test.ts`. Le bilan complet de la tête finale et la couverture figurent dans la PR.
+- 2026-12-22 — Notes de version : `breaking: false`, aucune action, pas de migration. La page des pénuries propose une liste des courses à ajuster, copier ou imprimer. Elle ne modifie pas le stock.
+- 2026-12-22 — Réserves. Rendu contrôlé dans Chromium avec une boîte d'impression simulée, sans nginx réel, Firefox ni Safari. Quitter la page perd les ajustements. Les en-têtes et pieds de page du navigateur peuvent imprimer le titre du site et l'adresse. E-84 reste à faire pour les doublons des cartes.
