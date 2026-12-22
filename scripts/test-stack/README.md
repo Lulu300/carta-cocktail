@@ -19,8 +19,12 @@ install and launch, in each new shell. Without them, an install can remove the
 browser another session is using from the shared cache. `npm ci` deletes
 `node_modules`, so install the browser again after it.
 
-The two commands can run concurrently. Each invocation generates its own secrets,
-project, network, database and uploads volumes. Docker assigns free IPv4 loopback
+`e2e` runs the desktop profile, then the phone profile, each on its own stack.
+Both run even when the first one fails. `E2E_PROFILE=chromium` or
+`E2E_PROFILE=mobile` launches only one while you work on it.
+
+The two commands can run concurrently. Each stack gets its own secrets, project,
+network, database and uploads volumes. Docker assigns free IPv4 loopback
 ports. The normal Compose file and your `.env` stay untouched. Unset `BASE_URL`,
 `COMPOSE_PROJECT_NAME` and `CARTA_TEST_DIR` before launch. The child scripts and
 Playwright check the recorded frontend, live binding and volume ownership before
@@ -56,9 +60,11 @@ So does a measure that does not hold together:
 
 The log can also hold more requests than the backend's last count. Login and
 backup answers carry the headers of their own limiter, and a request cancelled
-before its answer has none. The report lists the latter as "No answer" and
-takes them as counted in "Left at worst". A line lost after the last answer of a
-window cannot be detected.
+before its answer has none. The report lists the latter as "No answer" and takes
+them as counted in "Left at worst". On a real stack the backend did count every
+request cancelled after nginx had forwarded it. It also counts the subrequest of
+a `/menu/` page left too early, for which nginx logs only the page. A line lost
+after the last answer of a window cannot be detected.
 
 The launcher keeps the API lines and journey marks, without client addresses,
 menu addresses or ids, in `e2e/test-results/<project>`. Read them again by
@@ -72,13 +78,28 @@ node scripts/test-stack/quota.mjs e2e/test-results/<project>
 "Browser" the pages. Requests of a `beforeAll` hook appear under the previous
 journey. Never raise the limit, forge a client address or retry to make room.
 
-`E2E_EXTRA=1` adds the journeys tagged `@extra` to the main suite. Compare both
-suites on the same commit, one stack each:
+### Adding a journey
 
-```sh
-node scripts/test-stack/run.mjs e2e
-E2E_EXTRA=1 node scripts/test-stack/run.mjs e2e
-```
+1. Launch its profile alone and read "Left at worst", then the cost of the
+   journey in the report by journey. A `*.public.spec.ts` file counts in both.
+2. Keep at least 100 requests free on each stack. The total of a launch, not its
+   duration, is what must stay under 600: a fast machine sends everything in one
+   window.
+3. Below that, first remove what the journey does not need, such as entities it
+   never checks. Then split the profile: add a project to
+   `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`.
+
+Measured on 2026-12-22, without any HTTP 429 on two stacks:
+
+| Launch | Tests | Requests | Left |
+| --- | ---: | ---: | ---: |
+| One stack, without the back/forward cache checks | 37 | 564 | 36 |
+| One stack, with them | 37 of 39 | 602, two refused | none |
+| Desktop stack, with them | 27 | 419 | 181 |
+| Phone stack, with them | 13 | 203 | 397 |
+
+The second line stops short of its need, about 618 requests, since a refused
+journey ends early. The sign-in runs on each stack, hence 40 tests on two.
 
 ## Recovery after a hard stop
 
@@ -88,7 +109,7 @@ then deletes its private temporary directory. In CI it saves container logs
 before teardown on failure.
 
 SIGKILL, a machine crash or an unavailable daemon can prevent cleanup. The first
-launcher line gives the exact project and path to `stack.json`. This file has
+launcher line of each stack gives the exact project and path to `stack.json`. This file has
 the project and owner from the start, plus the resource inventory once healthy.
 Use the same worktree and Docker context. Confirm that the launcher and its
 children have stopped. Read the record and compare the project and the
