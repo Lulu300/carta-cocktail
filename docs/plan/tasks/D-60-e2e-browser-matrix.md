@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [.github/workflows/e2e.yml, e2e/playwright.config.ts, e2e/tests/, e2e/support/, e2e/package.json, e2e/package-lock.json]
+touches: [.github/workflows/e2e.yml, e2e/playwright.config.ts, e2e/tests/, e2e/support/, e2e/package.json, e2e/package-lock.json, README.md, docs/agents/frontend.md]
 sources: ["10-workflow.md §Parcours"]
-branch:
+branch: chore/D-60-e2e-browser-matrix
 pr:
 ---
 
@@ -45,3 +45,9 @@ WebKit ne remplace pas un essai Safari 16. Les règles de fusion restent inchang
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-22 · Matrice Chromium, Firefox et WebKit en français à 375 px, choisie par `E2E_BROWSER`, un moteur par lancement et donc une pile, une session, des données et un quota distincts. Le lanceur isolé suffit sans modification. Les parcours étiquetés `@matrix` (connexion, publication et lecture invitée, recherche et retour) servent aux deux suites. Les contrôles `@matrix-only` (clavier, contraste clair et sombre, noms accessibles, témoins négatifs) restent hors de la suite principale, proche du quota décrit dans [D-68](D-68-playwright-api-rate-limit.md). Libellés français écrits en toutes lettres pour qu’une mauvaise traduction échoue.
+- 2026-12-22 · Ajout de `README.md` et `docs/agents/frontend.md` à `touches` pour décrire le déclenchement et la commande de la matrice. Ajout de la seule dépendance de développement `axe-core` 4.14.1, qui chevauche la [PR Dependabot #364](https://github.com/Lulu300/carta-cocktail/pull/364) dans `e2e/package.json` et le lockfile. La mise à jour Dependabot reste séparée.
+- 2026-12-22 · Essais locaux sur macOS arm64, Node 26.13.1, Playwright 1.65.1. Firefox 8/8 et 120 requêtes API hors santé, Chromium 8/8 et 122, WebKit 8/8 et 120, aucune réponse 429. Suite principale 35/35 avec 568 requêtes en 34 s, au niveau des 567 relevées pour D-68. Deux échecs initiaux corrigés dans le test, un sélecteur attendu du témoin et la touche Tab. WebKit sur macOS n’atteint les liens qu’avec Option+Tab, le comportement sous Linux reste à confirmer en CI. Durées indicatives, d’autres piles tournaient sur la machine.
+- 2026-12-22 · Isolation. Une sauvegarde restaurée à 07:39:47 UTC sur la pile de la suite principale a coupé ses seules sessions. Au même moment, la pile WebKit a poursuivi ses écritures admin avec la session ouverte à 07:39:40 et réussi ses huit tests. Une pile d’une autre session démarrait aussi à cet instant.
+- 2026-12-22 · Témoins dans les sources. Avec un titre large de 420 px et le nom du bouton de vue retiré, quatre tests sur sept échouent sur la largeur et sur le nom manquant. Sources restaurées.
+- 2026-12-22 · Rejeu final interrompu au démarrage de Chromium par l’arrêt de la session, sans test exécuté. Pile orpheline supprimée après contrôle de propriété et d’inactivité. Restent à faire le rejeu des trois moteurs sur les sources restaurées, un passage de la matrice sous Linux et la vérification complète.
