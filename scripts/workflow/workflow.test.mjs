@@ -106,7 +106,7 @@ function fixture(t) {
   git('init', '-q', '-b', 'develop');
   commit();
   git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
-  return { cwd, bin, git, write, commit, run, verify };
+  return { cwd, bin, env, git, write, commit, run, verify };
 }
 
 test('the dashboard and CLI share the same brief and refuse a blocked ticket', (t) => {
@@ -257,8 +257,8 @@ test('a successful npm process with no coverage report fails full verification',
   assert.equal(result.commands.find(({ status }) => status === 'failed').argv[2], 'test:coverage');
 });
 
-test('full runs enforce CI for Vitest and Playwright even without a CI parent', (t) => {
-  const { cwd, bin, write, commit, verify } = fixture(t);
+/** Lets every check of the fixture pass, down to `launcher` in place of the isolated stacks. */
+function passingChecks({ cwd, bin, write }, launcher) {
   for (const name of ['delta-coverage', 'delta-coverage-lib']) {
     const file = `.github/scripts/${name}.mjs`;
     copyFileSync(join(root, file), join(cwd, file));
@@ -268,14 +268,13 @@ test('full runs enforce CI for Vitest and Playwright even without a CI parent', 
   write('.github/scripts/css-media-ranges.mjs');
   write('e2e/tests/example.public.spec.ts');
   write('e2e/support/stack.test.mjs');
-  write('scripts/test-stack/run.mjs', 'if (process.env.CI !== "true") process.exit(1);');
+  write('scripts/test-stack/run.mjs', launcher);
   for (const pkg of ['frontend', 'backend']) write(`${pkg}/package.json`, '{}');
   for (const name of ['npx', 'docker']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n');
   writeFileSync(
     join(bin, 'npm'),
     `#!/bin/sh
 set -eu
-[ "$CI" = true ]
 if [ "$*" = "run test:coverage" ]; then
   mkdir -p coverage
   echo '{}' > coverage/coverage-final.json
@@ -283,10 +282,39 @@ if [ "$*" = "run test:coverage" ]; then
 fi
 `,
   );
-  commit();
-  const result = verify(0, '--full');
+}
+
+test('full runs enforce CI for Vitest and Playwright even without a CI parent', (t) => {
+  const repo = fixture(t);
+  passingChecks(repo, 'if (process.env.CI !== "true") process.exit(1);');
+  const npm = join(repo.bin, 'npm');
+  writeFileSync(npm, readFileSync(npm, 'utf8').replace('set -eu', 'set -eu\n[ "$CI" = true ]'));
+  repo.commit();
+  const result = repo.verify(0, '--full');
   assert.equal(result.complete, true);
   assert.ok(result.commands.every(({ status }) => status === 'passed'));
+});
+
+test('a profile or a browser left in the shell never narrows the verified journeys', (t) => {
+  const repo = fixture(t);
+  passingChecks(
+    repo,
+    `import { appendFileSync } from 'node:fs';
+const { E2E_PROFILE, E2E_BROWSER } = process.env;
+appendFileSync(process.env.LAUNCHES, JSON.stringify({ suite: process.argv[2], E2E_PROFILE, E2E_BROWSER }) + '\\n');`,
+  );
+  repo.commit();
+  const launches = join(repo.bin, 'launches');
+  Object.assign(repo.env, { LAUNCHES: launches, E2E_PROFILE: 'mobile', E2E_BROWSER: 'firefox' });
+  for (const mode of ['--targeted', '--full']) {
+    writeFileSync(launches, '');
+    assert.equal(repo.verify(0, mode).complete, mode === '--full');
+    // Neither variable reaches the launcher, which then runs both profiles
+    assert.deepEqual(readFileSync(launches, 'utf8').trim().split('\n').map(JSON.parse), [
+      { suite: 'smoke' },
+      { suite: 'e2e' },
+    ]);
+  }
 });
 
 test('the optional worker limit only changes the frontend Vitest command', (t) => {

@@ -35,7 +35,7 @@ Page tests check serious and critical axe violations with `expect(await axe(cont
 
 ## Playwright
 
-Run [the isolated E2E launcher](../../scripts/test-stack/README.md) for browser and server behavior. Playwright checks English text and roles in Chromium, including a Pixel 7 profile for `*.public.spec.ts`. Keep labels in sync. Journeys do not count toward Vitest coverage.
+Run [the isolated E2E launcher](../../scripts/test-stack/README.md) for browser and server behavior. Playwright checks English text and roles in Chromium, including a Pixel 7 profile for `*.public.spec.ts`. Each profile has its own stack and API quota. Keep labels in sync. Journeys do not count toward Vitest coverage.
 
 The browser matrix replays the journeys tagged `@matrix` in French at 375 px. `E2E_BROWSER` picks its engine, `chromium`, `firefox` or `webkit`. Launch once per engine, so each gets its own stack, session and API quota:
 
@@ -50,11 +50,13 @@ E2E_BROWSER=webkit node scripts/test-stack/run.mjs e2e
 The two variables keep the browser in the worktree, as explained in [the launcher instructions](../../scripts/test-stack/README.md).
 
 - A `@matrix` journey takes its texts from the `labels` fixture. Add both languages to `support/labels.ts`, written out so that a wrong translation fails.
-- Tag a journey `@matrix-only` to keep it out of the main suite, whose stack is close to the API quota (D-68).
+- Tag a journey `@matrix-only` to keep it out of the main suite.
 - Check the width with `expectFitsScreen` (`support/layout.ts`), axe and rendered colors with `expectAccessible` (`support/a11y.ts`).
 - Playwright's WebKit is recent. It does not stand in for a check on Safari 16.
 
 - Import `test` from `../support/test` so Playwright verifies the stack URL. Use `AdminApi` in `support/api.ts` and `uniqueName()` to create the scenario. Click through the UI only for the behavior under test.
+- Every API request counts toward 600 a minute for the whole stack. Before adding a journey, [measure what is left](../../scripts/test-stack/README.md#adding-a-journey). The launcher fails on any HTTP 429, even one the page hides.
+- The back/forward cache needs the full Chromium, `channel: 'chromium'`, as in `bfcache.public.spec.ts`. The headless shell has none, and `page.goBack()` never ends on a page restored from it.
 - Search for the item because the database retains data from other journeys. Never reset it. Fix flaky tests without retries.
 - The admin signs in once in `auth.setup.ts`. Restoring a backup ends every session, so that journey signs in again. Remember the failed-login limit and the backup limit of 10 requests per 15 minutes. A fresh launcher invocation gets a new backend.
 - On failure, inspect the Playwright report, trace, screenshot and container logs.

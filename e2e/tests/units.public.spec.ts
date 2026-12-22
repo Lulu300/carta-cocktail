@@ -1,5 +1,6 @@
 import { expect, test } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
+import { expectControlled } from '../support/serviceWorker';
 
 const UNITS_PATH = '/api/public/units';
 
@@ -21,20 +22,11 @@ test('six convertible lines share one request for the units, which the next visi
   const heading = (name: string) => page.getByRole('heading', { level: 1, name });
   const backToMenu = page.getByRole('link', { name: `Back to menu, ${menuName}` });
 
-  // The first visit warms the offline cache up: once the service worker controls the page, it
-  // requests again what the page has loaded so far. Finish that on the menu, before any recipe,
-  // so that only the application can request the units from here on.
+  // Finish the warm-up of the offline cache on the menu, before any recipe, so that only the
+  // application can request the units from here on.
   await page.goto(`/menu/${menu.slug}`);
   await expect(recipe(plainName)).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        async (url) =>
-          navigator.serviceWorker.controller !== null && (await caches.match(url)) !== undefined,
-        `/api/public/menus/${menu.slug}`,
-      ),
-    )
-    .toBe(true);
+  await expectControlled(page, `/api/public/menus/${menu.slug}`);
 
   // Requests of the page itself: those the service worker sends on its behalf are not listed
   let unitsRequests = 0;

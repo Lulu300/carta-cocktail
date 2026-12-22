@@ -99,7 +99,8 @@ export function planChecks({ files, base, mergeBase }, full, frontendWorkers) {
   if (e2e.selection !== 'none') {
     add('.', 'node', 'scripts/test-stack/run.mjs', 'smoke');
     add('e2e', 'npm', 'ci');
-    add('e2e', 'npx', 'playwright', 'install', '--only-shell', 'chromium');
+    // The full browser too: the headless shell has no back/forward cache
+    add('e2e', 'npx', 'playwright', 'install', 'chromium');
     add('e2e', 'npm', 'run', 'typecheck');
     add('e2e', 'npm', 'run', 'format:check');
     add('.', 'node', '--test', 'e2e/support/stack.test.mjs');
