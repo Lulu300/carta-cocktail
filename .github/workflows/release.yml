@@ -80,63 +80,12 @@ jobs:
           fi
           echo "$GITHUB_REF_NAME ($COMMIT) is reachable from origin/$BRANCH"
 
+      # The pull requests that change release notes check the same rules (ci.yml)
       - name: Release notes file must exist and be valid
         id: notes
         env:
           VERSION: ${{ steps.tag.outputs.version }}
-          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
-        run: |
-          # A pre-release without its own notes file uses the target version's file
-          NOTES="docs/releases/v$VERSION.md"
-          if [ "$PRERELEASE" = true ] && [ ! -f "$NOTES" ]; then
-            NOTES="docs/releases/v${VERSION%%-*}.md"
-          fi
-          if [ ! -f "$NOTES" ]; then
-            if [ "$PRERELEASE" = true ]; then
-              echo "::error::Missing release notes: neither docs/releases/v$VERSION.md nor docs/releases/v${VERSION%%-*}.md exists (copy docs/releases/TEMPLATE.md)"
-            else
-              echo "::error::Missing release notes: docs/releases/v$VERSION.md (copy docs/releases/TEMPLATE.md)"
-            fi
-            exit 1
-          fi
-
-          # Both cases would pass the yq checks below, and the release body would
-          # then show the raw front matter: yq reads a file without the opening
-          # --- as plain YAML, and a CRLF file's first line is "---\r"
-          if grep -q $'\r' "$NOTES"; then
-            echo "::error file=$NOTES::The notes file has CR characters: use LF line endings"
-            exit 1
-          fi
-          if [ "$(head -n 1 "$NOTES")" != "---" ]; then
-            echo "::error file=$NOTES::The notes file must start with a --- line (front matter)"
-            exit 1
-          fi
-
-          # The front matter must name the version of the file it is in
-          EXPECTED=$(basename "$NOTES" .md)
-          EXPECTED="${EXPECTED#v}"
-          if ! FOUND=$(yq --front-matter=extract '.version' "$NOTES"); then
-            echo "::error file=$NOTES::The front matter is not valid YAML"
-            exit 1
-          fi
-          if [ "$FOUND" != "$EXPECTED" ]; then
-            echo "::error file=$NOTES::Front matter version is '$FOUND', expected '$EXPECTED'"
-            exit 1
-          fi
-
-          # Shape read by the in-app upgrade guide: breaking is a boolean,
-          # required_actions a list of { when: before|after, action: text }
-          VALID=$(yq --front-matter=extract '
-            (.breaking | tag) == "!!bool" and
-            (.required_actions | tag) == "!!seq" and
-            ([.required_actions[] | select((.when == "before" or .when == "after") and (.action | tag) == "!!str" and .action != "")] | length) == (.required_actions | length)
-          ' "$NOTES")
-          if [ "$VALID" != true ]; then
-            echo "::error file=$NOTES::The front matter needs breaking (true or false) and required_actions (a list of { when: before|after, action: \"...\" }, or [])"
-            exit 1
-          fi
-          echo "path=$NOTES" >> "$GITHUB_OUTPUT"
-          echo "Release notes: $NOTES"
+        run: node .github/scripts/release-notes.mjs tag "$VERSION"
 
       - name: Previous tag
         id: prev
