@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-71]
 touches: [backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts, docs/plan/tasks/E-86-folded-row-required-choice.md, docs/plan/tasks/E-87-wizard-step-focus.md]
@@ -60,10 +60,10 @@ Les lignes sont vérifiées et appliquées dans l’ordre du fichier. La premiè
 
 ## Critères d'acceptation
 
-- [ ] Les validations et les actions sont identifiables séparément. La confirmation reste atomique et ne fait aucune requête de recherche par ligne.
-- [ ] À données et choix identiques, l’aperçu, les identifiants relus, les créations et les erreurs traduites gardent le comportement de C-71. Les fichiers v1 et les anciennes clés non ambiguës restent acceptés.
-- [ ] L’assistant conserve les choix explicites et recalcule les suggestions après changement de catégorie. L’actualisation de la recette courante préserve les autres choix du lot, les libellés accessibles, le focus et la navigation au clavier.
-- [ ] La comparaison avant et après couvre les cas ci-dessous et explique l’effet des changements sur la complexité des fonctions concernées.
+- [x] Les validations et les actions sont identifiables séparément. La confirmation reste atomique et ne fait aucune requête de recherche par ligne.
+- [x] À données et choix identiques, l’aperçu, les identifiants relus, les créations et les erreurs traduites gardent le comportement de C-71. Les fichiers v1 et les anciennes clés non ambiguës restent acceptés.
+- [x] L’assistant conserve les choix explicites et recalcule les suggestions après changement de catégorie. L’actualisation de la recette courante préserve les autres choix du lot, les libellés accessibles, le focus et la navigation au clavier. Coché comme une non-régression : le focus perdu après « Actualiser » l’était déjà avant et n’est pas rétabli ici (voir le Journal et [E-87](E-87-wizard-step-focus.md)).
+- [x] La comparaison avant et après couvre les cas ci-dessous et explique l’effet des changements sur la complexité des fonctions concernées.
 
 ## Tests à ajouter ou adapter
 
@@ -90,3 +90,8 @@ Conserver le format d’export v1, les contrats et l’ordre des erreurs. Ne pas
 - 2026-12-22 — Portée du troisième critère. Il est vérifié comme une non-régression : le focus et la navigation au clavier sont les mêmes qu’avant. Le focus reste sur le contrôle utilisé dans une ligne. **Il ne survit pas à « Actualiser les correspondances »** : dans jsdom, il passe sur `BODY`, avant comme après C-83. Le parcours relève désormais l’élément actif après l’actualisation sans imposer de résultat. Il échoue si un arrêt de Tab sort de la fenêtre, et vérifie Entrée et Espace sur la ligne. La bouteille y est choisie par `selectOption`, pas au clavier. Ce nouveau parcours attend la CI.
 - 2026-12-22 — Extension des `touches` à deux fiches, pour suivre sans les corriger ici deux constats antérieurs à C-83 : [E-86](E-86-folded-row-required-choice.md) pour la ligne qui reste repliée, en attente du propriétaire, et [E-87](E-87-wizard-step-focus.md) pour le focus lors des changements d’étape.
 - 2026-12-22 — Reste à faire dans le créneau : intégrer la dernière base, exécuter les parcours avec le lanceur isolé et lire le coût du nouveau, lancer la vérification complète, puis cocher les critères.
+- 2026-12-23 — Phase finale. `develop` intégré à `1c0f973f` par le commit de fusion `2d2a1039`, sans conflit. Le backend est identique entre l’ancienne et la nouvelle base, et le code applicatif de C-83 n’a pas changé depuis `ff1738e8` : les comparaisons du serveur restent valables. E-83 a modifié `api.ts`, `refusalDetails.ts` et les textes de l’administration, utilisés par l’assistant. Les sondes de l’assistant (lignes, actualisations, focus, lignes repliées) ont donc été rejouées sur `1c0f973f` et sur `2d2a1039`. Leurs sorties sont identiques entre elles et à celles de `75682280`.
+- 2026-12-23 — Focus dans Chromium. Le parcours durci est passé dans la CI sur `f4bee8ab` (run 51177607461, job 158063429203), au format ordinateur, puis dans la vérification ciblée. Dans les deux cas, l’élément actif est `BODY`, hors de la fenêtre, après la confirmation refusée et après « Actualiser les correspondances ». Les arrêts de Tab contrôlés ensuite restent tous dans la fenêtre. C-83 garde donc le comportement antérieur, sans le corriger. Rétablir le focus relève d’E-87.
+- 2026-12-23 — Vérification ciblée réussie sur `2d2a1039` avec Node 26.13.1 : 2 402 tests backend, 2 116 tests frontend, 342 tests de scripts sans aucun ignoré, Smoke, Playwright 29/29 sur ordinateur et 14/14 sur téléphone, sans 429. Il reste au moins 127 et 376 requêtes sur 600, au-dessus des 100 de réserve. Quatre lectures du menu public sans réponse sont comptées dans ce reste.
+- 2026-12-23 — Coût propre du nouveau parcours, lu dans le rapport du lanceur : 32 requêtes, dont 28 du navigateur et 4 de préparation ou de contrôle. Il ne tourne qu’au format ordinateur.
+- 2026-12-23 — Précisions reportées dans E-86, qui reste bloquée et à proposer au propriétaire avant la prochaine publication, et dans E-87. C-86 n’est ni tranchée ni modifiée. Le bilan complet de la tête finale et la couverture figurent dans la PR.

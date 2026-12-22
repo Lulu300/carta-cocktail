@@ -52,7 +52,7 @@ Conséquences observées quand une ligne reconnue ou déjà choisie se met à de
 
 Dans le cas de l’arrivée tardive, tant que les bouteilles ne sont pas arrivées, l’ancienne correspondance reste affichée, le message annonce que tout est résolu et Suivant est actif.
 
-**Cas voisin observé : de reconnue à « à créer ».** L’administrateur choisit une catégorie qui ne contient aucune bouteille de ce nom. La ligne reste repliée, avec le badge « To create ». Le message annonce que tout est résolu et Suivant reste actif. L’import crée alors une bouteille de 700 ml pleine à 100 %, valeurs par défaut que l’administrateur n’a pas vues. Le résumé avant confirmation annonce la création, sans la capacité. Une ligne à créer dès le départ est dépliée et montre sa capacité. Aucun choix n’est exigé ici, et la règle de C-71 est respectée.
+**Cas voisin observé : de reconnue à « à créer ».** L’administrateur choisit une catégorie qui ne contient aucune bouteille de ce nom. La ligne reste repliée, avec le badge « To create ». Le message annonce que tout est résolu et Suivant reste actif. La demande envoyée à l’API simulée crée alors une bouteille de 700 ml pleine à 100 %, valeurs par défaut que l’administrateur n’a pas vues. Aucune bouteille réelle n’a été enregistrée pendant cet essai. Le résumé avant confirmation annonce la création sous « Maison · Rhum », avec la catégorie du fichier, alors que la bouteille est destinée à Cane. Seule une autre ligne du résumé, « Rhum → Cane », indique cette destination. La capacité n’y figure pas. Une ligne à créer dès le départ est dépliée et montre sa capacité. Aucun choix n’est exigé ici, et la règle de C-71 est respectée.
 
 **À ne pas confondre avec le focus.** Après « Refresh matches », le focus est perdu avant même que la ligne change d’état. Ce défaut concerne toutes les étapes et se traite dans [E-87](E-87-wizard-step-focus.md).
 
@@ -65,7 +65,7 @@ Dans le cas de l’arrivée tardive, tant que les bouteilles ne sont pas arrivé
 
 ## Décision à soumettre au propriétaire
 
-Aucune décision n’est prise. Que doit faire une ligne repliée quand son choix devient obligatoire ?
+Aucune décision n’est prise. La question est à poser au propriétaire avant la prochaine publication, car le défaut n’est pas encore publié. Que doit faire une ligne repliée quand son choix devient obligatoire ?
 
 - **A. Se déplier seule.** Le choix est visible aussitôt, comme pour une ligne ambiguë dès le départ. La page bouge pendant que l’administrateur travaille ailleurs, et les lignes situées dessous descendent.
 - **B. Rester repliée et être signalée.** La page ne bouge pas. Le message au-dessus de la liste nomme les lignes concernées et permet de les atteindre. Il faut un geste de plus pour choisir.
@@ -112,3 +112,4 @@ Reprise après la réponse, avec `status: todo` et `owner: agent`. Retirer alors
 
 - 2026-12-22 — Créée pendant C-83 (PR #389), identifiant réservé par le coordinateur. Sondes jsdom temporaires, non versionnées : les six cas du tableau et le passage à « à créer » donnent les mêmes résultats sur `75682280` et `45621873`. Aucun navigateur utilisé.
 - 2026-12-22 — Question au propriétaire : quand le choix d’une ligne repliée devient obligatoire, la ligne se déplie-t-elle seule (A) ou reste-t-elle repliée en étant signalée et atteignable (B) ? La même règle vaut-elle pour une ligne repliée à la main, et faut-il signaler le passage à « à créer » ? Condition de reprise : réponse consignée ici, critères réduits à l’option retenue, puis `status: todo` et `owner: agent`.
+- 2026-12-23 — Précisions demandées à la relecture de C-83 : la capacité de 700 ml est observée dans la demande envoyée à l’API simulée, et le résumé nomme la bouteille à créer « Maison · Rhum » même si elle est destinée à Cane. Les sondes rejouées sur la base `1c0f973f` et sur la fusion `2d2a1039` donnent les mêmes résultats. La fiche reste bloquée, à proposer au propriétaire avant la prochaine publication.
