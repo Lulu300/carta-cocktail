@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [scripts/test-stack/, e2e/support/, e2e/tests/, e2e/playwright.config.ts, docs/agents/frontend.md, scripts/workflow/checks.mjs]
 sources: []
 branch: chore/D-68-playwright-api-rate-limit
-pr:
+pr: 379
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Les 34 parcours standard ont réussi avec 567 requêtes API hors contrôle de sa
 
 ## Critères d'acceptation
 
-- [ ] Les mesures expliquent les réponses 429 et permettent d’évaluer la marge disponible lors de l’ajout de scénarios.
-- [ ] La suite standard et les contrôles supplémentaires réussissent avec les mêmes limites API. Les parcours existants et l’isolation des données sont conservés.
-- [ ] Un dépassement de quota reste visible et les protections du serveur demeurent actives.
+- [x] Les mesures expliquent les réponses 429 et permettent d’évaluer la marge disponible lors de l’ajout de scénarios.
+- [x] La suite standard et les contrôles supplémentaires réussissent avec les mêmes limites API. Les parcours existants et l’isolation des données sont conservés.
+- [x] Un dépassement de quota reste visible et les protections du serveur demeurent actives.
 
 ## Tests à ajouter ou adapter
 
@@ -53,3 +53,8 @@ Employer le lanceur isolé et des données synthétiques. Ne pas relever ni dés
 - 2026-12-22 · Comptage corrigé. Les en-têtes `RateLimit` prouvent qu’une requête est comptée et désignent sa fenêtre. L’heure ne sert qu’aux requêtes sans cet en-tête. Une requête sans réponse est affichée à part et comptée dans la marge la plus défavorable. Le journal relève les octets transmis au backend pour lever ce doute sur un vrai nginx. Ligne perdue, rang répété, fenêtres qui se chevauchent ou repère de parcours absent ou en double font échouer le lanceur. Une ligne perdue après la dernière réponse d’une fenêtre reste indétectable. Le rapport donne aussi le pic glissant sur 60 s. Le journal archivé ne garde que les lignes API et les repères, sans adresse ni identifiant.
 - 2026-12-22 · Le contrôle bfcache attend que le service worker contrôle la page et détienne ses données avant de la quitter. Il exige toujours `persisted` et montre `notRestoredReasons` en cas d’échec. Les suites standard et enrichie partagent le même commit, `E2E_EXTRA=1` ajoute les parcours `@extra`. La suite par défaut et la matrice D-60 gardent leurs parcours.
 - 2026-12-22 · Plan de mesure, sur signal du coordinateur. Une suite standard puis une enrichie, sur deux piles successives et le même commit. Vérifier d’abord sur le vrai nginx les abandons, les repères et l’accord avec le compteur du backend. Comparer ensuite fenêtres, pic glissant, codes, méthodes, parcours, routes et durées, puis évaluer la réduction des requêtes et la répartition sur plusieurs piles avant de choisir.
+- 2026-12-22 · Mesures sur `dd5155e2`, même commit et une pile à la fois, un seul client et une seule fenêtre par pile. Suite standard : 37 parcours réussis, 564 requêtes en 33,9 s (372 GET, 162 POST, 30 PUT), dont 184 de préparation et 380 du navigateur, marge de 36, aucun 429. Suite enrichie des deux contrôles bfcache : 602 requêtes en 57,9 s, deux 429 visibles (`POST /api/cocktails`, `GET /api/units`) et deux parcours mobiles en échec. Ce total est tronqué par les échecs. Chaque contrôle bfcache coûte 27 requêtes, le besoin complet est donc d’environ 618.
+- 2026-12-22 · Vrai nginx. Les totaux par méthode et par chemin sont identiques à ceux du journal du backend, hors santé. Les 24 pages `/menu/` servies par nginx font chacune une sous-requête. Les abandons 499 transmis (653 à 832 octets) sont bien comptés par le backend. Une sonde sur pile dédiée montre qu’une page quittée pendant la sous-requête n’apparaît que sous son adresse `/menu/`, alors que le backend compte la sous-requête. Le rapport la signalait comme ligne perdue, il l’affiche désormais comme requête sans réponse. Après correction, 608 requêtes des deux côtés, un 429 masqué par une page HTTP 200 reste signalé et fait échouer le lanceur.
+- 2026-12-22 · Comparaison. Partager l’ingrédient de préparation dans chaque parcours économiserait 45 requêtes, contrôles bfcache compris (calcul d’après les journaux, non exécuté), soit environ 573 et une marge de 27. Insuffisant pour étendre la suite. Éviter les doubles chargements de `/api/public/settings` demanderait de changer l’application ou de bloquer le service worker, donc de perdre en couverture. Une pile par profil laisse 181 et 397 requêtes, au prix d’un démarrage de pile en plus.
+- 2026-12-22 · Choix : une pile par profil, comme la matrice D-60 a une pile par moteur. `run.mjs e2e` enchaîne ordinateur puis Pixel 7, même si le premier échoue. `E2E_PROFILE` en choisit un. Les contrôles bfcache font partie de la suite par défaut, `E2E_EXTRA` disparaît. Un test vérifie que les deux lancements couvrent tous les parcours. Sur `873e3272` : ordinateur 27/27 et 419 requêtes, Pixel 7 13/13 et 203, aucun 429. Matrice 8/8 sur Chromium (107 requêtes), Firefox (105) et WebKit (105), qui envoient tous `Sec-Fetch-Mode`. Aucune ressource restante après chaque pile.
+- 2026-12-22 · Méthode d’ajout d’un parcours et réserve de 100 requêtes par pile décrites dans `scripts/test-stack/README.md`. Cette réserve est une consigne, seul un 429 ou une mesure incohérente fait échouer le lanceur. Limites et protections de l’API inchangées, aucune relance. Les vérifications complètes figurent dans la PR pour la tête relue.
