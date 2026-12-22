@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { axe } from '../../test/axe';
-import { render, screen } from '../../test/test-utils';
+import { fireEvent, render, screen } from '../../test/test-utils';
 import GlassCountField from './GlassCountField';
 
 const onChange = vi.fn<(glasses: number) => void>();
@@ -33,6 +33,17 @@ describe('GlassCountField', () => {
 
     expect(field()).toHaveValue(4);
     expect(onChange.mock.calls).toEqual([[4]]);
+  });
+
+  // WebKit puts its caret in the field after the focus: a selection made on focus would be lost
+  it('selects the number on the click, once the browser has placed the caret', async () => {
+    render(<Recipe />);
+    await userEvent.tab();
+    const select = vi.spyOn(field() as HTMLInputElement, 'select');
+
+    fireEvent.click(field());
+
+    expect(select).toHaveBeenCalledOnce();
   });
 
   it.each(['0', '-2', '1.5', '1000', '1e2'])(

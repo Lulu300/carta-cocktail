@@ -57,7 +57,9 @@ test('six convertible lines share one request for the units, which the next visi
 
   // Every line follows the number of glasses, in the unit it shows, without another request
   const glasses = page.getByRole('spinbutton', { name: 'Number of glasses' });
-  await glasses.fill('4');
+  // Typed after a press, as a guest does: the 4 replaces the 1
+  await glasses.click();
+  await page.keyboard.type('4');
   await expect(quantities.first()).toHaveText('40 ml');
   await expect(quantities.nth(1)).toHaveText('4 ml');
   await glasses.fill('1');

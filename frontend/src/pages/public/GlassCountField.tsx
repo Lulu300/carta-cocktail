@@ -48,8 +48,9 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
             // A string: React leaves "04" in the field when it compares it with the number 4
             value={draft ?? String(glasses)}
             onChange={(event) => handleChange(event.target.value)}
-            // Selected, so that typing replaces the number
-            onFocus={(event) => event.target.select()}
+            // Selected, so that typing replaces the number, as browsers do on Tab. Not on focus:
+            // WebKit then places its caret, which loses the selection.
+            onClick={(event) => event.currentTarget.select()}
             onBlur={() => setDraft(null)}
             className="min-h-11 tabular-nums"
           />
