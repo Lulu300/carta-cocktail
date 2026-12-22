@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [frontend/src/components/admin/shortages/, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/ShortagesPage.test.tsx, docs/plan/tasks/E-82-unreachable-alert-hint.md, docs/plan/tasks/C-85-shortage-descriptions.md, docs/plan/tasks/E-84-shortage-section-landmarks.md]
 sources: ["13-produit.md §Le résumé de pénurie"]
 branch: fix/E-74-shortage-target
-pr:
+pr: 376
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Présenter l’écart à la cible en équivalents de bouteilles et conserver le 
 
 ## Critères d'acceptation
 
-- [ ] Pour une cible de 3 avec une bouteille restante et un seuil à 2,3, la quantité manquante annoncée est 2.
-- [ ] Avec 20 % restants et une cible de 1, elle est 0,8 même si le seuil vaut 30 %.
+- [x] Pour une cible de 3 avec une bouteille restante et un seuil à 2,3, la quantité manquante annoncée est 2.
+- [x] Avec 20 % restants et une cible de 1, elle est 0,8 même si le seuil vaut 30 %.
 
 ## Tests à ajouter ou adapter
 
@@ -50,3 +50,4 @@ Ne pas changer la règle serveur de déclenchement. Des capacités différentes 
 - 2026-12-22 — Relecture intermédiaire de `9237ac5e`, changements demandés : le badge de type utilise désormais `rounded-card` au lieu de `rounded-xl`, hors des deux rayons documentés.
 - 2026-12-22 — Nouveau contrôle à 375 et 1024 px, français et anglais, avec les deux préférences système (l'administration ne rend que le thème sombre) et une API simulée. Montants corrects, aucun débordement ni chevauchement, badge long sans espace compris. Dans les cartes étroites à 1024 px, les noms et types extrêmes se coupent au milieu des mots. Le script sort en échec à cause du seul `landmark-unique`, préexistant.
 - 2026-12-22 — Ajout au périmètre de la fiche [E-84](E-84-shortage-section-landmarks.md) pour `landmark-unique`, non corrigé ici.
+- 2026-12-22 — Tâche terminée dans la [PR #376](https://github.com/Lulu300/carta-cocktail/pull/376). La vérification ciblée passe sur `9237ac5e` (2 033 tests frontend, Smoke, 27 parcours sur ordinateur et 13 sur Pixel 7, aucun 429). La vérification complète et la relecture de la tête finale sont consignées dans la PR.
