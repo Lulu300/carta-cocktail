@@ -344,11 +344,11 @@ describe('execute', () => {
 
   it('should stop a recursion too deep, and keep serving', async () => {
     const client = await readOnly();
-    const deep = 'let o = {}; for (let i = 0; i < 100000; i++) o = { o };';
+    // Nested calls overflow within milliseconds, far from the CPU limit. A long chain of objects
+    // computes much longer, and may reach that limit first on a loaded machine (sandbox.test.ts).
+    const deep = 'async () => { const o = { toJSON: () => JSON.stringify({ o }) }; return o }';
 
-    expect(await errorOf(client, 'execute', `async () => { ${deep} return o }`)).toBe(
-      'Error: InternalError: stack overflow',
-    );
+    expect(await errorOf(client, 'execute', deep)).toBe('Error: InternalError: stack overflow');
     expect(await valueOf(client, 'execute', 'async () => "served"')).toBe('served');
   });
 
