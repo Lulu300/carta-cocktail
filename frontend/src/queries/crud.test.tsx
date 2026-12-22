@@ -164,4 +164,29 @@ describe('useEntityMutation', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(toast.success).not.toHaveBeenCalled();
   });
+
+  it('refreshes what a failure proves out of date, and nothing for another one', async () => {
+    const stale = new ApiError(400, 'Moved');
+    const mutationFn = vi.fn().mockRejectedValueOnce(new Error('Offline'));
+    mutationFn.mockRejectedValueOnce(stale);
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(
+      () =>
+        useEntityMutation<number>({
+          mutationFn,
+          invalidates: [qk.units],
+          invalidatesOnError: (error) => (error === stale ? [qk.bottles] : []),
+        }),
+      { queryClient },
+    );
+
+    act(() => result.current.mutate(1));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(invalidate).not.toHaveBeenCalled();
+
+    act(() => result.current.mutate(1));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(stale));
+    expect(invalidatedKeys(invalidate)).toEqual([qk.bottles]);
+  });
 });

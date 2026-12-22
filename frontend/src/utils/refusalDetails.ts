@@ -1,5 +1,10 @@
 import i18n from '../i18n';
-import { ApiError, type UnknownReference, type UnresolvedReference } from '../services/api';
+import {
+  ApiError,
+  type ForeignPreference,
+  type UnknownReference,
+  type UnresolvedReference,
+} from '../services/api';
 import { describeValidationIssue } from './validationMessage';
 
 // Keys of a recipe line that name another row, and what an import may leave unresolved.
@@ -19,6 +24,14 @@ export function describeUnknownReference({ line, field }: UnknownReference): str
   return i18n.t('validation.unknownReference', {
     row: line + 1,
     field: i18n.t(`validation.fields.${field}`),
+  });
+}
+
+/** "Row 3, Preferred bottles: a bottle is not in the category of this row…": it still exists. */
+export function describeForeignPreference({ line }: ForeignPreference): string {
+  return i18n.t('validation.foreignPreference', {
+    row: line + 1,
+    field: i18n.t('validation.fields.preferredBottleIds'),
   });
 }
 
@@ -42,7 +55,8 @@ function isDescribed(message: string | null): message is string {
 
 /**
  * Each detail of a refused request the admin can act on, one sentence each: the inputs a
- * validation 400 refused, the lines an import could not resolve, the rows that no longer exist.
+ * validation 400 refused, the lines an import could not resolve, the rows that no longer exist,
+ * the preferred bottles outside the category of their line.
  * Empty for any other error, or when no detail can be named: the backend's message stays alone.
  * Each sentence comes once: two deleted preferred bottles of a row read the same.
  */
@@ -52,6 +66,7 @@ export function refusalDetails(error: unknown): string[] {
     ...error.validationIssues().map(describeValidationIssue),
     ...error.unresolvedReferences().map(describeUnresolvedReference),
     ...error.unknownReferences().map(describeUnknownReference),
+    ...error.foreignPreferences().map(describeForeignPreference),
   ].filter(isDescribed);
   return [...new Set(described)];
 }

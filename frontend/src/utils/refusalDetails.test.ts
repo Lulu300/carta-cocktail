@@ -4,6 +4,7 @@ import '../i18n/admin';
 import { ApiError } from '../services/api';
 import { toast, toastStore } from '../components/ui/ToastStore';
 import {
+  describeForeignPreference,
   describeUnknownReference,
   describeUnresolvedReference,
   REFERENCE_FIELDS,
@@ -28,6 +29,7 @@ describe('reference messages', () => {
   it.each(['en', 'fr'])('name every known kind and field in %s', (language) => {
     const keys = [
       'validation.unknownReference',
+      'validation.foreignPreference',
       'validation.unresolved.noUnit',
       ...UNRESOLVED_KINDS.map((kind) => `validation.unresolved.${kind}`),
       ...REFERENCE_FIELDS.map((field) => `validation.fields.${field}`),
@@ -77,7 +79,36 @@ describe('describeUnknownReference', () => {
   });
 });
 
+describe('describeForeignPreference', () => {
+  const preference = { line: 2, categoryId: 1, bottleId: 7 };
+
+  it('names the row, counted from 1, without saying that the bottle is gone', () => {
+    expect(describeForeignPreference(preference)).toBe(
+      'Row 3, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+    );
+  });
+
+  it('is in French when the admin chose French', async () => {
+    await i18n.changeLanguage('fr');
+    expect(describeForeignPreference(preference)).toBe(
+      'Ligne 3, Bouteilles préférées : une bouteille n’est pas dans la catégorie de cette ligne, retirez-la ou choisissez-en une autre',
+    );
+  });
+});
+
 describe('refusalDetails', () => {
+  it('names each row with a preferred bottle of another category, once', () => {
+    const error = badRequest('A preferred bottle does not belong to the category', [
+      { line: 1, categoryId: 1, bottleId: 2 },
+      { line: 1, categoryId: 1, bottleId: 3 },
+      { line: 3, categoryId: 5, bottleId: 2 },
+    ]);
+    expect(refusalDetails(error)).toEqual([
+      'Row 2, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+      'Row 4, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+    ]);
+  });
+
   it('lists every reference the import could not resolve', () => {
     const error = badRequest('The recipe cannot be imported', [
       { line: 1, kind: 'unit', name: 'cl' },
