@@ -697,6 +697,84 @@ describe('bottle choices at confirmation', () => {
     expect(saved.ingredients[0].bottleId).toBe(bottle.id);
     expect(saved.ingredients[1].bottleId).not.toBe(bottle.id);
   });
+
+  // The database refuses a bottle in a category deleted since the preview
+  it('names the first line at fault, whether a check or the database refuses it', async () => {
+    const other = { ...rumBottleLine, sourceName: 'Other' };
+    const refusedByDatabase = { action: 'create', data: { capacityMl: 700 } };
+    const submit = (first: object, second: object) =>
+      confirmImport(
+        recipe([rumBottleLine, other]),
+        resolutions({
+          ...withUnit,
+          categories: { rum: use(99999) },
+          bottleOccurrences: { '0': first, '1': second },
+        }),
+      );
+    const before = await rowCounts();
+    await expect(submit(refusedByDatabase, use(99999))).rejects.toMatchObject({ code: 'P2003' });
+    await expectUnresolved(submit(use(99999), refusedByDatabase), [
+      { line: 0, kind: 'bottle', name: 'Havana' },
+    ]);
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it('cancels the entities already created when a later line is refused', async () => {
+    const before = await rowCounts();
+    const lime = { sourceType: 'INGREDIENT', sourceName: 'Lime', quantity: 1, unit: CL };
+    const submit = (sugar: object) =>
+      confirmImport(
+        recipe([rumBottleLine, lime, { ...lime, sourceName: 'Sugar' }]),
+        resolutions({
+          ...withUnit,
+          categories: { rum: { action: 'create', data: { desiredStock: 0 } } },
+          bottleOccurrences: { '0': { action: 'create', data: { capacityMl: 700 } } },
+          ingredients: { lime: { action: 'create', data: {} }, sugar },
+        }),
+      );
+    await expectUnresolved(submit({ action: 'skip' }), [
+      { line: 2, kind: 'ingredient', name: 'Sugar' },
+    ]);
+    await expect(submit(use(99999))).rejects.toMatchObject({
+      i18nKey: 'errors.unknownReference',
+    });
+    expect(await rowCounts()).toEqual(before);
+
+    await submit({ action: 'create', data: {} });
+    expect(await rowCounts()).toEqual({
+      cocktails: before.cocktails + 1,
+      lines: before.lines + 3,
+      units: before.units + 1,
+      categories: before.categories + 1,
+      bottles: before.bottles + 1,
+      ingredients: before.ingredients + 2,
+    });
+    // An explicit target of zero is not a missing one (C-74)
+    expect(await prisma.category.findFirst({ where: { name: 'Rum' } })).toMatchObject({
+      desiredStock: 0,
+    });
+  });
+
+  it.each([
+    ['both formats', { bottles: { havana: 'skip' }, bottleOccurrences: { '0': 'skip' } }],
+    ['two names equal ignoring case', { bottles: { havana: 'skip', HAVANA: 'skip' } }],
+  ])('refuses choices sent under %s, even to skip the bottle', async (_case, sent) => {
+    const rum = await seedCategory({ name: 'Rum' });
+    const choices = Object.fromEntries(
+      Object.entries(sent).map(([format, byKey]) => [
+        format,
+        Object.fromEntries(Object.entries(byKey).map(([key, action]) => [key, { action }])),
+      ]),
+    );
+    const before = await rowCounts();
+    await expect(
+      confirmImport(
+        file,
+        resolutions({ ...withUnit, categories: { rum: use(rum.id) }, ...choices }),
+      ),
+    ).rejects.toMatchObject({ i18nKey: 'errors.importAmbiguousBottle' });
+    expect(await rowCounts()).toEqual(before);
+  });
 });
 
 describe('confirmImport - recipe lines', () => {
