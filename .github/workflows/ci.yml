@@ -47,6 +47,14 @@ jobs:
         working-directory: .
         run: node --test '.github/scripts/*.test.mjs'
 
+      # Same rules as the tag (release.yml), which would only refuse the file later
+      - name: Validate the changed release notes
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: node .github/scripts/release-notes.mjs changed "$BASE_REF"
+
       - name: Plan tests
         working-directory: .
         run: node --test docs/plan/build.test.mjs
