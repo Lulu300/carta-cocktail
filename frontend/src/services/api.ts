@@ -580,7 +580,7 @@ export const publicApi = {
     request<PublicCocktail>(`/public/cocktails/${id}`, { signal }),
   exportCocktail: (id: number) => requestCocktailExport(`/public/cocktails/${id}/export`, id),
   getSettings: () => request<SiteSettings>('/public/settings'),
-  listUnits: () => request<Unit[]>('/public/units'),
+  listUnits: (signal?: AbortSignal) => request<Unit[]>('/public/units', { signal }),
 };
 
 // Shortages

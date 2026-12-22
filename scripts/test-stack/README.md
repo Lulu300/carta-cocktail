@@ -7,9 +7,17 @@ also needs Bash, curl, jq and Python 3.
 ```sh
 node scripts/test-stack/run.mjs smoke
 
+export PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_SKIP_BROWSER_GC=1
 (cd e2e && npm ci && npx playwright install chromium)
 node scripts/test-stack/run.mjs e2e
 ```
+
+`PLAYWRIGHT_BROWSERS_PATH=0` keeps the browsers in this worktree's
+`e2e/node_modules`, and `PLAYWRIGHT_SKIP_BROWSER_GC=1` stops Playwright from
+removing browser revisions it considers unused. Keep both exported for every
+install and launch, in each new shell. Without them, an install can remove the
+browser another session is using from the shared cache. `npm ci` deletes
+`node_modules`, so install the browser again after it.
 
 The two commands can run concurrently. Each invocation generates its own secrets,
 project, network, database and uploads volumes. Docker assigns free IPv4 loopback

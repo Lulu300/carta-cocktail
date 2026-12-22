@@ -55,11 +55,21 @@ interface Entity {
   id: number;
 }
 
+interface SeededUnit extends Entity {
+  abbreviation: string;
+}
+
 /**
  * The admin API, to prepare the data of a journey. The journey itself clicks through the
  * interface only for what it is about: everything else is created here, much faster.
  */
 export class AdminApi {
+  /**
+   * The seeded units, read once for all the journeys of a worker: every request counts toward
+   * the API quota (D-68). No journey edits them, and a restored backup keeps their ids.
+   */
+  private static units?: Promise<SeededUnit[]>;
+
   constructor(private readonly request: APIRequestContext) {}
 
   private async send<T>(method: 'get' | 'post' | 'put', path: string, data?: unknown): Promise<T> {
@@ -90,23 +100,29 @@ export class AdminApi {
   }
 
   /**
-   * A cocktail guests can open: an empty recipe is unavailable (E-66), so it gets one line
-   * of a free ingredient in stock, in the first unit unless the journey needs a specific one.
+   * A cocktail guests can open: an empty recipe is unavailable (E-66), so it gets a free
+   * ingredient in stock, on one line per unit given, or on one line in the first unit.
    */
-  async createCocktail(name: string, unitAbbreviation?: string): Promise<Entity> {
-    const units = await this.send<{ id: number; abbreviation: string }[]>('get', '/api/units');
-    const unit = unitAbbreviation
-      ? units.find(({ abbreviation }) => abbreviation === unitAbbreviation)
-      : units[0];
-    expect(unit, 'the seed creates the units').toBeDefined();
+  async createCocktail(name: string, ...unitAbbreviations: string[]): Promise<Entity> {
+    AdminApi.units ??= this.send<SeededUnit[]>('get', '/api/units');
+    const units = await AdminApi.units;
+    const wanted = unitAbbreviations.length ? unitAbbreviations : [units[0]?.abbreviation];
+    const unitIds = wanted.map((name) => {
+      const unit = units.find(({ abbreviation }) => abbreviation === name);
+      expect(unit, `the seed creates the unit ${name}`).toBeDefined();
+      return unit!.id;
+    });
     const ingredient = await this.send<Entity>('post', '/api/ingredients', {
       name: uniqueName('Lime'),
     });
     return this.send('post', '/api/cocktails', {
       name,
-      ingredients: [
-        { sourceType: 'INGREDIENT', ingredientId: ingredient.id, quantity: 1, unitId: unit!.id },
-      ],
+      ingredients: unitIds.map((unitId) => ({
+        sourceType: 'INGREDIENT',
+        ingredientId: ingredient.id,
+        quantity: 1,
+        unitId,
+      })),
     });
   }
 
