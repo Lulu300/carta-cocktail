@@ -41,6 +41,22 @@ describe('CopyButton', () => {
     expect(error).toHaveBeenCalledWith(new Error('Not copied'));
   });
 
+  it('copies nothing while disabled', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    render(
+      <CopyButton text="" copiedMessage="Copied" failedMessage="Not copied" disabled>
+        Copy
+      </CopyButton>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Copy' });
+    expect(button).toBeDisabled();
+    await user.click(button);
+
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('renders nothing outside a secure context, where the browser has no clipboard API', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     try {
