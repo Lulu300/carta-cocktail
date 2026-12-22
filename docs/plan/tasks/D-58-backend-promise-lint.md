@@ -5,13 +5,13 @@ phase: D
 lane: backend
 criticite: moyenne
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [backend/eslint.config.js, backend/tsconfig.json, backend/src/i18n/index.ts, backend/src/index.ts]
+touches: [backend/eslint.config.js, backend/tsconfig.json, backend/src/i18n/index.ts, backend/src/index.ts, backend/src/test/serverDoubles.ts]
 sources: ["10-workflow.md §Maintenabilité"]
-branch:
-pr:
+branch: feature/D-58-backend-promise-lint
+pr: https://github.com/Lulu300/carta-cocktail/pull/393
 ---
 
 ## Contexte
@@ -43,3 +43,10 @@ Tester le chemin de rejet pertinent avec une dépendance simulée et vérifier l
 ## Journal
 
 - 2026-12-13 · Fiche créée à partir de la revue du workflow.
+- 2026-12-23 · Contrat de i18next 27.2.10. Avec des messages embarqués, l’instance est prête au retour de `init()`. La promesse se résout même si un chargement échoue, l’erreur n’arrive qu’au rappel. Le rappel la relance donc, et le démarrage attend `i18nReady` avant d’ouvrir la base. Un échec termine le processus avec le code 1 avant l’écoute.
+- 2026-12-23 · Contrat de Prisma 7.10.1, vérifié avec le client réel sur une base jetable. Une erreur levée par la fermeture de SQLite rejette `$disconnect()`. Un second appel se résout. Une transaction ouverte est annulée et ne bloque pas la fermeture.
+- 2026-12-23 · Défaut confirmé avec l’ancien `src/index.ts`. Une déconnexion rejetée était seulement journalisée, puis le serveur sortait avec 0. Une déconnexion sans fin donnait aussi 0, car le délai de 10 s ne retenait pas le processus (`unref`). Le serveur écrit maintenant la cause et sort avec 1, au plus tard après 10 s. L’arrêt propre sort toujours avec 0.
+- 2026-12-23 · Ajout de `backend/src/test/serverDoubles.ts` au périmètre. Cette doublure est préchargée dans le seul processus enfant de `index.test.ts`, lancé directement par Node comme depuis C-82. Le délai de 10 s y est relevé puis raccourci à 200 ms, avec un vrai minuteur. Un serveur laissé par un test expiré est arrêté après chaque test.
+- 2026-12-23 · `src/eslintConfig.test.ts` applique la configuration réelle à des exemples en mémoire et vérifie que `src/generated` et `dist` restent exclus. Les options TypeScript ont été contrôlées à la main sur un exemple hors dépôt. Un test exigerait l’API JavaScript de TypeScript, que F-07 pourrait remettre en cause.
+- 2026-12-23 · Lint du backend mesuré quatre fois en alternance, Node 26.15.0, macOS arm64, charge de 13 à 15. Sans les règles typées, 1,21 à 1,31 s et environ 0,5 Go. Avec elles, 3,95 à 4,42 s et 1,25 Go.
+- 2026-12-23 · Phase légère terminée dans la [PR #393](https://github.com/Lulu300/carta-cocktail/pull/393). Restent la suite avec couverture, le smoke et la vérification complète sur la dernière base.
