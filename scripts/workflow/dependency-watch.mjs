@@ -69,16 +69,43 @@ function dependency(pkg, name, field = 'dependencies') {
   return range;
 }
 
+// A release of `child` satisfying what `source` declares, once the declared
+// lower bound reaches the floor that makes the override unnecessary.
+async function fixed(find, source, child, floor, field) {
+  const range = dependency(source, child, field);
+  const min = semver.minVersion(range);
+  if (min && semver.gte(min, floor)) return find(child, range);
+}
+
 async function override(find, parent, since, via, child, floor) {
   return find(parent, `>=${since}`, async (pkg) => {
     async function check(source) {
-      const range = dependency(source, child);
-      const min = semver.minVersion(range);
-      if (!min || semver.lt(min, floor)) return;
-      const target = await find(child, range);
+      const target = await fixed(find, source, child, floor);
       if (target) return [pkg, ...(via ? [source] : []), target].map(label).join(' → ');
     }
     return via ? find(via, dependency(pkg, via), check) : check(pkg);
+  });
+}
+
+// Unlike the other overrides, this one is also unnecessary once Prisma drops
+// the dependency, so an absent entry must be told apart from unreadable data.
+async function mysql2(find) {
+  return find('prisma', '>=7.10.1', async (pkg) => {
+    const unreadable = (field) => {
+      const list = pkg[field];
+      return typeof list !== 'object' || list === null || Array.isArray(list);
+    };
+    // A removal is only confirmed by a readable `dependencies` object. The
+    // other two lists may be absent, but must be objects when present.
+    const optional = ['optionalDependencies', 'peerDependencies'];
+    if (unreadable('dependencies') || optional.some((f) => pkg[f] !== undefined && unreadable(f)))
+      throw new Unavailable(`Check ${label(pkg)} manually for mysql2`);
+    const field = ['optionalDependencies', 'dependencies', 'peerDependencies'].find(
+      (name) => pkg[name] && Object.hasOwn(pkg[name], 'mysql2'),
+    );
+    if (!field) return `${label(pkg)} no longer depends on mysql2`;
+    const target = await fixed(find, pkg, 'mysql2', '3.25.0', field);
+    if (target) return [pkg, target].map(label).join(' → ');
   });
 }
 
@@ -129,6 +156,13 @@ const checks = {
       override(find, 'prisma', '7.10.1', '@prisma/config', 'effect', '3.22.1'),
     next: 'Check the bundled Prisma CLI, audits and migrations separately.',
   },
+  mysql2: {
+    task: 'B-28',
+    check: mysql2,
+    next: 'Before any removal, check the tree and audits on a copy, then the Prisma CLI and migrations, then the prisma:mysql2 prune in backend/Dockerfile.',
+    // Histories written before this condition have no value for it.
+    addedLater: true,
+  },
   prisma: {
     task: 'D-47',
     check: prisma,
@@ -169,8 +203,9 @@ export async function runWatch(directory, request = fetch) {
   let previous;
   if (existsSync(history)) {
     previous = JSON.parse(readFileSync(history, 'utf8'));
-    for (const key of Object.keys(checks)) {
+    for (const [key, { addedLater }] of Object.entries(checks)) {
       const value = previous?.[key];
+      if (addedLater && value === undefined) continue;
       if (value !== false && !(typeof value === 'string' && value.length > 0))
         throw new Error('Invalid watch history');
     }
