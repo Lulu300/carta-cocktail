@@ -9,6 +9,9 @@ import { buildSiteSettings } from '../../test/factories';
 import { captureRequest, mockApiError, mockApiResponse } from '../../test/msw/utils';
 import { OPENAPI_DOCUMENT } from '../../test/msw/handlers';
 import ApiDocsPage from './ApiDocsPage';
+// The page loads the viewer on demand: thousands of modules that block the thread, for seconds on a
+// busy machine. Loaded here first, they do not use up the time a test waits for the rendering.
+import '../../components/admin/ApiReference';
 
 /** Shown once the providers have their answers: GET /api/auth/me and GET /api/public/settings. */
 function ProvidersSettled() {
@@ -41,7 +44,10 @@ describe('ApiDocsPage', () => {
     await renderPage();
 
     expect(screen.getByRole('heading', { name: 'API', level: 1 })).toBeInTheDocument();
-    expect(await screen.findByText('List the units', {}, { timeout: 5000 })).toBeInTheDocument();
+    // The title of the operation: the sidebar of the viewer shows the same text just after it
+    expect(
+      await screen.findByText('List the units', { selector: 'h3' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it('links to the document a client reads without a session', async () => {
