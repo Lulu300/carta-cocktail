@@ -11,7 +11,7 @@ depends_on: [D-54]
 touches: [.github/workflows/labeler.yml, .github/labeler.yml, scripts/workflow/labeler.test.mjs, scripts/workflow/workflow.test.mjs]
 sources: []
 branch: chore/D-66-labeler-startup
-pr:
+pr: 387
 ---
 
 ## Contexte
@@ -44,3 +44,9 @@ Ne modifier aucun réglage GitHub. Avec `pull_request_target`, seules la configu
 ## Journal
 
 - 2026-12-13 · Échec relevé pendant le lot D-50, D-51 et D-52.
+- 2026-12-22 · **Faits.** L’annotation publique de l’exécution citée et de six autres échecs, du 6 au 22 décembre, est la même : « GitHub restricts `pull_request_target` on public repositories by default ». GitHub [annonce ce blocage pour le 2 décembre](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2) et [le documente](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target). Dernier succès le 1er décembre, premier échec le 6, aucun succès depuis. Le workflow et ses règles n’ont pas changé depuis le 26 novembre et sont identiques sur `main` et `develop`. Les réglages Actions, seulement lus, autorisent toutes les actions. Le défaut persistait le 22 décembre.
+- 2026-12-22 · **Correction.** Passage à `pull_request`, sans réglage du propriétaire : les 386 PR antérieures viennent toutes de branches du dépôt, où ce déclencheur reçoit les droits déclarés. Droits inchangés. Une PR de fork, dont le jeton est en lecture seule, est ignorée et s’étiquette à la main. Autre solution écartée : une politique Actions autorisant `pull_request_target`, réservée au propriétaire.
+- 2026-12-22 · **Preuves.** À l’ouverture de la PR #387, sans étiquette, [l’exécution `pull_request`](https://github.com/Lulu300/carta-cocktail/actions/runs/51164620958) réussit et `github-actions[bot]` ajoute `ci`, alors que [l’ancien déclencheur](https://github.com/Lulu300/carta-cocktail/actions/runs/51164620923) échoue au même moment. L’action épinglée, lancée localement face à une fausse API GitHub, passe dix cas de classement, dont une étiquette manuelle posée avant ou pendant l’exécution.
+- 2026-12-22 · **Limites.** La définition du workflow et les règles viennent désormais du commit de fusion de la PR, comme pour la CI, et non plus de la branche par défaut. Seul un auteur ayant déjà l’accès en écriture obtient un jeton d’écriture. Le workflow ne démarre pas si la PR est en conflit avec sa base. Tant que `main` garde l’ancien fichier, chaque ouverture ajoute aussi une exécution `pull_request_target` en échec, sans effet sur la fusion. La réouverture et l’étiquette manuelle n’ont pas été éprouvées sur GitHub, faute de pouvoir rouvrir une PR. À contrôler sur une PR `fix/` ou `feature/` ouverte après intégration à `develop`.
+- 2026-12-22 · Extension de `touches` : `scripts/workflow/labeler.test.mjs` contient les tests demandés. `scripts/workflow/workflow.test.mjs` l’importe pour que la CI et `verify` l’exécutent sans modifier `ci.yml`, exclu du périmètre.
+- 2026-12-22 · Phase légère terminée. Restent l’intégration de la dernière base, `verify --full`, les critères à cocher et le passage à `done`.
