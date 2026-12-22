@@ -50,6 +50,23 @@ describe('upload folder check', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('should not clear anything when the reference folder of the suite is missing', () => {
+    const reference = process.env.CARTA_TEST_UPLOAD_DIR;
+    const remove = vi.fn();
+
+    vi.stubEnv('CARTA_TEST_UPLOAD_DIR', undefined);
+    try {
+      expect(process.env.CARTA_TEST_UPLOAD_DIR).toBeUndefined();
+      expect(() => removeSuiteUploadDir(config.uploadDir, remove)).toThrow('Refusing to clear');
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(process.env.CARTA_TEST_UPLOAD_DIR).toBe(reference);
+    expect(isSuiteUploadDir(config.uploadDir)).toBe(true);
+  });
+
   it('should refuse the folder of this test file under another parent', () => {
     expect(isSuiteUploadDir(config.uploadDir, path.join(os.tmpdir(), 'elsewhere'))).toBe(false);
   });

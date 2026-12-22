@@ -43,3 +43,4 @@ Ne jamais pointer la configuration de la suite vers un dossier tiers.
 
 - 2026-12-22 — Créée pendant la relecture de B-27.
 - 2026-12-22 — Phase légère : la garde de B-27 passe dans `backend/src/test/uploadDir.ts` (contrôle inchangé, référence toujours `CARTA_TEST_UPLOAD_DIR`) et ses tests dans `uploadDir.test.ts`. Les trois sites passent par `removeSuiteUploadDir` ; `backup.test.ts` recrée ensuite le dossier vide au lieu d'en supprimer les entrées une à une. Sous Node 26, les quatre fichiers passent (245 tests) avec TMPDIR simple et à double séparateur. En modifiant temporairement la seule référence, les trois sites refusent la suppression (modification retirée). Restent l'intégration de la base à jour et la validation complète.
+- 2026-12-22 — Après l'avis de relecture intermédiaire : ajout d'un test du refus quand `CARTA_TEST_UPLOAD_DIR` manque (vraie valeur de `config.uploadDir`, doublure de suppression jamais appelée, variable restaurée).
