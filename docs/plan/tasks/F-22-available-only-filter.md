@@ -11,7 +11,7 @@ depends_on: [E-75, C-70, C-71]
 touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/useMenuFilter.ts, frontend/src/pages/public/MenuSearchBar.tsx, frontend/src/pages/public/useScrollRestoration.ts, frontend/src/i18n/locales/public/, e2e/tests/search.public.spec.ts, e2e/tests/guest-french-phone.spec.ts, e2e/support/]
 sources: ["13-produit.md §1 · Afficher"]
 branch: feature/F-22-available-only-filter
-pr:
+pr: 380
 ---
 
 ## Contexte
