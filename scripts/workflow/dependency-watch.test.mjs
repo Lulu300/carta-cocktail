@@ -258,6 +258,20 @@ test('B-28 reports a stable Prisma that no longer depends on mysql2, wherever it
   assert.deepEqual(await run(first.state), { state: first.state, messages: [] });
 });
 
+test('B-28 reads the optional mysql2 range ahead of the regular one', async () => {
+  for (const [optional, regular, reported] of [
+    ['^3.25.0', '^3.24.0', true],
+    ['^3.24.0', '^3.25.0', false],
+  ]) {
+    const { add, run } = fixture();
+    add('prisma', '7.11.0', { [config]: '7.10.1', mysql2: regular }).optionalDependencies = {
+      mysql2: optional,
+    };
+    const { state } = await run();
+    assert.equal(Boolean(state.mysql2), reported, `optional ${optional}, regular ${regular}`);
+  }
+});
+
 test('B-28 ignores prereleases, older releases and lower bounds under 3.25.0', async () => {
   const { add, run, index } = fixture();
   add('prisma', '7.10.0').dependencies = {};

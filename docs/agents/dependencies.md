@@ -42,6 +42,13 @@ follows the points of attention in B-28. The override also applies to packages
 below `prisma`, so check the whole tree when Prisma drops its direct dependency.
 Metadata without a readable dependency list is never read as a removal.
 
+A `mysql2` entry in `optionalDependencies` or `peerDependencies` still counts,
+including a peer marked optional in `peerDependenciesMeta`: its range must
+reach the floor too. The notice is sent when the condition changes, not for
+each release. While a Prisma 8 release keeps it true, a later 7.x release that
+qualifies stays quiet, so check which stable releases qualify before acting.
+Moving to Prisma 8 still requires the D-47 human approval.
+
 ## History and recovery
 
 The first run compares with the blocked plan. A newly available candidate or
@@ -53,7 +60,9 @@ warns and keeps that condition's last valid result. Retry before acting.
 
 The `dependency-watch-<attempt>` artifact stores `dependency-watch.json` for
 90 days. Each value is the latest candidate description or `false` for a blocked
-condition. The [history selector](../../scripts/workflow/watch-history.mjs)
+condition. A history without a `mysql2` value is accepted, since it may predate
+that condition. A lost value looks the same and can repeat a notice already
+sent. The [history selector](../../scripts/workflow/watch-history.mjs)
 checks scheduled and manual runs of this workflow on the default branch. It
 compares successful attempts by completion time, including earlier attempts
 of a run being retried. Missing or expired artifacts trigger a warning and a

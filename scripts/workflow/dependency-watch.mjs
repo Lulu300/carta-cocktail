@@ -95,8 +95,8 @@ async function mysql2(find) {
       const list = pkg[field];
       return typeof list !== 'object' || list === null || Array.isArray(list);
     };
-    // The registry omits empty lists. Prisma always has regular dependencies,
-    // so only the other two lists may be missing.
+    // A removal is only confirmed by a readable `dependencies` object. The
+    // other two lists may be absent, but must be objects when present.
     const optional = ['optionalDependencies', 'peerDependencies'];
     if (unreadable('dependencies') || optional.some((f) => pkg[f] !== undefined && unreadable(f)))
       throw new Unavailable(`Check ${label(pkg)} manually for mysql2`);
