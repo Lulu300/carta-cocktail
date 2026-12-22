@@ -15,6 +15,8 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { root } from './changes.mjs';
 import { planChecks } from './checks.mjs';
+// Runs with this suite, which CI and verify already select.
+import './labeler.test.mjs';
 
 const task = 'docs/plan/tasks/C-01-sample.md';
 const ticket = `---

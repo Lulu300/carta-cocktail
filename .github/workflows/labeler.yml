@@ -3,15 +3,16 @@ name: Labeler
 # Labels a pull request for the release notes (.github/release.yml) from its
 # branch prefix and changed files (.github/labeler.yml).
 #
-# SECURITY: pull_request_target runs with the rights of the base branch, also
-# for a fork. This workflow must therefore never check out or run anything
-# from the pull request: the action only reads .github/labeler.yml of the base
-# branch and the list of changed files through the API.
+# SECURITY: GitHub blocks pull_request_target by default in public
+# repositories (since 2026-12-02), and pull_request is enough here. A fork only
+# gets a read-only token, so its pull requests are skipped and labeled by hand.
+# Never check out or run anything from the pull request: the action only reads
+# .github/labeler.yml and the list of changed files through the API.
 #
 # Not a required check: a missing label must never block a merge. Labels are
 # only added (no sync-labels), so a label set by hand is never removed.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
 
 permissions: {}
@@ -19,6 +20,7 @@ permissions: {}
 jobs:
   label:
     name: Label pull request
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
