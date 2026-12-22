@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [.github/workflows/labeler.yml, .github/labeler.yml]
+touches: [.github/workflows/labeler.yml, .github/labeler.yml, scripts/workflow/labeler.test.mjs, scripts/workflow/workflow.test.mjs]
 sources: []
-branch:
+branch: chore/D-66-labeler-startup
 pr:
 ---
 
