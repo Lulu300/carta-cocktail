@@ -1,17 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '../support/test';
+import { expect, test, type APIRequestContext } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
+import { expectFitsScreen } from '../support/layout';
 
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
-
-/** Nothing sticks out sideways: a page wider than the screen scrolls horizontally on a phone. */
-async function expectNoHorizontalScroll(page: Page) {
-  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-}
 
 async function createMenuWith(request: APIRequestContext, cocktailName: string) {
   const api = new AdminApi(request);
@@ -31,7 +23,7 @@ test.describe('on a 375 px phone', () => {
 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expectNoHorizontalScroll(page);
+    await expectFitsScreen(page);
 
     await page.goto(`/menu/${menu.slug}`);
     await expect(page.getByText(cocktailName)).toBeVisible();
@@ -42,22 +34,22 @@ test.describe('on a 375 px phone', () => {
       'aria-pressed',
       'false',
     );
-    await expectNoHorizontalScroll(page);
+    await expectFitsScreen(page);
 
     await page.getByRole('button', { name: 'Grid view' }).click();
     await expect(page.getByTestId('public-cocktails-grid-view')).toBeVisible();
-    await expectNoHorizontalScroll(page);
+    await expectFitsScreen(page);
 
     await page.getByText(cocktailName).click();
     await expect(page.getByRole('heading', { level: 1, name: cocktailName })).toBeVisible();
-    await expectNoHorizontalScroll(page);
+    await expectFitsScreen(page);
 
     await page.getByRole('button', { name: '1 dash' }).click();
     const cup = page.getByRole('button', { name: '0.0024 cup' });
     await cup.click();
     await expect(cup).toBeVisible();
     await page.getByRole('button', { name: 'Light theme' }).click();
-    await expectNoHorizontalScroll(page);
+    await expectFitsScreen(page);
 
     // A keyboard print shortcut can leave the list open. Only the chosen dose should print.
     await cup.click();

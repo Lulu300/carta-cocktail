@@ -432,7 +432,7 @@ This project uses a **feature branch** workflow:
 
 **Smoke** (`.github/workflows/smoke.yml`) runs on every PR to `main`/`develop`, and in the Release workflow: it starts `docker-compose.yml` and checks login, photo upload, persistence after a backend recreation and backup export, then runs the backend under another uid.
 
-**E2E** (`.github/workflows/e2e.yml`) runs on every PR to `develop`: it starts the same stack and drives the key journeys (sign-in, catalog, menus, public menu, offline, backup) with Playwright in Chromium (`e2e/`). It is not required yet.
+**E2E** (`.github/workflows/e2e.yml`) runs on every PR to `main`/`develop`: it starts the same stack and drives the key journeys (sign-in, catalog, menus, public menu, offline, backup) with Playwright in Chromium (`e2e/`). It is not required yet. On demand and every week, an informational browser matrix replays the critical journeys in French on a 375 px screen, in Chromium, Firefox and WebKit.
 
 These checks are required to merge into `main` and `develop`; a PR to `main` also needs CodeQL results.
 
