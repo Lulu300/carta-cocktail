@@ -61,6 +61,17 @@ describe('servingsRank', () => {
     expect(servingsRank(withdrawn)).toBe(-1);
     expect(servingsRank(undefined)).toBe(-1);
   });
+
+  it('puts a cocktail without stock limit above any measured number (C-78)', () => {
+    const unmeasured = servingsRank(
+      buildAvailability({ maxServings: 999, unlimitedServings: true }),
+    );
+    expect(servingsRank(buildAvailability({ maxServings: 999 }))).toBe(999);
+    expect(servingsRank(buildAvailability({ maxServings: 1166 }))).toBe(1166);
+    expect(unmeasured).toBeGreaterThan(1166);
+    // The sort subtracts the ranks: two equal ones must fall back to the name
+    expect(unmeasured - unmeasured).toBe(0);
+  });
 });
 
 describe('stockSourcePath', () => {

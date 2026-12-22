@@ -47,14 +47,19 @@ function PublicCocktailItem({
   const isList = viewMode === 'list';
   const linkState: CocktailLinkState = { fromMenu: true };
   // Shown to a signed-in admin only, and not for a cocktail the admin switched off (E-66).
-  const servings = showAvailability && availability?.offered ? availability.maxServings : null;
-  const hasBadges = servings !== null || isUnavailable;
+  const stock = showAvailability && availability?.offered ? availability : null;
+  const hasBadges = stock !== null || isUnavailable;
   // Pills on the photo of a card. The 88 px thumbnail of a row is too small for them: there
   // they go next to the name, as a dot and a text.
   const badges = (
     <>
-      {servings !== null && (
-        <ServingsBadge maxServings={servings} onMedia={!isList} bare={isList} />
+      {stock && (
+        <ServingsBadge
+          maxServings={stock.maxServings}
+          unlimited={stock.unlimitedServings}
+          onMedia={!isList}
+          bare={isList}
+        />
       )}
       {isUnavailable && (
         <Badge tone="danger" onMedia={!isList} bare={isList}>

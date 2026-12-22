@@ -681,6 +681,26 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByText('4 doses')).toBeInTheDocument();
     });
 
+    it.each([
+      ['measured servings', { maxServings: 1166 }, '1166 doses'],
+      ['no limit', { maxServings: 999, unlimitedServings: true }, 'Sans limite de stock'],
+      [
+        // JSON leaves an undefined field out, as a backend from before the flag does
+        'an ambiguous 999 of an older response as before',
+        { maxServings: 999, unlimitedServings: undefined },
+        'Sans limite de stock',
+      ],
+    ])('shows a signed-in admin %s (C-78)', async (_case, overrides, text) => {
+      signIn(true);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: buildAvailability({ cocktailId: 1, ...overrides }),
+      });
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
     it('tells the signed-in admin that an unpublished menu is a preview (U25)', async () => {
       signIn(true);
       mockMenu(cocktailMenu(mojitoMenu.cocktails, { isPublic: false }));

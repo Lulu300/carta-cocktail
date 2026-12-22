@@ -52,8 +52,13 @@ export const CocktailAvailability = z.strictObject({
   cocktailId: Id,
   /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: z.boolean(),
-  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
+  /**
+   * Servings the stock allows: 0 when unavailable, 999 when `unlimitedServings` is true. A
+   * measured stock can also give 999 or more: never compare this number to 999.
+   */
   maxServings: z.number().int(),
+  /** The cocktail is available and no measured stock limits its servings. */
+  unlimitedServings: z.boolean(),
   ingredients: z.array(IngredientAvailability),
   lowStock: z.array(LowStockResource),
   /** The manual switch of the admin (`isAvailable` of the cocktail). */

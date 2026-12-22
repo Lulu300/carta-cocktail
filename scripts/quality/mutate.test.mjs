@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { chmodSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { mutate, outcome } from './mutate.mjs';
+import { formIn, mutate, outcome } from './mutate.mjs';
 import { summarize } from './mutation-reporter.mjs';
 import { repository } from './repository.mjs';
 
@@ -61,6 +61,15 @@ test('rejects a failing baseline, broken runs and changed selections', () => {
   assert.throws(() => outcome(report({ state: 'skipped' }), 1, ['case']), /Inconclusive/);
   assert.throws(() => outcome({ cases: [] }, 0), /Inconclusive/);
   assert.throws(() => outcome(passed, 0, ['new']), /selection changed/);
+});
+
+test('selects the only form of a rule that the revision contains', () => {
+  const former = { before: 'a >= b' };
+  const current = { before: 'a === b' };
+  assert.equal(formIn('x = a >= b', [former, current]), former);
+  assert.equal(formIn('x = a === b', [former, current]), current);
+  for (const source of ['x = a', 'a >= b; a === b'])
+    assert.throws(() => formIn(source, [former, current]), /exactly one form/);
 });
 
 // Fake installers and runner keep these CLI checks offline and independent of the product rule.

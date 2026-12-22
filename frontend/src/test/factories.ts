@@ -577,6 +577,7 @@ export function buildAvailability(
     cocktailId: 1,
     isAvailable: true,
     maxServings: 4,
+    unlimitedServings: false,
     ingredients: [buildIngredientAvailability({ isAvailable: true, availableCount: null })],
     lowStock: [],
     offered: true,

@@ -16,10 +16,29 @@ describe('describeServings', () => {
     expect(describeServings(3)).toEqual({ tone: 'warning', count: 3, unlimited: false });
   });
 
-  it('says "no stock limit" from the cap the backend sets for unlimited ingredients (U18)', () => {
-    expect(describeServings(998).unlimited).toBe(false);
-    expect(describeServings(999)).toEqual({ tone: 'success', count: 999, unlimited: true });
+  it.each([0, 998, 999, 1166])('keeps %i measured servings a number (C-78)', (maxServings) => {
+    expect(describeServings(maxServings, false)).toMatchObject({
+      count: maxServings,
+      unlimited: false,
+    });
   });
+
+  it('says "no stock limit" when the API flags it (U18)', () => {
+    expect(describeServings(999, true)).toEqual({ tone: 'success', count: 999, unlimited: true });
+  });
+
+  it.each([
+    [0, false],
+    [998, false],
+    [999, true],
+    [1166, false],
+  ])(
+    'reads %i servings of a response from before the flag, unlimited: %s',
+    (servings, unlimited) => {
+      expect(describeServings(servings).unlimited).toBe(unlimited);
+      expect(describeServings(servings, undefined).unlimited).toBe(unlimited);
+    },
+  );
 });
 
 describe('isLowServings', () => {

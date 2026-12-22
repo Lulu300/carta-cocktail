@@ -164,7 +164,11 @@ describe('PublicCocktailItem', () => {
           menuSlug="summer"
           viewMode="list"
           showAvailability
-          availability={buildAvailability({ cocktailId: 1, maxServings: 999 })}
+          availability={buildAvailability({
+            cocktailId: 1,
+            maxServings: 999,
+            unlimitedServings: true,
+          })}
         />
       </MemoryRouter>,
     );
@@ -181,12 +185,15 @@ describe('PublicCocktailItem', () => {
   });
 
   it.each([
-    [3, '3 servings', 'bg-warning'],
-    [999, 'No stock limit', 'bg-success'],
-    [0, '0 servings', 'bg-danger'],
+    [3, false, '3 servings', 'bg-warning'],
+    [998, false, '998 servings', 'bg-success'],
+    [999, false, '999 servings', 'bg-success'],
+    [1166, false, '1166 servings', 'bg-success'],
+    [999, true, 'No stock limit', 'bg-success'],
+    [0, false, '0 servings', 'bg-danger'],
   ])(
-    'shows %i servings to a signed-in admin by the shared rule',
-    (maxServings, text, toneClass) => {
+    'shows %i servings (unlimited: %s) to a signed-in admin by the shared rule',
+    (maxServings, unlimitedServings, text, toneClass) => {
       render(
         <MemoryRouter>
           <PublicCocktailItem
@@ -194,7 +201,7 @@ describe('PublicCocktailItem', () => {
             menuSlug="summer"
             viewMode="grid"
             showAvailability
-            availability={buildAvailability({ cocktailId: 1, maxServings })}
+            availability={buildAvailability({ cocktailId: 1, maxServings, unlimitedServings })}
           />
         </MemoryRouter>,
       );

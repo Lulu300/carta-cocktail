@@ -1,5 +1,5 @@
-// The backend caps the servings of a cocktail made only of unlimited ingredients.
-export const UNLIMITED_SERVINGS = 999;
+// What the backend sends as `maxServings` when no measured stock limits the cocktail.
+const UNLIMITED_SERVINGS = 999;
 // At or under this many servings, the stock runs low.
 const LOW_SERVINGS = 3;
 
@@ -13,12 +13,20 @@ export interface ServingsDescription {
   unlimited: boolean;
 }
 
-/** Tone and text of a servings badge: the same rule on the public menu and in the admin. */
-export function describeServings(maxServings: number): ServingsDescription {
+/**
+ * Tone and text of a servings badge: the same rule on the public menu and in the admin.
+ *
+ * `unlimited` is the `unlimitedServings` of the API. A response from before that field lacks it:
+ * any other number than 999 was measured, and 999, which could be either, keeps its former label.
+ */
+export function describeServings(
+  maxServings: number,
+  unlimited: boolean = maxServings === UNLIMITED_SERVINGS,
+): ServingsDescription {
   return {
     tone: servingsTone(maxServings),
     count: maxServings,
-    unlimited: maxServings >= UNLIMITED_SERVINGS,
+    unlimited,
   };
 }
 

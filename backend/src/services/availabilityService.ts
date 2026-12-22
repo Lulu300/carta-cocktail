@@ -6,7 +6,11 @@ import { parseTranslations, type StoredTranslations } from '../utils/translation
 /** A resource that allows this many servings or fewer is reported as running low. */
 export const LOW_STOCK_THRESHOLD = 3;
 
-/** Servings shown when no measured resource limits the cocktail (free ingredients, pieces only). */
+/**
+ * `maxServings` when no measured resource limits the cocktail (free ingredients, pieces only).
+ * A measured stock can reach it too: `unlimitedServings` tells them apart, and the number only
+ * stays for the clients that do not read that field.
+ */
 export const UNLIMITED_SERVINGS = 999;
 
 // Absorbs binary float error: 3 × 0.6 ml is 1.7999999999999998, not 1.8.
@@ -64,6 +68,8 @@ export interface StockAvailability {
   /** The recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
   maxServings: number;
+  /** Available, and no measured resource limits the servings. */
+  unlimitedServings: boolean;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
 }
@@ -385,13 +391,14 @@ export function computeAvailability(
       (ingredient, index) => ingredient.isAvailable || resolutions[index].kind === 'orphan',
     );
   const resourceServings = [...usages.values()].map(({ servings }) => servings);
-  const stockServings =
-    resourceServings.length > 0 ? Math.min(...resourceServings) : UNLIMITED_SERVINGS;
+  const isMeasured = resourceServings.length > 0;
+  const stockServings = isMeasured ? Math.min(...resourceServings) : UNLIMITED_SERVINGS;
 
   return {
     cocktailId,
     isAvailable,
     maxServings: isAvailable ? stockServings : 0,
+    unlimitedServings: isAvailable && !isMeasured,
     ingredients,
     lowStock: lowStockResources(usages),
   };

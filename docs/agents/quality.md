@@ -127,6 +127,8 @@ or runner failure stops the comparison. The [reporter](../../scripts/quality/mut
 uses Vitest error types. Each failed test must have at least one error, all of
 type `AssertionError`. Unhandled errors and module or nested suite errors make
 the result inconclusive, even when an assertion also failed.
+A rule rewritten since the audit lists one form per version in the pilot. Each
+revision must contain exactly one of them.
 A survivor is informational. Review
 whether the change is equivalent on valid inputs, exposes a gap in tests for
 a known rule, or needs the rule clarified before adding an assertion.
@@ -142,3 +144,7 @@ would be a test gap. The other comparison changes the result above 999.
 The suite checks 998 and 999 and leaves larger measured quantities unresolved.
 This survivor is classified as a rule to clarify in [C-78](../plan/tasks/C-78-finite-servings.md).
 Equality alone cannot distinguish exactly 999 measured servings from unlimited stock.
+
+C-78 settled the rule. The API flags unlimited stock with `unlimitedServings`, and
+the comparison to 999 only serves a response without that flag. From C-78 on, the
+pilot changes `=== 999` to `>= 999`. A survivor there would be a test gap.
