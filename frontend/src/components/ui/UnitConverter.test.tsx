@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { AuthProvider } from '../../contexts/AuthContext';
 import i18n from '../../i18n';
-import { act, render, screen } from '../../test/test-utils';
+import { act, createTestQueryClient, render, screen, waitFor } from '../../test/test-utils';
+import type { Unit } from '../../types';
 import { buildUnit } from '../../test/factories';
-import { mockApiResponse, mockNetworkError } from '../../test/msw/utils';
+import { captureRequest, mockApiResponse, mockNetworkError } from '../../test/msw/utils';
+import { qk } from '../../queries/keys';
 import UnitConverter from './UnitConverter';
 
 function unit(id: number, abbreviation: string, conversionFactorToMl: number | null) {
@@ -18,6 +21,15 @@ function unit(id: number, abbreviation: string, conversionFactorToMl: number | n
 
 const CENTILITER = unit(1, 'cl', 10);
 
+/** The units query reads the session: the converter needs its provider. */
+function converter(quantity: number, from: Unit) {
+  return (
+    <AuthProvider>
+      <UnitConverter quantity={quantity} unit={from} />
+    </AuthProvider>
+  );
+}
+
 beforeEach(() => {
   mockApiResponse('get', '/api/public/units', [
     unit(1, 'cl', 10),
@@ -27,12 +39,12 @@ beforeEach(() => {
 });
 
 describe('UnitConverter', () => {
-  it('shows a plain quantity for a unit it cannot convert', async () => {
-    mockApiResponse('get', '/api/public/units', [unit(1, 'cl', 10), unit(4, 'pinch', null)]);
-    render(<UnitConverter quantity={2} unit={unit(4, 'pinch', null)} />);
+  it('shows a plain quantity for a unit it cannot convert, without requesting the units', async () => {
+    const requests = captureRequest('get', '/api/public/units');
+    render(converter(2, unit(4, 'pinch', null)));
     expect(await screen.findByText('2 pinch')).toBeInTheDocument();
-    // Still plain once the units have loaded
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(requests.count()).toBe(0);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -49,7 +61,7 @@ describe('UnitConverter', () => {
       menuDisplay: 'NAME',
     });
     mockApiResponse('get', '/api/public/units', [CENTILITER, tablespoon]);
-    render(<UnitConverter quantity={2} unit={tablespoon} />);
+    render(converter(2, tablespoon));
 
     await user.click(await screen.findByRole('button', { name: '2 tablespoons' }));
 
@@ -58,15 +70,17 @@ describe('UnitConverter', () => {
 
   it('shows a plain quantity when the units cannot be loaded', async () => {
     mockNetworkError('get', '/api/public/units');
-    render(<UnitConverter quantity={3} unit={CENTILITER} />);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const queryClient = createTestQueryClient();
+    render(converter(3, CENTILITER), { queryClient });
+    expect(screen.getByText('3 cl')).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getQueryState(qk.publicUnits)?.status).toBe('error'));
     expect(screen.getByText('3 cl')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('opens the conversions from a button that reports its state', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit={CENTILITER} />);
+    render(converter(3, CENTILITER));
     const button = await screen.findByRole('button', { name: '3 cl' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
@@ -79,7 +93,7 @@ describe('UnitConverter', () => {
 
   it('converts to the chosen unit and marks it as selected', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit={CENTILITER} />);
+    render(converter(3, CENTILITER));
     await user.click(await screen.findByRole('button', { name: '3 cl' }));
 
     await user.click(screen.getByRole('button', { name: /30 ml/ }));
@@ -93,7 +107,7 @@ describe('UnitConverter', () => {
 
   it('closes on Escape and gives the focus back to its button', async () => {
     const user = userEvent.setup();
-    render(<UnitConverter quantity={3} unit={CENTILITER} />);
+    render(converter(3, CENTILITER));
     const button = await screen.findByRole('button', { name: '3 cl' });
     await user.click(button);
 
@@ -114,7 +128,7 @@ describe('UnitConverter', () => {
       menuDisplay: 'NAME',
     });
     mockApiResponse('get', '/api/public/units', [ml, cup, unit(4, 'pinch', null)]);
-    const { rerender } = render(<UnitConverter quantity={1} unit={ml} />);
+    const { rerender } = render(converter(1, ml));
     const trigger = await screen.findByRole('button', { name: '1 ml' });
 
     await user.click(trigger);
@@ -124,7 +138,7 @@ describe('UnitConverter', () => {
     await act(() => i18n.changeLanguage('fr'));
     expect(trigger).toHaveAccessibleName('0,004 tasse');
 
-    rerender(<UnitConverter quantity={0.06} unit={ml} />);
+    rerender(converter(0.06, ml));
     expect(trigger).toHaveAccessibleName('0,00024 tasse');
     await user.click(trigger);
     await user.click(screen.getByRole('button', { name: '0,06 ml' }));
@@ -144,7 +158,7 @@ describe('UnitConverter', () => {
         unit(3, 'oz', 29.5735),
       ]);
       const user = userEvent.setup();
-      render(<UnitConverter quantity={1.5} unit={CENTILITER} />);
+      render(converter(1.5, CENTILITER));
       await user.click(await screen.findByRole('button', { name: original }));
       expect(screen.getByRole('button', { name: ounces })).toBeInTheDocument();
 

@@ -17,6 +17,7 @@ import {
 } from '../../test/factories';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
@@ -510,6 +511,104 @@ describe('CocktailPublicPage', () => {
       expect(screen.getByText('1 zeste')).toBeInTheDocument();
     });
   });
+
+  // E-77: the lines share one request for the units
+  describe('unit conversions', () => {
+    const cl = buildUnit({ id: 1, abbreviation: 'cl', conversionFactorToMl: 10 });
+    const ml = buildUnit({ id: 2, abbreviation: 'ml', conversionFactorToMl: 1 });
+    const leaf = buildUnit({
+      id: 3,
+      name: 'Leaf',
+      pluralName: 'Leaves',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const SIX_QUANTITIES = [1, 2, 3, 4, 5, 6];
+    const ORIGINALS = SIX_QUANTITIES.map((quantity) => `${quantity} cl`);
+
+    function recipe(quantities: number[], unit = cl, firstLineId = 1) {
+      return buildPublicCocktail({
+        id: 42,
+        name: 'Negroni',
+        ingredients: quantities.map((quantity, index) =>
+          buildCocktailIngredient({ id: firstLineId + index, position: index, quantity, unit }),
+        ),
+      });
+    }
+
+    const shownQuantities = () => screen.getAllByRole('term').map((term) => term.textContent);
+
+    beforeEach(() => {
+      mockUseAuth.mockReturnValue({ user: null });
+      mockApiResponse('get', '/api/public/units', [cl, ml, leaf]);
+      mockApiResponse('get', '/api/public/cocktails/:id', recipe(SIX_QUANTITIES));
+    });
+
+    it('requests the units once for six lines, and not again on the next visit', async () => {
+      const requests = captureRequest('get', '/api/public/units');
+      const queryClient = createTestQueryClient();
+      const first = render(<CocktailPublicPage />, { queryClient });
+      for (const name of ORIGINALS) {
+        expect(await screen.findByRole('button', { name })).toBeInTheDocument();
+      }
+      expect(requests.count()).toBe(1);
+      first.unmount();
+
+      render(<CocktailPublicPage />, { queryClient });
+
+      // Convertible at once, from the cache
+      for (const name of ORIGINALS) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      }
+      expect(queryClient.isFetching()).toBe(0);
+      expect(requests.count()).toBe(1);
+    });
+
+    it('never requests the units for a recipe without a convertible line', async () => {
+      mockApiResponse('get', '/api/public/cocktails/:id', recipe([2, 3], leaf));
+      const requests = captureRequest('get', '/api/public/units');
+      const queryClient = createTestQueryClient();
+      render(<CocktailPublicPage />, { queryClient });
+
+      expect(await screen.findByText('2 leaves')).toBeInTheDocument();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(requests.count()).toBe(0);
+    });
+
+    it('keeps the original quantities readable while the units load and after an error', async () => {
+      const failUnits = holdApiResponse('get', '/api/public/units', { error: 'Server error' }, 500);
+      const requests = captureRequest('get', '/api/public/units');
+      const queryClient = createTestQueryClient();
+      render(<CocktailPublicPage />, { queryClient });
+      await screen.findByRole('heading', { level: 1, name: 'Negroni' });
+      expect(shownQuantities()).toEqual(ORIGINALS);
+
+      failUnits();
+      await waitFor(() => expect(queryClient.getQueryState(qk.publicUnits)?.status).toBe('error'));
+
+      expect(shownQuantities()).toEqual(ORIGINALS);
+      expect(screen.queryByRole('button', { name: '1 cl' })).not.toBeInTheDocument();
+      expect(requests.count()).toBe(1);
+    });
+
+    it('converts each line on its own, and converts a new quantity to the chosen unit', async () => {
+      const user = userEvent.setup();
+      const queryClient = createTestQueryClient();
+      render(<CocktailPublicPage />, { queryClient });
+
+      await user.click(await screen.findByRole('button', { name: '2 cl' }));
+      await user.click(screen.getByRole('button', { name: '20 ml' }));
+      expect(shownQuantities()).toEqual(['1 cl', '20 ml', '3 cl', '4 cl', '5 cl', '6 cl']);
+
+      // Saving a recipe replaces its lines: the server sends them back with new ids
+      mockApiResponse('get', '/api/public/cocktails/:id', recipe([1, 2.5, 3, 4, 5, 6], cl, 101));
+      await act(() => queryClient.invalidateQueries({ queryKey: qk.publicCocktail(42, 'guest') }));
+
+      await waitFor(() =>
+        expect(shownQuantities()).toEqual(['1 cl', '25 ml', '3 cl', '4 cl', '5 cl', '6 cl']),
+      );
+    });
+  });
 });
 
 describe('CocktailPublicPage accessibility', () => {
@@ -517,7 +616,7 @@ describe('CocktailPublicPage accessibility', () => {
     mockApiResponse('get', '/api/public/cocktails/:id', negroni);
     mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
     const { container } = render(<CocktailPublicPage />);
-    await screen.findByText('Negroni');
+    await screen.findByRole('button', { name: '30 ml' });
 
     expect(await axe(container)).toHaveNoViolations();
   });

@@ -25,6 +25,8 @@ export const qk = {
   publicMenus: ['public', 'menus'] as const,
   publicMenu: (slug: string, viewer: PublicViewer) => ['public', 'menu', slug, viewer] as const,
   publicCocktail: (id: number, viewer: PublicViewer) => ['public', 'cocktail', id, viewer] as const,
+  // The same for every viewer: the units hold no private field.
+  publicUnits: ['public', 'units'] as const,
   upgradeNotice: ['system', 'upgradeNotice'] as const,
   openApiDocument: ['system', 'openApiDocument'] as const,
   apiTokens: ['apiTokens'] as const,

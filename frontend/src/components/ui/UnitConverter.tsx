@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { publicApi } from '../../services/api';
+import { usePublicUnits } from '../../queries/public';
 import {
   isConvertible,
   getAllConversions,
@@ -24,18 +24,9 @@ export default function UnitConverter({ quantity, unit: currentUnit }: UnitConve
     formatUnitQuantity(roundQuantity(value, unit), unit, i18n.language);
   const { isOpen, closeAndFocusTrigger, panelId, containerRef, handleKeyDown, triggerProps } =
     useDisclosure();
-  const [units, setUnits] = useState<Unit[]>([]);
+  // Only a unit converted to ml needs the units to convert into
+  const { data: units = [] } = usePublicUnits(isConvertible(currentUnit));
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
-  const canConvert = isConvertible(currentUnit);
-
-  // The units to convert into: only a unit converted to ml needs them
-  useEffect(() => {
-    if (!canConvert) return;
-    publicApi
-      .listUnits()
-      .then(setUnits)
-      .catch(() => {});
-  }, [canConvert]);
 
   const conversions = getAllConversions(quantity, currentUnit, units);
   if (conversions.length === 0) return <span>{original}</span>;

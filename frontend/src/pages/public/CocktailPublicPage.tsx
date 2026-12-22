@@ -167,8 +167,10 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
               <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
               {/* One column of quantities, aligned, in tabular figures. */}
               <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
-                {cocktail.ingredients.map((ing) => (
-                  <Fragment key={ing.id}>
+                {cocktail.ingredients.map((ing, index) => (
+                  // Saving a recipe gives its lines new ids: the rank keeps the unit the guest
+                  // chose for a line when a refresh brings a new quantity.
+                  <Fragment key={`${cocktail.id}-${index}`}>
                     <dt className="font-semibold tabular-nums">
                       <UnitConverter quantity={ing.quantity} unit={ing.unit} />
                     </dt>
