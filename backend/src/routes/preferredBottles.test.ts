@@ -147,6 +147,36 @@ describe('PUT /api/bottles/:id moving a preferred bottle to another category', (
   });
 });
 
+describe('A line whose category was deleted before v1.8.0', () => {
+  it('should not satisfy its preference, and keep it when the recipe is saved', async () => {
+    const { unit, havana } = await seedStock();
+    const cocktail = await seedCocktailUsing('Daiquiri', unit.id, [
+      { sourceType: 'CATEGORY', preferredBottleIds: [havana.id] },
+    ]);
+    const orphanLine = { orphan: true, missingReason: null, preferredAvailable: false };
+    expect((await adminAvailability(cocktail.id)).ingredients).toMatchObject([orphanLine]);
+
+    await request
+      .put(`/api/cocktails/${cocktail.id}`)
+      .set(authHeader())
+      .send({
+        name: 'Hemingway',
+        ingredients: [
+          {
+            sourceType: 'CATEGORY',
+            categoryId: null,
+            unitId: unit.id,
+            quantity: 1,
+            preferredBottleIds: [havana.id],
+          },
+        ],
+      })
+      .expect(200);
+
+    expect(await storedPreferences(cocktail.id)).toEqual([havana.id]);
+  });
+});
+
 describe('Saving a recipe whose preferred bottle is in another category', () => {
   const rumLine = (unitId: number, categoryId: number, preferredBottleIds: number[]) => ({
     sourceType: 'CATEGORY',
