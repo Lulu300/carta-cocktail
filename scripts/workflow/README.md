@@ -25,8 +25,13 @@ worktree exists, use `verify` there, including after marking the task done.
 - `--full` needs a clean commit. It runs both package jobs, all Node suites,
   cache-only Docker builds (Buildx with amd64 and arm64 support), Smoke and
   Playwright. Install the launcher's host prerequisites first, including the
-  Linux libraries for headless Chromium. The browser defaults to the worktree
-  install. Each selected package runs `npm ci`, replacing its local dependencies.
+  Linux libraries for headless Chromium. Each selected package runs `npm ci`,
+  replacing its local dependencies.
+- Both modes set `PLAYWRIGHT_BROWSERS_PATH=0` and
+  `PLAYWRIGHT_SKIP_BROWSER_GC=1` for every command, over any inherited value.
+  Chromium is installed and launched from this worktree's `e2e/node_modules`,
+  and Playwright removes no unused revision. The calling shell keeps its own
+  values. A shared cache cannot be chosen for `verify`.
 
 On a busy shared machine, add `--frontend-workers 4` to cap parallel Vitest
 workers in the frontend. The optional positive integer is recorded in the
