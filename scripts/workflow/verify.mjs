@@ -141,6 +141,9 @@ async function verify(report) {
   const env = { ...process.env };
   if (values.full) env.CI = 'true';
   env.PLAYWRIGHT_BROWSERS_PATH ||= '0';
+  // Left in the shell after a manual launch, either one would verify only a part of the journeys
+  delete env.E2E_PROFILE;
+  delete env.E2E_BROWSER;
   for (const command of report.commands) {
     try {
       await execute(command, env);

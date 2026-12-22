@@ -8,7 +8,7 @@ effort: M
 status: done
 owner: agent
 depends_on: []
-touches: [scripts/test-stack/, e2e/support/, e2e/tests/, e2e/playwright.config.ts, docs/agents/frontend.md, scripts/workflow/checks.mjs]
+touches: [scripts/test-stack/, e2e/support/, e2e/tests/, e2e/playwright.config.ts, docs/agents/frontend.md, scripts/workflow/checks.mjs, scripts/workflow/verify.mjs, scripts/workflow/README.md, README.md]
 sources: []
 branch: chore/D-68-playwright-api-rate-limit
 pr: 379
@@ -58,3 +58,5 @@ Employer le lanceur isolé et des données synthétiques. Ne pas relever ni dés
 - 2026-12-22 · Comparaison. Partager l’ingrédient de préparation dans chaque parcours économiserait 45 requêtes, contrôles bfcache compris (calcul d’après les journaux, non exécuté), soit environ 573 et une marge de 27. Insuffisant pour étendre la suite. Éviter les doubles chargements de `/api/public/settings` demanderait de changer l’application ou de bloquer le service worker, donc de perdre en couverture. Une pile par profil laisse 181 et 397 requêtes, au prix d’un démarrage de pile en plus.
 - 2026-12-22 · Choix : une pile par profil, comme la matrice D-60 a une pile par moteur. `run.mjs e2e` enchaîne ordinateur puis Pixel 7, même si le premier échoue. `E2E_PROFILE` en choisit un. Les contrôles bfcache font partie de la suite par défaut, `E2E_EXTRA` disparaît. Un test vérifie que les deux lancements couvrent tous les parcours. Sur `873e3272` : ordinateur 27/27 et 419 requêtes, Pixel 7 13/13 et 203, aucun 429. Matrice 8/8 sur Chromium (107 requêtes), Firefox (105) et WebKit (105), qui envoient tous `Sec-Fetch-Mode`. Aucune ressource restante après chaque pile.
 - 2026-12-22 · Méthode d’ajout d’un parcours et réserve de 100 requêtes par pile décrites dans `scripts/test-stack/README.md`. Cette réserve est une consigne, seul un 429 ou une mesure incohérente fait échouer le lanceur. Limites et protections de l’API inchangées, aucune relance. Les vérifications complètes figurent dans la PR pour la tête relue.
+- 2026-12-22 · Suite à la relecture de `ea5ed965`, dont les vérifications ciblée et complète ont réussi. Une variable `E2E_PROFILE` ou `E2E_BROWSER` restée dans le terminal réduisait les parcours de `verify.mjs`, qui pouvait annoncer `complete: true` avec un seul profil. Les deux modes l’ignorent désormais. Un test hors ligne échoue sur l’ancienne version et passe après correction. Les lancements directs et la matrice D-60 gardent ce choix. Extension minimale du périmètre à `scripts/workflow/verify.mjs`, son test et son guide, ainsi qu’à `README.md`, qui décrivait une seule pile E2E.
+- 2026-12-22 · La troisième erreur mobile relevée dans la PR #352, une erreur de chargement, reste inexpliquée. Les mesures reproduisent les deux réponses 429, pas cette erreur.
