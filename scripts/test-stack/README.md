@@ -37,6 +37,27 @@ checks alternate Playwright configurations against temporary HTTP servers.
 Import `test` from `../support/test` in every journey so its automatic fixture
 can compare Playwright's resolved base URL with the verified frontend.
 
+## API quota
+
+The backend allows 600 requests per minute and client. The browser and
+Playwright's API client share one address, so one count. The window opens at the
+first request and lasts 60 seconds. Every `/api` request counts except
+`/api/health`, including the one nginx sends for each `/menu/` page load.
+`/uploads` and static files do not count.
+
+After the journeys, the launcher prints the usage of each window from an extra
+nginx log (`quota-log.conf`) and compares it with the count of the backend.
+An HTTP 429 fails the run, even when every journey passed. The log stays in
+`e2e/test-results/<project>/quota.log`. Read it again by journey and by route:
+
+```sh
+node scripts/test-stack/quota.mjs e2e/test-results/<project>/quota.log
+```
+
+"API client" is the preparation and the checks sent by Playwright itself,
+"Browser" the pages. Requests of a `beforeAll` hook appear under the previous
+journey. Never raise the limit, forge a client address or retry to make room.
+
 ## Recovery after a hard stop
 
 The launcher handles test failures, Ctrl+C and SIGTERM. It resumes a paused

@@ -2,11 +2,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { docker } from '../upgrade-test/lib/docker.mjs';
-import { BACKEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
+import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
+import { quotaReport } from './quota.mjs';
 import { composeArgs, composeFile, inventory, root, target } from './stack.mjs';
 
 const env = process.env;
@@ -82,6 +83,36 @@ function collectLogs() {
   writeFileSync(join(env.RUNNER_TEMP, 'compose.log'), logs.join('\n'));
 }
 
+// Measured by nginx, after the journeys whatever their result. A refused request fails the run
+// even when every journey passed: some are silent, such as the subrequest of a /menu/ page.
+function reportQuota(project) {
+  try {
+    const { stdout } = cleanupDocker(
+      composeArgs('logs', '--no-color', '--no-log-prefix', FRONTEND_SERVICE),
+    );
+    // Next to Playwright's own results: kept after the teardown, and uploaded by the CI on failure
+    const dir = join(root, 'e2e/test-results', project);
+    mkdirSync(dir, { recursive: true });
+    const log = join(dir, 'quota.log');
+    writeFileSync(log, stdout);
+    const { usage, details, refusals } = quotaReport(stdout);
+    const title = `API limit of ${project}`;
+    console.log(`\n${title}\n${usage}`);
+    console.log(`By journey and route: node scripts/test-stack/quota.mjs ${relative(root, log)}`);
+    if (env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${title}\n\n${usage}\n${details}\n`);
+    }
+    if (refusals.length) {
+      throw new Error(
+        `HTTP 429 for ${refusals.length} requests over a limit:\n${refusals.join('\n')}`,
+      );
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode ||= 1;
+  }
+}
+
 function cleanup(project, owner, dir) {
   const resources = inventory(project, owner, cleanupDocker);
   if (resources.length) {
@@ -147,7 +178,11 @@ async function main(suite) {
       await run('./scripts/smoke/smoke.sh', []);
       await run('./scripts/smoke/custom-uid.sh', []);
     } else {
-      await run('npm', ['--prefix', 'e2e', 'test']);
+      try {
+        await run('npm', ['--prefix', 'e2e', 'test']);
+      } finally {
+        if (!interrupted) reportQuota(project);
+      }
     }
   } catch (error) {
     console.error(error.message);

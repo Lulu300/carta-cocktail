@@ -7,9 +7,14 @@ export { expect, type APIRequestContext, type Page } from '@playwright/test';
 // The resolved fixture can differ from BASE_URL via test.use or a custom config.
 export const test = base.extend<{ checkedTarget: void; labels: Labels }>({
   checkedTarget: [
-    async ({ baseURL }, use) => {
+    async ({ baseURL }, use, { project, title }) => {
       if (baseURL !== stack.baseURL)
         throw new Error('Playwright baseURL does not match the test stack');
+      // Marks the start of the journey in the quota log (scripts/test-stack/quota.mjs). nginx
+      // answers it alone, so it does not count in the API quota.
+      await fetch(
+        `${baseURL}/e2e-journey?${new URLSearchParams({ project: project.name, title })}`,
+      );
       await use();
     },
     { auto: true },

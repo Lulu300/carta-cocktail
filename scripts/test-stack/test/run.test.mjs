@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { root } from '../stack.mjs';
 import { fakeDocker } from './fixture.mjs';
+import { quotaLog } from './quotaLog.mjs';
 
 // Stand in for the test process. Exercise Playwright's real entry guard, then
 // simulate a failed or interrupted probe with the backend still paused.
@@ -26,6 +27,7 @@ esac`;
 function fixture(t, scenario) {
   const { dir, env } = fakeDocker(t, scenario);
   writeFileSync(join(dir, 'npm'), client, { mode: 0o755 });
+  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 599 }]));
   function run(args = [process.execPath, 'scripts/test-stack/run.mjs', 'e2e'], extra = {}) {
     const result = spawnSync(args[0], args.slice(1), {
       cwd: root,
@@ -43,9 +45,13 @@ function fixture(t, scenario) {
     const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
     const compose = calls.filter((line) => line.startsWith('compose '));
     for (const command of compose) assert.match(command, /^compose -p carta-e2e-[a-f0-9]{16} /);
+    const project = compose[0]?.split(' ')[2];
+    const results = project && join(root, 'e2e/test-results', project);
+    // The launcher keeps the quota log there after the teardown
+    if (results) t.after(() => rmSync(results, { recursive: true, force: true }));
     const steps = compose.map((line) => line.split(' ')[3]);
     const dirs = readdirSync(dir).filter((name) => name.startsWith('carta.'));
-    return { ...result, calls, steps, dirs };
+    return { ...result, calls, steps, dirs, results };
   }
   return { dir, run };
 }
@@ -97,14 +103,19 @@ for (const scenario of ['occupied', 'unavailable']) {
 
 test('a session records only its own resources and drops them once', (t) => {
   const { dir, run } = fixture(t, 'success');
-  const { status, stderr, steps, calls, dirs } = run();
+  const { status, stdout, stderr, steps, calls, dirs, results } = run();
   assert.equal(status, 0, stderr);
   const stack = JSON.parse(readFileSync(join(dir, 'record'), 'utf8'));
   assert.equal(stack.url, 'http://127.0.0.1:41234');
   assert.equal(stack.resources.length, 6);
   assert.ok(stack.resources.every(({ name }) => name.startsWith(stack.project)));
   assert.ok(calls.includes('verified'));
-  assert.deepEqual(steps, ['up', 'port', 'port', 'down']);
+  assert.deepEqual(steps, ['up', 'port', 'port', 'logs', 'down']);
+  assert.match(stdout, /\| 1 \| 172\.18\.0\.1 \| 600 in 60 s \| 1 \| 1 \| 599 \|/);
+  assert.equal(
+    readFileSync(join(results, 'quota.log'), 'utf8'),
+    readFileSync(join(dir, 'quota'), 'utf8'),
+  );
   assert.ok(calls.includes(`compose -p ${stack.project} down -v --remove-orphans --rmi local`));
   assert.deepEqual(dirs, []);
 });
@@ -118,7 +129,14 @@ for (const scenario of ['wrong-url', 'wrong-port', 'wrong-db', 'partial', 'repla
     assert.equal(existsSync(join(dir, 'record')), ['wrong-url', 'replaced'].includes(scenario));
     assert.deepEqual(
       steps.filter((step) => step !== 'port'),
-      ['up', 'ps', 'logs', 'down'],
+      // The entry guard of Playwright refuses the last two after the launch: nothing was sent
+      [
+        'up',
+        ...(['wrong-url', 'replaced'].includes(scenario) ? ['logs'] : []),
+        'ps',
+        'logs',
+        'down',
+      ],
     );
     assert.deepEqual(dirs, []);
   });
@@ -139,7 +157,9 @@ for (const scenario of ['fail', 'interrupt']) {
     const { status, stderr, steps, dirs } = run();
     if (scenario === 'fail') assert.equal(status, 1);
     else assert.ok([130, 143].includes(status), stderr);
-    assert.deepEqual(steps.slice(3), ['pause', 'ps', 'logs', 'unpause', 'down']);
+    // A failed suite still reports its quota, an interrupted one goes straight to the teardown
+    const report = scenario === 'fail' ? ['logs'] : [];
+    assert.deepEqual(steps.slice(3), ['pause', ...report, 'ps', 'logs', 'unpause', 'down']);
     assert.match(readFileSync(join(dir, 'compose.log'), 'utf8'), /diagnostics logs/);
     assert.deepEqual(dirs, []);
   });
@@ -150,7 +170,7 @@ for (const phase of ['inventory', 'unpause', 'down']) {
     const { dir, run } = fixture(t, `group-${phase}`);
     const { status, stderr, steps, dirs } = run();
     assert.equal(readFileSync(join(dir, 'interrupted'), 'utf8').trim(), phase);
-    assert.deepEqual(steps.slice(3), ['pause', 'ps', 'logs', 'unpause', 'down']);
+    assert.deepEqual(steps.slice(3), ['pause', 'logs', 'ps', 'logs', 'unpause', 'down']);
     assert.equal(readFileSync(join(dir, 'state'), 'utf8').trim(), 'absent', stderr);
     assert.deepEqual(dirs, []);
     assert.ok([1, 130].includes(status), stderr);
@@ -163,4 +183,24 @@ test('a failed teardown returns an error and keeps its recovery record', (t) => 
   assert.equal(status, 1);
   assert.match(stderr, /exit 19/);
   assert.ok(existsSync(join(dir, dirs[0], 'stack.json')));
+});
+
+test('a request over the limit fails a suite whose journeys all passed', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  const refused = { uri: '/internal/embed-origins', status: 200, upstream: '429', remaining: 0 };
+  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 0 }, refused]));
+  const { status, stderr, steps, dirs } = run();
+  assert.equal(status, 1);
+  assert.match(stderr, /HTTP 429 for 1 requests over a limit:\nGET \/api\/public\/embed-origins/);
+  assert.deepEqual(steps, ['up', 'port', 'port', 'logs', 'ps', 'logs', 'down']);
+  assert.deepEqual(dirs, []);
+});
+
+test('a suite without any measured request fails rather than report a free quota', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  writeFileSync(join(dir, 'quota'), '');
+  const { status, stderr, dirs } = run();
+  assert.equal(status, 1);
+  assert.match(stderr, /The quota log holds no API request/);
+  assert.deepEqual(dirs, []);
 });

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { root } from '../stack.mjs';
 import { fakeDocker } from './fixture.mjs';
+import { quotaLog } from './quotaLog.mjs';
 
 const guides = [
   { file: 'scripts/test-stack/README.md', browser: 'chromium', installed: false },
@@ -170,6 +171,7 @@ for (const { name, remove, expected, cache: added } of regressions) {
 
 test('the launcher hands the browser settings to Playwright', (t) => {
   const { dir, env } = fakeDocker(t, 'pass');
+  writeFileSync(join(dir, 'quota'), quotaLog([{ remaining: 599 }]));
   writeFileSync(
     join(dir, 'npm'),
     '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\n',
@@ -184,4 +186,6 @@ test('the launcher hands the browser settings to Playwright', (t) => {
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(join(dir, 'browsers'), 'utf8'), '0 1\n');
+  const [project] = /carta-e2e-[a-f0-9]{16}/.exec(result.stdout);
+  t.after(() => rmSync(join(root, 'e2e/test-results', project), { recursive: true, force: true }));
 });
