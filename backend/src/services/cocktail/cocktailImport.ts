@@ -225,7 +225,148 @@ function unresolved(details: UnresolvedReference[]): BadRequestError {
   return new BadRequestError('errors.importUnresolved', details);
 }
 
-/** Repeat the preview lookup inside the transaction, before creating any bottles. */
+// --- Bottle choices --------------------------------------------------------
+
+type BottleChoice = NonNullable<Resolutions['bottleOccurrences']>[string];
+type NewBottleData = NonNullable<NonNullable<Resolutions['bottles']>[string]['data']>;
+
+interface BottleRow {
+  id: number;
+  name: string;
+  categoryId: number;
+  category: { name: string };
+}
+
+type BottleEntry = ReturnType<typeof matchBottles<BottleRow>>[number];
+
+/** What an accepted choice is checked against: the stock and what this import already wrote. */
+interface BottleContext {
+  bottles: ReadonlyMap<number, BottleRow>;
+  /** Resolved categories, by lowercased name of the file. */
+  categories: ReadonlyMap<string, number>;
+  /** Bottles this import created for earlier occurrences, by occurrence key. */
+  created: ReadonlyMap<string, { id: number; categoryId: number }>;
+}
+
+/** What an accepted choice does. Only `create` writes to the stock. */
+type BottleAction =
+  | { type: 'skip' }
+  | { type: 'use'; id: number }
+  | { type: 'create'; data: Prisma.BottleUncheckedCreateInput };
+
+const ambiguousBottle = () => new BadRequestError('errors.importAmbiguousBottle');
+const wrongBottleCategory = () => new BadRequestError('errors.importBottleCategory');
+const missingBottle = ({ ref }: BottleEntry) =>
+  unresolved([{ line: ref.line, kind: 'bottle', name: ref.name }]);
+
+/**
+ * Finds the choice sent for an occurrence: by its preview key or, from older clients, by bottle
+ * name. A name cannot tell two occurrences apart, so it only serves a bottle named once.
+ */
+function bottleChoiceReader(resolutions: Resolutions | undefined) {
+  const byOccurrence = resolutions?.bottleOccurrences;
+  const byName = byLowercaseKey(resolutions?.bottles);
+  const mergedNames = byName.size !== Object.keys(resolutions?.bottles ?? {}).length;
+  if ((byOccurrence && byName.size > 0) || mergedNames) throw ambiguousBottle();
+  return ({ ref, uniqueName }: BottleEntry): BottleChoice | undefined => {
+    if (byOccurrence) return byOccurrence[ref.key];
+    if (!uniqueName) throw ambiguousBottle();
+    return byName.get(lowercase(ref.name));
+  };
+}
+
+/** Another occurrence reuses the bottle this import created earlier, in the same category. */
+function checkReusedCreation(
+  entry: BottleEntry,
+  createdKey: string,
+  { created }: BottleContext,
+): BottleAction {
+  const previous = created.get(createdKey);
+  if (!previous) throw missingBottle(entry);
+  if (previous.categoryId !== entry.categoryId) throw wrongBottleCategory();
+  return { type: 'use', id: previous.id };
+}
+
+/** Without a resolved category, the names are compared. A file without category accepts any. */
+function isInReferenceCategory({ ref, categoryId }: BottleEntry, bottle: BottleRow): boolean {
+  if (categoryId) return bottle.categoryId === categoryId;
+  return (
+    !ref.categoryName ||
+    caseInsensitiveKey(bottle.category.name) === caseInsensitiveKey(ref.categoryName)
+  );
+}
+
+/** A choice the admin did not make by hand must still be the one the current stock suggests. */
+function checkExistingBottle(
+  entry: BottleEntry,
+  existingId: number,
+  explicit: boolean,
+  { bottles }: BottleContext,
+): BottleAction {
+  const selected = bottles.get(existingId);
+  if (!selected) throw missingBottle(entry);
+  if (!isInReferenceCategory(entry, selected)) throw wrongBottleCategory();
+  const isSuggested = entry.match.status === 'found' && entry.match.row.id === selected.id;
+  if (!explicit && !isSuggested) throw ambiguousBottle();
+  return { type: 'use', id: selected.id };
+}
+
+function checkNewBottle(
+  entry: BottleEntry,
+  data: NewBottleData,
+  explicit: boolean,
+  { categories }: BottleContext,
+): BottleAction {
+  const { ref, match, categoryId } = entry;
+  if (!explicit && match.status !== 'none') throw ambiguousBottle();
+  const target = categories.get(lowercase(data.categoryName || ref.categoryName));
+  if (!target) throw missingBottle(entry);
+  if (ref.categoryName && categoryId !== target) throw wrongBottleCategory();
+  const { name, capacityMl, remainingPercent, alcoholPercentage } = data;
+  return {
+    type: 'create',
+    data: {
+      name: name || ref.name,
+      categoryId: target,
+      capacityMl,
+      remainingPercent,
+      alcoholPercentage,
+    },
+  };
+}
+
+/** Accepts the choice made for one occurrence, or throws. Reads and writes nothing. */
+function checkBottleChoice(
+  entry: BottleEntry,
+  choice: BottleChoice | undefined,
+  context: BottleContext,
+): BottleAction {
+  const explicit = choice?.explicit === true;
+  // Even an explicit choice or a skip needs a category the file and the admin leave no doubt about
+  const isUnclear = entry.categoryId === null || (!explicit && entry.match.status === 'ambiguous');
+  if (isUnclear) throw ambiguousBottle();
+  switch (choice?.action) {
+    // Only an intentional skip may fall back on a category or drop a preference
+    case 'skip':
+      return { type: 'skip' };
+    case 'reuse_created':
+      return checkReusedCreation(entry, choice.createdKey, context);
+    case 'use_existing':
+      if (choice.existingId)
+        return checkExistingBottle(entry, choice.existingId, explicit, context);
+      break;
+    case 'create':
+      if (choice.data) return checkNewBottle(entry, choice.data, explicit, context);
+      break;
+  }
+  throw missingBottle(entry);
+}
+
+/**
+ * Repeats the preview lookup inside the transaction, then checks and applies the choices one
+ * occurrence at a time. The order matters: a later line may reuse a bottle created here, and
+ * the first line at fault, refused by a check or by the database, gives the error.
+ */
 async function resolveBottles(
   db: Db,
   refs: ImportReferences['bottles'],
@@ -235,71 +376,25 @@ async function resolveBottles(
 ) {
   const ids = new Map<string, number>();
   if (!refs.length) return ids;
-  const choices = resolutions?.bottleOccurrences;
-  const legacy = byLowercaseKey(resolutions?.bottles);
-  if ((choices && legacy.size) || legacy.size !== Object.keys(resolutions?.bottles ?? {}).length)
-    throw new BadRequestError('errors.importAmbiguousBottle');
-
+  const choiceFor = bottleChoiceReader(resolutions);
   const rows = await db.bottle.findMany({
     select: { id: true, name: true, categoryId: true, category: { select: { name: true } } },
   });
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const createdByKey = new Map<string, { id: number; categoryId: number }>();
-  for (const { ref, match, categoryId, uniqueName } of matchBottles(refs, rows, targets)) {
-    const choice = choices ? choices[ref.key] : legacy.get(lowercase(ref.name));
-    const explicit = choices?.[ref.key]?.explicit;
-    if (
-      categoryId === null ||
-      (!choices && !uniqueName) ||
-      (!explicit && match.status === 'ambiguous')
-    )
-      throw new BadRequestError('errors.importAmbiguousBottle');
-
-    // Only an intentional skip may fall back on a category or drop a preference.
-    if (choice?.action === 'skip') continue;
-    const missing = () => unresolved([{ line: ref.line, kind: 'bottle', name: ref.name }]);
-    if (choice?.action === 'reuse_created') {
-      const previous = createdByKey.get(choice.createdKey);
-      if (!previous) throw missing();
-      if (previous.categoryId !== categoryId)
-        throw new BadRequestError('errors.importBottleCategory');
-      ids.set(ref.key, previous.id);
-    } else if (choice?.action === 'use_existing' && choice.existingId) {
-      const selected = byId.get(choice.existingId);
-      if (!selected) throw missing();
-      if (
-        categoryId
-          ? selected.categoryId !== categoryId
-          : ref.categoryName &&
-            caseInsensitiveKey(selected.category.name) !== caseInsensitiveKey(ref.categoryName)
-      )
-        throw new BadRequestError('errors.importBottleCategory');
-      if (!explicit && (match.status !== 'found' || match.row.id !== selected.id))
-        throw new BadRequestError('errors.importAmbiguousBottle');
-      ids.set(ref.key, selected.id);
-    } else if (choice?.action === 'create' && choice.data) {
-      if (!explicit && match.status !== 'none')
-        throw new BadRequestError('errors.importAmbiguousBottle');
-      const { name, categoryName, capacityMl, remainingPercent, alcoholPercentage } = choice.data;
-      const target = categories.get(lowercase(categoryName || ref.categoryName));
-      if (!target) throw missing();
-      if (ref.categoryName && categoryId !== target)
-        throw new BadRequestError('errors.importBottleCategory');
-      const created = await db.bottle.create({
-        data: {
-          name: name || ref.name,
-          categoryId: target,
-          capacityMl,
-          remainingPercent,
-          alcoholPercentage,
-        },
-      });
-      ids.set(ref.key, created.id);
-      createdByKey.set(ref.key, created);
-    } else throw missing();
+  const created = new Map<string, { id: number; categoryId: number }>();
+  const context = { bottles: new Map(rows.map((row) => [row.id, row])), categories, created };
+  for (const entry of matchBottles(refs, rows, targets)) {
+    const action = checkBottleChoice(entry, choiceFor(entry), context);
+    if (action.type === 'use') ids.set(entry.ref.key, action.id);
+    if (action.type === 'create') {
+      const bottle = await db.bottle.create({ data: action.data });
+      created.set(entry.ref.key, bottle);
+      ids.set(entry.ref.key, bottle.id);
+    }
   }
   return ids;
 }
+
+// --- All entities ----------------------------------------------------------
 
 interface IngredientRow {
   id: number;

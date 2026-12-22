@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildIngredientRef } from '../../test/factories';
-import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
+import { buildBottle, buildBottleRef, buildIngredientRef } from '../../test/factories';
+import type {
+  CocktailExportFormat,
+  EntityResolutionAction,
+  ImportPreviewResponse,
+} from '../../types';
 import {
   canGoBack,
   importCocktailReducer,
@@ -90,6 +94,87 @@ describe('importCocktailReducer', () => {
     const state = run(loaded('Mojito'), { type: 'RESOLUTIONS_CHANGED', resolutions });
 
     expect(state.resolutions).toBe(resolutions);
+  });
+
+  describe('refresh of the current recipe', () => {
+    const bottle = (key: string, matchId: number | null): ImportPreviewResponse['bottles'][0] => {
+      const ref = buildBottleRef({ key, line: Number(key), name: `Bottle ${key}` });
+      return matchId === null
+        ? { ref, status: 'missing', existingMatch: null }
+        : { ref, status: 'matched', existingMatch: buildBottle({ id: matchId }) };
+    };
+    const withBottles = (...matchIds: (number | null)[]): ImportPreviewResponse => ({
+      ...preview,
+      bottles: matchIds.map((id, index) => bottle(String(index), id)),
+    });
+    const pick: EntityResolutionAction = { action: 'use_existing', existingId: 40, explicit: true };
+
+    /** In the second recipe of a batch: the choices made, then the preview read again. */
+    function refresh(
+      before: ImportPreviewResponse,
+      choices: Partial<CocktailImportState['resolutions']>,
+      after: ImportPreviewResponse,
+    ) {
+      const second = run(
+        loaded('Mojito', 'Punch'),
+        ...toConfirm,
+        { type: 'CONFIRM_OK', cocktail: { id: 7, name: 'Mojito' } },
+        { type: 'PREVIEW_OK', preview: before },
+      );
+      return run(
+        second,
+        { type: 'RESOLUTIONS_CHANGED', resolutions: { ...second.resolutions, ...choices } },
+        { type: 'QUANTITY_CORRECTED', line: 0, value: '2' },
+        { type: 'NEXT' },
+        { type: 'CONFIRM_FAILED', message: 'Stale stock' },
+        { type: 'PREVIEW_REQUESTED' },
+        { type: 'PREVIEW_OK', preview: after },
+      );
+    }
+
+    it('keeps the bottles picked by hand whose matches did not change', () => {
+      const automatic: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
+      const state = refresh(
+        withBottles(1, 2, null, 4),
+        // The last one was deduced from the category, not picked: it is worked out again
+        { bottles: { '0': automatic, '1': pick, '2': pick, '3': automatic } },
+        withBottles(5, 6, null, 4),
+      );
+      expect(state.resolutions.bottles).toEqual({
+        '0': { action: 'use_existing', existingId: 5 },
+        '1': { action: 'use_existing', existingId: 6 },
+        '2': pick,
+        '3': { action: 'use_existing', existingId: 4 },
+      });
+    });
+
+    it('keeps the edits to the other entities and replaces the old suggestions', () => {
+      const edited = { action: 'create' as const, data: { name: 'Fresh mint', icon: null } };
+      const found: ImportPreviewResponse = {
+        ...preview,
+        ingredients: [
+          {
+            ref: buildIngredientRef({ name: 'Mint' }),
+            status: 'matched',
+            existingMatch: { id: 3, name: 'Mint', icon: null, isAvailable: true },
+          },
+        ],
+      } as ImportPreviewResponse;
+      expect(
+        refresh(preview, { ingredients: { mint: edited } }, found).resolutions.ingredients.mint,
+      ).toEqual(edited);
+      expect(refresh(preview, {}, found).resolutions.ingredients.mint).toEqual({
+        action: 'use_existing',
+        existingId: 3,
+      });
+    });
+
+    it('leaves the rest of the batch as it is', () => {
+      const state = refresh(withBottles(1), {}, withBottles(2));
+      expect(state).toMatchObject({ step: 'resolve', currentIndex: 1, error: null });
+      expect(state.results[0]).toEqual({ name: 'Mojito', success: true, id: 7 });
+      expect(state.quantityCorrections).toEqual({ 0: '2' });
+    });
   });
 
   it('moves to the confirmation only from the resolve step', () => {

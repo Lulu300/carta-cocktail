@@ -468,6 +468,8 @@
     "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
     "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
     "allBottlesEmpty": "Toutes les bouteilles sont vides.",
+    "movedBottle": "{{name}} (maintenant dans {{category}})",
+    "movedBottlesHelp": "Une bouteille cochée passée dans une autre catégorie ne compte plus pour cette ligne, sauf si elle y revient. Décochez-la pour la retirer.",
     "incompleteLine": "Ligne incomplète, complétez-la ou supprimez-la : {{problems}}",
     "offeredToGuests": "Proposé aux invités",
     "offeredToGuestsHelp": "Coupé : le cocktail apparaît indisponible sur les cartes, quel que soit le stock.",
@@ -873,6 +875,7 @@
     "issueInRow": "Ligne {{row}}, {{field}} : {{rule}}",
     "issueInCategoryRow": "Catégorie {{row}}, {{field}} : {{rule}}",
     "unknownReference": "Ligne {{row}}, {{field}} : cet élément n'existe plus, choisissez-en un autre",
+    "foreignPreference": "Ligne {{row}}, {{field}} : une bouteille n’est pas dans la catégorie de cette ligne, retirez-la ou choisissez-en une autre",
     "unresolved": {
       "unit": "Ligne {{row}} : unité « {{name}} » ni associée ni créée",
       "noUnit": "Ligne {{row}} : aucune unité",

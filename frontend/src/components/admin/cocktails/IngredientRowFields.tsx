@@ -5,7 +5,7 @@ import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Select from '../../ui/Select';
-import { SOURCE_KEYS, SOURCE_TYPES, type SourceType } from '../../../types';
+import { SOURCE_KEYS, SOURCE_TYPES, type Bottle, type SourceType } from '../../../types';
 import { isKeptStoredDefect, isSourceType, type CocktailFormValues } from './cocktailFormSchema';
 import { hasStock, type RecipeLists } from './recipeLists';
 import { useErrorText } from './useErrorText';
@@ -25,9 +25,9 @@ const SOURCE_HELP_KEYS: Record<SourceType, string> = {
 
 const CONTROL_CLASSES = 'min-w-0 px-2 py-1.5 text-sm';
 
-/** What the preferred bottles say: their effect, or why none can be ticked. */
-function preferredHelpKey(bottlesInCategory: number, listedBottles: number): string {
-  if (listedBottles > 0) return 'cocktails.preferredBottlesHelp';
+/** What the preferred bottles say: their effect, or why the category has none to tick. */
+function preferredHelpKey(bottlesInCategory: number, tickableBottles: number): string {
+  if (tickableBottles > 0) return 'cocktails.preferredBottlesHelp';
   // Agrees with the "empty bottle" warning of the line, where "no bottle" would contradict it.
   return bottlesInCategory > 0 ? 'cocktails.allBottlesEmpty' : 'cocktails.noBottleInCategory';
 }
@@ -214,15 +214,19 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           control={control}
           name={`${path}.preferredBottleIds`}
           render={({ field }) => {
-            // An empty bottle stays listed while it is preferred, so it can be unticked.
-            const listedBottles = categoryBottles.filter(
-              (bottle) => hasStock(bottle) || field.value.includes(bottle.id),
+            // A preferred bottle stays listed when it is empty or was moved to another category,
+            // so it can be unticked. No other bottle of another category is offered.
+            const isMoved = (bottle: Bottle) => bottle.categoryId !== categoryId;
+            const listedBottles = lists.bottles.filter(
+              (bottle) => field.value.includes(bottle.id) || (!isMoved(bottle) && hasStock(bottle)),
             );
+            const movedCount = listedBottles.filter(isMoved).length;
             return (
               <fieldset className="pl-2" aria-describedby={preferredHelpId}>
                 <legend className="text-xs text-fg-muted">{t('cocktails.preferredBottles')}</legend>
                 <p id={preferredHelpId} className="text-xs text-fg-muted mb-1">
-                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length))}
+                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length - movedCount))}
+                  {movedCount > 0 && ` ${t('cocktails.movedBottlesHelp')}`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {listedBottles.map((bottle) => (
@@ -239,7 +243,12 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                         }
                         className="accent-accent"
                       />
-                      {bottle.name}
+                      {isMoved(bottle)
+                        ? t('cocktails.movedBottle', {
+                            name: bottle.name,
+                            category: localize(bottle.category),
+                          })
+                        : bottle.name}
                     </label>
                   ))}
                 </div>

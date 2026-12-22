@@ -1,0 +1,99 @@
+import type {
+  EntityResolutionAction,
+  ImportEntityResolution,
+  ImportMatchStatus,
+} from '../../types';
+import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
+import type { ImportEntityType } from './importResolutions';
+import type { ExistingOption } from './useImportReferenceLists';
+
+export type ResolutionChoice = EntityResolutionAction['action'];
+
+/** What a row offers and shows as selected for a referenced entity. */
+export interface EntitySelection {
+  choice: ResolutionChoice;
+  options: ExistingOption[];
+  /** The entity "use existing" starts from; undefined when the admin must pick one. */
+  suggestedId: number | undefined;
+  /** Empty until the admin picks one of several matches. */
+  selectedId: number | '';
+}
+
+const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
+  matched: 'cocktails.importWizard.matched',
+  missing: 'cocktails.importWizard.missing',
+  ambiguous: 'importMatches.ambiguous',
+};
+
+/** An ambiguous bottle says whether the admin still has to choose, the others how they match. */
+export function statusLabelKey(
+  type: ImportEntityType,
+  status: ImportMatchStatus,
+  resolution: EntityResolutionAction | undefined,
+): string {
+  if (type !== 'bottles' || status !== 'ambiguous') return STATUS_LABEL_KEYS[status];
+  const isChosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
+  return isChosen ? 'cocktails.importWizard.bottleChosen' : 'cocktails.importWizard.chooseBottle';
+}
+
+/**
+ * A bottle only maps to a bottle of the same category: the destination the admin gave the
+ * category, else the category of the file, compared like the backend compares category names
+ * (`caseInsensitiveKey`).
+ */
+function optionsInCategory(
+  { ref, targetCategoryId }: ImportEntityResolution,
+  type: ImportEntityType,
+  options: ExistingOption[],
+): ExistingOption[] {
+  if (targetCategoryId !== undefined)
+    return options.filter((option) => option.categoryId === targetCategoryId);
+  if (type !== 'bottles' || !ref.categoryName) return options;
+  const categoryKey = caseInsensitiveKey(ref.categoryName);
+  return options.filter(
+    ({ category }) =>
+      category?.name !== undefined && caseInsensitiveKey(category.name) === categoryKey,
+  );
+}
+
+/** The entities the admin can pick. The backend's matches stay listed while the lists load. */
+function pickableOptions(
+  entity: ImportEntityResolution,
+  type: ImportEntityType,
+  options: ExistingOption[],
+): ExistingOption[] {
+  const sameCategory = optionsInCategory(entity, type, options);
+  const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
+  const unlisted = matches.filter(
+    (match) => !sameCategory.some((option) => option.id === match.id),
+  );
+  return [...unlisted, ...sameCategory];
+}
+
+/** Of several matches, or several substitutes for a missing bottle, none is picked for the admin. */
+function suggestedOption(
+  { status, existingMatch }: ImportEntityResolution,
+  type: ImportEntityType,
+  options: ExistingOption[],
+): number | undefined {
+  if (status === 'ambiguous') return undefined;
+  if (type === 'bottles' && status !== 'matched' && options.length !== 1) return undefined;
+  return existingMatch?.id ?? options[0]?.id;
+}
+
+export function entitySelection(
+  entity: ImportEntityResolution,
+  type: ImportEntityType,
+  existingOptions: ExistingOption[],
+  resolution: EntityResolutionAction | undefined,
+): EntitySelection {
+  const options = pickableOptions(entity, type, existingOptions);
+  const suggestedId = suggestedOption(entity, type, options);
+  return {
+    // An ambiguous entity has no resolution until the admin picks one of its matches
+    choice: resolution?.action ?? (entity.status === 'missing' ? 'create' : 'use_existing'),
+    options,
+    suggestedId,
+    selectedId: resolution?.existingId ?? suggestedId ?? '',
+  };
+}
