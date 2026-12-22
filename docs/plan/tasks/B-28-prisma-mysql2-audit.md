@@ -5,13 +5,13 @@ phase: B
 lane: deps
 criticite: haute
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [B-16, B-24]
-touches: [backend/package.json, backend/package-lock.json]
+touches: [backend/package.json, backend/package-lock.json, docs/plan/tasks/D-70-mysql2-override-watch.md]
 sources: []
-branch:
-pr:
+branch: chore/B-28-prisma-mysql2-audit
+pr: "#370"
 ---
 
 ## Contexte
@@ -35,12 +35,12 @@ L'avis GHSA-f763-mv98-7rv9 (`high`, publié le 2026-12-21) vise `mysql2` ≤ 3.2
 
 ## Critères d'acceptation
 
-- [ ] `npm audit --omit=dev --audit-level=high` backend sort en 0, seuil et `ci.yml` inchangés.
-- [ ] `npm ls mysql2` : une seule version ≥ 3.25.0, sous `prisma`, aucun `invalid`.
-- [ ] Le lockfile ne change que `mysql2` et ses propres dépendances ; Prisma reste en 7.10.1.
-- [ ] CLI Prisma : `validate`, `generate`, `migrate deploy`, `migrate status` et `db:check` passent.
-- [ ] Image backend : construite avec les mêmes coupes, sans `mysql2`, contrôle `prisma --version` sans réseau passé.
-- [ ] Lint, format, types, build et tests passent ; condition de retrait de la surcharge notée ici.
+- [x] `npm audit --omit=dev --audit-level=high` backend sort en 0, seuil et `ci.yml` inchangés.
+- [x] `npm ls mysql2` : une seule version ≥ 3.25.0, sous `prisma`, aucun `invalid`.
+- [x] Le lockfile ne change que `mysql2` et ses propres dépendances ; Prisma reste en 7.10.1.
+- [x] CLI Prisma : `validate`, `generate`, `migrate deploy`, `migrate status` et `db:check` passent.
+- [x] Image backend : construite avec les mêmes coupes, sans `mysql2`, contrôle `prisma --version` sans réseau passé.
+- [x] Lint, format, types, build et tests passent ; condition de retrait de la surcharge notée ici.
 
 ## Tests à ajouter ou adapter
 
@@ -56,3 +56,9 @@ Aucun : aucune ligne de code ne change. L'étape d'audit de la CI garde la régr
 ## Journal
 
 - 2026-12-22 : tâche créée à la demande du coordinateur du lot 5, à fusionner avant les PR fonctionnelles que l'audit bloque.
+- 2026-12-22 : PR #370. Blocage confirmé sur le lockfile de `develop` (280a44d2), Node 26.13.0, npm 11.20.0. Surcharge `"prisma": { "mysql2": "^3.25.0" }` ajoutée. Dans le lockfile, `mysql2` passe de 3.24.4 à 3.27.0 et remonte à la racine de `node_modules`, `sql-escaper` passe de 1.5.2 à 1.10.5 et `named-placeholders` disparaît, car `mysql2` ne le demande plus. Rien d'autre ne change.
+- 2026-12-22 : les deux audits donnent des résultats différents. **Production** (`npm audit --omit=dev --audit-level=high`, l'étape de la CI) : code 1 avec 2 `high` et 1 `moderate` avant, code 0 avec 0 `high` et 1 `moderate` après. **Complet** (`npm audit`, sans seuil) : code 1 avec 2 `high` et 1 `moderate` avant, code 1 avec 0 `high` et 1 `moderate` après. Risque résiduel : `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6, `moderate`), déjà présent sur `develop`, sous le seuil et hors périmètre. La PR #365 le monte en 7.8.6.
+- 2026-12-22 : `npm ci` et `npm ls --all` passent sans `invalid`. Sur une base jetable, `prisma validate`, `generate`, `migrate deploy` (10 migrations, puis une seconde fois) et `migrate status` passent, `db:check` ne trouve aucune différence. Seul Prisma Studio importe `mysql2`, à la demande. Les 17 coupes du `Dockerfile`, rejouées sur des copies des deux lockfiles, gardent exactement les mêmes paquets. La CI du commit 8e617118 est verte : audit, tests backend (89 fichiers), Smoke, E2E, et les builds amd64 et arm64 retirent `mysql2` puis passent `prisma --version` sans réseau.
+- 2026-12-22 : `verify.mjs B-28 --targeted` a échoué en local sur 8e617118, avec 2 328 tests backend réussis sur 2 329. L'échec est celui que suit [C-80](C-80-sandbox-time-test.md) : `sandbox.test.ts` reçoit `wallTime` au lieu de `cpuTime`. Rejoué seul, ce cas passe 4 fois sur 4 avec le lockfile de `develop` et 4 fois sur 4 avec celui de cette branche. Ces essais n'ont donc pas reproduit l'échec ; la PR #369 l'a observé sur `develop`, sans la surcharge, et le corrige. Aucun test ni seuil modifié ici.
+- 2026-12-22 : ajout de la fiche [D-70](D-70-mysql2-override-watch.md) à `touches` : la veille npm de D-65 ne couvre pas le retrait de cette surcharge (remarque du relecteur). La veille elle-même ne change pas dans cette PR.
+- 2026-12-22 : Notes de version (Security) : l'audit des dépendances de production du backend ne signale plus `mysql2`. L'image backend ne contenait pas ce paquet et l'application ne l'utilise pas. Aucune action demandée.
