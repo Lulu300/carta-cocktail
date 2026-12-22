@@ -31,10 +31,10 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
   };
 
   return (
-    // The error stands beside the field: below, its removal on blur would move the Print button
-    // away from the pointer before the click ends.
-    <div className="flex flex-wrap items-center gap-x-3 text-sm text-fg-muted">
-      <label className="flex items-center gap-3">
+    // The error wraps in the row of the field instead of adding one: leaving the field clears it,
+    // which must not move the button the guest is pressing.
+    <div className="flex items-center gap-x-3 text-sm text-fg-muted">
+      <label className="flex shrink-0 items-center gap-3">
         {t('public.glassCount')}
         <span className="w-20 print:hidden">
           <Input
@@ -45,9 +45,10 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
             step="1"
             aria-describedby={isInvalid ? errorId : undefined}
             aria-invalid={isInvalid || undefined}
-            value={draft ?? glasses}
+            // A string: React leaves "04" in the field when it compares it with the number 4
+            value={draft ?? String(glasses)}
             onChange={(event) => handleChange(event.target.value)}
-            // Typing 4 over the initial 1 gives 4, not 14, on a phone too
+            // Selected, so that typing replaces the number
             onFocus={(event) => event.target.select()}
             onBlur={() => setDraft(null)}
             className="min-h-11 tabular-nums"
@@ -57,7 +58,7 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
       {/* On paper, the number the quantities are for, whatever the field holds */}
       <span className="hidden font-semibold print:inline">{glasses}</span>
       {isInvalid && (
-        <p id={errorId} className="text-xs text-danger print:hidden">
+        <p id={errorId} className="min-w-0 text-xs text-danger print:hidden">
           {t('public.invalidGlassCount', { max: MAX_GLASSES })}
         </p>
       )}

@@ -59,6 +59,23 @@ describe('GlassCountField', () => {
     },
   );
 
+  // toHaveValue reads a number, for which 04, 4.0 and 4 are the same: only the text tells
+  it.each(['04', '4.0'])('writes 4 again when the guest leaves %s in the field', async (text) => {
+    const user = userEvent.setup();
+    render(<Recipe />);
+    await user.click(field());
+    await user.keyboard('4');
+    await user.clear(field());
+    await user.paste(text);
+    expect(field()).toHaveDisplayValue(text);
+
+    await user.tab();
+
+    expect(field()).toHaveDisplayValue('4');
+    expect(field()).toBeValid();
+    expect(onChange).toHaveBeenLastCalledWith(4);
+  });
+
   it('keeps the last number when the field is left empty', async () => {
     const user = userEvent.setup();
     render(<Recipe />);

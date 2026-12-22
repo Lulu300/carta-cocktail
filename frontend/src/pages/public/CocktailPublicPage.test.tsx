@@ -907,6 +907,23 @@ describe('CocktailPublicPage for several glasses', () => {
       conversionFactorToMl: null,
       menuDisplay: 'NAME',
     });
+    const gram = buildUnit({
+      id: 7,
+      name: 'Gramme',
+      nameTranslations: { fr: 'Gramme', en: 'Gram' },
+      pluralName: 'Grammes',
+      pluralNameTranslations: { fr: 'Grammes', en: 'Grams' },
+      abbreviation: 'g',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const bunch = buildUnit({
+      id: 8,
+      name: 'Botte',
+      abbreviation: 'bt',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
     const oz = buildUnit({ id: 6, abbreviation: 'oz', conversionFactorToMl: 29.5735 });
 
     function mockRecipe(...lines: [quantity: number, unit: typeof cup][]) {
@@ -966,6 +983,31 @@ describe('CocktailPublicPage for several glasses', () => {
 
         expect(recipeRequests.count()).toBe(1);
         expect(unitsRequests.count()).toBe(1);
+      },
+    );
+
+    // The error of a quantity rounded to its glyph grows with the glasses: 25 for 25.5, 225 for 226
+    it.each([
+      ['en', ['¼', '2¼ grams', '⅓ botte'], ['1.02', '9.04 grams', '1.32 bt']],
+      ['fr', ['¼', '2¼ grammes', '⅓ botte'], ['1,02', '9,04 grammes', '1,32 botte']],
+    ])(
+      'keeps the stored decimals of a large round, with or without a plural, in %s',
+      async (language, one, four) => {
+        await i18n.changeLanguage(language);
+        mockRecipe([0.255, piece], [2.26, gram], [0.33, bunch]);
+        render(<CocktailPublicPage />);
+        await screen.findByRole('heading', { level: 1 });
+        expect(shownQuantities()).toEqual(one);
+
+        await setGlasses('4');
+        // Without the plural it needs, a unit falls back on its abbreviation. French keeps the
+        // singular below two.
+        expect(shownQuantities()).toEqual(four);
+        await setGlasses('100');
+        const grams = language === 'fr' ? '226 grammes' : '226 grams';
+        expect(shownQuantities()).toEqual(['25½', grams, '33 bt']);
+        await setGlasses('1');
+        expect(shownQuantities()).toEqual(one);
       },
     );
 
