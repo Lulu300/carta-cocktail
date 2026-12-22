@@ -193,7 +193,8 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
                 {keyedLines(cocktail).map(([key, ing]) => (
                   <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">
-                      <UnitConverter quantity={ing.quantity} unit={ing.unit} glasses={glasses} />
+                      {/* The stored quantity is multiplied, never one already rounded */}
+                      <UnitConverter quantity={ing.quantity * glasses} unit={ing.unit} />
                     </dt>
                     <dd className="text-fg-soft">
                       {ingredientName(ing)}

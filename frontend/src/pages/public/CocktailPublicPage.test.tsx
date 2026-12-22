@@ -835,7 +835,7 @@ describe('CocktailPublicPage for several glasses', () => {
     await user.type(screen.getByRole('spinbutton'), count);
   }
 
-  async function chooseMilliliters(current: string, converted: string) {
+  async function chooseUnit(current: string, converted: string) {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: current }));
     await user.click(screen.getByRole('button', { name: converted }));
@@ -862,12 +862,12 @@ describe('CocktailPublicPage for several glasses', () => {
 
   it('converts before and after the number changes', async () => {
     render(<CocktailPublicPage />);
-    await chooseMilliliters('2 cl', '20 ml');
+    await chooseUnit('2 cl', '20 ml');
 
     await setGlasses('4');
     expect(shownQuantities()).toEqual(['80 ml', '2', '5 cl']);
 
-    await chooseMilliliters('5 cl', '50 ml');
+    await chooseUnit('5 cl', '50 ml');
     expect(shownQuantities()).toEqual(['80 ml', '2', '50 ml']);
 
     await setGlasses('1');
@@ -883,6 +883,107 @@ describe('CocktailPublicPage for several glasses', () => {
 
     expect(shownQuantities()).toEqual(['6 cl', '1½', '3,75 cl']);
     expect(screen.getByRole('spinbutton', { name: 'Nombre de verres' })).toHaveValue(3);
+  });
+
+  // A third stored as 0.33 or 0.34 reads "⅓" for one glass: only the stored value is multiplied
+  describe('with fractions', () => {
+    const cup = buildUnit({
+      id: 4,
+      name: 'Tasse',
+      nameTranslations: { fr: 'Tasse', en: 'Cup' },
+      pluralName: 'Tasses',
+      pluralNameTranslations: { fr: 'Tasses', en: 'Cups' },
+      abbreviation: 'tasse',
+      conversionFactorToMl: 250,
+      menuDisplay: 'NAME',
+    });
+    const leaf = buildUnit({
+      id: 5,
+      name: 'Feuille',
+      nameTranslations: { fr: 'Feuille', en: 'Leaf' },
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const oz = buildUnit({ id: 6, abbreviation: 'oz', conversionFactorToMl: 29.5735 });
+
+    function mockRecipe(...lines: [quantity: number, unit: typeof cup][]) {
+      mockApiResponse('get', '/api/public/units', [cl, ml, cup, oz]);
+      mockApiResponse('get', '/api/public/cocktails/:id', {
+        ...sour,
+        ingredients: lines.map(([quantity, unit], position) =>
+          buildCocktailIngredient({
+            id: position + 1,
+            position,
+            quantity,
+            unit,
+            ingredient: buildIngredient({ id: position + 1, name: `Source ${position}` }),
+          }),
+        ),
+      });
+    }
+
+    it.each([
+      {
+        language: 'en',
+        one: ['⅓ cup', '⅓', '⅓', '½ leaf'],
+        three: ['0.99 cup', '1.02', '1', '1½ leaves'],
+        hundred: ['33 cups', '34', '33⅓', '50 leaves'],
+        milliliters: ['82.5 ml', '247.5 ml'],
+      },
+      {
+        language: 'fr',
+        one: ['⅓ tasse', '⅓', '⅓', '½ feuille'],
+        three: ['0,99 tasse', '1,02', '1', '1½ feuille'],
+        hundred: ['33 tasses', '34', '33⅓', '50 feuilles'],
+        milliliters: ['82,5 ml', '247,5 ml'],
+      },
+    ])(
+      'multiplies the stored values in $language, with a unit chosen before or after',
+      async ({ language, one, three, hundred, milliliters }) => {
+        await i18n.changeLanguage(language);
+        mockRecipe([0.33, cup], [0.34, piece], [1 / 3, piece], [0.5, leaf]);
+        const recipeRequests = captureRequest('get', '/api/public/cocktails/:id');
+        const unitsRequests = captureRequest('get', '/api/public/units');
+        render(<CocktailPublicPage />);
+        await screen.findByRole('button', { name: one[0] });
+        expect(shownQuantities()).toEqual(one);
+
+        await setGlasses('100');
+        expect(shownQuantities()).toEqual(hundred);
+        await setGlasses('3');
+        expect(shownQuantities()).toEqual(three);
+
+        // Chosen after the number, then kept when it changes
+        await chooseUnit(three[0]!, milliliters[1]!);
+        expect(shownQuantities()).toEqual([milliliters[1], ...three.slice(1)]);
+        await setGlasses('1');
+        expect(shownQuantities()).toEqual([milliliters[0], ...one.slice(1)]);
+        await setGlasses('3');
+        expect(shownQuantities()).toEqual([milliliters[1], ...three.slice(1)]);
+
+        expect(recipeRequests.count()).toBe(1);
+        expect(unitsRequests.count()).toBe(1);
+      },
+    );
+
+    // 1 cl is 0.338 oz: rounded first, four glasses would read 1.36
+    it.each([
+      ['en', '1.35 oz'],
+      ['fr', '1,35 oz'],
+    ])('rounds a conversion after the multiplication, in %s', async (language, ounces) => {
+      await i18n.changeLanguage(language);
+      mockRecipe([1, cl]);
+      render(<CocktailPublicPage />);
+      await screen.findByRole('button', { name: '1 cl' });
+      await setGlasses('4');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: '4 cl' }));
+
+      expect(screen.getByRole('button', { name: ounces })).toBeInTheDocument();
+    });
   });
 
   it('keeps the quantities of the last number while the field is invalid', async () => {
