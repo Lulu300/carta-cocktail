@@ -4,8 +4,8 @@ import type { Shortage } from '../../../types';
 import Button from '../../ui/Button';
 import Card from '../../ui/Card';
 import CopyButton from '../../ui/CopyButton';
+import ShoppingListPrint from './ShoppingListPrint';
 import ShoppingListRow from './ShoppingListRow';
-import ShoppingListSheet from './ShoppingListSheet';
 import { useShoppingList } from './useShoppingList';
 
 /**
@@ -21,11 +21,22 @@ export default function ShoppingList({ shortages }: { shortages: Shortage[] }) {
   const { lines, changeLine } = useShoppingList(shortages);
 
   const selectedLines = lines.filter((line) => line.selected);
-  const isReady = selectedLines.length > 0 && selectedLines.every((line) => line.isValid);
+  const invalidLines = selectedLines.filter((line) => !line.isValid);
+  const isReady = selectedLines.length > 0 && invalidLines.length === 0;
   const title = t('shortages.shoppingList.title');
   const texts = selectedLines.map(({ name, quantity }) =>
     t('shortages.shoppingList.line', { quantity: Number(quantity), name }),
   );
+
+  /** Why the list can be neither copied nor printed, next to the disabled buttons. */
+  const blockedReason = () => {
+    if (selectedLines.length === 0) return t('shortages.shoppingList.nothingSelected');
+    if (invalidLines.length === 0) return null;
+    // Named, as the field to correct may be far up a long list
+    return t('shortages.shoppingList.quantitiesToCorrect', {
+      names: invalidLines.map(({ name }) => name).join(', '),
+    });
+  };
 
   return (
     <>
@@ -57,8 +68,8 @@ export default function ShoppingList({ shortages }: { shortages: Shortage[] }) {
             ))}
           </ul>
           {/* Always there, so that screen readers already watch it when the text arrives. */}
-          <p role="status" className="text-small text-fg-muted">
-            {selectedLines.length === 0 && t('shortages.shoppingList.nothingSelected')}
+          <p role="status" className="break-words text-small text-fg-muted">
+            {blockedReason()}
           </p>
           {!navigator.clipboard && (
             <p className="text-small text-fg-muted">
@@ -78,7 +89,7 @@ export default function ShoppingList({ shortages }: { shortages: Shortage[] }) {
               {t('shortages.shoppingList.print')}
             </Button>
           </div>
-          {isReady && <ShoppingListSheet title={title} lines={texts} />}
+          <ShoppingListPrint title={title} lines={isReady ? texts : null} />
         </Card>
       )}
     </>

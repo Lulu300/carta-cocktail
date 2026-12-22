@@ -653,11 +653,13 @@
       "invalidQuantity": "Enter a whole number of 1 or more, or uncheck the category.",
       "line": "{{quantity}} × {{name}}",
       "nothingSelected": "Select at least one category to copy or print the list.",
+      "quantitiesToCorrect": "Quantity to correct: {{names}}. Until then, the list cannot be copied or printed.",
       "copy": "Copy the list",
       "copied": "List copied",
       "copyFailed": "The list could not be copied. You can print it instead.",
       "copyUnavailable": "Your browser only allows copying over HTTPS. You can still print the list.",
-      "print": "Print the list"
+      "print": "Print the list",
+      "notReadyToPrint": "The shopping list is not ready to print. Check it on screen, or close it to print the page."
     }
   },
   "settings": {

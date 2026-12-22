@@ -73,10 +73,21 @@ const quantity = (name: string) =>
 const copyButton = () => screen.getByRole('button', { name: 'Copy the list' });
 const printButton = () => screen.getByRole('button', { name: 'Print the list' });
 
-/** The document that goes to the printer. */
-const sheet = () => document.getElementById('shopping-list-sheet');
+/** What replaces the page on paper, null when the browser prints the page itself. */
+const printout = () => document.getElementById('shopping-list-print');
 const printedTexts = () =>
-  [...(sheet()?.querySelectorAll('h1, li') ?? [])].map((element) => element.textContent);
+  [...(printout()?.querySelectorAll('h1, li, p') ?? [])].map((element) => element.textContent);
+
+const NOT_READY =
+  'The shopping list is not ready to print. Check it on screen, or close it to print the page.';
+
+/** The page stays off the paper, and the notice alone takes its place: no list, nothing private. */
+function expectOnlyNoticePrinted(notice = NOT_READY) {
+  expect(printedTexts()).toEqual([notice]);
+  expect(printout()?.querySelector('style')).toHaveTextContent(
+    'body > :not(#shopping-list-print) { display: none !important; }',
+  );
+}
 
 const print = vi.fn();
 
@@ -117,7 +128,7 @@ describe('shopping list of the shortages page', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Shopping list (bottles)' })).toBeNull();
     // Closed, the browser prints the page itself
-    expect(sheet()).toBeNull();
+    expect(printout()).toBeNull();
   });
 
   it('has one selected line per category, rounded up to whole bottles', async () => {
@@ -159,10 +170,10 @@ describe('shopping list of the shortages page', () => {
 
     expect(print).toHaveBeenCalledOnce();
     expect(printedTexts()).toEqual(['Shopping list (bottles)', '3 × Vodka', '2 × Rum']);
-    // The sheet stands outside the page, which its styles hide on paper
-    expect(sheet()?.parentElement).toBe(document.body);
-    expect(sheet()?.querySelector('style')).toHaveTextContent(
-      'body > :not(#shopping-list-sheet) { display: none !important; }',
+    // The list stands outside the page, which its styles hide on paper
+    expect(printout()?.parentElement).toBe(document.body);
+    expect(printout()?.querySelector('style')).toHaveTextContent(
+      'body > :not(#shopping-list-print) { display: none !important; }',
     );
   });
 
@@ -231,7 +242,11 @@ describe('shopping list of the shortages page', () => {
     );
     expect(copyButton()).toBeDisabled();
     expect(printButton()).toBeDisabled();
-    expect(sheet()).toBeNull();
+    expectOnlyNoticePrinted();
+
+    await user.click(checkbox('Rum'));
+    expect(within(panel()).getByRole('status')).toBeEmptyDOMElement();
+    expect(printedTexts()).toEqual(['Shopping list (bottles)', '2 × Rum']);
   });
 
   it.each(['', '0', '1.5', '-2'])('refuses the quantity "%s"', async (typed) => {
@@ -245,11 +260,47 @@ describe('shopping list of the shortages page', () => {
     );
     expect(copyButton()).toBeDisabled();
     expect(printButton()).toBeDisabled();
+    expect(within(panel()).getByRole('status')).toHaveTextContent(
+      'Quantity to correct: Vodka. Until then, the list cannot be copied or printed.',
+    );
+    expectOnlyNoticePrinted();
 
     // Unchecked, the line no longer blocks the others
     await user.click(checkbox('Vodka'));
     expect(quantity('Vodka')).toBeValid();
+    expect(within(panel()).getByRole('status')).toBeEmptyDOMElement();
     expect(printedTexts()).toEqual(['Shopping list (bottles)', '1 × Dry gin']);
+  });
+
+  it('prints the list again once the quantity is corrected', async () => {
+    const { user } = await openList();
+    await user.clear(quantity('Vodka'));
+    await user.clear(quantity('Dry gin'));
+    expect(within(panel()).getByRole('status')).toHaveTextContent(
+      'Quantity to correct: Vodka, Dry gin.',
+    );
+    await user.type(quantity('Vodka'), '4');
+    expectOnlyNoticePrinted();
+
+    await user.type(quantity('Dry gin'), '2');
+    expect(within(panel()).getByRole('status')).toBeEmptyDOMElement();
+    expect(printButton()).toBeEnabled();
+    expect(printedTexts()).toEqual(['Shopping list (bottles)', '4 × Vodka', '2 × Dry gin']);
+  });
+
+  it('leaves the usual print of the page once closed, even with an invalid quantity', async () => {
+    const { user } = await openList();
+    await user.clear(quantity('Vodka'));
+    expectOnlyNoticePrinted();
+    const button = screen.getByRole('button', { name: 'Shopping list' });
+
+    await user.click(button);
+    expect(printout()).toBeNull();
+
+    // Still invalid when opened again: protected at once
+    await user.click(button);
+    expect(quantity('Vodka')).toBeInvalid();
+    expectOnlyNoticePrinted();
   });
 
   describe('after a refresh of the stock', () => {
@@ -285,6 +336,50 @@ describe('shopping list of the shortages page', () => {
       await refreshWith([rum, vodka, gin]);
       await waitFor(() => expect(quantity('Vodka')).toHaveValue(3));
       expect(checkbox('Dry gin')).toBeChecked();
+    });
+
+    it('still replaces the page on paper when the selected category is gone', async () => {
+      const { user } = await openList([vodka, gin]);
+      await user.click(checkbox('Dry gin'));
+
+      await refreshWith([gin]);
+
+      await waitFor(expectOnlyNoticePrinted);
+      expect(within(panel()).getByRole('status')).toHaveTextContent('Select at least one category');
+    });
+
+    it('prints the list again when the invalid category is gone', async () => {
+      const { user } = await openList([vodka, gin]);
+      await user.clear(quantity('Vodka'));
+      expectOnlyNoticePrinted();
+
+      await refreshWith([gin]);
+
+      await waitFor(() =>
+        expect(printedTexts()).toEqual(['Shopping list (bottles)', '1 × Dry gin']),
+      );
+    });
+
+    it('goes back to the usual print when nothing is short any more', async () => {
+      const { user } = await openList([vodka]);
+      await user.clear(quantity('Vodka'));
+
+      await refreshWith([]);
+
+      expect(await screen.findByText('All stock levels are sufficient!')).toBeInTheDocument();
+      expect(printout()).toBeNull();
+      expect(screen.queryByText(/Locked cellar/)).toBeNull();
+    });
+
+    it('keeps an invalid quantity off the paper when the refresh fails', async () => {
+      const { user } = await openList();
+      await user.clear(quantity('Vodka'));
+
+      mockApiError('get', '/api/shortages', 500, 'Database unavailable');
+      await act(() => queryClients.current.invalidateQueries({ queryKey: qk.shortages }));
+
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expectOnlyNoticePrinted();
     });
 
     it('keeps the list in progress when the refresh fails', async () => {
@@ -337,5 +432,22 @@ describe('shopping list of the shortages page', () => {
     await user.click(within(region).getByRole('button', { name: 'Imprimer la liste' }));
     expect(print).toHaveBeenCalledOnce();
     expect(printedTexts()).toEqual(lines);
+  });
+
+  it('explains an invalid quantity in French, on screen and on paper', async () => {
+    await i18n.changeLanguage('fr');
+    const { user } = await openList([vodka, gin], 'Liste des courses');
+    const region = screen.getByRole('region', { name: 'Liste des courses (bouteilles)' });
+
+    await user.clear(
+      within(region).getByRole('spinbutton', { name: 'Bouteilles à acheter : Gin sec' }),
+    );
+
+    expect(within(region).getByRole('status')).toHaveTextContent(
+      'Quantité à corriger : Gin sec. En attendant, la liste ne peut être ni copiée ni imprimée.',
+    );
+    expectOnlyNoticePrinted(
+      "La liste des courses n'est pas prête à être imprimée. Vérifiez-la à l'écran ou fermez-la pour imprimer la page.",
+    );
   });
 });

@@ -653,11 +653,13 @@
       "invalidQuantity": "Saisissez un nombre entier d'au moins 1 ou décochez la catégorie.",
       "line": "{{quantity}} × {{name}}",
       "nothingSelected": "Sélectionnez au moins une catégorie pour copier ou imprimer la liste.",
+      "quantitiesToCorrect": "Quantité à corriger : {{names}}. En attendant, la liste ne peut être ni copiée ni imprimée.",
       "copy": "Copier la liste",
       "copied": "Liste copiée",
       "copyFailed": "La liste n'a pas pu être copiée. Vous pouvez l'imprimer.",
       "copyUnavailable": "Votre navigateur n'autorise la copie qu'en HTTPS. Vous pouvez toujours imprimer la liste.",
-      "print": "Imprimer la liste"
+      "print": "Imprimer la liste",
+      "notReadyToPrint": "La liste des courses n'est pas prête à être imprimée. Vérifiez-la à l'écran ou fermez-la pour imprimer la page."
     }
   },
   "settings": {
