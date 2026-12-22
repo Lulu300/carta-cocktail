@@ -44,6 +44,7 @@
     "reorderForeignIds": "The new order lists an item that is not in this menu",
     "sectionNotInMenu": "This section is not one of this menu's sections",
     "unknownReference": "A recipe line names a unit, bottle, category or ingredient that does not exist (it may have just been deleted): reload the page and check the recipe",
+    "preferredBottleCategory": "A preferred bottle does not belong to the category of its recipe line (it may have just been moved): reload the page and check the preferred bottles",
     "importAmbiguousBottle": "A bottle match is ambiguous or has changed. Preview the recipe again and choose a bottle for each occurrence.",
     "importBottleCategory": "Each bottle must belong to the category chosen for its recipe line.",
     "importCategoryCollision": "This file refers to distinct stock categories whose names differ only by case or Unicode spelling. Give them distinct names and export the recipe again.",

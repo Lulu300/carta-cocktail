@@ -44,7 +44,7 @@ export interface IngredientAvailability extends LocalizedName {
   missingReason: MissingReason | null;
   /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
   emptyBottleNames: string[];
-  /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
+  /** CATEGORY lines with preferred bottles only: at least one still in the category is not empty. */
   preferredAvailable?: boolean;
 }
 
@@ -263,10 +263,12 @@ function computeResourceUsages(resolutions: LineResolution[]): Map<string, Resou
   return usages;
 }
 
+// A preferred bottle moved to another category keeps its link to the line, for the day it
+// comes back, but cannot serve it meanwhile (C-75).
 function hasNonEmptyPreferredBottle(line: RecipeLine, stock: StockSnapshot): boolean {
   return line.preferredBottleIds.some((bottleId) => {
     const bottle = stock.bottles.get(bottleId);
-    return bottle !== undefined && isNotEmpty(bottle);
+    return bottle !== undefined && bottle.categoryId === line.categoryId && isNotEmpty(bottle);
   });
 }
 

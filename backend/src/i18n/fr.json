@@ -44,6 +44,7 @@
     "reorderForeignIds": "Le nouvel ordre contient un élément qui n'est pas dans cette carte",
     "sectionNotInMenu": "Cette section n'appartient pas à cette carte",
     "unknownReference": "Une ligne de la recette désigne une unité, une bouteille, une catégorie ou un ingrédient qui n'existe pas (peut-être supprimé entre-temps) : rechargez la page et vérifiez la recette",
+    "preferredBottleCategory": "Une bouteille préférée n’appartient pas à la catégorie de sa ligne de recette (peut-être déplacée entre-temps) : rechargez la page et vérifiez les bouteilles préférées",
     "importAmbiguousBottle": "Une correspondance de bouteille est ambiguë ou a changé. Relancez l’aperçu et choisissez une bouteille pour chaque occurrence.",
     "importBottleCategory": "Chaque bouteille doit appartenir à la catégorie choisie pour sa ligne de recette.",
     "importCategoryCollision": "Ce fichier désigne des catégories de stock distinctes dont les noms ne diffèrent que par la casse ou la forme Unicode. Donnez-leur des noms distincts et exportez à nouveau la recette.",

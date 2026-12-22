@@ -34,6 +34,13 @@ export interface UnknownReference {
   id: number;
 }
 
+/** Detail of an `errors.preferredBottleCategory` 400: `line` is the index of the line in the request. */
+export interface ForeignPreference {
+  line: number;
+  categoryId: number;
+  bottleId: number;
+}
+
 /** Maps a validated ingredient line to a nested Prisma create. The array index gives the position. */
 export function toIngredientCreate(line: IngredientLineValue, index: number) {
   return {
@@ -112,10 +119,77 @@ export async function assertTargetsExist(db: Db, lines: IngredientLineValue[]): 
   if (unknown.length > 0) throw new BadRequestError('errors.unknownReference', unknown);
 }
 
+function preferenceKey({ categoryId, bottleId }: Omit<ForeignPreference, 'line'>): string {
+  return `${categoryId}:${bottleId}`;
+}
+
+/** The preferred bottles of the lines that are not in the category of their line. */
+async function findForeignPreferences(
+  db: Db,
+  lines: IngredientLineValue[],
+): Promise<ForeignPreference[]> {
+  const preferences = lines.flatMap(({ categoryId, preferredBottleIds = [] }, line) =>
+    // A line whose category was deleted has nothing to compare its bottles with
+    categoryId == null
+      ? []
+      : preferredBottleIds.map((bottleId) => ({ line, categoryId, bottleId })),
+  );
+  if (preferences.length === 0) return [];
+  const bottles = await db.bottle.findMany({
+    where: { id: { in: preferences.map(({ bottleId }) => bottleId) } },
+    select: { id: true, categoryId: true },
+  });
+  const categoryOf = new Map(bottles.map((bottle) => [bottle.id, bottle.categoryId]));
+  return preferences.filter(({ categoryId, bottleId }) => categoryOf.get(bottleId) !== categoryId);
+}
+
+/** How many lines of the stored recipe hold each preference (`preferenceKey`). */
+async function countStoredPreferences(db: Db, cocktailId: number): Promise<Map<string, number>> {
+  const stored = await db.cocktailPreferredBottle.findMany({
+    where: { cocktailIngredient: { cocktailId } },
+    select: { bottleId: true, cocktailIngredient: { select: { categoryId: true } } },
+  });
+  const counts = new Map<string, number>();
+  for (const { bottleId, cocktailIngredient } of stored) {
+    if (cocktailIngredient.categoryId === null) continue;
+    const key = preferenceKey({ categoryId: cocktailIngredient.categoryId, bottleId });
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * Throws a 400 listing the preferred bottles that are not in the category of their line.
+ * An update (`cocktailId`) may keep those its stored recipe already has: their bottle has moved
+ * since, and the form sends them back with any edit. As for the recipe defects, the request lines
+ * have no id: the update may hold as many of each as the stored recipe, not more.
+ */
+async function refuseNewForeignPreferences(
+  db: Db,
+  lines: IngredientLineValue[],
+  cocktailId?: number,
+): Promise<void> {
+  const foreign = await findForeignPreferences(db, lines);
+  if (foreign.length === 0) return;
+  const allowed =
+    cocktailId === undefined
+      ? new Map<string, number>()
+      : await countStoredPreferences(db, cocktailId);
+  const added: ForeignPreference[] = [];
+  for (const preference of foreign) {
+    const key = preferenceKey(preference);
+    const remaining = allowed.get(key) ?? 0;
+    if (remaining > 0) allowed.set(key, remaining - 1);
+    else added.push(preference);
+  }
+  if (added.length > 0) throw new BadRequestError('errors.preferredBottleCategory', added);
+}
+
 /** Creates a cocktail inside the caller's transaction (the import creates its entities first). */
 export async function createCocktailIn(db: Db, input: CocktailInput) {
   const ingredients = input.ingredients ?? [];
   await assertTargetsExist(db, ingredients);
+  await refuseNewForeignPreferences(db, ingredients);
   return db.cocktail.create({
     data: {
       name: input.name,
@@ -139,7 +213,8 @@ export async function createCocktail(input: CocktailInput) {
  * { isAvailable: false } keeps the recipe. Ingredients and instructions are
  * replaced only when their array is sent, in one transaction: if any part fails,
  * the stored recipe is left untouched. A line may keep a defect the stored recipe
- * already has (deleted source, quantity 0), but not add a new one.
+ * already has (deleted source, quantity 0, preferred bottle moved to another category),
+ * but not add a new one.
  */
 export async function updateCocktail(id: number, changes: CocktailChanges) {
   const { name, description, notes, tags, isAvailable, ingredients, instructions } = changes;
@@ -150,7 +225,10 @@ export async function updateCocktail(id: number, changes: CocktailChanges) {
     // A missing cocktail answers 404, even when the lines also name missing rows
     const cocktail = await tx.cocktail.findUnique({ where: { id }, select: { id: true } });
     if (!cocktail) throw new NotFoundError();
-    if (ingredients) await assertTargetsExist(tx, ingredients);
+    if (ingredients) {
+      await assertTargetsExist(tx, ingredients);
+      await refuseNewForeignPreferences(tx, ingredients, id);
+    }
     // Absent fields are undefined, which Prisma leaves untouched
     return tx.cocktail.update({
       where: { id },
