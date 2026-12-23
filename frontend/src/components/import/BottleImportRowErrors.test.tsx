@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import i18n from '../../i18n';
 import '../../i18n/admin';
@@ -213,6 +213,51 @@ describe('BottleImportRowWarnings', () => {
       ]);
       expect(keptAsIs).toHaveTextContent('1 value to check, imported as it is');
       expect(within(keptAsIs).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    // bottles.json and categories.csv of the same archive both have a category on line 2
+    it('lists two categories that share a line, each with its own key', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const sameLine = ['Rum', 'Vodka'].map((rowName): BottleImportRowWarning => ({
+        source: 'categories',
+        line: 2,
+        field: 'nameTranslations',
+        code: 'unreadableTranslations',
+        rowName,
+      }));
+
+      render(<BottleImportRowWarnings warnings={sameLine} />);
+
+      expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'Categories, line 2 (Rum): No translation could be read',
+        'Categories, line 2 (Vodka): No translation could be read',
+      ]);
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it('wraps a long name or language without a space, and shows it whole', () => {
+      const rowName = 'Rum'.repeat(40);
+      const language = 'de'.repeat(40);
+      render(
+        <BottleImportRowWarnings
+          warnings={[
+            {
+              source: 'categories',
+              line: 2,
+              field: 'nameTranslations',
+              code: 'unreadableTranslations',
+              rowName,
+              languages: [language],
+            },
+          ]}
+        />,
+      );
+
+      expect(screen.getByRole('listitem')).toHaveTextContent(
+        `Categories, line 2 (${rowName}): Unreadable translation: ${language}`,
+      );
+      expect(screen.getByRole('list')).toHaveClass('wrap-anywhere');
     });
 
     it('says it in French', async () => {

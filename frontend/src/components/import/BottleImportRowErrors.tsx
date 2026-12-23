@@ -88,11 +88,12 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
   return (
     <Alert tone={TONES[tone]} title={title}>
       {hint && <p className="text-xs">{hint}</p>}
-      <ul className="space-y-1 text-xs">
-        {issues.map((issue) => (
-          <li
-            key={`${issue.source}-${issue.line}-${issue.field}-${issue.column ?? ''}-${issue.code}`}
-          >
+      {/* A name or a language of the file may be a single long word */}
+      <ul className="space-y-1 text-xs wrap-anywhere">
+        {issues.map((issue, index) => (
+          // By position: bottles.json and categories.csv of one archive both number categories, so
+          // two issues can have the same source, line, field and code. The list never changes order.
+          <li key={index}>
             <span className="font-medium">{position(issue)}</span>{' '}
             <span>{reason(issue, fieldLabel(issue))}</span>
           </li>
