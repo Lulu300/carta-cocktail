@@ -123,10 +123,10 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Correct negative quantities in the recipe first: they are refused.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Correct negative quantities in the recipe first: they are refused. For an entity to create, nameTranslations may hold a language other than fr and en only with the text the recipe gives for that entity.',
     responses: { 201: Cocktail },
     errors: {
-      400: 'Invalid request, negative quantities, unresolved or ambiguous references, or duplicate preferred bottles.',
+      400: 'Invalid request, negative quantities, translations in a language neither supported nor given by the recipe, unresolved or ambiguous references, or duplicate preferred bottles.',
     },
   }),
   validate(importConfirmSchemas),

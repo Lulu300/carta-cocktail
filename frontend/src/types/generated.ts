@@ -1086,26 +1086,17 @@ export type CocktailImportInput = {
       sourceDetail?: {
         categoryName?: string;
         categoryType?: string;
-        categoryNameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        categoryNameTranslations?: Record<string, string> | null;
         type?: string;
         desiredStock?: number;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
         icon?: string | null;
       };
       unit?: {
         abbreviation: string;
         name?: string;
         conversionFactorToMl?: number | null;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
       } | null;
       position?: number;
       preferredBottles?: {
