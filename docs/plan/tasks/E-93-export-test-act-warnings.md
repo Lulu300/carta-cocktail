@@ -11,7 +11,7 @@ depends_on: []
 touches: [frontend/src/components/ui/ExportCocktailButton.test.tsx]
 sources: []
 branch: feature/E-93-export-test-act-warnings
-pr:
+pr: https://github.com/Lulu300/carta-cocktail/pull/402
 ---
 
 ## Contexte
