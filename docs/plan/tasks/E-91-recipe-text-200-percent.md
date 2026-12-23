@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
-touches: [frontend/src/pages/public/GlassCountField.tsx, frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/index.css, e2e/tests/public-layout.spec.ts]
+touches: [frontend/src/pages/public/GlassCountField.tsx, frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/pages/public/SectionBlock.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/index.css, e2e/tests/public-layout.spec.ts, docs/plan/tasks/E-96-menu-names-cut.md, docs/plan/tasks/E-97-unit-list-200-percent.md, docs/plan/tasks/E-98-search-count-200-percent.md]
 sources: []
-branch:
+branch: fix/E-91-recipe-text-200-percent
 pr:
 ---
 
@@ -54,8 +54,17 @@ La CI Linux avait relevé 456 px sur la fiche en français à 200 % (`aa430d30`)
 
 ## Points d'attention
 
-Seul Chromium a été observé.
+- Seul Chromium a été observé.
+- La liste des unités ouverte ([E-97](E-97-unit-list-200-percent.md)), les noms et le badge du menu ([E-96](E-96-menu-names-cut.md)) et la recherche ([E-98](E-98-search-count-200-percent.md)) débordent ou sont coupés à 200 % pour d’autres raisons. Ils ne sont pas corrigés ici. Le premier critère s’entend liste des unités fermée.
 
 ## Journal
 
 - 2026-12-23 — Créée pendant E-78 (PR #396), identifiant réservé par le coordinateur.
+- 2026-12-23 — **Témoin sur la base.** Build de production de `ee8df55c`, API simulée sur la boucle locale, Chromium 159.0.8154.6, Node 26.15.0, 480 cellules par passage : 408 mesures, 56 appuis et 16 listes ouvertes. Le défaut est reproduit : 465 px en anglais et 455 en français avec les noms ordinaires, 485 et 455 avec les chaînes de la CI et quatre verres. La section de la CI porte la carte à 381 px.
+- 2026-12-23 — **Deux verdicts, à ne pas confondre.** La comparaison stricte des deux passages de la base échoue : 4 captures sur 408 diffèrent, de 1 à 10 pixels et d’un niveau sur 255 au plus. Avec la tolérance convenue avec le coordinateur, elle réussit. Cette tolérance ne porte que sur les pixels (mêmes dimensions, 16 pixels et 2 niveaux au plus par capture) et seulement si géométrie, textes, accessibilité et PDF sont identiques. Aucune exception n’est ajoutée.
+- 2026-12-23 — **Appuis de F-23 sur la base.** À 320 px et taille normale, en anglais, quitter le champ en erreur remonte le bouton suivant de 20 px et l’appui est perdu, à la souris comme au toucher. En français, il bouge de 4 px et l’appui aboutit. Les 52 autres appuis sont sains. Taper 1000 passe par 1, 10 et 100, valides : le champ revient à 100 en le quittant, ce qui est prévu.
+- 2026-12-23 — **Correction.** Le champ passe sous son libellé, les quantités se replient entre les mots, et un mot trop long se coupe dans la fiche et les titres. Les filets et leurs espaces cessent de grandir avec le texte sur un téléphone. L’erreur du champ garde sa place une fois masquée (`invisible`) : rien ne doit bouger quand elle disparaît. Selon le calcul, cette place tient dans la rangée à taille normale. Elle passe sous le champ, et y laisse un vide, quand le texte agrandi ne laisse plus de place à côté. À confirmer par la mesure.
+- 2026-12-23 — **Extension de `touches`.** `SectionBlock.tsx` : le témoin confirme qu’un titre de catégorie sans espaces est coupé par sa carte, à 375 px (100 et 200 %) et à 320 px, dans les deux langues. C’est le même défaut de titre, corrigé par une classe et vérifié dans `MenuPublicPage.test.tsx`. Les fiches E-96, E-97 et E-98 décrivent les autres constats, sans correction.
+- 2026-12-23 — **Test de F-23 adapté.** « Message absent » devient « aucune description accessible, message masqué, place gardée ». Le message reste décrit par le champ tant que la saisie est refusée. À examiner en relecture.
+- 2026-12-23 — **Base avancée** à `cf84aac3` (avance rapide, aucun fichier commun). [E-88](E-88-small-dose-rounding.md) y change l’arrondi entre 0,01 et 0,02. Calculé sur toute la matrice, un seul affichage possible change, 8 traits en tasses, et aucune cellule ne l’affiche. La nouvelle base sera quand même mesurée et comparée à l’ancienne.
+- 2026-12-23 — **Phase légère.** Avec les sources d’avant, 7 des 107 tests ciblés échouent, ceux qui décrivent la correction. Restent, au signal du coordinateur : builds et mesure des deux côtés, témoins négatifs, budget du chargement public, coût du parcours en requêtes, impression, puis PR et `verify --full`.

@@ -1,0 +1,62 @@
+---
+id: E-98
+title: "Séparer le nombre de résultats de la loupe avec le texte à 200 %"
+phase: E
+lane: frontend
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: []
+touches: [frontend/src/pages/public/MenuSearchBar.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, e2e/tests/public-layout.spec.ts]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Constat fait pendant [E-91](E-91-recipe-text-200-percent.md). Pendant une recherche dans le menu public, `MenuSearchBar.tsx` affiche le nombre de résultats à la fin du champ.
+
+## Problème constaté
+
+Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px et texte à 200 %. Positions en pixels, identiques en anglais et en français sauf la fin du compte :
+
+| Élément | Gauche à droite | Haut à bas |
+|---|---|---|
+| Barre de recherche | 32 à 229 | 400 à 496 |
+| Champ | 32 à 386 | 400 à 496 |
+| Loupe | 56 à 96 | 428 à 468 |
+| Compte, ligne 1 (« 0 ») | 32 à 50 | 411 à 445 |
+| Compte, ligne 2 (« results » / « résultat ») | 32 à 121 / 131 | 451 à 485 |
+| Bouton d’affichage voisin | 254 à 334 | 408 à 488 |
+
+1. Le compte passe sur deux lignes et la seconde couvre la loupe sur 40 × 17 px.
+2. Le champ dépasse sa barre, passe sous le bouton d’affichage et porte la page à 386 px. Ses marges internes (80 px à gauche, 272 px à droite) et ses bordures font déjà ses 354 px.
+
+À 100 %, rien de tel à 320, 375, 768 et 1280 px. Le bouton qui efface la recherche est dans le champ : c’est voulu.
+
+## Ce qu'il faut faire
+
+- Laisser le champ rétrécir avec sa barre quand le texte est agrandi.
+- Placer le compte pour qu’il ne couvre ni la loupe, ni la saisie, ni le bouton d’effacement.
+
+## Critères d'acceptation
+
+- [ ] À 375 px et texte à 200 %, une recherche sans résultat laisse la page dans la fenêtre, dans les deux langues.
+- [ ] Le compte ne couvre ni la loupe, ni la saisie, ni le bouton d’effacement.
+- [ ] Le compte reste annoncé (`aria-live`) et la présentation à taille normale ne change pas.
+
+## Tests à ajouter ou adapter
+
+Étendre `public-layout.spec.ts` : la recherche filtre dans la page, aucune requête en plus n’est attendue.
+
+## Points d'attention
+
+- Non mesuré : une recherche avec des résultats, le texte à 150 %, 320 px à 200 %, et l’état sans recherche. Les relever avant de corriger.
+- Le compte n’utilise pas `LiveResultCount`, à cause du budget du chargement public, dont la marge n’est que de 0,17 ko.
+- Mesures faites dans Chromium seul, avec une API simulée et le texte agrandi par la racine.
+
+## Journal
+
+- 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
