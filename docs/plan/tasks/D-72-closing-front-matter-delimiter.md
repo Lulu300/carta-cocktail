@@ -5,7 +5,7 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-64]
 touches: [.github/scripts/release-notes.mjs, .github/scripts/release-notes.test.mjs]
@@ -57,8 +57,8 @@ Les erreurs YAML relevées sont « Source contains multiple documents » (espace
 
 ## Critères d'acceptation
 
-- [ ] Une note sans ligne `---` après l’ouverture, ou dont la première ligne commençant par `---` n’est pas exactement `---`, est refusée sur la PR et au tag, avec le fichier et la règle.
-- [ ] Les autres décisions de la validation ne changent pas. Les notes publiées restent valides et inchangées.
+- [x] Une note sans ligne `---` après l’ouverture, ou dont la première ligne commençant par `---` n’est pas exactement `---`, est refusée sur la PR et au tag, avec le fichier et la règle.
+- [x] Les autres décisions de la validation ne changent pas. Les notes publiées restent valides et inchangées.
 
 ## Tests à ajouter ou adapter
 
@@ -82,3 +82,6 @@ Ce changement ajoute volontairement un motif de refus au tag. Ne modifier aucune
 - 2026-12-23 · Contrôle ajouté dans `validateNotes`, commun à `changed` et `tag`, avant la lecture par yq. La première ligne qui commence par `---` après l’ouverture doit être exactement `---`. Sinon, règle `front-matter` et message « Close the front matter with a line that is exactly --- ».
 - 2026-12-23 · Même série de 100 cas temporaires avant et après, dans les deux modes, avec yq 4.55.1 : 37 notes mal fermées acceptées avant sont refusées, aucun écart inattendu. 8 notes sans fermeture étaient déjà refusées (`yaml`, `version`, `breaking` ou `required-actions`) et le sont maintenant sous `front-matter`, car yq n’est plus appelé. Un retour chariot reste signalé en premier (`line-endings`). Les cas de la limite acceptée restent acceptés. Les 20 notes publiées restent valides et inchangées.
 - 2026-12-23 · Phase légère terminée, PR #397 en brouillon. Restent l’intégration de la dernière base, `--full` et la clôture de la fiche.
+- 2026-12-23 · Relecture intermédiaire de `c56f22a3`, favorable sur le fond. Le corps de la PR décrit maintenant les cas acceptés avec un séparateur plus bas. Les premières sondes précèdent le commit du code : elles sont refaites sur le commit de clôture.
+- 2026-12-23 · Fusion de `develop` (`110af1df`) sans conflit. `--targeted` réussi sur `71851814`, 142 tests de scripts sans cas ignoré avec yq 4.55.1, actionlint 1.7.12 et ShellCheck 0.12.0. Critères cochés. Le bilan de `--full` et la série des 100 cas sur le commit de clôture sont consignés dans la PR #397.
+- 2026-12-23 · Limite : la série appelle le mode `tag` du script sur des fichiers temporaires. Le job `verify` de `release.yml` n’a pas été exécuté en réel, faute de tag. Le premier tag autorisé par l’humain le fera.
