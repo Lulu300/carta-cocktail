@@ -125,7 +125,7 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
       )}
       <div className="flex flex-col items-center gap-2.5 text-center mb-6">
         <p className="eyebrow max-sm:hidden">{t('public.menuEyebrow')}</p>
-        <h1 className="font-serif text-display font-semibold">{menu.name}</h1>
+        <h1 className="font-serif text-display font-semibold wrap-anywhere">{menu.name}</h1>
         {menu.description && (
           <p className="max-w-[38rem] text-sm sm:text-lead text-fg-soft">{menu.description}</p>
         )}

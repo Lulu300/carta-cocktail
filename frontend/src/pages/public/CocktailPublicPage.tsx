@@ -129,7 +129,7 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
         onClick={handleBack}
         // The menu's name alone would not say where the link leads
         aria-label={menu ? `${t('public.back')}, ${menu.name}` : undefined}
-        className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors print:hidden"
+        className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors wrap-anywhere print:hidden"
       >
         <span aria-hidden="true">←</span> {menu ? menu.name : t('public.back')}
       </Link>
