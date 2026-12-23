@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-75]
-touches: [backend/src/services/availabilityService.ts, backend/src/routes/availability.test.ts, backend/src/routes/public.test.ts, docs/plan/README.md]
+touches: [backend/src/services/availabilityService.ts, backend/src/routes/availability.test.ts, backend/src/routes/public.test.ts, docs/plan/README.md, docs/agents/backend.md]
 sources: ["11-fiabilite.md §Q5"]
-branch:
-pr:
+branch: feature/C-77-stock-overlap
+pr: 411
 ---
 
 ## Contexte
@@ -62,3 +62,9 @@ Tester les lignes répétées, les fractions, les unités non mesurées, les pr�
 
 - 2026-12-13 — En attente de la décision indiquée dans les points d’attention.
 - 2026-12-23 — Le propriétaire a accepté de réviser l’approximation de C-08. Les besoins de la bouteille nommée et de sa catégorie sont cumulés, sans compter deux fois le même volume, et seul ce que la recette autorise peut être remplacé. Pour 30 ml nommés et 30 ml de la catégorie, 50 ml donnent zéro verre, 60 ml un et 120 ml deux. Cet accord ne couvre ni F-27, ni les débits de stock. Le titre ne parle plus d’arbitrage. L’attente est levée et le prérequis C-75 est terminé. La fiche passe à `todo` et `agent`. Aucun code n’est modifié.
+- 2026-12-23 — Phase légère. `computeResourceUsages` additionne d’abord les demandes par ressource. Une catégorie demandée ajoute ensuite les demandes directes sur ses propres bouteilles, une fois par bouteille. La limite de chaque bouteille nommée ne change pas, ni les réponses, ni les requêtes. Seule une ligne de catégorie mesurée crée la limite de catégorie. Une ligne sans unité mesurée, orpheline ou d’une autre catégorie n’ajoute rien.
+- 2026-12-23 — Détail à zéro verre. À 50 ml, la ligne de catégorie passe en manque avec `notEnough`, affiché « moins d’une dose en stock : réapprovisionnez ». À 20 + 700 ml, c’est la ligne de la bouteille nommée. Les comptes par ligne restent ceux de leur ressource. À 50 ml, la bouteille nommée garde donc son alerte de stock faible à une dose, à côté de la catégorie en manque et du cocktail indisponible. Autre effet de la règle : avec 20 ml dans la bouteille nommée et 35 ml dans l’autre, les deux lignes sont en manque, car 55 ml ne couvrent pas 60 ml.
+- 2026-12-23 — Ajout à `touches` : `docs/agents/backend.md`, qui décrit la règle de calcul pour les agents. `availabilityService.test.ts` est le test associé du service. Deux de ses tests fixaient l’approximation de C-08 à 70 verres, ils attendent maintenant 35.
+- 2026-12-23 — À faire en phase finale : adapter `e2e/tests/availability-warnings.spec.ts`. Sa recette prend 4 cl de quatre rhums et 6 cl de leur catégorie, soit 220 ml pour 182 ml restants. L’ancien calcul affichait trois doses pour la catégorie, le nouveau la met en manque et le parcours échoue. E-94 (PR 409) modifie ce fichier, il n’est donc pas touché ici. Correction calculée avec le service, sans requête en plus : 1 cl au lieu de 4 pour `emptyRum` et `oldRum`, puis `servingsLeft(1)` au lieu de `servingsLeft(3)` pour `rums`. Les autres alertes restent identiques. L’E2E de la PR reste rouge jusque-là.
+- 2026-12-23 — Sur le jeu de données de `scripts/performance`, le nombre de recettes réalisables ne change pas (7 sur 10, 42 sur 60, 85 sur 120). Certaines comptent moins de verres.
+- 2026-12-23 — Notes de version : une recette qui demande une bouteille précise et la catégorie de cette bouteille cumule maintenant les deux besoins. Un cocktail annoncé disponible peut devenir indisponible, ou afficher moins de doses, si la réserve ne couvre pas la somme. Exemple : 30 ml d’un rhum précis et 30 ml de rhum, avec 50 ml de ce seul rhum, donnent zéro verre au lieu d’un. Aucune action requise, `breaking: false`, pas de migration.
