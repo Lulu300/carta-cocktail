@@ -7326,6 +7326,9 @@
                   },
                   "categoryType": {
                     "type": "string"
+                  },
+                  "conflictingCategoryName": {
+                    "type": "string"
                   }
                 },
                 "required": [

@@ -47,6 +47,7 @@ const lists: ImportReferenceLists = {
   ingredients: [],
   categoryTypes: [],
   hasError: false,
+  areBottlesKnown: true,
 } as unknown as ImportReferenceLists;
 
 function resolutions() {

@@ -47,6 +47,7 @@
     "preferredBottleCategory": "Une bouteille préférée n’appartient pas à la catégorie de sa ligne de recette : retirez cette préférence ou choisissez une bouteille de la catégorie de la ligne",
     "importAmbiguousBottle": "Une correspondance de bouteille est ambiguë ou a changé. Relancez l’aperçu et choisissez une bouteille pour chaque occurrence.",
     "importBottleCategory": "Chaque bouteille doit appartenir à la catégorie choisie pour sa ligne de recette.",
+    "importPreferenceConflict": "La recette ne peut pas être importée : le fichier place des bouteilles préférées dans une autre catégorie que celle de leur ligne de recette. Pour chacune, choisissez de retirer la préférence ou d’utiliser une bouteille existante de la catégorie de la ligne.",
     "importCategoryCollision": "Ce fichier désigne des catégories de stock distinctes dont les noms ne diffèrent que par la casse ou la forme Unicode. Donnez-leur des noms distincts et exportez à nouveau la recette.",
     "importIngredientSpellings": "Cette recette nomme des ingrédients distincts dont les noms ne diffèrent que par la casse : {{names}}. Faites un choix pour chacun. Si l’import n’en montre qu’un, rechargez la page et relancez l’aperçu.",
     "importConflictingChoices": "{{names}} ne diffèrent que par la casse et partagent un seul choix, mais la demande en donne des différents. Envoyez un seul choix pour ces unités ou catégories.",

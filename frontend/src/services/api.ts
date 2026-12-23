@@ -120,6 +120,16 @@ export interface ForeignPreference {
   bottleId: number;
 }
 
+/**
+ * A preferred bottle the imported file puts in another category than its line, still without an
+ * explicit choice, from the `details` of an `importPreferenceConflict` 400: both indexes start at 0.
+ */
+export interface UnsettledPreference {
+  line: number;
+  preferredIndex: number;
+  name: string;
+}
+
 function isLineIndex(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0;
 }
@@ -148,6 +158,15 @@ function isForeignPreference(value: unknown): value is ForeignPreference {
     isLineIndex(preference?.line) &&
     typeof preference.categoryId === 'number' &&
     typeof preference.bottleId === 'number'
+  );
+}
+
+function isUnsettledPreference(value: unknown): value is UnsettledPreference {
+  const preference = value as Partial<UnsettledPreference> | null;
+  return (
+    isLineIndex(preference?.line) &&
+    isLineIndex(preference.preferredIndex) &&
+    typeof preference.name === 'string'
   );
 }
 
@@ -210,6 +229,13 @@ export class ApiError extends Error {
     return this.badRequestDetails()
       .filter(isForeignPreference)
       .map(({ line, categoryId, bottleId }) => ({ line, categoryId, bottleId }));
+  }
+
+  /** The preferences an import refused with `importPreferenceConflict`, empty for any other error. */
+  unsettledPreferences(): UnsettledPreference[] {
+    return this.badRequestDetails()
+      .filter(isUnsettledPreference)
+      .map(({ line, preferredIndex, name }) => ({ line, preferredIndex, name }));
   }
 
   /** The recipe lines without source that block an export (409), null for any other error. */

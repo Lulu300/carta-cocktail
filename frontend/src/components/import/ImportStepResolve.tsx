@@ -96,6 +96,7 @@ export default function ImportStepResolve({
                 entity={entity}
                 type={type}
                 existingOptions={lists[type]}
+                areOptionsKnown={type === 'bottles' && lists.areBottlesKnown}
                 resolution={resolutions[type][key]}
                 onChange={(resolution) => updateResolution(type, key, resolution)}
                 allowSkip={type === 'bottles'}

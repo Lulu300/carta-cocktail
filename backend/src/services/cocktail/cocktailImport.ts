@@ -52,6 +52,16 @@ export interface UnresolvedReference {
   name: string | null;
 }
 
+/**
+ * Detail of an `errors.importPreferenceConflict` 400: a preferred bottle the file puts outside the
+ * category of its line, without an explicit choice. Both indexes are those of the file.
+ */
+export interface UnsettledPreference {
+  line: number;
+  preferredIndex: number;
+  name: string;
+}
+
 /** Bottle ids by occurrence, other ids by key (`ingredientKey`, else the lowercased name or abbreviation). */
 interface ResolvedIds {
   unit: Map<string, number>;
@@ -386,6 +396,29 @@ function bottleChoiceReader(resolutions: Resolutions | undefined) {
   };
 }
 
+/**
+ * A preference the file puts outside the category of its line is never dropped nor replaced on its
+ * own (C-86). Only two choices settle it, sent by hand for this very occurrence: a skip, or an
+ * existing bottle, whose category `checkExistingBottle` verifies. All the others are listed.
+ */
+function refuseUnsettledPreferences(
+  refs: ImportReferences['bottles'],
+  resolutions: Resolutions | undefined,
+): void {
+  const isSettled = (key: string) => {
+    const choice = resolutions?.bottleOccurrences?.[key];
+    if (!choice?.explicit) return false;
+    return choice.action === 'skip' || (choice.action === 'use_existing' && !!choice.existingId);
+  };
+  const unsettled = refs.flatMap(
+    ({ key, line, preferredIndex, name, conflictingCategoryName }): UnsettledPreference[] =>
+      conflictingCategoryName === undefined || preferredIndex === undefined || isSettled(key)
+        ? []
+        : [{ line, preferredIndex, name }],
+  );
+  if (unsettled.length > 0) throw new BadRequestError('errors.importPreferenceConflict', unsettled);
+}
+
 /** Another occurrence reuses the bottle this import created earlier, in the same category. */
 function checkReusedCreation(
   entry: BottleEntry,
@@ -535,6 +568,7 @@ function ingredientsByStoredName<Row extends IngredientRow>(rows: Row[]) {
 // created unit, category or ingredient are stored composed, like the routes store them
 async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutions | undefined) {
   // Read first: a choice missing or contradicted refuses the request before any write
+  refuseUnsettledPreferences(refs.bottles, resolutions);
   const chosenIngredients = ingredientChoices(refs, resolutions?.ingredients);
   const chosenUnits = sharedChoices(refs.units, resolutions?.units);
   const chosenCategories = sharedChoices(refs.categories, resolutions?.categories);

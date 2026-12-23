@@ -781,6 +781,8 @@ export type ImportPreviewResponse = {
       categoryType: string;
       /** Zero-based index on a category line only. */
       preferredIndex?: number;
+      /** Only on a preferred bottle the file puts in another category than its line's (`categoryName`): that other category. Its status is then always `ambiguous`, and the confirmation needs an explicit choice for this occurrence: skip it, or use an existing bottle of the line's category. */
+      conflictingCategoryName?: string;
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;

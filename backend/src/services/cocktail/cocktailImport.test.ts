@@ -652,22 +652,32 @@ describe('bottle choices at confirmation', () => {
     expect(await rowCounts()).toEqual(before);
   });
 
-  it('rejects a preference that contradicts its category line before matching', async () => {
+  // The journeys by the routes are in routes/importPreferenceConflicts.test.ts
+  it('leaves a preference that contradicts its category line to the admin', async () => {
     const inconsistent = recipe([
       {
         sourceType: 'CATEGORY',
         sourceName: 'Rum',
         unit: CL,
         quantity: 1,
-        preferredBottles: [{ name: 'Havana', categoryName: 'Gin' }],
+        preferredBottles: [{ name: 'Havana', categoryName: 'Gin' }, { name: 'Clairin' }],
       },
     ]);
-    await expect(previewImport(inconsistent)).rejects.toMatchObject({
-      i18nKey: 'errors.importBottleCategory',
-    });
+    const { bottles, categories } = await previewImport(inconsistent);
+    expect(bottles.map(({ ref, status }) => [ref.conflictingCategoryName, status])).toEqual([
+      ['Gin', 'ambiguous'],
+      [undefined, 'missing'],
+    ]);
+    expect(categories.map(({ ref }) => ref)).toEqual([
+      { name: 'Rum', type: 'SPIRIT', desiredStock: 1, nameTranslations: null },
+    ]);
+    const before = await rowCounts();
     await expect(confirmImport(inconsistent, undefined)).rejects.toMatchObject({
-      i18nKey: 'errors.importBottleCategory',
+      status: 400,
+      i18nKey: 'errors.importPreferenceConflict',
+      details: [{ line: 0, preferredIndex: 0, name: 'Havana' }],
     });
+    expect(await rowCounts()).toEqual(before);
   });
 
   it('never falls back to the category for an omitted choice', async () => {
