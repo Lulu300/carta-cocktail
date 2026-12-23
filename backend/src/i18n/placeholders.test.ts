@@ -157,6 +157,18 @@ const CASES: Record<string, (language: Language) => Promise<Response>> = {
       },
       language,
     ),
+  'errors.importConflictingChoices': (language) =>
+    importRecipe(
+      'confirm',
+      {
+        recipe: recipeOf([
+          { sourceName: 'Lime', unit: { abbreviation: 'CL' } },
+          { sourceName: 'Mint', unit: { abbreviation: 'Cl' } },
+        ]),
+        resolutions: { units: { CL: { action: 'skip' }, Cl: { action: 'create', data: {} } } },
+      },
+      language,
+    ),
   'errors.importUnitCollision': (language) =>
     importRecipe(
       'preview',

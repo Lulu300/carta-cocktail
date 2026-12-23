@@ -394,6 +394,9 @@
       "spellingKeptApart": "Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.",
       "spellingsMerged": "Le fichier écrit ce nom de plusieurs façons qui ne diffèrent que par la casse : {{names}}. Toutes ces lignes utiliseront le seul choix fait ici.",
       "mergedValuesLost": "Le fichier leur donne des valeurs différentes ({{fields}}). Seules celles de « {{name}} » sont importées.",
+      "conversionDiffers": "Conversion dans le fichier : {{inFile}}. Conversion de « {{unit}} » en stock : {{inStock}}. Les quantités sont importées telles quelles, les doses peuvent donc changer.",
+      "conversionMl": "{{factor, number}} ml",
+      "noConversion": "aucune",
       "mergedFields": {
         "name": "nom",
         "type": "type",

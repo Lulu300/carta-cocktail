@@ -160,7 +160,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'previewCocktailImport',
     title: 'Preview a cocktail import',
     description:
-      'Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Nothing is written. Example: {"version": 1, "cocktail": {"name": "Negroni", "ingredients": [{"sourceType": "CATEGORY", "sourceName": "Gin", "quantity": 3, "unit": {"abbreviation": "cl"}}]}}',
+      'Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Names that differ only by case are reported: such an ingredient has a `key`, such a unit or category a `merged` field. Nothing is written, and no tool confirms the import: use `confirmCocktailImport` through Code Mode or the API. Example: {"version": 1, "cocktail": {"name": "Negroni", "ingredients": [{"sourceType": "CATEGORY", "sourceName": "Gin", "quantity": 3, "unit": {"abbreviation": "cl"}}]}}',
     hints: { readOnlyHint: true },
   },
 ];

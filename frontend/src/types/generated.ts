@@ -740,6 +740,11 @@ export type ImportPreviewResponse = {
         spellings: string[];
         /** What the file also gives with another value than this ref's: that value is not imported. */
         differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+        /** Only when the unit in stock that matches converts otherwise than the file: the quantities are not converted, so the doses change. Null is a unit without conversion. */
+        stockConversion?: {
+          inFile: number | null;
+          inStock: number | null;
+        };
       };
     };
     existingMatch: Unit | null;

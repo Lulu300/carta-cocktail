@@ -12,9 +12,17 @@ export interface ImportEntityResolution {
   ref: ImportEntityRef;
   /** After remapping a category, filter by the destination id (null for a new category). */
   targetCategoryId?: number | null;
-  existingMatch: { id: number; name: string } | null;
+  existingMatch: ImportExistingRow | null;
   status: ImportMatchStatus;
-  ambiguousMatches?: { id: number; name: string }[];
+  ambiguousMatches?: ImportExistingRow[];
+}
+
+/** An existing row of the preview. Only a unit has a conversion. */
+interface ImportExistingRow {
+  id: number;
+  name: string;
+  abbreviation?: string;
+  conversionFactorToMl?: number | null;
 }
 
 /**

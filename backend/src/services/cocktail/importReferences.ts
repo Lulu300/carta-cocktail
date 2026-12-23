@@ -4,7 +4,12 @@ import { BadRequestError } from '../../errors';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import type { StoredTranslations } from '../../utils/translations';
 import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
-import { BottleRef, ImportRecipeV1, MergedSpellings } from '../../validation/cocktailImport';
+import {
+  BottleRef,
+  ImportRecipeV1,
+  MergedSpellings,
+  type MergedUnitSpellings,
+} from '../../validation/cocktailImport';
 
 type ImportedRecipe = z.output<typeof ImportRecipeV1>['cocktail'];
 
@@ -26,7 +31,7 @@ export interface UnitRef {
   abbreviation: string;
   conversionFactorToMl?: number | null;
   nameTranslations: StoredTranslations | null;
-  merged?: z.output<typeof MergedSpellings>;
+  merged?: MergedUnitSpellings;
 }
 
 export interface CategoryRef {

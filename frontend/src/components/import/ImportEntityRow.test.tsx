@@ -741,4 +741,114 @@ describe('ImportEntityRow - names of the file that differ only by case', () => {
 
     expect(screen.getByText(/different values \(name\)\. Only those of “Cl”/)).toBeInTheDocument();
   });
+
+  describe('a stock unit that converts otherwise than the file', () => {
+    const cl = buildUnit({
+      id: 1,
+      name: 'Centilitre',
+      abbreviation: 'cl',
+      conversionFactorToMl: 100,
+    });
+    const dash = buildUnit({
+      id: 2,
+      name: 'Dash',
+      abbreviation: 'dash',
+      conversionFactorToMl: null,
+    });
+    const oz = buildUnit({ id: 3, name: 'Ounce', abbreviation: 'oz', conversionFactorToMl: 10 });
+    const units = [cl, dash, oz];
+    const unitOf = (
+      conversionFactorToMl: number | null | undefined,
+      match: Unit | null = cl,
+    ): ImportEntityResolution => ({
+      ref: {
+        name: 'Centilitre',
+        abbreviation: 'Cl',
+        conversionFactorToMl,
+        merged: { spellings: ['CL', 'Cl'], differingFields: [] },
+      },
+      existingMatch: match,
+      status: match ? 'matched' : 'missing',
+    });
+    const gap = (inFile: string, unit: string, inStock: string) =>
+      `Conversion in the file: ${inFile}. Conversion of “${unit}” in stock: ${inStock}.`;
+
+    it.each([
+      { file: 10, stock: cl, message: gap('10 ml', 'cl', '100 ml') },
+      { file: 10, stock: dash, message: gap('10 ml', 'dash', 'none') },
+      { file: null, stock: cl, message: gap('none', 'cl', '100 ml') },
+      { file: undefined, stock: cl, message: gap('none', 'cl', '100 ml') },
+      { file: 10, stock: oz, message: null },
+      { file: null, stock: dash, message: null },
+      { file: undefined, stock: dash, message: null },
+    ])('for a match, file $file and stock $stock.conversionFactorToMl', (test) => {
+      render(
+        <Harness
+          entity={unitOf(test.file, test.stock)}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'use_existing', existingId: test.stock.id }}
+        />,
+      );
+
+      const notice = screen.getByRole('status');
+      if (test.message) expect(notice).toHaveTextContent(test.message);
+      else expect(notice).not.toHaveTextContent(/Conversion/);
+    });
+
+    it('shows it from the preview alone while the lists are loading', () => {
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(gap('10 ml', 'cl', '100 ml'));
+    });
+
+    it('follows another unit picked, then the abbreviation typed for a new one', async () => {
+      const user = userEvent.setup();
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+      const notice = screen.getByRole('status');
+
+      await user.selectOptions(screen.getByLabelText('Existing entry'), 'Ounce (oz)');
+      expect(notice).not.toHaveTextContent(/Conversion/);
+      await user.selectOptions(screen.getByLabelText('Existing entry'), 'Dash (dash)');
+      expect(notice).toHaveTextContent(gap('10 ml', 'dash', 'none'));
+
+      // A new unit named like an existing one uses that one
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(notice).toHaveTextContent(gap('10 ml', 'cl', '100 ml'));
+      const abbreviation = screen.getByLabelText(/Abbreviation/);
+      await user.clear(abbreviation);
+      await user.type(abbreviation, 'cl2');
+      expect(notice).not.toHaveTextContent(/Conversion/);
+    });
+
+    it('says nothing for a unit the file writes in one way', () => {
+      const { ref, ...entity } = unitOf(10);
+      render(
+        <Harness
+          entity={{ ...entity, ref: { ...ref, merged: undefined } }}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'create', data: ref }}
+        />,
+      );
+
+      expect(screen.queryByText(/Conversion in the file/)).not.toBeInTheDocument();
+    });
+  });
 });

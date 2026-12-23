@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
@@ -208,12 +209,30 @@ function matchUnits<Row extends { id: number }>(refs: ImportReferences, rows: Ro
   return matchSpellings(refs.unitMentions, rows, unitCollision);
 }
 
+/**
+ * A merged unit takes the conversion of the stock while the quantities stay as they are, which
+ * changes the doses of lines the admin may not know are concerned: the preview says so (C-88).
+ */
+function markStockConversions(
+  refs: ImportReferences,
+  units: RowMatcher<{ conversionFactorToMl: number | null }>,
+): void {
+  for (const ref of refs.units.values()) {
+    const match = units.match(ref.abbreviation);
+    if (!ref.merged || match.status !== 'found') continue;
+    const inFile = ref.conversionFactorToMl ?? null;
+    const inStock = match.row.conversionFactorToMl;
+    if (inFile !== inStock) ref.merged.stockConversion = { inFile, inStock };
+  }
+}
+
 export async function previewImport(recipe: ImportedRecipe) {
   const refs = collectImportReferences(recipe);
   const units = matchUnits(
     refs,
     new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation),
   );
+  markStockConversions(refs, units);
   const categories = matchCategories(
     refs,
     new CaseInsensitiveIndex(await prisma.category.findMany(), byName),
@@ -249,6 +268,32 @@ interface Resolution<Data> {
 // The wizard keys resolutions by lowercased name, like the references; older clients may not
 function byLowercaseKey<T>(resolutions: Record<string, T> | undefined): Map<string, T> {
   return new Map(Object.entries(resolutions ?? {}).map(([key, value]) => [lowercase(key), value]));
+}
+
+/** What a choice does: data sent with an existing row or a skip is ignored. */
+function effectOf({ action, existingId, data }: Resolution<unknown>) {
+  if (action === 'create') return { action, data };
+  return action === 'use_existing' ? { action, existingId } : { action };
+}
+
+/**
+ * The choices of units or categories. Those that differ only by case share one: a request that
+ * gives several, under each spelling, must repeat the same, or one would silently win (C-88).
+ */
+function sharedChoices<Data>(
+  refs: Map<string, { merged?: object }>,
+  resolutions: Record<string, Resolution<Data>> | undefined,
+): Map<string, Resolution<Data>> {
+  for (const [key, { merged }] of refs) {
+    if (!merged) continue;
+    const sent = Object.entries(resolutions ?? {}).filter(([name]) => lowercase(name) === key);
+    const effects = sent.map(([, choice]) => effectOf(choice));
+    if (effects.some((effect) => !isDeepStrictEqual(effect, effects[0]))) {
+      const names = sent.map(([name]) => name).join(', ');
+      throw new BadRequestError('errors.importConflictingChoices', { names });
+    }
+  }
+  return byLowercaseKey(resolutions);
 }
 
 /**
@@ -521,11 +566,13 @@ function ingredientsByStoredName<Row extends IngredientRow>(rows: Row[]) {
 // to create that already exists ignoring case is used as it is (`findOrCreate`). The names of a
 // created unit, category or ingredient are stored composed, like the routes store them
 async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutions | undefined) {
+  // Read first: a choice missing or contradicted refuses the request before any write
   const chosenIngredients = ingredientChoices(refs, resolutions?.ingredients);
+  const chosenUnits = sharedChoices(refs.units, resolutions?.units);
+  const chosenCategories = sharedChoices(refs.categories, resolutions?.categories);
   const units = new CaseInsensitiveIndex(await db.unit.findMany(), byAbbreviation);
   // Refuses the units that cannot share one row, before any write
   matchUnits(refs, units);
-  const chosenUnits = byLowercaseKey(resolutions?.units);
   const unit = await resolveEntities(refs.units, chosenUnits, async (data, ref, key) => {
     const abbreviation = data.abbreviation || ref.abbreviation || key;
     // Checked before each lookup, so the request is refused or not whatever the database holds
@@ -549,7 +596,7 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
   const { targets } = matchCategories(refs, categories);
   const category = await resolveEntities(
     refs.categories,
-    byLowercaseKey(resolutions?.categories),
+    chosenCategories,
     async (data, ref, key) => {
       const name = data.name || ref.name || key;
       // The schema defaults the type to SPIRIT. The wizard keys resolutions by lowercased name, like `key`.

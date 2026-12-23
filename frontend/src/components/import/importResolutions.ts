@@ -183,7 +183,7 @@ export function matchIgnoringCase<Row>(
 export interface ExistingRows {
   categoryTypes: CategoryType[];
   categories: Pick<Category, 'id' | 'name'>[];
-  units: Pick<Unit, 'id' | 'name' | 'abbreviation'>[];
+  units: Pick<Unit, 'id' | 'name' | 'abbreviation' | 'conversionFactorToMl'>[];
 }
 
 /** A category or unit row the creation data may meet. */

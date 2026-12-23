@@ -12,6 +12,8 @@ import {
   buildCocktail,
   buildIngredient,
   buildIngredientRef,
+  buildUnit,
+  buildUnitRef,
 } from '../../test/factories';
 import { server } from '../../test/msw/server';
 import {
@@ -677,6 +679,48 @@ describe('ImportCocktailWizard', () => {
           'Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.',
         ),
       ).toBeInTheDocument();
+    });
+  });
+
+  it('warns in French that a merged unit converts otherwise in stock, and still imports', async () => {
+    await i18n.changeLanguage('fr');
+    const cl = buildUnit({ id: 30, abbreviation: 'cl', conversionFactorToMl: 2.5 });
+    mockApiResponse('get', '/api/units', [cl]);
+    answerPreview = (name) =>
+      HttpResponse.json({
+        ...matchedPreview(name),
+        categories: [],
+        units: [
+          {
+            ref: buildUnitRef({
+              abbreviation: 'Cl',
+              conversionFactorToMl: 10,
+              merged: {
+                spellings: ['CL', 'Cl'],
+                differingFields: [],
+                stockConversion: { inFile: 10, inStock: 2.5 },
+              },
+            }),
+            existingMatch: cl,
+            status: 'matched',
+          },
+        ],
+      } satisfies ImportPreviewResponse);
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(recipe('Two units'));
+    await user.click(await screen.findByRole('button', { name: 'Suivant' }));
+
+    expect(
+      await screen.findByText(
+        'Conversion dans le fichier : 10 ml. Conversion de « cl » en stock : 2,5 ml. Les quantités sont importées telles quelles, les doses peuvent donc changer.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Suivant' }));
+    await user.click(await screen.findByRole('button', { name: "Confirmer l'import" }));
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    expect(confirmations[0]!.resolutions.units).toEqual({
+      cl: { action: 'use_existing', existingId: 30 },
     });
   });
 

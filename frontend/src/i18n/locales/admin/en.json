@@ -394,6 +394,9 @@
       "spellingKeptApart": "The file also names an ingredient that differs only by case. Each one keeps its own choice.",
       "spellingsMerged": "The file writes this name in several ways that differ only by case: {{names}}. All these rows will use the single choice made here.",
       "mergedValuesLost": "The file gives them different values ({{fields}}). Only those of “{{name}}” are imported.",
+      "conversionDiffers": "Conversion in the file: {{inFile}}. Conversion of “{{unit}}” in stock: {{inStock}}. The quantities are imported as they are, so the doses may change.",
+      "conversionMl": "{{factor, number}} ml",
+      "noConversion": "none",
       "mergedFields": {
         "name": "name",
         "type": "type",

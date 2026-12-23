@@ -105,7 +105,7 @@ router.post(
     operationId: 'previewCocktailImport',
     summary: 'Preview the import of a cocktail file',
     description:
-      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. Lines with a negative quantity are listed in negativeQuantities. Ingredients of the file that differ only by case stay apart, each with a ref.key. Units or categories that differ only by case share one ref, which lists them in merged. Nothing is written.',
+      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. Lines with a negative quantity are listed in negativeQuantities. Ingredients of the file that differ only by case stay apart: each ref then has a key, its exact name, to use in resolutions.ingredients. Units or categories that differ only by case share one ref. Its merged field gives the spellings, the fields whose other values are dropped (differingFields) and, for a unit, the conversion in the file and in stock when they differ (stockConversion). Nothing is written.',
     responses: { 200: ImportPreviewResponse },
     errors: {
       400: 'Invalid file, or units or categories that differ only by case but cannot share one row.',
@@ -126,10 +126,10 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Ingredients are keyed by lowercased name, or by the preview ref.key when there is one: the ingredients that differ only by case then need one choice each. Correct negative quantities in the recipe first: they are refused. For an entity to create, nameTranslations may hold a language other than fr and en only with the text the recipe gives for that entity.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Ingredients are keyed by lowercased name, or by the preview ref.key when there is one: the ingredients that differ only by case then need one choice each. Units and categories are keyed by lowercased abbreviation or name: those that differ only by case share one choice. Preview first: this answer reports neither the units and categories merged that way nor a stock unit that converts otherwise than the file. Correct negative quantities in the recipe first: they are refused. For an entity to create, nameTranslations may hold a language other than fr and en only with the text the recipe gives for that entity.',
     responses: { 201: Cocktail },
     errors: {
-      400: 'Invalid request, negative quantities, translations in a language neither supported nor given by the recipe, unresolved or ambiguous references, names that differ only by case without a choice each, or duplicate preferred bottles.',
+      400: 'Invalid request, negative quantities, translations in a language neither supported nor given by the recipe, unresolved or ambiguous references, ingredients that differ only by case without a choice each, units that differ only by case but convert differently or are distinct in stock, distinct stock categories that differ only by case, different choices for units or categories that share one, or duplicate preferred bottles.',
     },
   }),
   validate(importConfirmSchemas),

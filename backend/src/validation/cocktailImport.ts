@@ -129,6 +129,8 @@ const BottleOccurrenceResolution = z.union([
 ]);
 
 export const ImportResolutions = z.object({
+  // Units and categories that differ only by case share one choice: several keys of the same one
+  // must then say the same (`sharedChoices`, services/cocktail/cocktailImport.ts)
   units: resolutionsOf(UnitData),
   categories: resolutionsOf(CategoryData),
   /** Legacy name keys are accepted only for unambiguous bottles. */
@@ -236,12 +238,23 @@ export const MergedSpellings = z.strictObject({
   differingFields: z.array(z.enum(['name', 'type', 'desiredStock', 'nameTranslations'])),
 });
 
+const MergedUnitSpellings = MergedSpellings.extend({
+  /**
+   * Only when the unit in stock that matches converts otherwise than the file: the quantities are
+   * not converted, so the doses change. Null is a unit without conversion.
+   */
+  stockConversion: z
+    .strictObject({ inFile: z.number().nullable(), inStock: z.number().nullable() })
+    .optional(),
+});
+export type MergedUnitSpellings = z.output<typeof MergedUnitSpellings>;
+
 const UnitRef = z.strictObject({
   name: z.string().optional(),
   abbreviation: z.string(),
   conversionFactorToMl: z.number().nullable().optional(),
   nameTranslations: StoredTranslations,
-  merged: MergedSpellings.optional(),
+  merged: MergedUnitSpellings.optional(),
 });
 
 const CategoryRef = z.strictObject({

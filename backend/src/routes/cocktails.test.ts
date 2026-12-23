@@ -2720,4 +2720,70 @@ describe('export then import of names that differ only by case (C-88)', () => {
     expect(refused.status).toBe(400);
     expect(refused.body.error).toMatch(test.message);
   });
+
+  it('should report the units and categories it merges in the declared preview', async () => {
+    await seedUnit({ abbreviation: 'cl', conversionFactorToMl: 100 });
+    const line = (sourceName: string, type: string, abbreviation: string) => ({
+      sourceType: 'CATEGORY',
+      sourceName,
+      sourceDetail: { type },
+      quantity: 1,
+      unit: { abbreviation, conversionFactorToMl: 10 },
+    });
+
+    const res = await preview({
+      version: 1,
+      cocktail: {
+        name: 'Merged',
+        ingredients: [line('Rum', 'SPIRIT', 'CL'), line('RUM', 'LIQUEUR', 'Cl')],
+      },
+    });
+
+    expect(res.status).toBe(200);
+    // Strict: a field the contract does not declare fails here
+    const { units, categories } = ImportPreviewResponse.parse(res.body);
+    expect(units.map(({ ref }) => ref.merged)).toEqual([
+      {
+        spellings: ['CL', 'Cl'],
+        differingFields: [],
+        stockConversion: { inFile: 10, inStock: 100 },
+      },
+    ]);
+    expect(categories.map(({ ref }) => ref.merged)).toEqual([
+      { spellings: ['Rum', 'RUM'], differingFields: ['type'] },
+    ]);
+  });
+
+  it.each([
+    { language: 'en', message: /^CL, Cl differ only by case and share one choice/ },
+    { language: 'fr', message: /^CL, Cl ne diffèrent que par la casse et partagent un seul choix/ },
+  ])('should refuse different choices for a merged unit, in $language', async (test) => {
+    const units = [
+      await seedUnit({ abbreviation: 'oz' }),
+      await seedUnit({ abbreviation: 'dash' }),
+    ];
+    const ingredients = ['CL', 'Cl'].map((abbreviation) => ({
+      sourceType: 'INGREDIENT',
+      sourceName: 'Mint',
+      quantity: 1,
+      unit: { abbreviation },
+    }));
+
+    const refused = await confirm(
+      { version: 1, cocktail: { name: 'Merged', ingredients } },
+      {
+        units: {
+          CL: { action: 'use_existing', existingId: units[0].id },
+          Cl: { action: 'use_existing', existingId: units[1].id },
+        },
+        ingredients: { mint: { action: 'create', data: {} } },
+      },
+      test.language,
+    );
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(test.message);
+    expect(await prisma.cocktail.count()).toBe(0);
+    expect(await prisma.ingredient.count()).toBe(0);
+  });
 });

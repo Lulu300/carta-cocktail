@@ -1803,6 +1803,54 @@ describe('units of a file that differ only by case', () => {
       },
     ]);
   });
+
+  // One unit is kept for both spellings: its conversion may not be the one of the file
+  it.each([
+    { inFile: 10, inStock: 10, differs: false },
+    { inFile: 10, inStock: 100, differs: true },
+    { inFile: 10, inStock: null, differs: true },
+    { inFile: null, inStock: 10, differs: true },
+    { inFile: undefined, inStock: 10, differs: true },
+    { inFile: null, inStock: null, differs: false },
+    { inFile: undefined, inStock: null, differs: false },
+  ])('should compare the file ($inFile) with the unit in stock ($inStock)', async (test) => {
+    const unit = await seedUnit({ abbreviation: 'cl', conversionFactorToMl: test.inStock });
+    const spelled = (abbreviation: string) => ({
+      name: 'Centilitre',
+      abbreviation,
+      ...(test.inFile !== undefined && { conversionFactorToMl: test.inFile }),
+    });
+    const file = recipe([line('Mint', spelled('CL')), line('Sugar', spelled('Cl'))]);
+
+    const { units } = await previewImport(file);
+    expect(units).toMatchObject([{ status: 'matched', existingMatch: { id: unit.id } }]);
+    expect(units[0].ref.merged?.stockConversion).toEqual(
+      test.differs ? { inFile: test.inFile ?? null, inStock: test.inStock } : undefined,
+    );
+    // The preview is the only one to say it: either choice then uses the unit in stock as it is
+    for (const choice of [
+      { action: 'use_existing', existingId: unit.id },
+      { action: 'create', data: spelled('Cl') },
+    ]) {
+      const cocktail = await confirmImport(
+        file,
+        resolutions({ units: { cl: choice }, ingredients }),
+      );
+      expect(cocktail.ingredients.map((saved) => saved.unit)).toMatchObject([
+        { id: unit.id, conversionFactorToMl: test.inStock },
+        { id: unit.id, conversionFactorToMl: test.inStock },
+      ]);
+    }
+    expect(await prisma.unit.findMany()).toEqual([unit]);
+  });
+
+  it('should not compare the conversions of a unit the file writes in one way', async () => {
+    await seedUnit({ abbreviation: 'cl', conversionFactorToMl: 100 });
+
+    const { units } = await previewImport(recipe([line('Mint', CL), line('Sugar', CL)]));
+    expect(units).toMatchObject([{ status: 'matched' }]);
+    expect(units[0].ref).toEqual({ ...CL, nameTranslations: null });
+  });
 });
 
 describe('categories of a file that differ only by case', () => {
@@ -1921,5 +1969,91 @@ describe('categories of a file that differ only by case', () => {
     expect((await previewImport(file)).categories.map(({ ref }) => ref.merged)).toEqual([
       undefined,
     ]);
+  });
+});
+
+// Two spellings share one choice. Requests keyed by spelling used to keep the last one sent (C-88)
+describe('several choices for a unit or a category that differ only by case', () => {
+  const file = recipe([
+    { sourceType: 'CATEGORY', sourceName: 'Rum', quantity: 1, unit: { abbreviation: 'CL' } },
+    { sourceType: 'CATEGORY', sourceName: 'RUM', quantity: 2, unit: { abbreviation: 'Cl' } },
+  ]);
+  const units = { cl: { action: 'create', data: {} } };
+  const categories = { rum: { action: 'create', data: {} } };
+  const use = (existingId: number) => ({ action: 'use_existing', existingId });
+  const create = (data: object) => ({ action: 'create', data });
+
+  /** Two units and two categories the admin may pick, whose names are not in the file. */
+  async function seedTargets() {
+    const [ounce, dash] = [
+      await seedUnit({ abbreviation: 'oz' }),
+      await seedUnit({ abbreviation: 'dash' }),
+    ];
+    const [white, dark] = [
+      await seedCategory({ name: 'White' }),
+      await seedCategory({ name: 'Dark' }),
+    ];
+    return { units: [ounce.id, dash.id], categories: [white.id, dark.id] };
+  }
+
+  describe.each([
+    { list: 'units', keys: ['CL', 'Cl'] },
+    { list: 'units', keys: ['Cl', 'CL'] },
+    { list: 'categories', keys: ['Rum', 'RUM'] },
+    { list: 'categories', keys: ['RUM', 'Rum'] },
+  ] as const)('$list sent as $keys', ({ list, keys }) => {
+    const send = (first: object, second: object) =>
+      confirmImport(
+        file,
+        resolutions({ units, categories, [list]: { [keys[0]]: first, [keys[1]]: second } }),
+      );
+    const divergent =
+      list === 'units'
+        ? [{ conversionFactorToMl: 10 }, { conversionFactorToMl: 100 }]
+        : [{ type: 'SPIRIT' }, { type: 'LIQUEUR' }];
+
+    it('should refuse different ones and write nothing', async () => {
+      const [first, second] = (await seedTargets())[list];
+      const before = await rowCounts();
+
+      for (const [a, b] of [
+        [use(first), use(second)],
+        [create(divergent[0]), create(divergent[1])],
+        [use(first), create({})],
+        [create({}), { action: 'skip' }],
+      ])
+        await expect(send(a, b)).rejects.toMatchObject({
+          status: 400,
+          i18nKey: 'errors.importConflictingChoices',
+          details: { names: keys.join(', ') },
+        });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('should accept the same one twice, whatever data an existing row ignores', async () => {
+      const [first] = (await seedTargets())[list];
+      const field = list === 'units' ? 'unitId' : 'categoryId';
+
+      const mapped = await send(use(first), { ...use(first), data: divergent[1] });
+      expect(mapped.ingredients.map((saved) => saved[field])).toEqual([first, first]);
+
+      const created = await send(create(divergent[1]), create(divergent[1]));
+      const row = created.ingredients[0];
+      expect(created.ingredients.map((saved) => saved[field])).toEqual([row[field], row[field]]);
+      expect(list === 'units' ? row.unit : row.category).toMatchObject(divergent[1]);
+    });
+  });
+
+  it('should still read any case of the key for a unit the file writes in one way', async () => {
+    const [ounce, dash] = (await seedTargets()).units;
+    const single = recipe([
+      { sourceType: 'CATEGORY', sourceName: 'Rum', quantity: 1, unit: { abbreviation: 'CL' } },
+    ]);
+
+    const saved = await confirmImport(
+      single,
+      resolutions({ units: { CL: use(ounce), cl: use(dash) }, categories }),
+    );
+    expect(saved.ingredients[0].unitId).toBe(dash);
   });
 });
