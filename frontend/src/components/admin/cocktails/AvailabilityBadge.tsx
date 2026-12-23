@@ -36,6 +36,6 @@ export default function AvailabilityBadge({
         </Badge>
       );
     default:
-      return <ServingsBadge maxServings={availability.maxServings} onMedia={onMedia} />;
+      return <ServingsBadge availability={availability} onMedia={onMedia} />;
   }
 }
