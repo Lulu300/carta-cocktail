@@ -1009,8 +1009,14 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
     async () => {
       const [ownRuns, ownFolder] = [runs, outside];
       runs = [];
-      await Promise.all(ownRuns.map(stopTool));
-      fs.rmSync(ownFolder, { recursive: true });
+      try {
+        await Promise.all(ownRuns.map(stopTool));
+        fs.rmSync(ownFolder, { recursive: true });
+      } catch (error) {
+        // A process may still use it: say where it is instead of removing it
+        if (error instanceof Error) error.message += `\nTest folder kept: ${ownFolder}`;
+        throw error;
+      }
     },
     STOP_TIMEOUT_MS + 2 * KILL_TIMEOUT_MS,
   );
