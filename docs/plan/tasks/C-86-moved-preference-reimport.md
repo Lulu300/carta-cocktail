@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-71, C-75]
-touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts]
+touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts, backend/src/validation/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/i18n/locales/admin/, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts]
 sources: []
-branch:
+branch: feature/C-86-moved-preference-reimport
 pr:
 ---
 
@@ -77,3 +77,11 @@ Tester par les routes l’enchaînement déplacement, export, aperçu et confirm
 
 - 2026-12-22 — Créée pendant C-75 à partir d’essais par les routes sur 1.23.0, `319d2030` et `ce4a6144`. Décision à soumettre au propriétaire à son retour, avant la prochaine publication : autoriser la résolution explicite d’une préférence qui contredit sa ligne ? Reprise après sa réponse, avec `status: todo` et `owner: agent`.
 - 2026-12-23 — Le propriétaire a répondu à la question du 22 décembre. L’administrateur choisit à l’aperçu, pour chaque préférence en conflit sur chaque ligne, entre la retirer et choisir une bouteille compatible. Sans choix, la confirmation est refusée sans écriture. Rien n’est retiré ni remplacé d’office. La condition de reprise est remplie et les prérequis sont terminés. La fiche passe à `todo` et `agent`. Aucun code n’est modifié.
+- 2026-12-23 — Phase légère sur `5d976fbe`. L’aperçu accepte le fichier et signale chaque préférence en conflit par `conflictingCategoryName`, la catégorie écrite dans le fichier. `categoryName` reste celle de la ligne. Le statut est toujours `ambiguous`, sans correspondance retenue, même avec un seul homonyme dans la catégorie. La catégorie du fichier ne s’ajoute pas aux catégories à résoudre, car la ligne n’en a pas besoin.
+- 2026-12-23 — La confirmation n’accepte que deux choix, envoyés avec `explicit: true` sous la clé de l’occurrence : `skip` ou `use_existing`. Une création, `reuse_created`, un choix sans `explicit` ou une ancienne clé par nom sont refusés avant toute écriture par `importPreferenceConflict`. `details` donne `line`, `preferredIndex` (à partir de zéro) et `name` pour chaque choix manquant. L’appartenance de la bouteille à la catégorie retenue est revérifiée dans la transaction, comme pour C-71.
+- 2026-12-23 — Dans l’assistant, aucune action n’est active au départ et « Créer » n’est pas proposé. Si la catégorie de la ligne change, ou si la bouteille choisie a quitté la catégorie ou le stock après une actualisation, le choix est redemandé. Sans bouteille dans la catégorie, seul le retrait est possible.
+- 2026-12-23 — Une préférence en conflit compte sous la catégorie du fichier dans la règle des références répétées de C-71. Une ligne Havana de Whisky demande donc un choix si une autre ligne préfère Havana de Whisky, comme toute répétition. Elle garde sa correspondance si la préférence désigne Havana de Gin.
+- 2026-12-23 — Extensions de `touches`. `validation/cocktailImport.ts`, `generated.ts`, `importWizard.ts` et `tools.json` portent le nouveau champ de l’aperçu. `routes/cocktails.ts` décrit les deux choix et le nouveau refus. `locales/admin/`, `api.ts` et `refusalDetails.ts` nomment la ligne, la préférence et la bouteille en anglais et en français. Un seul instantané est actualisé, celui des outils MCP, pour ce champ.
+- 2026-12-23 — Tests ciblés, sans navigateur. 12 tests de routes dans `routes/importPreferenceConflicts.test.ts` suivent le déplacement, l’export, l’aperçu et la confirmation. Contrôle négatif : avec le code de `5d976fbe`, 13 tests backend et 9 tests frontend échouent, l’aperçu répondant 400 au lieu de 200. Le parcours Playwright existant est étendu, sans appel API ajouté dans le test, mais il n’a pas encore été exécuté.
+- 2026-12-23 — Stratégie proposée pour la phase finale, au signal du coordinateur. Avant : sur `5d976fbe`, capture du refus à l’aperçu en anglais et en français. Après : même fichier, retrait et remplacement au clavier seul (Tab, Entrée, Espace), focus conservé, textes complets et axe dans les deux langues, à 1280 px et 375 px sans débordement. Le parcours Playwright est ensuite lancé seul, puis avec tout le profil Chromium, pour comparer le total de requêtes à celui de la base. Enfin `verify.mjs` complet sur le dernier commit.
+- 2026-12-23 — Constat hors périmètre, à attribuer par le coordinateur. Une bouteille ordinaire absente du stock, remplacée à la main par une bouteille déplacée ensuite, garde ce choix après l’actualisation. La liste ne contient plus la bouteille, mais l’assistant l’envoie encore. Le serveur refuse et rien n’est écrit. Le défaut vient de code antérieur à cette fiche.
