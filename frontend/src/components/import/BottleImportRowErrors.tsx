@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { BottleImportRowError, BottleImportRowWarning } from '../../types';
 import { datePattern, isoDatePattern } from '../../utils/dates';
 import Alert from '../ui/Alert';
+import { countRowsLeftOut } from './bottleImportResolutions';
 
 // Codes and sources this version can name. A newer backend may send others:
 // they get a generic reason, or the raw source, rather than an i18n key.
@@ -13,8 +14,6 @@ const KNOWN_ERROR_CODES: readonly string[] = [
   'malformedQuotes',
 ];
 const KNOWN_WARNING_CODES: readonly string[] = ['lineBreak'];
-// The only warning about a value the import leaves out: the others are imported as they are
-const UNREADABLE_TRANSLATIONS = 'unreadableTranslations';
 const KNOWN_SOURCES: readonly string[] = ['bottles', 'categories'];
 // Columns of the file with a label; any other column keeps the name the file gives it
 const KNOWN_FIELDS: readonly string[] = [
@@ -103,11 +102,6 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
   );
 }
 
-/** A row with several invalid values has an error for each: the admin counts rows, not errors. */
-function countRows(errors: BottleImportRowError[]): number {
-  return new Set(errors.map(({ source, line }) => `${source}-${line}`)).size;
-}
-
 /** Rows of the file the backend left out, with the line and the reason. */
 export default function BottleImportRowErrors({ errors }: { errors: BottleImportRowError[] }) {
   const { t, i18n } = useTranslation();
@@ -138,48 +132,55 @@ export default function BottleImportRowErrors({ errors }: { errors: BottleImport
     <RowIssues
       issues={errors}
       tone="error"
-      title={t('bottles.importWizard.rowErrors.title', { count: countRows(errors) })}
+      title={t('bottles.importWizard.rowErrors.title', { count: countRowsLeftOut(errors) })}
       hint={t('bottles.importWizard.rowErrors.hint')}
       reason={reason}
     />
   );
 }
 
-/**
- * What the admin should check in the rows kept, none of it blocking. Translations the import cannot
- * read are left out: they come first, apart from the values imported as they are, such as a name on
- * several lines (a quote the file misplaces can merge the lines after it into one value).
- */
-export function BottleImportRowWarnings({ warnings }: { warnings: BottleImportRowWarning[] }) {
+interface RowWarningsProps {
+  warnings: BottleImportRowWarning[];
+}
+
+/** Translations the import leaves out, by category. The category itself can still be imported. */
+export function BottleImportUnreadableTranslations({ warnings }: RowWarningsProps) {
   const { t } = useTranslation();
-  const unreadable = warnings.filter(({ code }) => code === UNREADABLE_TRANSLATIONS);
-  const keptAsIs = warnings.filter(({ code }) => code !== UNREADABLE_TRANSLATIONS);
+
+  return (
+    <RowIssues
+      issues={warnings}
+      tone="warning"
+      title={t('bottles.importWizard.unreadableTranslations.title', { count: warnings.length })}
+      hint={t('bottles.importWizard.unreadableTranslations.hint')}
+      reason={({ languages }) =>
+        languages
+          ? t('bottles.importWizard.unreadableTranslations.languages', {
+              count: languages.length,
+              languages: languages.join(', '),
+            })
+          : t('bottles.importWizard.unreadableTranslations.all')
+      }
+    />
+  );
+}
+
+/**
+ * Values the import keeps as they are but the admin should check, such as a name on several
+ * lines: a quote the file misplaces can merge the lines after it into one value. Not blocking.
+ */
+export function BottleImportRowWarnings({ warnings }: RowWarningsProps) {
+  const { t } = useTranslation();
   const reasonKey = (code: string) =>
     `bottles.importWizard.rowWarnings.code.${KNOWN_WARNING_CODES.includes(code) ? code : 'unknown'}`;
 
   return (
-    <>
-      <RowIssues
-        issues={unreadable}
-        tone="warning"
-        title={t('bottles.importWizard.unreadableTranslations.title', { count: unreadable.length })}
-        hint={t('bottles.importWizard.unreadableTranslations.hint')}
-        reason={({ languages }) =>
-          languages
-            ? t('bottles.importWizard.unreadableTranslations.languages', {
-                count: languages.length,
-                languages: languages.join(', '),
-              })
-            : t('bottles.importWizard.unreadableTranslations.all')
-        }
-      />
-      <RowIssues
-        issues={keptAsIs}
-        tone="warning"
-        title={t('bottles.importWizard.rowWarnings.title', { count: keptAsIs.length })}
-        hint={t('bottles.importWizard.rowWarnings.hint')}
-        reason={(warning, field) => t(reasonKey(warning.code), { field })}
-      />
-    </>
+    <RowIssues
+      issues={warnings}
+      tone="warning"
+      title={t('bottles.importWizard.rowWarnings.title', { count: warnings.length })}
+      hint={t('bottles.importWizard.rowWarnings.hint')}
+      reason={(warning, field) => t(reasonKey(warning.code), { field })}
+    />
   );
 }

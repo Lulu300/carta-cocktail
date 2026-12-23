@@ -19,11 +19,13 @@ import {
   mockValidationError,
 } from '../../test/msw/utils';
 // The validation messages of a refused import are admin messages, as in the app
+import i18n from '../../i18n';
 import '../../i18n/admin';
 import type {
   BottleCategoryPreview,
   BottleImportConfirmResponse,
   BottleImportPreviewResponse,
+  BottleImportRowWarning,
 } from '../../types';
 
 const samplePreview: BottleImportPreviewResponse = {
@@ -110,12 +112,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function previewWith(preview: BottleImportPreviewResponse) {
+async function previewWith(
+  preview: BottleImportPreviewResponse,
+  labels = { next: 'Next', bottles: 'Bottles' },
+) {
   const user = userEvent.setup();
   mockPreview(preview);
   await user.upload(fileInput(), new File(['x'], 'bottles.json'));
-  await user.click(screen.getByText('Next'));
-  await screen.findByText('Bottles');
+  await user.click(screen.getByText(labels.next));
+  await screen.findByText(labels.bottles);
   return user;
 }
 
@@ -712,6 +717,149 @@ describe('ImportBottlesWizard', () => {
 
 // Data older than C-07 can hold two categories that differ only by case: the backend refuses to
 // create a third one, or to guess which one a row means (C-19)
+// Seen from the top of a list that scrolls: a long list of errors hid the translations lost
+describe('ImportBottlesWizard - notices of the rows', () => {
+  const errors: BottleImportPreviewResponse['errors'] = [
+    { source: 'bottles', line: 1, field: 'capacityMl', code: 'required' },
+    { source: 'bottles', line: 1, field: 'name', code: 'required' },
+    { source: 'bottles', line: 4, field: 'openedAt', code: 'invalidDate' },
+    { source: 'categories', line: 2, field: 'minimumPercent', code: 'outOfRange' },
+  ];
+  const lineBreak: BottleImportRowWarning = {
+    source: 'bottles',
+    line: 2,
+    field: 'name',
+    code: 'lineBreak',
+  };
+  const unreadable: BottleImportRowWarning = {
+    source: 'categories',
+    line: 1,
+    field: 'nameTranslations',
+    code: 'unreadableTranslations',
+    rowName: 'Rhum',
+    languages: ['fr'],
+  };
+  const TEXTS = {
+    en: {
+      labels: { next: 'Next', bottles: 'Bottles' },
+      summary: '1 category referenced1 bottle to import',
+      unreadable: '1 category with translations the import cannot read',
+      languages: 'Categories, line 1 (Rhum): Unreadable translation: fr',
+      leftOut: '3 rows left out of the import',
+      reason: 'Capacity (ml) is missing',
+      keptAsIs: '1 value to check, imported as it is',
+      toResolve:
+        '1 category matches several existing ones that differ only by case: use one of them, or create it under another name.',
+    },
+    fr: {
+      labels: { next: 'Suivant', bottles: 'Bouteilles' },
+      summary: '1 catégorie référencée1 bouteille à importer',
+      unreadable: '1 catégorie avec des traductions illisibles',
+      languages: 'Catégories, ligne 1 (Rhum) : Traduction illisible : fr',
+      leftOut: "3 lignes écartées de l'import",
+      reason: 'Contenance (ml) manquant',
+      keptAsIs: '1 valeur à vérifier, importée telle quelle',
+      toResolve:
+        "1 catégorie correspond à plusieurs existantes qui ne diffèrent que par la casse : utilisez l'une d'elles, ou créez-la sous un autre nom.",
+    },
+  };
+
+  /** The live regions, in the order they are read. */
+  const notices = () =>
+    within(screen.getByRole('dialog'))
+      .queryAllByText((_, element) => ['alert', 'status'].includes(element?.role ?? ''))
+      .map((element) => [element.role, element.querySelector('p')?.textContent]);
+  /** The first block of the list, above every notice. */
+  const summary = () => screen.getByText(/^1 (category referenced|catégorie référencée)$/);
+
+  describe.each(['en', 'fr'] as const)('in %s', (locale) => {
+    const texts = TEXTS[locale];
+    const open = async (preview: Partial<BottleImportPreviewResponse>) => {
+      await i18n.changeLanguage(locale);
+      render(<ImportBottlesWizard onClose={() => undefined} />);
+      return previewWith({ ...samplePreview, ...preview }, texts.labels);
+    };
+
+    it('puts the translations left out before the errors, and counts the rows left out above them', async () => {
+      await open({ errors, warnings: [lineBreak, unreadable] });
+
+      expect(notices()).toEqual([
+        ['status', texts.unreadable],
+        ['alert', texts.leftOut],
+        ['status', texts.keptAsIs],
+      ]);
+      // Every reason stays in the only alert
+      const alert = screen.getByRole('alert');
+      expect(within(alert).getAllByRole('listitem')).toHaveLength(4);
+      expect(alert).toHaveTextContent(texts.reason);
+      expect(screen.getByText(texts.unreadable).parentElement).toHaveTextContent(texts.languages);
+      // Rows, not errors, and as plain text: the alert already announces them
+      const [short, title] = screen.getAllByText(texts.leftOut) as [HTMLElement, HTMLElement];
+      expect(alert).toContainElement(title);
+      expect(short.closest('[role]')).toBeNull();
+      expect(summary().compareDocumentPosition(short)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(short.compareDocumentPosition(screen.getByText(texts.unreadable))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+
+    it('keeps the summary and the order of a file without unreadable translations', async () => {
+      await open({ errors, warnings: [lineBreak] });
+
+      expect(notices()).toEqual([
+        ['alert', texts.leftOut],
+        ['status', texts.keptAsIs],
+      ]);
+      expect(screen.getAllByText(texts.leftOut)).toHaveLength(1);
+      expect(summary().parentElement).toHaveTextContent(new RegExp(`^${texts.summary}$`));
+    });
+
+    it('says nothing of rows left out when only translations are', async () => {
+      await open({ warnings: [unreadable] });
+
+      expect(notices()).toEqual([['status', texts.unreadable]]);
+      expect(summary().parentElement).toHaveTextContent(new RegExp(`^${texts.summary}$`));
+    });
+
+    it('shows no notice for a file without any problem', async () => {
+      await open({});
+
+      expect(notices()).toEqual([]);
+      expect(summary().parentElement).toHaveTextContent(new RegExp(`^${texts.summary}$`));
+    });
+
+    it('keeps what blocks the import first', async () => {
+      const [category] = samplePreview.categories as [BottleCategoryPreview];
+      const matches = [
+        buildCategory({ id: 1, name: 'Rhum' }),
+        buildCategory({ id: 2, name: 'RHUM' }),
+      ];
+      mockApiResponse('get', '/api/categories', matches);
+      await open({
+        errors,
+        warnings: [unreadable],
+        categories: [{ ...category, status: 'ambiguous', ambiguousMatches: matches }],
+      });
+
+      expect(notices()).toEqual([
+        ['status', texts.toResolve],
+        ['status', texts.unreadable],
+        ['alert', texts.leftOut],
+      ]);
+    });
+  });
+
+  it('opens at the top of the dialog, whatever the click on Next had scrolled', async () => {
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog');
+    dialog.scrollTop = 9;
+    await previewWith(samplePreview);
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(dialog.scrollTop).toBe(0);
+  });
+});
+
 describe('ImportBottlesWizard - categories equal ignoring case', () => {
   const rhum = buildCategory({ id: 1, name: 'Rhum' });
   const upperRhum = buildCategory({ id: 2, name: 'RHUM' });
