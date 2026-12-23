@@ -162,7 +162,7 @@
  */
 @utility quantity-list {
   --names-gap: min(1.5rem, 8vw);
-  /* 7.25rem holds "pamplemousse" beside the widest quantity at 320 px; a longer word breaks */
+  /* The names keep this much on paper. On a screen it only sets what each column starts from. */
   --names-min: min(7.25rem, 36.5vw);
 
   display: grid;
@@ -206,24 +206,41 @@
   }
 
   /*
-   * On a narrow phone the list may use the gutter on its right, as a long name always could: a
-   * quantity then wraps only when the screen is full. The names share one column, whose longest
-   * word stays whole beside a quantity of 8rem.
+   * A word that fits beside the widest quantity stays whole: the list may use the gutter on its
+   * right, as a long word always could, but never goes past the screen. When both cannot fit, the
+   * columns grow together and the wider one wraps. So that a quantity, which has spaces, wraps
+   * before a word breaks, the names start from what 13.25rem, the widest quantity ("2 497,5
+   * cuillères à soupe"), leaves them. When only the text of the page is larger, the quantities
+   * start ahead instead.
    */
-  @media screen and (min-width: 20rem) and (max-width: 23rem) {
+  @media screen and (min-width: 20rem) {
+    --quantity-start: clamp(
+      0px,
+      20rem - 100vw,
+      100vw - var(--page-gutter) - var(--names-gap) - 2 * var(--names-min)
+    );
+    --names-start: clamp(
+      0px,
+      100vw - 2 * var(--page-gutter) - var(--names-gap) - 13.25rem,
+      var(--names-min)
+    );
+
     width: max-content;
     min-width: 100%;
-    max-width: calc(100% + 1rem);
-    grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+    max-width: calc(100% + var(--page-gutter));
+    grid-template-columns:
+      minmax(var(--quantity-start), max-content)
+      minmax(var(--names-start), auto);
 
     & > dt {
       max-width: none;
     }
 
+    /* The column follows the longest word, not the longest name; the name then fills it */
     & > dd {
       width: min-content;
       min-width: 100%;
-      max-width: max(var(--names-min), 100vw - 9rem - var(--names-gap));
+      max-width: 100%;
     }
   }
 

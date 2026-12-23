@@ -143,6 +143,57 @@ async function expectNarrowPhoneFits(page: Page) {
   await page.setViewportSize(PHONE);
 }
 
+/** Writes a text of the recipe in the page, without a request, and returns the one it replaces. */
+function writeText(element: Locator, text: string) {
+  return element.evaluate((node, value) => {
+    // The text node React wrote, changed in place: a new node would be lost at the next render
+    const written = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode() as Text;
+    const before = written.data;
+    written.data = value;
+    return before;
+  }, text);
+}
+
+function countLines(element: Locator) {
+  return element.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+  });
+}
+
+/**
+ * At the normal size, a long word that fits beside its quantity stays whole, in the gutter if need
+ * be, and one that cannot fit breaks within the screen. A short name leaves its quantity on one line.
+ */
+async function expectLongWordsFit(page: Page) {
+  const quantity = page.getByRole('term').getByRole('button').locator('span').first();
+  const name = page.getByRole('definition');
+  const quantityBefore = await writeText(quantity, '2½ cuillères à soupe');
+  const nameBefore = await writeText(name, 'Passionsfruchtsirup');
+  await expectFitsScreen(page);
+  await expectWholeName(name, 'Passionsfruchtsirup');
+  expect(await countLines(name), 'lines of a word that fits').toBe(1);
+  expect(await countLines(quantity), 'lines of the quantity beside it').toBe(1);
+
+  const tooWide = 'Passionsfruchtsirup'.padEnd(63, 'e');
+  await writeText(name, tooWide);
+  await expectFitsScreen(page);
+  await expectWholeName(name, tooWide);
+  expect(await countLines(name), 'lines of a word that cannot fit').toBeGreaterThan(1);
+  await expectArrowAfterLastWord(page.getByRole('term').getByRole('button'));
+
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await writeText(quantity, '10 cuillères à soupe');
+  await writeText(name, 'Gin');
+  await expectFitsScreen(page);
+  expect(await countLines(quantity), 'lines of a quantity beside a short name').toBe(1);
+
+  await writeText(quantity, quantityBefore);
+  await writeText(name, nameBefore);
+  await page.setViewportSize(PHONE);
+}
+
 async function createMenuWith(
   request: APIRequestContext,
   cocktailName: string,
@@ -234,6 +285,7 @@ test.describe('on a 375 px phone', () => {
     await page.evaluate(() => (document.documentElement.style.fontSize = ''));
     await expectLargeBrowserTextFits(page, cocktailName);
     await expectNarrowPhoneFits(page);
+    await expectLongWordsFit(page);
 
     // The same name on the way back, in French, then with the text twice as large
     await page.getByRole('button', { name: /Change language/ }).click();
