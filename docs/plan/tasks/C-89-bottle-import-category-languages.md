@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [C-84]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/importedTranslations.ts, backend/src/validation/common.ts, backend/src/validation/cocktailImport.ts, docs/plan/tasks/C-93-bottle-import-category-case-collision.md]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/importedTranslations.ts, backend/src/validation/common.ts, backend/src/validation/cocktailImport.ts, docs/plan/tasks/C-93-bottle-import-category-case-collision.md, docs/plan/tasks/C-94-bottle-export-unreadable-translations.md]
 sources: []
 branch: fix/C-89-bottle-import-category-languages
 pr: 408
@@ -54,7 +54,7 @@ C-84 augmente l’exposition : l’import d’une recette peut maintenant créer
 Limites du premier critère. Il est tenu pour une catégorie dont le nom est unique dans le fichier, sans tenir compte de la casse. Deux cas restent hors de cette fiche :
 
 - Si le fichier contient `Rum` et `RUM`, une seule catégorie est créée et les valeurs de l’autre sont perdues sans avertissement. Ce défaut est antérieur. Il n’est ni corrigé ni accepté ici : [C-93](C-93-bottle-import-category-case-collision.md) attend une décision du propriétaire.
-- Si la colonne des traductions est entièrement illisible en base, l’export écrit `null`. Le fichier ne contient plus rien à signaler. [C-91](C-91-export-unreadable-translations.md) décrit le même défaut pour l’export des recettes. Sa décision ne couvre pas l’export de bouteilles.
+- Si la colonne des traductions est entièrement illisible en base, l’export écrit `null`. Le fichier ne contient plus rien à signaler. Ce défaut est antérieur et n’est ni corrigé ni accepté ici : [C-94](C-94-bottle-export-unreadable-translations.md) attend une décision du propriétaire. [C-91](C-91-export-unreadable-translations.md) ne traite que l’export des recettes.
 
 ## Tests à ajouter ou adapter
 
@@ -85,4 +85,8 @@ Aller-retour par les routes. Remplacer le test « drops translations the confirm
 - 2026-12-23 — Mutations reprises avec journaux, sur une copie du commit : sans le contrôle de langue, cinq refus échouent. Avec une recherche par le nouveau nom au lieu de la clé, trois tests échouent. Avec l’ancienne clé React ou sans le repli, le test correspondant échoue.
 - 2026-12-23 — Extension de `touches` : la fiche C-93, demandée par la relecture pour suivre une limite hors des critères. Elle n’apporte aucun changement au produit. `responseContracts.test.ts` est un test associé.
 - 2026-12-23 — Contrôle navigateur réécrit hors dépôt et vérifié par le compilateur, **pas exécuté** : français et anglais, 375 × 812 et 1280 × 720, avis seul puis après quatre lignes en erreur. La visibilité avant défilement n’est pas encore mesurée. Constat à la lecture du code : l’avis suit la liste des erreurs dans une zone défilante, il peut donc commencer sous la partie visible.
+- 2026-12-23 — Base `692e9c20097b88c589e789277eb962b88596775a` (E-89) intégrée par un commit de fusion. Aucun fichier n’est modifié des deux côtés et les changements de C-89 sont les mêmes qu’avant.
+- 2026-12-23 — **Portée.** C-89 corrige la perte à l’import, pour une catégorie dont le nom est unique dans le fichier. C-93 reçoit les questions sur les deux formes Unicode d’un nom et sur la confirmation directe par l’API sans aperçu. C-94, identifiant réservé par le coordinateur, reçoit la perte à l’export des bouteilles, mesurée pendant C-89. Les deux fiches sont bloquées et ne changent rien au produit.
+- 2026-12-23 — Extension de `touches` : la fiche C-94, demandée par la relecture pour suivre une limite qui n’appartient ni à cette fiche ni à C-91.
+- 2026-12-23 — Le contrôle navigateur privé a été réécrit hors dépôt : il mesure la visibilité avant défilement et la distingue d’une erreur de l’import. Il n’a toujours pas été exécuté.
 - Notes de version : une catégorie exportée avec des noms dans une autre langue que le français ou l’anglais garde ces noms à l’import de bouteilles. L’aperçu signale les traductions illisibles. Aucune action requise, pas de `breaking: true`.

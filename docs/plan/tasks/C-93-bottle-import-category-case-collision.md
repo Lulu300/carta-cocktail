@@ -35,6 +35,11 @@ Constat fait pendant [C-89](C-89-bottle-import-category-languages.md), à la sui
 
 **Déduit pour l’assistant, non essayé dans l’interface.** Ses choix automatiques ont été calculés en appelant sa fonction hors de l’écran : une seule clé en minuscules, et la dernière catégorie du fichier l’emporte. Lu dans le code : l’écran afficherait deux cartes reliées au même choix. Une ligne de bouteille peut encore être déplacée à la main vers une catégorie existante.
 
+**Hypothèse déduite du code, non reproduite.** Le même sujet existerait pour deux noms qui ne diffèrent que par la forme Unicode : `Crème` composé (un seul caractère `è`) et `Crème` décomposé (`e` suivi d’un accent). Ils s’affichent de la même façon. Une base antérieure à [C-65](C-65-names-unicode-normalization.md) peut contenir les deux.
+
+- Les clés des choix et la lecture du ZIP mettent seulement les noms en minuscules. Les deux noms resteraient donc distincts dans l’aperçu, avec un choix chacun, et le ZIP garderait les deux lignes, contrairement à `Rum` et `RUM`.
+- La confirmation compare les catégories sans tenir compte de la forme Unicode (`caseInsensitiveKey`). Dans une base vide, le premier choix créerait la catégorie et le second la réutiliserait. Les traductions, le stock désiré et le seuil du second seraient perdus, sans avertissement.
+
 **Non mesuré.** La fréquence. Aucune base réelle n’a été examinée.
 
 ## Révisions
@@ -60,7 +65,12 @@ Pour comparaison, C-88 réunit et avertit pour les catégories d’une recette, 
 
 Avis de l’auteur, à confirmer : avertir comme C-88, mais garder les bouteilles séparées, sans refus, si la base contient déjà les deux catégories.
 
-Reprise après les deux réponses, avec `status: todo` et `owner: agent`.
+Deux questions restent ouvertes, sans avis de l’auteur :
+
+- **Formes Unicode.** Si une sonde confirme la fusion décrite plus haut, `Crème` composé et `Crème` décomposé doivent-ils suivre la même règle que `Rum` et `RUM`, ou une règle propre ? À l’écran, rien ne distingue les deux noms.
+- **Confirmation directe par l’API, sans aperçu.** Ce client ne voit aucun avertissement. Faut-il accepter cette limite, le dire dans la réponse de la confirmation, ou refuser la demande ?
+
+Reprise après les quatre réponses, avec `status: todo` et `owner: agent`.
 
 ## Ce qu'il faut faire
 
@@ -68,21 +78,24 @@ Appliquer la réponse au JSON et au ZIP, dans l’aperçu, la confirmation et l�
 
 ## Critères d'acceptation
 
-- [ ] Aucune valeur d’une catégorie du fichier n’est perdue sans que l’administrateur le sache avant la confirmation.
+- [ ] Dans le parcours avec aperçu, aucune valeur d’une catégorie du fichier n’est perdue sans que l’administrateur le sache avant la confirmation.
+- [ ] La fusion de deux formes Unicode est confirmée ou infirmée par une sonde. Si elle existe, elle suit la réponse du propriétaire.
+- [ ] La confirmation directe, sans aperçu, suit la réponse du propriétaire ou sa limite est documentée.
 - [ ] La destination de chaque bouteille suit la réponse du propriétaire, consignée au Journal.
 - [ ] Le résultat ne dépend pas de l’ordre du fichier sans le dire.
 - [ ] Le JSON et le ZIP suivent la même règle.
 
 ## Tests à ajouter ou adapter
 
-Reprendre les cas du tableau dans les deux ordres, avec contrôle des valeurs, des langues et de la destination des bouteilles. Ajouter une base qui contient déjà les deux catégories. Tests de l’assistant en français et en anglais.
+Reprendre les cas du tableau dans les deux ordres, avec contrôle des valeurs, des langues et de la destination des bouteilles. Ajouter une base qui contient déjà les deux catégories. Reprendre ces cas avec `Crème` composé et décomposé : commencer par la sonde, puis corriger la fiche selon son résultat. Tests de l’assistant en français et en anglais.
 
 ## Points d'attention
 
 - Une archive peut contenir `bottles.json` avec ses catégories et `categories.csv`. Aujourd’hui, `categories.csv` l’emporte. Décider si cette priorité change avant d’y toucher.
-- Les clients de l’API qui confirment sans aperçu ne reçoivent aucun avertissement.
+- Les clients de l’API qui confirment sans aperçu ne reçoivent aucun avertissement. Le premier critère ne promet donc rien pour eux : seule la confirmation pourrait refuser ou le dire dans sa réponse.
 - Le CSV des bouteilles seul ne porte ni traduction, ni stock désiré, ni seuil.
 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-89, identifiant réservé par le coordinateur. Questions au propriétaire : préserver, avertir ou refuser, et règle quand la base contient déjà les deux catégories. Condition de reprise : les deux réponses consignées ici.
+- 2026-12-23 — Compléments demandés par la relecture de C-89. Deux questions de plus au propriétaire : règle pour deux noms qui ne diffèrent que par la forme Unicode, et confirmation directe par l’API sans aperçu. La fusion des formes Unicode est déduite du code de `2e5c3626e323170b8d9ec8e45132a071a0bc3656`, aucune sonde ne l’a reproduite. Aucune règle n’est choisie. Condition de reprise : les quatre réponses consignées ici.
