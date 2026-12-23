@@ -41,10 +41,19 @@ async function expectWholeName(element: Locator, name: string) {
   expect(cuts, 'boxes that cut the name').toEqual([]);
 }
 
+/** Whether the ingredient's name is under its quantity, rather than beside it. */
+async function isNameUnderQuantity(page: Page) {
+  const quantity = await page.getByRole('term').boundingBox();
+  const name = await page.getByRole('definition').boundingBox();
+  return name!.y >= quantity!.y + quantity!.height;
+}
+
 /** The recipe with the text twice as large: the page fits, and its long names are whole. */
 async function expectLargeTextFits(page: Page, cocktailName: string) {
+  expect(await isNameUnderQuantity(page), 'name under its quantity at normal size').toBe(false);
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   await expectFitsScreen(page);
+  expect(await isNameUnderQuantity(page), 'name under its quantity at 200%').toBe(true);
   await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
   await expectWholeName(page.getByRole('definition'), 'Lime');
 
