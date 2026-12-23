@@ -154,27 +154,41 @@
 }
 
 /*
- * Quantities in an aligned column, the names beside them. Without room for both, as with a larger
- * text on a phone, each name goes under its quantity. A media query cannot tell: its rem ignores
- * the text size of the page. The nearest container can; 18rem is the list of a 320 px phone at
- * the normal size. Browsers without container queries (Firefox before 110) keep the two columns.
+ * Quantities in an aligned column, the names beside them. With a larger text on a phone, each name
+ * goes under its quantity. The query follows the text size of the browser; when only the text of
+ * the page grows, the two columns stay and wrap within the screen. No container query: it can keep
+ * the open list of units (UnitConverter) out of the scrolling area in Safari before 18.4.
  */
 @utility quantity-list {
-  display: grid;
-  /* Room for "pamplemousse" beside the widest quantity at 320 px; a longer word breaks */
-  grid-template-columns: max-content minmax(7.25rem, 1fr);
-  gap: 0.75rem 1.5rem;
+  --names-gap: min(1.5rem, 8vw);
+  /* 7.25rem holds "pamplemousse" beside the widest quantity at 320 px; a longer word breaks */
+  --names-min: min(7.25rem, 36.5vw);
 
-  @container not (min-width: 18rem) {
+  display: grid;
+  grid-template-columns: max-content minmax(var(--names-min), 1fr);
+  gap: 0.75rem var(--names-gap);
+
+  & > dt {
+    /* What a phone leaves to a quantity, between the gutter (1rem) and the names */
+    max-width: calc(100vw - 1rem - var(--names-gap) - var(--names-min));
+    overflow-wrap: anywhere;
+  }
+
+  /* A quantity on two lines starts at the edge, as its name does once under it */
+  & > dt button {
+    text-align: start;
+  }
+
+  /* Under the 320 px of the narrowest phone at the normal size. On paper, two columns. */
+  @media screen and (max-width: 19.98rem) {
     display: block;
+
+    & > dt {
+      max-width: none;
+    }
 
     & > dt:not(:first-child) {
       margin-top: 0.75rem;
-    }
-
-    /* A quantity on two lines starts where its name does */
-    & > dt button {
-      text-align: start;
     }
   }
 }

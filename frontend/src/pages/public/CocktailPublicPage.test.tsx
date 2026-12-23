@@ -127,9 +127,7 @@ describe('CocktailPublicPage', () => {
       const quantity = await screen.findByRole('button', { name: '30 ml' });
       const term = quantity.closest('dt');
       expect(term).toHaveClass('font-semibold', 'tabular-nums');
-      // The list follows the width of its container: without one, it would never stack the names
       expect(term?.parentElement).toHaveClass('quantity-list');
-      expect(term?.closest('article')).toHaveClass('@container');
       expect(term?.nextElementSibling).toHaveTextContent('Vermouth');
       // The quantity stays in the text color: only the chevron says it converts
       expect(quantity.className).not.toMatch(/accent/);

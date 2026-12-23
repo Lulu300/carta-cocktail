@@ -159,8 +159,7 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
         <article
           className={cx(
-            // A container, so that the ingredient list follows its width
-            '@container flex flex-col gap-7 min-w-0 wrap-break-word',
+            'flex flex-col gap-7 min-w-0 wrap-break-word',
             cocktail.imagePath && 'pt-6 lg:pt-2',
           )}
         >
