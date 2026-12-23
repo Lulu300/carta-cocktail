@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
@@ -311,6 +313,40 @@ describe('CocktailPublicPage', () => {
 
     expect(screen.queryByText('Use the large mixing glass.')).not.toBeInTheDocument();
     expect(screen.queryByText('Cocchi Vermouth di Torino')).not.toBeInTheDocument();
+  });
+
+  // jsdom applies no print stylesheet: these are the elements its selectors must reach
+  it('gives the print rules one element each, in the recipe card only', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+    renderWithFeedback(<CocktailPublicPage />);
+    const card = (await screen.findByText('Bitter and bright')).closest('#recipe-card')!;
+    const reached = (selector: string) => [...card.querySelectorAll(selector)];
+
+    // The only text that keeps its size when the others grow
+    expect(reached('.italic')).toEqual([screen.getByText('Bitter and bright')]);
+    expect(reached('ol > li > span:first-child')).toEqual([
+      screen.getByText('1', { selector: 'li > span' }),
+    ]);
+    expect(reached('.leading-6')).toEqual([screen.getByText('Use the large mixing glass.')]);
+    const titleRow = screen.getByRole('heading', { name: 'Ingredients' }).parentElement;
+    expect(reached('section > div')).toEqual([titleRow]);
+    expect(titleRow).toContainElement(screen.getByRole('spinbutton'));
+    expect(card.parentElement).toHaveClass('recipe-page');
+  });
+
+  // The shopping list and the menu print too. Firefox 104, still supported, ignores :has().
+  it('keeps the print rules of the recipe off the other pages', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
+    const paper = css.slice(css.lastIndexOf('@media print')).replaceAll(/\/\*[\s\S]*?\*\//g, '');
+
+    const selectors = [...paper.matchAll(/^ {2}([^\s{}][^{}]*) \{/gm)].map(
+      ([, selector = '']) => selector,
+    );
+    const shared = selectors.filter((selector) =>
+      selector.split(/,\s*/).some((one) => !/^(#recipe-card|\.recipe-page)\b/.test(one)),
+    );
+    expect(shared).toEqual(['@page', 'body', 'header,\n  nav']);
+    expect(paper).not.toContain(':has(');
   });
 
   describe('back to the menu', () => {

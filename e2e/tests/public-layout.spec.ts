@@ -73,7 +73,7 @@ async function expectArrowAfterLastWord(quantity: Locator) {
   expect(arrow.width, 'width of the arrow, in rem').toBeCloseTo(0.75, 1);
 }
 
-/** On paper with the text twice as large, the number of glasses stays inside the card, by the title. */
+/** On paper with the text twice as large, the number of glasses grows inside the card, by the title. */
 async function expectPrintedCountInCard(page: Page, count: Locator) {
   await page.setViewportSize(PAPER);
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -82,6 +82,7 @@ async function expectPrintedCountInCard(page: Page, count: Locator) {
   const number = await count.boundingBox();
   expect(number!.x + number!.width).toBeLessThan(card!.x + card!.width);
   expect(number!.y).toBeLessThan(title!.y + title!.height);
+  await expect(count).toHaveCSS('font-size', '28px');
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
   await page.setViewportSize(PHONE);
 }

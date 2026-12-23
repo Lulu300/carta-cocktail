@@ -141,7 +141,8 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
       {/*
         Recipe card - printable. From lg, the photo stands on the left and stays in view
-        while the recipe scrolls; a printed page is narrower than lg, so it keeps one column.
+        while the recipe scrolls. On paper, lg reads the sheet: a wide one keeps the photo on the
+        left too, in a narrower column (index.css).
       */}
       <div
         className={cx(

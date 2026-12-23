@@ -403,4 +403,63 @@
     color: #333 !important;
     font-size: 11pt;
   }
+
+  /*
+   * With a larger text, the gaps keep their size, which leaves the small page to the words. They
+   * follow --spacing, set here and not on :root: other pages print too. Nothing under the card:
+   * its white alone could take one more page.
+   */
+  .recipe-page {
+    --spacing: 3pt;
+
+    padding-block-end: 0;
+  }
+
+  /* The only line height that follows --spacing (the notes): it grows with its text */
+  #recipe-card .leading-6 {
+    line-height: 1.5rem;
+  }
+
+  /*
+   * Of all the texts, only the description keeps its normal size when the others are larger. The
+   * query is in px, which a larger text does not change.
+   */
+  #recipe-card .italic {
+    font-size: min(1.25rem, 15pt);
+
+    @media (min-width: 640px) {
+      font-size: min(1.5rem, 18pt);
+    }
+  }
+
+  /*
+   * A media query reads the sheet, not the page of 15 cm: on a wide one (A3, A4 landscape), lg
+   * applies and the photo stays beside the recipe. Its column is then as wide as the photo, 4 cm
+   * high in 4:5, and the rest goes to the text. Without a photo or under lg, there is no grid.
+   */
+  #recipe-card {
+    grid-template-columns: 3.2cm minmax(0, 1fr);
+    column-gap: 18pt;
+  }
+
+  /* The number of glasses goes under the title when its larger text has no room beside */
+  #recipe-card section > div {
+    flex-wrap: wrap;
+  }
+
+  #recipe-card .quantity-list {
+    --names-gap: 18pt;
+    --names-min: 87pt;
+
+    row-gap: 9pt;
+  }
+
+  /* The figure of a step grows, in the line and the column it has at the normal size */
+  #recipe-card ol > li {
+    grid-template-columns: minmax(21pt, max-content) minmax(0, 1fr);
+  }
+
+  #recipe-card ol > li > span:first-child {
+    line-height: 24pt;
+  }
 }
