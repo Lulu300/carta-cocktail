@@ -11,9 +11,13 @@ test('the API page shows every route under the CSP of nginx, and tries one with 
   // another site, shows here
   const violations: string[] = [];
   const foreignRequests: string[] = [];
+  // The production build of Vue prints no warning: anything left is a defect the page shows
+  const consoleProblems: string[] = [];
   page.on('console', (message) => {
     if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
+    if (['warning', 'error'].includes(message.type())) consoleProblems.push(message.text());
   });
+  page.on('pageerror', (error) => consoleProblems.push(String(error)));
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (
@@ -50,4 +54,5 @@ test('the API page shows every route under the CSP of nginx, and tries one with 
 
   expect(violations).toEqual([]);
   expect(foreignRequests).toEqual([]);
+  expect(consoleProblems).toEqual([]);
 });
