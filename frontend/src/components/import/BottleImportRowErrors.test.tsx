@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import i18n from '../../i18n';
 import '../../i18n/admin';
 import type { BottleImportRowError, BottleImportRowWarning } from '../../types';
@@ -173,6 +173,61 @@ describe('BottleImportRowWarnings', () => {
     expect(screen.getAllByText('Bottles, line 2:')).toHaveLength(2);
     expect(screen.getByText('Categories, line 3:')).toBeInTheDocument();
     expect(screen.getByText('Location spans several lines')).toBeInTheDocument();
+  });
+
+  describe('translations the import cannot read', () => {
+    const warnings: BottleImportRowWarning[] = [
+      { source: 'categories', line: 3, field: 'nameTranslations', code: 'lineBreak' },
+      {
+        source: 'categories',
+        line: 3,
+        field: 'nameTranslations',
+        code: 'unreadableTranslations',
+        rowName: 'Rum',
+        languages: ['fr', 'de'],
+      },
+      {
+        source: 'categories',
+        line: 5,
+        field: 'nameTranslations',
+        code: 'unreadableTranslations',
+        rowName: 'Gin',
+      },
+    ];
+
+    it('names each category and language left out, apart from the values imported as they are', () => {
+      render(<BottleImportRowWarnings warnings={warnings} />);
+
+      const [unreadable, keptAsIs] = screen.getAllByRole('status') as [HTMLElement, HTMLElement];
+      expect(unreadable).toHaveTextContent('2 categories with translations the import cannot read');
+      expect(unreadable).toHaveTextContent(
+        'These translations are left out. The categories can still be imported.',
+      );
+      expect(
+        within(unreadable)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual([
+        'Categories, line 3 (Rum): Unreadable translations: fr, de',
+        'Categories, line 5 (Gin): No translation could be read',
+      ]);
+      expect(keptAsIs).toHaveTextContent('1 value to check, imported as it is');
+      expect(within(keptAsIs).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('says it in French', async () => {
+      await i18n.changeLanguage('fr');
+      render(<BottleImportRowWarnings warnings={warnings} />);
+
+      const [unreadable] = screen.getAllByRole('status');
+      expect(unreadable).toHaveTextContent('2 catégories avec des traductions illisibles');
+      expect(unreadable).toHaveTextContent(
+        'Catégories, ligne 3 (Rum) : Traductions illisibles : fr, de',
+      );
+      expect(unreadable).toHaveTextContent(
+        "Catégories, ligne 5 (Gin) : Aucune traduction n'a pu être lue",
+      );
+    });
   });
 
   it('falls back on a generic reason for a code this version cannot name', () => {

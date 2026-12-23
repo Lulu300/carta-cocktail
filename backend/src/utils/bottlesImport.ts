@@ -1,12 +1,13 @@
 import AdmZip from 'adm-zip';
-import { z } from 'zod';
-import { Percent, Translations } from '../validation/common';
+import type { z } from 'zod';
+import { Percent } from '../validation/common';
 import { AlcoholPercentage, CapacityMl, PurchasePrice } from '../validation/bottles';
 import { DesiredStock } from '../validation/categories';
 import { MAX_IMPORT_BOTTLES, MAX_IMPORT_ROWS, totalQuantity } from '../validation/bottleImport';
 import { unprotectFormula, UTF8_BOM } from './bottlesExport';
 import { parseImportDate } from './importDates';
 import { isRecord } from './records';
+import type { StoredTranslations } from './translations';
 
 export const BOTTLE_IMPORT_VERSION = 1;
 
@@ -24,7 +25,7 @@ export interface ImportCategoryRecord {
   type: string;
   desiredStock: number;
   minimumPercent: number;
-  nameTranslations: z.output<typeof Translations>;
+  nameTranslations: StoredTranslations | null;
 }
 
 export interface ImportBottleRecord {
@@ -70,22 +71,32 @@ export interface ImportRowError {
 /** What an error says about the value, beyond the field and the reason. */
 type ImportRowErrorDetails = Pick<ImportRowError, 'min' | 'max'>;
 
-export type ImportRowWarningCode = 'lineBreak';
+export type ImportRowWarningCode = 'lineBreak' | 'unreadableTranslations';
 
 /**
- * A value of a kept row the import takes as it is, but that the admin should check. Located
- * like an `ImportRowError`: a CSV record is named by the line it starts on.
+ * A value of a kept row that the admin should check. Located like an `ImportRowError`: a CSV
+ * record is named by the line it starts on.
  *
  * `lineBreak`: a line break in a single-line text column. The app's own export writes such
- * values, so they are kept; but a quote the file misplaces can also merge the lines that follow
- * it into one valid quoted cell (`"Bourbon,700` closed lines later by `C 3",700`).
+ * values, so they are imported as they are; but a quote the file misplaces can also merge the
+ * lines that follow it into one valid quoted cell (`"Bourbon,700` closed lines later by `C 3",700`).
+ *
+ * `unreadableTranslations`: the translations are not an object of texts by language. The import
+ * leaves out what it cannot read and never converts it; the other languages and the row are kept.
  */
 export interface ImportRowWarning {
   source: ImportRowSource;
   line: number;
   field: string;
   code: ImportRowWarningCode;
+  /** `unreadableTranslations`: name of the row, to find it without counting lines. */
+  rowName?: string;
+  /** `unreadableTranslations`: the languages left out. Absent when no language could be read at all. */
+  languages?: string[];
 }
+
+/** What a warning says about the value, beyond the field and the reason. */
+type ImportRowWarningDetails = Pick<ImportRowWarning, 'rowName' | 'languages'>;
 
 export interface NormalizedImportPayload {
   version: number;
@@ -433,11 +444,12 @@ function toBool(value: unknown): boolean {
   return typeof value === 'string' && TRUE_WORDS.has(value.trim().toLowerCase());
 }
 
-function parseJsonOrNull(text: string): unknown {
+/** Undefined, which no JSON text gives, when the text is not JSON. */
+function parseJsonOrUndefined(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -485,8 +497,20 @@ class RowReader {
     this.errors.push({ ...error, ...details });
   }
 
-  private warn(field: string, code: ImportRowWarningCode): void {
-    this.warnings.push({ source: this.source, line: this.row.line, field, code });
+  private warn(
+    field: string,
+    code: ImportRowWarningCode,
+    details: ImportRowWarningDetails = {},
+  ): void {
+    this.warnings.push({ source: this.source, line: this.row.line, field, code, ...details });
+  }
+
+  private warnUnreadable(field: string, languages?: string[]): void {
+    const rowName = toText(this.row.values.name);
+    this.warn(field, 'unreadableTranslations', {
+      ...(rowName && { rowName }),
+      ...(languages && { languages }),
+    });
   }
 
   /** A single-line text, kept with its line breaks (see `ImportRowWarning`). */
@@ -554,16 +578,31 @@ class RowReader {
     return date;
   }
 
-  /** An object in JSON, a JSON text in a CSV cell; anything else counts as no translations. */
-  nameTranslations(field: string): ImportCategoryRecord['nameTranslations'] {
-    const value = this.row.values[field];
-    const translations = typeof value === 'string' ? parseJsonOrNull(value) : value;
-    // The confirmation's rule: a language it would refuse (e.g. `de`) drops the translations
-    const result = Translations.safeParse(translations);
-    if (!result.success) return null;
+  /**
+   * An object of texts by language in JSON, the same as a JSON text in a CSV cell. Every language is
+   * read, those the forms do not offer included (C-89). What is not a text is left out with a warning.
+   */
+  nameTranslations(field: string): StoredTranslations | null {
+    const value = this.row.values[field] ?? '';
+    const isText = typeof value === 'string';
+    if (isText && value.trim() === '') return null;
+    const translations = isText ? parseJsonOrUndefined(value) : value;
+    if (translations === null) return null;
+    if (!isRecord(translations)) {
+      this.warnUnreadable(field);
+      return null;
+    }
+
+    const readable: [string, string][] = [];
+    const unreadable: string[] = [];
+    for (const [language, text] of Object.entries(translations)) {
+      if (typeof text === 'string') readable.push([language, text.trim()]);
+      else unreadable.push(language);
+    }
+    if (unreadable.length > 0) this.warnUnreadable(field, unreadable);
     // Each translation is a name, on a single line like the name itself
-    if (Object.values(result.data ?? {}).some(hasLineBreak)) this.warn(field, 'lineBreak');
-    return result.data;
+    if (readable.some(([, text]) => hasLineBreak(text))) this.warn(field, 'lineBreak');
+    return readable.length > 0 ? Object.fromEntries(readable) : null;
   }
 }
 

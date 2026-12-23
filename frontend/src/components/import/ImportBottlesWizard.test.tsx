@@ -20,7 +20,11 @@ import {
 } from '../../test/msw/utils';
 // The validation messages of a refused import are admin messages, as in the app
 import '../../i18n/admin';
-import type { BottleImportConfirmResponse, BottleImportPreviewResponse } from '../../types';
+import type {
+  BottleCategoryPreview,
+  BottleImportConfirmResponse,
+  BottleImportPreviewResponse,
+} from '../../types';
 
 const samplePreview: BottleImportPreviewResponse = {
   payload: {
@@ -426,6 +430,46 @@ describe('ImportBottlesWizard', () => {
 
     await screen.findByText('2 bottles imported');
     expect(await confirmed.body).toMatchObject({ payload: samplePreview.payload });
+  });
+
+  it('creates a category with every language of the file, and only warns about one it cannot read', async () => {
+    const confirmed = captureRequest('post', '/api/bottles/import/confirm');
+    const nameTranslations = { en: 'Rum', de: 'Rum (de)' };
+    const [category] = samplePreview.categories as [BottleCategoryPreview];
+    const ref = { ...category.ref, nameTranslations };
+    const payload = { ...samplePreview.payload, categories: [ref] };
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    const user = await previewWith({
+      ...samplePreview,
+      payload,
+      categories: [{ ...category, ref }],
+      warnings: [
+        {
+          source: 'categories',
+          line: 1,
+          field: 'nameTranslations',
+          code: 'unreadableTranslations',
+          rowName: 'Rhum',
+          languages: ['fr'],
+        },
+      ],
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Categories, line 1 (Rhum): Unreadable translation: fr',
+    );
+    // The languages follow the category under the name the admin gives it
+    await user.type(screen.getByLabelText('Name'), ' blanc');
+    await user.click(screen.getAllByText('Next').at(-1)!);
+    await user.click(screen.getByText('Confirm import'));
+
+    await screen.findByText('2 bottles imported');
+    expect(await confirmed.body).toMatchObject({
+      payload,
+      resolutions: {
+        categories: { rhum: { action: 'create', data: { name: 'Rhum blanc', nameTranslations } } },
+      },
+    });
   });
 
   it('edits a category to create, with the types in the interface language', async () => {

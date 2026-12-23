@@ -13,6 +13,8 @@ const KNOWN_ERROR_CODES: readonly string[] = [
   'malformedQuotes',
 ];
 const KNOWN_WARNING_CODES: readonly string[] = ['lineBreak'];
+// The only warning about a value the import leaves out: the others are imported as they are
+const UNREADABLE_TRANSLATIONS = 'unreadableTranslations';
 const KNOWN_SOURCES: readonly string[] = ['bottles', 'categories'];
 // Columns of the file with a label; any other column keeps the name the file gives it
 const KNOWN_FIELDS: readonly string[] = [
@@ -41,8 +43,9 @@ interface RowIssue {
   field: string;
   column?: number;
   code: string;
-  // Only on errors (a newer backend, or a warning, may not send them)
+  // Not on every issue
   rowName?: string;
+  languages?: string[];
   value?: string;
   min?: number;
   max?: number;
@@ -87,7 +90,9 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
       {hint && <p className="text-xs">{hint}</p>}
       <ul className="space-y-1 text-xs">
         {issues.map((issue) => (
-          <li key={`${issue.source}-${issue.line}-${issue.field}-${issue.column ?? ''}`}>
+          <li
+            key={`${issue.source}-${issue.line}-${issue.field}-${issue.column ?? ''}-${issue.code}`}
+          >
             <span className="font-medium">{position(issue)}</span>{' '}
             <span>{reason(issue, fieldLabel(issue))}</span>
           </li>
@@ -140,21 +145,40 @@ export default function BottleImportRowErrors({ errors }: { errors: BottleImport
 }
 
 /**
- * Values the import keeps as they are but the admin should check, such as a name on several
- * lines: a quote the file misplaces can merge the lines after it into one value. Not blocking.
+ * What the admin should check in the rows kept, none of it blocking. Translations the import cannot
+ * read are left out: they come first, apart from the values imported as they are, such as a name on
+ * several lines (a quote the file misplaces can merge the lines after it into one value).
  */
 export function BottleImportRowWarnings({ warnings }: { warnings: BottleImportRowWarning[] }) {
   const { t } = useTranslation();
+  const unreadable = warnings.filter(({ code }) => code === UNREADABLE_TRANSLATIONS);
+  const keptAsIs = warnings.filter(({ code }) => code !== UNREADABLE_TRANSLATIONS);
   const reasonKey = (code: string) =>
     `bottles.importWizard.rowWarnings.code.${KNOWN_WARNING_CODES.includes(code) ? code : 'unknown'}`;
 
   return (
-    <RowIssues
-      issues={warnings}
-      tone="warning"
-      title={t('bottles.importWizard.rowWarnings.title', { count: warnings.length })}
-      hint={t('bottles.importWizard.rowWarnings.hint')}
-      reason={(warning, field) => t(reasonKey(warning.code), { field })}
-    />
+    <>
+      <RowIssues
+        issues={unreadable}
+        tone="warning"
+        title={t('bottles.importWizard.unreadableTranslations.title', { count: unreadable.length })}
+        hint={t('bottles.importWizard.unreadableTranslations.hint')}
+        reason={({ languages }) =>
+          languages
+            ? t('bottles.importWizard.unreadableTranslations.languages', {
+                count: languages.length,
+                languages: languages.join(', '),
+              })
+            : t('bottles.importWizard.unreadableTranslations.all')
+        }
+      />
+      <RowIssues
+        issues={keptAsIs}
+        tone="warning"
+        title={t('bottles.importWizard.rowWarnings.title', { count: keptAsIs.length })}
+        hint={t('bottles.importWizard.rowWarnings.hint')}
+        reason={(warning, field) => t(reasonKey(warning.code), { field })}
+      />
+    </>
   );
 }

@@ -20,6 +20,7 @@ import {
 } from '../test/helpers';
 import type { BottlesExportPayload } from '../utils/bottlesExport';
 import { MAX_BOTTLE_IMPORT_BYTES, type ImportCategoryRecord } from '../utils/bottlesImport';
+import { BottleImportPreviewResponse } from '../validation/bottleImport';
 import { windows1252Bytes } from '../test/windows1252';
 
 beforeAll(async () => {
@@ -2573,4 +2574,265 @@ describe('POST /api/bottles/import - categories that exist ignoring case', () =>
       expect(await prisma.bottle.count()).toBe(0);
     },
   );
+});
+
+// Categories stored before the current checks (C-04), or created by a recipe import (C-84)
+describe('bottle import of category names in other languages (C-89)', () => {
+  const RUM = { fr: 'Rhum', en: 'Rum', de: 'Rum (de)' };
+  const CANE = { es: 'Ca\u00F1a' };
+
+  interface FileCategory {
+    name: string;
+    nameTranslations?: unknown;
+  }
+
+  const jsonFile = (categories: FileCategory[]) =>
+    Buffer.from(
+      JSON.stringify({
+        version: 1,
+        categories,
+        bottles: categories.map(({ name }) => ({
+          name: `Bottle of ${name}`,
+          categoryName: name,
+          capacityMl: 700,
+        })),
+      }),
+    );
+
+  function zipFile(categories: FileCategory[]): Buffer {
+    const cell = (value: unknown) => `"${JSON.stringify(value).replace(/"/g, '""')}"`;
+    const zip = new AdmZip();
+    zip.addFile(
+      'bottles.csv',
+      Buffer.from(
+        [
+          'name,categoryName,capacityMl',
+          ...categories.map(({ name }) => `Bottle of ${name},${name},700`),
+        ].join('\n'),
+      ),
+    );
+    zip.addFile(
+      'categories.csv',
+      Buffer.from(
+        [
+          'name,nameTranslations',
+          ...categories.map((category) => `${category.name},${cell(category.nameTranslations)}`),
+        ].join('\n'),
+      ),
+    );
+    return zip.toBuffer();
+  }
+
+  async function previewOf(file: Buffer, filename = 'bottles.json') {
+    const res = await request
+      .post('/api/bottles/import/preview')
+      .set(authHeader())
+      .attach('file', file, filename);
+    expect(res.status).toBe(200);
+    return BottleImportPreviewResponse.parse(res.body);
+  }
+
+  type Preview = Awaited<ReturnType<typeof previewOf>>;
+
+  const confirm = (payload: Preview['payload'], categories: object) =>
+    request
+      .post('/api/bottles/import/confirm')
+      .set(authHeader())
+      .send({ payload, resolutions: { categories } });
+
+  /** Creates every category with the data the preview proposed, as the wizard does. */
+  const createAll = (preview: Preview) =>
+    Object.fromEntries(
+      preview.categories.map(({ ref }) => [
+        ref.name.toLowerCase(),
+        { action: 'create', data: ref },
+      ]),
+    );
+
+  /** The categories and their translations, as `[name, translations]`. */
+  async function storedCategories() {
+    const categories = await prisma.category.findMany({ orderBy: { id: 'asc' } });
+    return categories.map(({ name, nameTranslations }) => [
+      name,
+      nameTranslations && JSON.parse(nameTranslations),
+    ]);
+  }
+
+  const rowCounts = async () => ({
+    bottles: await prisma.bottle.count(),
+    categories: await prisma.category.count(),
+    categoryTypes: await prisma.categoryType.count(),
+  });
+
+  it('should create an exported category again with all its languages', async () => {
+    const rum = await seedCategory({ name: 'Rum', nameTranslations: JSON.stringify(RUM) });
+    const cane = await seedCategory({ name: 'Cane', nameTranslations: JSON.stringify(CANE) });
+    await seedBottle({ name: 'Havana', categoryId: rum.id });
+    await seedBottle({ name: 'Clairin', categoryId: cane.id });
+    const exportFile = () => request.get('/api/bottles/export').set(authHeader());
+    const exported = await exportFile();
+    await cleanDatabase();
+    await seedRequiredData();
+
+    const preview = await previewOf(Buffer.from(JSON.stringify(exported.body)));
+    const imported = await confirm(preview.payload, createAll(preview));
+
+    expect(preview.categories.map(({ ref }) => ref.nameTranslations)).toEqual([CANE, RUM]);
+    expect(preview.warnings).toEqual([]);
+    expect(imported.status).toBe(201);
+    const { categories, bottles } = (await exportFile()).body;
+    expect({ categories, bottles }).toEqual({
+      categories: exported.body.categories,
+      bottles: exported.body.bottles,
+    });
+  });
+
+  it.each([
+    ['a JSON file', jsonFile, 'bottles.json', 2],
+    ['the categories.csv of an archive', zipFile, 'bottles.zip', 3],
+  ])(
+    'should name the line of a translation it cannot read in %s, and import the category',
+    async (_case, fileOf, filename, line) => {
+      const file = fileOf([
+        { name: 'Cane', nameTranslations: CANE },
+        { name: 'Rum', nameTranslations: { ...RUM, fr: 42 } },
+      ]);
+
+      const preview = await previewOf(file, filename);
+      const imported = await confirm(preview.payload, createAll(preview));
+
+      expect(preview.errors).toEqual([]);
+      expect(preview.warnings).toEqual([
+        {
+          source: 'categories',
+          line,
+          field: 'nameTranslations',
+          code: 'unreadableTranslations',
+          rowName: 'Rum',
+          languages: ['fr'],
+        },
+      ]);
+      expect(imported.status).toBe(201);
+      expect(await storedCategories()).toEqual([
+        ['Cane', CANE],
+        ['Rum', { en: RUM.en, de: RUM.de }],
+      ]);
+      expect(await prisma.bottle.count()).toBe(2);
+    },
+  );
+
+  it('should trim and compose the names it creates, and leave blank ones out', async () => {
+    const preview = await previewOf(
+      jsonFile([{ name: 'Cane', nameTranslations: { es: ' Can\u0303a ', de: '  ' } }]),
+    );
+
+    expect((await confirm(preview.payload, createAll(preview))).status).toBe(201);
+    expect(await storedCategories()).toEqual([['Cane', CANE]]);
+  });
+
+  it.each([
+    ['chosen by the admin', (id: number) => ({ action: 'use_existing', existingId: id })],
+    [
+      'found under the name to create',
+      () => ({ action: 'create', data: { name: 'RUM', nameTranslations: RUM } }),
+    ],
+  ])('should leave the translations of a category %s alone', async (_case, choiceOf) => {
+    const local = { fr: 'Rhum local', nl: 'Rum (nl)' };
+    const rum = await seedCategory({ name: 'Rum', nameTranslations: JSON.stringify(local) });
+    const preview = await previewOf(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
+
+    const imported = await confirm(preview.payload, { rum: choiceOf(rum.id) });
+
+    expect(imported.status).toBe(201);
+    expect(await storedCategories()).toEqual([['Rum', local]]);
+    expect((await prisma.bottle.findFirstOrThrow()).categoryId).toBe(rum.id);
+  });
+
+  it('should keep the languages of a category the admin renames', async () => {
+    const preview = await previewOf(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
+
+    const imported = await confirm(preview.payload, {
+      rum: { action: 'create', data: { name: 'Aged rum', nameTranslations: RUM } },
+    });
+
+    expect(imported.status).toBe(201);
+    expect(await storedCategories()).toEqual([['Aged rum', RUM]]);
+  });
+
+  // The wizard keeps one choice for them, built from either
+  it.each([RUM, { de: 'RUM (de)' }])(
+    'should accept the texts of either category whose names differ only by case (%o)',
+    async (nameTranslations) => {
+      const preview = await previewOf(
+        jsonFile([
+          { name: 'Rum', nameTranslations: RUM },
+          { name: 'RUM', nameTranslations: { de: 'RUM (de)' } },
+        ]),
+      );
+
+      const imported = await confirm(preview.payload, {
+        rum: { action: 'create', data: { name: 'Rum', nameTranslations } },
+      });
+
+      expect(imported.status).toBe(201);
+      expect(await storedCategories()).toEqual([['Rum', nameTranslations]]);
+    },
+  );
+
+  // The confirmation is not a way around the languages of the forms
+  describe('a language the payload does not give for the category', () => {
+    it.each([
+      { label: 'absent from the file', key: 'rum', extra: { it: 'Nuovo' } },
+      { label: 'changed from the file', key: 'rum', extra: { de: 'Other' } },
+      { label: 'given for another category only', key: 'rum', extra: CANE },
+      { label: 'under a key the file does not name', key: 'aged rum', extra: {} },
+      // Checked before the lookup: the answer does not depend on the rows
+      { label: 'absent, for a category that exists', key: 'rum', extra: { it: 'X' }, stock: 'Rum' },
+    ])('should be refused, and nothing written: $label', async ({ key, extra, stock }) => {
+      if (stock) await seedCategory({ name: stock });
+      const preview = await previewOf(
+        jsonFile([
+          { name: 'Cane', nameTranslations: CANE },
+          { name: 'Rum', nameTranslations: RUM },
+        ]),
+      );
+      const before = await rowCounts();
+
+      const refused = await confirm(preview.payload, {
+        // Valid, and created first: the refusal must cancel it
+        cane: {
+          action: 'create',
+          data: { name: 'Cane', type: 'NEW TYPE', nameTranslations: CANE },
+        },
+        [key]: { action: 'create', data: { name: 'Rum', nameTranslations: { ...RUM, ...extra } } },
+      });
+
+      expect(refused.status).toBe(400);
+      expect(refused.body.details).toMatchObject([
+        {
+          path: `body.resolutions.categories.${key}.data.nameTranslations`,
+          code: 'unrecognized_keys',
+        },
+      ]);
+      expect(await rowCounts()).toEqual(before);
+    });
+  });
+
+  it('should still be refused by the category form, on creation and on update', async () => {
+    const category = await seedCategory({ name: 'Rum', nameTranslations: JSON.stringify(RUM) });
+    for (const send of [
+      () =>
+        request
+          .post('/api/categories')
+          .send({ name: 'Gin', type: 'SPIRIT', nameTranslations: CANE }),
+      () => request.put(`/api/categories/${category.id}`).send({ nameTranslations: RUM }),
+    ]) {
+      const res = await send().set(authHeader());
+      expect(res.status).toBe(400);
+      expect(res.body.details).toMatchObject([
+        { path: 'body.nameTranslations', code: 'unrecognized_keys' },
+      ]);
+    }
+    expect(await storedCategories()).toEqual([['Rum', RUM]]);
+  });
 });

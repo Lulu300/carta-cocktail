@@ -58,11 +58,20 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
   `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
-The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. A
-recipe import reads them all (C-84). For an entity to create, the confirmation accepts another
-language only with the text of the file for that entity, and refuses the request otherwise, even if
-an existing row ends up being used. Data sent with another choice (`use_existing`) is ignored. What
-is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
+The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. The
+recipe import (C-84) and the bottle import (C-89) read them all. For an entity to create, the
+confirmation accepts another language only with the text of the file for that entity, and refuses the
+request otherwise, even if an existing row ends up being used (`importedTranslations`,
+`src/services/importedTranslations.ts`). Data sent with another choice (`use_existing`) is ignored.
+What is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
+
+The confirmation keeps nothing from the preview. "The file" is what the same request says it holds:
+`recipe`, or the `payload.categories` entries whose lowercased name is the key of the choice. The
+check finds a choice that contradicts the request. It does not prove where the request comes from.
+
+A bottle file whose translations are not texts keeps its category: the preview leaves out what it
+cannot read, never converts it, and lists it in `warnings` (`unreadableTranslations`). A recipe file
+is still refused in that case (C-91).
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are
