@@ -1,14 +1,13 @@
-import type AxeCore from 'axe-core';
-import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { expectAccessible } from '../support/a11y';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
-import { labelsFor, type Labels } from '../support/labels';
+import { expectReadable } from '../support/contrast';
+import type { Labels } from '../support/labels';
+import { LANGUAGES, pickLanguage, type Language } from '../support/languages';
+import { clickAndSave, expectMenuItem } from '../support/menuEditor';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 812 } });
 
-/** WCAG AA for a text of this size. */
-const MINIMUM_CONTRAST = 4.5;
 /** Problems of each kind a card, a row and the menu editor name before "+N more". */
 const LISTED = 2;
 
@@ -16,7 +15,8 @@ interface Problem {
   name: string;
   /** Where the link of the resource leads. */
   path: string;
-  reason: string;
+  /** None when the title says it all. */
+  reason?: string;
 }
 
 interface Warning {
@@ -26,12 +26,16 @@ interface Warning {
 
 /**
  * A punch with a line missing for each reason and three resources running low, so that both
- * colours show "+N more". One category holds every bottle: each request counts in the API quota.
+ * colours show "+N more", and a category whose preferred bottle is empty. One category holds
+ * every bottle: each request counts in the API quota. The menu holds a second cocktail, without
+ * a recipe, to move the punch around.
  */
 async function createStockProblems(api: AdminApi) {
   const names = {
     recipe: uniqueName('Punch glacé des grandes tablées du dimanche'),
+    other: uniqueName('Recette à écrire'),
     menu: uniqueName('Carte des longues soirées d’hiver'),
+    section: uniqueName('À partager'),
     mint: uniqueName('Feuilles de menthe poivrée du jardin'),
     elderflower: uniqueName('Liqueur de fleurs de sureau artisanale'),
     rums: uniqueName('Rhum agricole de la Martinique'),
@@ -58,9 +62,16 @@ async function createStockProblems(api: AdminApi) {
     { sourceType: 'BOTTLE', bottleId: oldRum.id, quantity: 4, unit: 'cl' },
     { sourceType: 'BOTTLE', bottleId: whiteRum.id, quantity: 4, unit: 'cl' },
     { sourceType: 'BOTTLE', bottleId: amberRum.id, quantity: 4, unit: 'cl' },
-    { sourceType: 'CATEGORY', categoryId: rums.id, quantity: 6, unit: 'cl' },
+    {
+      sourceType: 'CATEGORY',
+      categoryId: rums.id,
+      preferredBottleIds: [emptyRum.id],
+      quantity: 6,
+      unit: 'cl',
+    },
   ]);
-  await api.createPublicMenu(names.menu, [recipe.id]);
+  const other = await api.createRecipe(names.other, []);
+  await api.createPublicMenu(names.menu, [recipe.id, other.id], names.section);
 
   const bottlePath = (id: number) => `/admin/bottles?edit=${id}`;
   const categoryPath = (id: number) => `/admin/bottles?newInCategory=${id}`;
@@ -82,37 +93,23 @@ async function createStockProblems(api: AdminApi) {
         { name: names.oldRum, path: bottlePath(oldRum.id), reason: labels.notEnough },
       ],
     },
+    {
+      title: labels.noPreferredBottle,
+      problems: [{ name: names.rums, path: categoryPath(rums.id) }],
+    },
   ];
-  return { recipeName: names.recipe, menuName: names.menu, warnings };
+  return { names, warnings };
 }
 
-/**
- * Every text of a warning with the contrast axe computed for it, once `expectAccessible` has
- * loaded axe in the page. A text axe skipped, found hidden or could not decide has no contrast:
- * `expectAccessible` alone would let all three through.
- */
-function textContrasts(box: Locator) {
-  return box.evaluate(async (element) => {
-    const { axe } = window as unknown as { axe: typeof AxeCore };
-    const { passes, violations } = await axe.run(document, {
-      runOnly: ['color-contrast'],
-      elementRef: true,
-    });
-    const nodes = [...passes, ...violations].flatMap((rule) => rule.nodes);
-    const hasOwnText = (candidate: Element) =>
-      [...candidate.childNodes].some(
-        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
-      );
-    return [...element.querySelectorAll('*')].filter(hasOwnText).map((text) => {
-      const data = nodes.find((node) => node.element === text)?.any[0]?.data as
-        { contrastRatio?: number; bgColor?: string } | undefined;
-      return {
-        text: text.textContent?.trim(),
-        contrast: data?.contrastRatio,
-        background: data?.bgColor,
-      };
-    });
-  });
+/** The texts of a warning, in the order it shows them, its links being the first ones listed. */
+function warningTexts(labels: Labels, { title, problems }: Warning, listed: number): string[] {
+  const shown = problems.slice(0, listed);
+  const more = problems.length - shown.length;
+  return [
+    title,
+    ...shown.flatMap(({ name, reason }) => (reason ? [name, `— ${reason}`] : [name])),
+    ...(more ? [labels.moreProblems(more)] : []),
+  ];
 }
 
 /** Checks the texts, links and colours of each warning. Gives the background of each one. */
@@ -122,16 +119,11 @@ async function expectReadableWarnings(
   warnings: Warning[],
   listed = Infinity,
 ) {
-  const boxes = warnings.map(({ title, problems }) => {
-    const shown = problems.slice(0, listed);
-    const more = problems.length - shown.length;
-    const texts = shown.flatMap(({ name, reason }) => [name, `— ${reason}`]);
-    return {
-      box: page.getByText(title, { exact: true }).locator('..'),
-      paths: shown.map(({ path }) => path),
-      texts: [title, ...texts, ...(more ? [labels.moreProblems(more)] : [])],
-    };
-  });
+  const boxes = warnings.map((warning) => ({
+    box: page.getByText(warning.title, { exact: true }).locator('..'),
+    paths: warning.problems.slice(0, listed).map(({ path }) => path),
+    texts: warningTexts(labels, warning, listed),
+  }));
   for (const { box, texts } of boxes) {
     for (const text of texts) await expect(box.getByText(text, { exact: true })).toBeVisible();
   }
@@ -141,37 +133,22 @@ async function expectReadableWarnings(
   for (const { box, paths, texts } of boxes) {
     const links = await box.getByRole('link').all();
     expect(await Promise.all(links.map((link) => link.getAttribute('href')))).toEqual(paths);
-    const measured = await textContrasts(box);
-    expect(measured.map(({ text }) => text)).toEqual(texts);
-    expect(measured.filter(({ contrast }) => !(contrast && contrast >= MINIMUM_CONTRAST))).toEqual(
-      [],
-    );
-    backgrounds.push(measured[0]?.background);
+    backgrounds.push(await expectReadable(box, texts));
   }
   return backgrounds;
 }
-
-const LANGUAGES = [
-  { code: 'en', name: 'English (US)', labels: labelsFor('en') },
-  { code: 'fr', name: 'Français', labels: labelsFor('fr') },
-];
 
 test('the stock warnings say why in a readable colour wherever the admin meets them', async ({
   page,
   request,
   labels: startLabels,
 }) => {
-  const { recipeName, menuName, warnings } = await createStockProblems(new AdminApi(request));
+  const { names, warnings } = await createStockProblems(new AdminApi(request));
+  const recipeName = names.recipe;
   const start = LANGUAGES.find(({ labels }) => labels === startLabels)!;
   const other = LANGUAGES.find(({ labels }) => labels !== startLabels)!;
-  // Picked in the page: loading it again would add about 7 requests to the 24 of this journey
-  const pickLanguage = async (from: typeof start, to: typeof start) => {
-    await page.getByRole('button', { name: from.labels.changeLanguage }).click();
-    await page.getByRole('menuitemradio', { name: to.name, exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('lang', to.code);
-  };
 
-  const checkCocktails = async ({ labels }: typeof start) => {
+  const checkCocktails = async ({ labels }: Language) => {
     await page.getByRole('button', { name: labels.gridView }).click();
     await expectReadableWarnings(page, labels, warnings(labels), LISTED);
     await page.getByRole('button', { name: labels.listView }).click();
@@ -199,27 +176,43 @@ test('the stock warnings say why in a readable colour wherever the admin meets t
   await expect(reasonText).toHaveCSS('font-weight', '400');
   await expect(reasonText).toHaveCSS('text-decoration-line', 'none');
 
-  await pickLanguage(start, other);
+  await pickLanguage(page, start, other);
   await checkCocktails(other);
 
   await page.getByRole('link', { name: other.labels.edit, exact: true }).click();
   const form = page.getByRole('heading', { level: 1, name: other.labels.editCocktail });
   await expect(form).toBeVisible();
   await expectReadableWarnings(page, other.labels, warnings(other.labels));
-  await pickLanguage(other, start);
+  await pickLanguage(page, other, start);
   await expectReadableWarnings(page, start.labels, warnings(start.labels));
 
-  await page.getByRole('link', { name: menuName, exact: true }).click();
+  await page.getByRole('link', { name: names.menu, exact: true }).click();
   const editor = page.getByRole('heading', { level: 1, name: start.labels.editMenu });
   await expect(editor).toBeVisible();
-  // A visible row: a hidden one is faded as a whole (E-94). Its button comes after axe, which
-  // must be the one to refuse a name without the text shown.
-  const checkEditor = async ({ labels }: typeof start) => {
-    await expectReadableWarnings(page, labels, warnings(labels), LISTED);
-    const name = labels.hideMenuItem(recipeName);
-    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  const checkEditor = async ({ labels }: Language, isHidden: boolean) => {
+    const shown = warnings(labels);
+    await expectReadableWarnings(page, labels, shown, LISTED);
+    const listed = shown.flatMap((warning) => warningTexts(labels, warning, LISTED));
+    const texts = [labels.cannotBeMade, ...listed, names.section];
+    await expectMenuItem(page, labels, { name: recipeName, texts, isHidden });
   };
-  await checkEditor(start);
-  await pickLanguage(start, other);
-  await checkEditor(other);
+  await checkEditor(start, false);
+  await pickLanguage(page, start, other);
+  await checkEditor(other, false);
+
+  await clickAndSave(page, other.labels.hideMenuItem(recipeName));
+  await checkEditor(other, true);
+  await pickLanguage(page, other, start);
+  await checkEditor(start, true);
+
+  // A hidden row keeps its actions, and what they save survives a reload
+  const { moveUp, moveDown, hideMenuItem, showMenuItem } = start.labels;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await clickAndSave(page, moveDown(recipeName));
+  await page.reload();
+  await expect(button(moveUp(recipeName))).toBeEnabled();
+  await expect(button(moveDown(recipeName))).toBeDisabled();
+  await expect(button(hideMenuItem(names.other))).toBeVisible();
+  await clickAndSave(page, showMenuItem(recipeName));
+  await expect(button(hideMenuItem(recipeName))).toBeVisible();
 });
