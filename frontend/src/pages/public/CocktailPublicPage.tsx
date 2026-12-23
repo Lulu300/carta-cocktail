@@ -158,7 +158,10 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
         )}
 
         <article
-          className={cx('flex flex-col gap-7 min-w-0', cocktail.imagePath && 'pt-6 lg:pt-2')}
+          className={cx(
+            'flex flex-col gap-7 min-w-0 wrap-break-word',
+            cocktail.imagePath && 'pt-6 lg:pt-2',
+          )}
         >
           <div className="flex flex-col gap-3">
             {section && <p className="eyebrow">{section}</p>}
@@ -191,8 +194,9 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
                 <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
                 <GlassCountField glasses={glasses} onChange={setGlasses} />
               </div>
-              {/* One column of quantities, aligned, in tabular figures. */}
-              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
+              {/* One column of quantities, aligned, in tabular figures. With a larger text it
+                  wraps between words, and a long name breaks, rather than widen the page. */}
+              <dl className="grid grid-cols-[auto_minmax(3rem,1fr)] gap-x-[min(1.5rem,7.5vw)] gap-y-3">
                 {keyedLines(cocktail).map(([key, ing]) => (
                   <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">
@@ -224,7 +228,10 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
               )}
               <ol className="flex flex-col gap-3.5">
                 {cocktail.instructions.map((inst) => (
-                  <li key={inst.id} className="grid grid-cols-[1.75rem_1fr] gap-3 items-baseline">
+                  <li
+                    key={inst.id}
+                    className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3 items-baseline"
+                  >
                     {/* Numbered in brass figures, without a pill; lining, as Cormorant's
                         old-style 1 reads as a small capital I */}
                     <span className="font-serif text-2xl font-semibold text-accent lining-nums">

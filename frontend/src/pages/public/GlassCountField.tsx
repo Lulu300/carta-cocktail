@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Input from '../../components/ui/Input';
+import { cx } from '../../components/ui/classNames';
 
 const MAX_GLASSES = 999;
 
@@ -31,10 +32,11 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
   };
 
   return (
-    // The error wraps in the row of the field instead of adding one: leaving the field clears it,
-    // which must not move the button the guest is pressing.
-    <div className="flex items-center gap-x-3 text-sm text-fg-muted">
-      <label className="flex shrink-0 items-center gap-3">
+    // Leaving the field clears the error, which must not move the button the guest is pressing: it
+    // wraps in the row of the field, and its place stays taken under it when a larger text leaves
+    // no room beside. Its negative margin, within the gaps, keeps the height of the row.
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 text-sm text-fg-muted">
+      <label className="flex max-w-full shrink-0 flex-wrap items-center gap-3">
         {t('public.glassCount')}
         <span className="w-20 print:hidden">
           <Input
@@ -58,11 +60,15 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
       </label>
       {/* On paper, the number the quantities are for, whatever the field holds */}
       <span className="hidden font-semibold print:inline">{glasses}</span>
-      {isInvalid && (
-        <p id={errorId} className="min-w-0 text-xs text-danger print:hidden">
-          {t('public.invalidGlassCount', { max: MAX_GLASSES })}
-        </p>
-      )}
+      <p
+        id={errorId}
+        className={cx(
+          '-my-2.5 min-w-min flex-1 text-xs text-danger print:hidden',
+          !isInvalid && 'invisible',
+        )}
+      >
+        {t('public.invalidGlassCount', { max: MAX_GLASSES })}
+      </p>
     </div>
   );
 }

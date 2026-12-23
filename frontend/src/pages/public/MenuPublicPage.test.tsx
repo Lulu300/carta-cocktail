@@ -269,6 +269,14 @@ describe('MenuPublicPage', () => {
       expect(rows).toEqual(['Zubrowka', 'Aperol', 'Lillet']);
     });
 
+    // The card of a category clips what sticks out: a word too long for the phone must break
+    it('lets the title of a category break inside a word', async () => {
+      mockMenu(suzeMenu);
+      renderMenu('aperitifs');
+
+      expect(await screen.findByRole('heading', { level: 2 })).toHaveClass('wrap-anywhere');
+    });
+
     it('finds "Apéro" when typing "apero"', async () => {
       const user = userEvent.setup();
       mockMenu(
