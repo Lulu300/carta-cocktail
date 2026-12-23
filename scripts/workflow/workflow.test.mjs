@@ -319,6 +319,41 @@ appendFileSync(process.env.LAUNCHES, JSON.stringify({ suite: process.argv[2], E2
   }
 });
 
+test('an inherited browser cache never reaches the Playwright install or launch', (t) => {
+  const repo = fixture(t);
+  passingChecks(
+    repo,
+    `import { appendFileSync } from 'node:fs';
+const { PLAYWRIGHT_BROWSERS_PATH: path, PLAYWRIGHT_SKIP_BROWSER_GC: gc } = process.env;
+appendFileSync(process.env.LAUNCHES, \`\${process.argv[2]} \${path} \${gc}\\n\`);`,
+  );
+  writeFileSync(
+    join(repo.bin, 'npx'),
+    '#!/bin/sh\nif [ "$1" = playwright ]; then echo "$2 $PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" >> "$LAUNCHES"; fi\n',
+  );
+  repo.commit();
+  const launches = join(repo.bin, 'launches');
+  repo.env.LAUNCHES = launches;
+  // A cache that does not exist: the stubs only record what Playwright would receive
+  const inherited = {
+    PLAYWRIGHT_BROWSERS_PATH: join(repo.bin, 'shared-cache'),
+    PLAYWRIGHT_SKIP_BROWSER_GC: '0',
+  };
+  for (const variables of [inherited, {}]) {
+    for (const name of Object.keys(inherited)) delete repo.env[name];
+    Object.assign(repo.env, variables);
+    for (const mode of ['--targeted', '--full']) {
+      writeFileSync(launches, '');
+      repo.verify(0, mode);
+      assert.deepEqual(readFileSync(launches, 'utf8').trim().split('\n'), [
+        'smoke 0 1',
+        'install 0 1',
+        'e2e 0 1',
+      ]);
+    }
+  }
+});
+
 test('the optional worker limit only changes the frontend Vitest command', (t) => {
   const { write, verify } = fixture(t);
   write('frontend/src/pages/public/Menu.tsx');

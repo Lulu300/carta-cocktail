@@ -137,10 +137,13 @@ async function verify(report) {
   if (values.full && state.dirty) {
     throw new Error('Commit or set aside local changes before --full. Delta coverage checks HEAD.');
   }
-  // Playwright and Vitest reject focused tests in CI. Keep Chromium inside the worktree by default.
+  // Playwright and Vitest reject focused tests in CI.
   const env = { ...process.env };
   if (values.full) env.CI = 'true';
-  env.PLAYWRIGHT_BROWSERS_PATH ||= '0';
+  // An inherited cache is shared with other sessions: keep Chromium inside the worktree, and stop
+  // Playwright from removing the revisions it considers unused.
+  env.PLAYWRIGHT_BROWSERS_PATH = '0';
+  env.PLAYWRIGHT_SKIP_BROWSER_GC = '1';
   // Left in the shell after a manual launch, either one would verify only a part of the journeys
   delete env.E2E_PROFILE;
   delete env.E2E_BROWSER;
