@@ -1,4 +1,4 @@
-import { Fragment, Suspense, type MouseEvent } from 'react';
+import { Fragment, Suspense, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
@@ -16,6 +16,7 @@ import { cx } from '../../components/ui/classNames';
 import { isModifiedClick } from '../../utils/linkClick';
 import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
+import GlassCountField from './GlassCountField';
 import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
@@ -70,7 +71,10 @@ export default function CocktailPublicPage() {
   if (cocktail === null) {
     return <NotFoundState title={notFoundTitle} linkTo={menuPath} linkLabel={t('public.back')} />;
   }
-  if (cocktail) return <CocktailRecipe cocktail={cocktail} slug={slug} menuPath={menuPath} />;
+  if (cocktail) {
+    // Keyed: the number of glasses goes back to one on another recipe
+    return <CocktailRecipe key={cocktail.id} cocktail={cocktail} slug={slug} menuPath={menuPath} />;
+  }
   if (error) {
     return (
       <PublicErrorState
@@ -95,6 +99,7 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const [glasses, setGlasses] = useState(1);
   const cameFromMenu = (location.state as CocktailLinkState | null)?.fromMenu === true;
   const tags = parseTags(cocktail.tags);
   // Coming from the menu, the cache holds it: its name and the cocktail's section, without
@@ -181,13 +186,18 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
           {cocktail.ingredients && cocktail.ingredients.length > 0 && (
             <section className="flex flex-col gap-3.5">
-              <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
+              {/* On paper, one line for both: another would push a line to the next small page */}
+              <div className="flex flex-col gap-3.5 print:flex-row print:gap-6">
+                <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
+                <GlassCountField glasses={glasses} onChange={setGlasses} />
+              </div>
               {/* One column of quantities, aligned, in tabular figures. */}
               <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
                 {keyedLines(cocktail).map(([key, ing]) => (
                   <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">
-                      <UnitConverter quantity={ing.quantity} unit={ing.unit} />
+                      {/* The stored quantity is multiplied, never one already rounded */}
+                      <UnitConverter quantity={ing.quantity * glasses} unit={ing.unit} />
                     </dt>
                     <dd className="text-fg-soft">
                       {ingredientName(ing)}
@@ -209,6 +219,9 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
           {cocktail.instructions && cocktail.instructions.length > 0 && (
             <section className="flex flex-col gap-3.5">
               <h2 className={SECTION_TITLE_CLASSES}>{t('public.instructions')}</h2>
+              {glasses > 1 && (
+                <p className="text-sm text-fg-muted">{t('public.stepsForOneGlass')}</p>
+              )}
               <ol className="flex flex-col gap-3.5">
                 {cocktail.instructions.map((inst) => (
                   <li key={inst.id} className="grid grid-cols-[1.75rem_1fr] gap-3 items-baseline">

@@ -428,6 +428,81 @@ describe('ImportCocktailWizard', () => {
     });
   });
 
+  it('keeps the category and the other bottles of a refreshed recipe, its buttons pressed from the keyboard', async () => {
+    const category = buildCategory({ id: 10, name: 'Rhum' });
+    const stock = [buildBottle({ id: 1, name: 'Maison', category })];
+    mockApiResponse('get', '/api/bottles', stock);
+    answerPreview = (name) =>
+      HttpResponse.json(
+        name === 'Mojito'
+          ? matchedPreview(name)
+          : ({
+              ...matchedPreview(name),
+              categories: [
+                { ref: buildCategoryRef({ name: 'Cane' }), status: 'missing', existingMatch: null },
+              ],
+              bottles: ['Maison', 'Reserve'].map((bottle, line) => ({
+                ref: buildBottleRef({
+                  name: bottle,
+                  categoryName: 'Cane',
+                  key: String(line),
+                  line,
+                }),
+                status: 'missing',
+                existingMatch: null,
+              })),
+            } satisfies ImportPreviewResponse),
+      );
+    answerConfirm = (name, attempt) => {
+      if (attempt !== 2) return HttpResponse.json(buildCocktail({ name }));
+      mockApiResponse('get', '/api/bottles', [
+        ...stock,
+        buildBottle({ id: 2, name: 'Maison', category }),
+      ]);
+      return errorResponse(400, 'Stale stock');
+    };
+    const press = async (control: HTMLElement, keys = '{Enter}') => {
+      for (let tabs = 0; document.activeElement !== control && tabs < 40; tabs++) await user.tab();
+      expect(control).toHaveFocus();
+      await user.keyboard(keys);
+    };
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadZip(['Mojito', 'Punch']);
+    await screen.findByText(/^.+ cocktails found in ZIP$/);
+    await goToConfirmation();
+    await confirmImport();
+
+    // Under a category to create, both bottles are new. Its destination makes one of them known
+    expect(await screen.findByRole('button', { name: /^Maison .*To create/ })).toBeInTheDocument();
+    const [useCategory] = screen.getAllByRole('button', { name: 'Use existing' });
+    await press(useCategory!);
+    expect(useCategory).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^Maison .*Match found/ })).toBeInTheDocument();
+    await press(screen.getByLabelText(/Capacity/), '800');
+    await press(screen.getByRole('button', { name: 'Next' }));
+    await press(await screen.findByRole('button', { name: 'Confirm import' }));
+    await press(await screen.findByRole('button', { name: 'Refresh matches' }));
+
+    const row = await screen.findByRole('button', { name: /^Maison .*Choice required/ });
+    // Folded if the preview came before the refreshed stock: the bottle was still a match
+    if (row.getAttribute('aria-expanded') === 'false') await press(row);
+    const [destination, maison] = screen.getAllByLabelText('Existing entry');
+    expect(destination).toHaveValue('10');
+    expect(maison).toHaveValue('');
+    expect(screen.getByLabelText(/Capacity/)).toHaveValue(800);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.selectOptions(maison!, '2');
+    await press(screen.getByRole('button', { name: 'Next' }));
+    await press(await screen.findByRole('button', { name: 'Confirm import' }));
+
+    expect(await screen.findByText('Batch import complete')).toBeInTheDocument();
+    expect(confirmations.map(({ resolutions }) => resolutions.bottleOccurrences)).toMatchObject([
+      {},
+      { 0: { action: 'use_existing', existingId: 1 }, 1: { data: { capacityMl: 800 } } },
+      { 0: { existingId: 2, explicit: true }, 1: { data: { capacityMl: 800 } } },
+    ]);
+  });
+
   it('blocks the import while the name of an entity to create is empty', async () => {
     answerPreview = () => HttpResponse.json(bottleToCreatePreview);
     render(<ImportCocktailWizard onClose={vi.fn()} />);

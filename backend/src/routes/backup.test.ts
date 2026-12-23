@@ -50,6 +50,7 @@ import {
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
+import { removeSuiteUploadDir } from '../test/uploadDir';
 
 const dbPath = resolveDatabasePath();
 const preRestoreDir = path.join(path.dirname(dbPath), 'backups');
@@ -239,10 +240,8 @@ function uploadDirContent(): string[] {
 }
 
 function emptyUploadDir(): void {
-  fs.mkdirSync(config.uploadDir, { recursive: true });
-  for (const entry of fs.readdirSync(config.uploadDir)) {
-    fs.rmSync(path.join(config.uploadDir, entry), { recursive: true, force: true });
-  }
+  removeSuiteUploadDir(config.uploadDir);
+  fs.mkdirSync(config.uploadDir);
 }
 
 /** The entries of a backup taken from uploads/, sorted. */
