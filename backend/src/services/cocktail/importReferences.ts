@@ -5,7 +5,8 @@ import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
 import { BottleRef, ImportRecipeV1 } from '../../validation/cocktailImport';
 
 type ImportedRecipe = z.output<typeof ImportRecipeV1>['cocktail'];
-type Translations = Record<string, string | undefined> | null;
+/** Translated names as the file gives them, any language. */
+export type Translations = Record<string, string> | null;
 
 export type ImportedLine = NonNullable<ImportedRecipe['ingredients']>[number];
 

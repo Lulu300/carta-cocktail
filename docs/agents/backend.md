@@ -57,6 +57,9 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
   `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
+The forms accept `fr` and `en` only. Older rows may hold other languages: exports write them, and a
+recipe import keeps them exactly as the file gives them (C-84).
+
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are
 written: a new value is stored composed (NFC), a value sent back exactly as stored is kept. An

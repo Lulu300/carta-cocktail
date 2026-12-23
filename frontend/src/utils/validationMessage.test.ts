@@ -55,6 +55,15 @@ describe('describeValidationIssue', () => {
     ).toBe('Row 2, Source: required');
   });
 
+  it('names the row of a recipe file whose unit has a negative conversion factor', () => {
+    expect(
+      describeValidationIssue({
+        path: 'body.cocktail.ingredients.1.unit.conversionFactorToMl',
+        code: 'too_small',
+      }),
+    ).toBe('Row 2, Conversion factor (ml): value too small');
+  });
+
   it('names the row of an imported bottle', () => {
     expect(
       describeValidationIssue({ path: 'body.payload.bottles.3.remainingPercent', code: 'too_big' }),

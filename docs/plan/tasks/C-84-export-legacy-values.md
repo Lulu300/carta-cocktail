@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-73]
-touches: [backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailExport.ts]
+touches: [backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailExport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/utils/validationMessage.test.ts, docs/agents/backend.md]
 sources: []
-branch:
+branch: feature/C-84-export-legacy-values
 pr:
 ---
 
@@ -45,3 +45,9 @@ Ne pas élargir les langues acceptées par les formulaires.
 ## Journal
 
 - 2026-12-22 — Créée pendant C-73 à partir d’un essai par les routes.
+- 2026-12-23 — Reproduit par les routes sur `110af1df`, avec des valeurs placées directement dans la base de test : l’export répond 200, puis l’aperçu répond 400 `unrecognized_keys` pour l’unité, la catégorie d’une ligne, la catégorie d’une bouteille et l’ingrédient.
+- 2026-12-23 — Traductions : la lecture du format v1 accepte et garde toutes les langues, comme l’écriture. L’aperçu les propose, la confirmation les enregistre et un second export est identique. À la confirmation, une langue autre que `fr` ou `en` n’est acceptée que si le fichier donne ce même texte pour l’entité. Sinon la réponse est 400 et rien n’est écrit. Les formulaires et leurs routes gardent leurs limites.
+- 2026-12-23 — Facteur négatif : signalé, jamais corrigé. L’aperçu et la confirmation répondaient déjà 400 avec le chemin de chaque ligne, et l’assistant affiche « Ligne 2, Facteur de conversion (ml) : valeur trop petite ». Le code ne change pas pour ce point. Des tests fixent désormais ce refus, l’absence d’écriture en base et la reprise une fois l’unité corrigée. L’export répond toujours 200 et donne la valeur enregistrée telle quelle.
+- 2026-12-23 — Limite soumise au coordinateur : le fichier entier est refusé, même quand une unité de même abréviation existe déjà. Prévenir dès l’export (409, comme C-73) ou corriger le facteur dans l’assistant (comme C-72) demanderait une extension du contrat et de l’interface. Aucun de ces choix n’est fait ici.
+- 2026-12-23 — Extensions de `touches` : `cocktailImport.ts` et `importReferences.ts` pour la confirmation, l’instantané MCP et les types régénérés depuis le schéma, un test du message de ligne et une phrase du guide backend. `cocktailExport.ts` n’a pas eu besoin de changer. C-86 et E-86 restent intactes.
+- Notes de version : une recette exportée avec des noms traduits dans une autre langue que le français ou l’anglais peut être réimportée sans perdre ces noms. Aucune action requise, pas de `breaking: true`.

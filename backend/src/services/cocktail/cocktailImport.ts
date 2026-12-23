@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { BadRequestError } from '../../errors';
 import { ImportRecipeV1, ImportResolutions } from '../../validation/cocktailImport';
 import { importedCategoryTypePath } from '../../validation/categories';
+import { SUPPORTED_LANGUAGES } from '../../validation/common';
 import type { ValidationIssue } from '../../validation/validate';
 import { SOURCE_KEYS, SourceType } from '../../validation/cocktails';
 import { categoryTypeNameFor, createMissingCategoryType } from '../categoryTypeService';
@@ -20,6 +21,7 @@ import {
   ImportedLine,
   lowercase,
   matchBottles,
+  Translations,
 } from './importReferences';
 
 /**
@@ -225,6 +227,33 @@ function unresolved(details: UnresolvedReference[]): BadRequestError {
   return new BadRequestError('errors.importUnresolved', details);
 }
 
+const FORM_LANGUAGES: readonly string[] = SUPPORTED_LANGUAGES;
+
+/**
+ * The translations of an entity to create, as they are stored. A language the forms do not offer
+ * is kept when the file gives that very text (C-84). Any other is refused like the forms refuse
+ * it, so the import adds no new one. `list` and `key` are where the request sent the choice.
+ */
+function importedTranslations(
+  sent: Record<string, string> | null | undefined,
+  { nameTranslations: inFile }: { nameTranslations?: Translations },
+  list: 'units' | 'categories' | 'ingredients',
+  key: string,
+) {
+  const refused = Object.entries(sent ?? {})
+    .filter(([language, text]) => !FORM_LANGUAGES.includes(language) && inFile?.[language] !== text)
+    .map(([language]) => `"${language}"`);
+  if (refused.length > 0) {
+    const issue: ValidationIssue = {
+      path: `body.resolutions.${list}.${key}.data.nameTranslations`,
+      code: 'unrecognized_keys',
+      message: `Languages neither supported nor given by the file: ${refused.join(', ')}`,
+    };
+    throw new BadRequestError('errors.validationError', [issue]);
+  }
+  return serializeTranslations(translationsToStore(sent));
+}
+
 // --- Bottle choices --------------------------------------------------------
 
 type BottleChoice = NonNullable<Resolutions['bottleOccurrences']>[string];
@@ -426,6 +455,8 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
   const units = new CaseInsensitiveIndex(await db.unit.findMany(), byAbbreviation);
   const unit = await resolveEntities(refs.units, resolutions?.units, async (data, ref, key) => {
     const abbreviation = data.abbreviation || ref.abbreviation || key;
+    // Checked before each lookup, so the request is refused or not whatever the database holds
+    const nameTranslations = importedTranslations(data.nameTranslations, ref, 'units', key);
     const row = await units.findOrCreate(abbreviation, 'errors.ambiguousUnitAbbreviation', () =>
       db.unit.create({
         data: {
@@ -433,7 +464,7 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
           name: nameToStore(data.name || ref.name || abbreviation),
           abbreviation: nameToStore(abbreviation),
           conversionFactorToMl: data.conversionFactorToMl ?? null,
-          nameTranslations: serializeTranslations(translationsToStore(data.nameTranslations)),
+          nameTranslations,
           menuDisplay: defaultMenuDisplay(data.conversionFactorToMl),
         },
       }),
@@ -451,6 +482,7 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
       // The schema defaults the type to SPIRIT. The wizard keys resolutions by lowercased name, like `key`.
       // Checked before the lookup, so the request is refused or not whatever the database holds
       const typeName = await categoryTypeNameFor(db, data.type, importedCategoryTypePath(key));
+      const nameTranslations = importedTranslations(data.nameTranslations, ref, 'categories', key);
       const row = await categories.findOrCreate(name, 'errors.ambiguousCategoryName', async () => {
         await createMissingCategoryType(db, typeName);
         return db.category.create({
@@ -459,7 +491,7 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
             type: typeName,
             desiredStock: data.desiredStock,
             minimumPercent: data.minimumPercent,
-            nameTranslations: serializeTranslations(translationsToStore(data.nameTranslations)),
+            nameTranslations,
           },
         });
       });
@@ -476,13 +508,14 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
     resolutions?.ingredients,
     async (data, ref, key) => {
       const name = nameToStore(data.name || ref.name || key);
+      const nameTranslations = importedTranslations(data.nameTranslations, ref, 'ingredients', key);
       const existing = ingredients.get(name);
       if (existing) return existing.id;
       const created = await db.ingredient.create({
         data: {
           name,
           icon: data.icon ?? null,
-          nameTranslations: serializeTranslations(translationsToStore(data.nameTranslations)),
+          nameTranslations,
         },
       });
       ingredients.add(created);
