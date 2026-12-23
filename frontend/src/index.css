@@ -162,7 +162,7 @@
  */
 @utility quantity-list {
   --names-gap: min(1.5rem, 8vw);
-  /* The names keep this much on paper. On a screen it only sets what each column starts from. */
+  /* The names keep this much on paper, and on a screen when only the text of the page is larger */
   --names-min: min(7.25rem, 36.5vw);
 
   display: grid;
@@ -206,34 +206,36 @@
   }
 
   /*
-   * A word that fits beside the widest quantity stays whole: the list may use the gutter on its
-   * right, as a long word always could, but never goes past the screen. When both cannot fit, the
-   * columns grow together and the wider one wraps. So that a quantity, which has spaces, wraps
-   * before a word breaks, the names start from what 13.25rem, the widest quantity ("2 497,5
-   * cuillères à soupe"), leaves them. When only the text of the page is larger, the quantities
-   * start ahead instead.
+   * What fits in the window stays whole, a quantity on one line as well as a long word: the list
+   * may go past the recipe, up to the edge of the window. Only when both cannot fit do the columns
+   * grow together. The names then get more, so that a quantity, which has spaces, wraps before a
+   * word breaks: the gap counts in the column of the quantities, and the names start from 1rem,
+   * less than any name takes. When only the text of the page is larger, the quantities start ahead
+   * instead, which leaves --names-min to the names.
    */
   @media screen and (min-width: 20rem) {
     --quantity-start: clamp(
       0px,
       20rem - 100vw,
-      100vw - var(--page-gutter) - var(--names-gap) - 2 * var(--names-min)
+      100vw - var(--page-gutter) + 1rem - 2 * var(--names-min)
     );
-    --names-start: clamp(
-      0px,
-      100vw - 2 * var(--page-gutter) - var(--names-gap) - 13.25rem,
-      var(--names-min)
-    );
+    /* The width of RECIPE_TEXT_CONTAINER, then of RECIPE_CONTAINER (publicLayout.ts) */
+    --recipe-width: 42rem;
+
+    .photo-frame + article & {
+      --recipe-width: 72rem;
+    }
 
     width: max-content;
     min-width: 100%;
-    max-width: calc(100% + var(--page-gutter));
-    grid-template-columns:
-      minmax(var(--quantity-start), max-content)
-      minmax(var(--names-start), auto);
+    /* 100vw counts the scrollbar: 9px, half of a wide one, keep the page from growing sideways */
+    max-width: calc(100% + var(--page-gutter) + max(0px, 50vw - var(--recipe-width) / 2 - 9px));
+    grid-template-columns: minmax(var(--quantity-start), max-content) minmax(1rem, auto);
+    column-gap: 0;
 
     & > dt {
       max-width: none;
+      padding-inline-end: var(--names-gap);
     }
 
     /* The column follows the longest word, not the longest name; the name then fills it */

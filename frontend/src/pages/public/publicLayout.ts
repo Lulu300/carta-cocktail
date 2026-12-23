@@ -7,7 +7,10 @@ export const PAGE_GUTTER = '[--page-gutter:clamp(1rem,4vw,3rem)] px-(--page-gutt
 /** Home page and menus: wide enough for four cards from 1280 px. */
 export const PAGE_CONTAINER = `mx-auto w-full max-w-[88rem] ${PAGE_GUTTER}`;
 
-/** Cocktail page with a photo: two columns from `lg`, photo and recipe. */
+/**
+ * Cocktail page with a photo: two columns from `lg`, photo and recipe. `quantity-list` (index.css)
+ * repeats the width of this container and of the next one.
+ */
 export const RECIPE_CONTAINER = `mx-auto w-full max-w-[72rem] ${PAGE_GUTTER}`;
 
 /** Cocktail page without a photo: the recipe alone, at a readable line length. */

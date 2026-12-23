@@ -162,9 +162,32 @@ function countLines(element: Locator) {
   });
 }
 
+/** A quantity in a unit of the user, without conversion or arrow, stays on one line beside "Gin". */
+async function expectCustomQuantityFits(page: Page) {
+  const term = page.getByRole('term');
+  // Added beside the trigger, hidden meanwhile: React keeps the nodes it wrote
+  await term.evaluate((node) => {
+    (node.firstElementChild as HTMLElement).style.display = 'none';
+    const quantity = document.createElement('span');
+    quantity.textContent = '3 grandes pincées généreuses';
+    node.append(quantity);
+  });
+  for (const width of [320, PHONE.width]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await expectFitsScreen(page);
+    const lines = await countLines(term.locator('span').last());
+    expect(lines, `lines of a custom quantity at ${width} px`).toBe(1);
+  }
+  await term.evaluate((node) => {
+    node.lastElementChild!.remove();
+    (node.firstElementChild as HTMLElement).style.display = '';
+  });
+}
+
 /**
- * At the normal size, a long word that fits beside its quantity stays whole, in the gutter if need
- * be, and one that cannot fit breaks within the screen. A short name leaves its quantity on one line.
+ * At the normal size, a word that fits in the window beside its quantity stays whole, even past the
+ * recipe, and one that cannot fit breaks within the screen. A short name leaves its quantity on one
+ * line.
  */
 async function expectLongWordsFit(page: Page) {
   const quantity = page.getByRole('term').getByRole('button').locator('span').first();
@@ -183,11 +206,17 @@ async function expectLongWordsFit(page: Page) {
   expect(await countLines(name), 'lines of a word that cannot fit').toBeGreaterThan(1);
   await expectArrowAfterLastWord(page.getByRole('term').getByRole('button'));
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expectFitsScreen(page);
+  await expectWholeName(name, tooWide);
+  expect(await countLines(name), 'lines of the same word in a wide window').toBe(1);
+
   await page.setViewportSize({ width: 320, height: PHONE.height });
   await writeText(quantity, '10 cuillères à soupe');
   await writeText(name, 'Gin');
   await expectFitsScreen(page);
   expect(await countLines(quantity), 'lines of a quantity beside a short name').toBe(1);
+  await expectCustomQuantityFits(page);
 
   await writeText(quantity, quantityBefore);
   await writeText(name, nameBefore);
