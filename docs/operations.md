@@ -410,7 +410,7 @@ L'instance sert un serveur [MCP](https://modelcontextprotocol.io) (Model Context
 | --- | --- | --- |
 | `list_cocktails`, `get_cocktail` | lecture seule | Cocktails et recettes |
 | `list_cocktail_availability`, `get_cocktail_availability` | lecture seule | Cocktails réalisables avec le stock, nombre de verres, ingrédients qui manquent |
-| `list_shortages` | lecture seule | Catégories sous leur stock souhaité (liste de courses) |
+| `list_shortages` | lecture seule | Catégories sous leur seuil d’alerte, avec le stock souhaité à atteindre (liste de courses) |
 | `list_bottles`, `get_bottle` | lecture seule | Bouteilles et niveau restant |
 | `list_categories`, `list_ingredients`, `list_units` | lecture seule | Ce qu'il faut pour écrire une recette |
 | `list_menus`, `get_menu` | lecture seule | Cartes et leur composition |
