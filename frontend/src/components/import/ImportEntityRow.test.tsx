@@ -680,3 +680,65 @@ describe('ImportEntityRow - rows equal ignoring case', () => {
     );
   });
 });
+
+describe('ImportEntityRow - names of the file that differ only by case', () => {
+  it('says which spellings share the choice, and which values are left out', () => {
+    const entity: ImportEntityResolution = {
+      ref: {
+        name: 'RUM',
+        type: 'LIQUEUR',
+        desiredStock: 1,
+        merged: { spellings: ['Rum', 'RUM'], differingFields: ['type', 'nameTranslations'] },
+      },
+      existingMatch: null,
+      status: 'missing',
+    };
+    render(
+      <Harness
+        entity={entity}
+        type="categories"
+        initial={createResolution('categories', entity)}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The file writes this name in several ways that differ only by case: Rum, RUM. All these rows will use the single choice made here.' +
+        'The file gives them different values (type, translations). Only those of “RUM” are imported.',
+    );
+  });
+
+  it('shows it at once for a match, without the values an existing one ignores', () => {
+    render(
+      <Harness
+        entity={{
+          ref: {
+            abbreviation: 'Cl',
+            merged: { spellings: ['CL', 'Cl'], differingFields: ['name'] },
+          },
+          existingMatch: { id: 1, name: 'cl' },
+          status: 'matched',
+        }}
+        type="units"
+        initial={{ action: 'use_existing', existingId: 1 }}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(/only by case: CL, Cl\./);
+    expect(screen.queryByText(/different values/)).not.toBeInTheDocument();
+  });
+
+  it('names the abbreviation whose values a new unit gets', () => {
+    const entity: ImportEntityResolution = {
+      ref: {
+        name: 'Centilitre',
+        abbreviation: 'Cl',
+        merged: { spellings: ['CL', 'Cl'], differingFields: ['name'] },
+      },
+      existingMatch: null,
+      status: 'missing',
+    };
+    render(<Harness entity={entity} type="units" initial={createResolution('units', entity)} />);
+
+    expect(screen.getByText(/different values \(name\)\. Only those of “Cl”/)).toBeInTheDocument();
+  });
+});

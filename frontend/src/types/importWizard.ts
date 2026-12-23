@@ -26,6 +26,8 @@ export interface ImportEntityRef extends Partial<
   Pick<ImportPreviewResponse['bottles'][number]['ref'], 'key' | 'line' | 'preferredIndex'>
 > {
   name?: string;
+  /** Units and categories the file writes in several ways that differ only by case. */
+  merged?: ImportPreviewResponse['categories'][number]['ref']['merged'];
   abbreviation?: string;
   conversionFactorToMl?: number | null;
   nameTranslations?: Record<string, string> | null;

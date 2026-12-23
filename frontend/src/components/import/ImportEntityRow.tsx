@@ -14,6 +14,7 @@ import { existingOptionLabel, type ExistingOption } from './useImportReferenceLi
 import { entitySelection, statusLabelKey, type ResolutionChoice } from './entitySelection';
 import ChoiceButton from './ChoiceButton';
 import ImportCreateFields from './ImportCreateFields';
+import SpellingNotice from './SpellingNotice';
 import { AmbiguousMatches, MatchBadge, MatchDot } from './MatchStatus';
 
 interface ImportEntityRowProps {
@@ -42,7 +43,10 @@ export default function ImportEntityRow({
 }: ImportEntityRowProps) {
   const { t } = useTranslation();
   const isAmbiguous = entity.status === 'ambiguous';
-  const [expanded, setExpanded] = useState(entity.status !== 'matched');
+  // Lines of the file that share this choice must not go unnoticed, even when a row matches
+  const [expanded, setExpanded] = useState(
+    entity.status !== 'matched' || entity.ref.merged !== undefined,
+  );
   const { choice, options, suggestedId, selectedId } = entitySelection(
     entity,
     type,
@@ -93,6 +97,7 @@ export default function ImportEntityRow({
 
       {expanded && (
         <div className="px-4 pb-4 pt-3 border-t border-line space-y-3">
+          <SpellingNotice type={type} entityRef={entity.ref} isCreated={choice === 'create'} />
           {isAmbiguous && type === 'bottles' ? (
             <p className="text-small text-fg-muted">
               {t('cocktails.importWizard.ambiguousBottle')}

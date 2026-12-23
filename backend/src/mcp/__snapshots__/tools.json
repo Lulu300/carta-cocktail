@@ -6808,6 +6808,34 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "merged": {
+                    "type": "object",
+                    "properties": {
+                      "spellings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "differingFields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "type",
+                            "desiredStock",
+                            "nameTranslations"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "spellings",
+                      "differingFields"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7069,6 +7097,34 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "merged": {
+                    "type": "object",
+                    "properties": {
+                      "spellings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "differingFields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "type",
+                            "desiredStock",
+                            "nameTranslations"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "spellings",
+                      "differingFields"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7578,6 +7634,9 @@
               "ref": {
                 "type": "object",
                 "properties": {
+                  "key": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string"
                   },

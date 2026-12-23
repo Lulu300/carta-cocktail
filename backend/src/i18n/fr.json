@@ -48,6 +48,8 @@
     "importAmbiguousBottle": "Une correspondance de bouteille est ambiguë ou a changé. Relancez l’aperçu et choisissez une bouteille pour chaque occurrence.",
     "importBottleCategory": "Chaque bouteille doit appartenir à la catégorie choisie pour sa ligne de recette.",
     "importCategoryCollision": "Ce fichier désigne des catégories de stock distinctes dont les noms ne diffèrent que par la casse ou la forme Unicode. Donnez-leur des noms distincts et exportez à nouveau la recette.",
+    "importIngredientSpellings": "Cette recette nomme des ingrédients distincts dont les noms ne diffèrent que par la casse : {{names}}. Faites un choix pour chacun. Si l’import n’en montre qu’un, rechargez la page et relancez l’aperçu.",
+    "importUnitCollision": "Les lignes {{lines}} de la recette utilisent des unités qui ne diffèrent que par la casse ({{names}}), mais dont la conversion n’est pas la même ou qui sont distinctes dans le stock. Donnez-leur des abréviations bien différentes et exportez à nouveau la recette, ou corrigez le fichier.",
     "importDuplicatePreference": "Choisissez des bouteilles préférées distinctes sur une même ligne de recette ou ignorez le doublon.",
     "importNegativeQuantity": "La recette ne peut pas être importée : corrigez d’abord les quantités négatives.",
     "exportMissingSource": "L’export est impossible : des lignes de recette n’ont pas de bouteille, de catégorie ou d’ingrédient utilisable. Modifiez la recette, choisissez une source pour ces lignes ou retirez-les, puis exportez à nouveau.",
