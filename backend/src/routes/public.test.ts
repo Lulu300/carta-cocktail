@@ -1,4 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { spawn } from 'child_process';
+import { once } from 'events';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import {
   setupTestDatabase,
   teardownTestDatabase,
@@ -953,4 +958,83 @@ describe('public availability (manual switch and stock)', () => {
       expect(served).toMatchObject({ isAvailable: true, available: false });
     }
   });
+
+  it('should serve the same bytes whatever the bottles outside the recipes (C-79)', async () => {
+    await seedMenuCocktail(true, 100);
+    const fetchMenu = async () => (await request.get('/api/public/menus/public-menu')).text;
+    const initial = await fetchMenu();
+    expect(JSON.parse(initial).cocktails[0].cocktail.available).toBe(true);
+
+    const other = await seedCategory({ name: 'Outside the recipes' });
+    for (const name of ['Other 1', 'Other 2']) await seedBottle({ name, categoryId: other.id });
+    expect(await fetchMenu()).toBe(initial);
+
+    await prisma.bottle.deleteMany({ where: { categoryId: other.id } });
+    expect(await fetchMenu()).toBe(initial);
+
+    // The comparison sees the useful stock
+    await prisma.bottle.updateMany({ data: { remainingPercent: 0 } });
+    expect(JSON.parse(await fetchMenu()).cocktails[0].cocktail.available).toBe(false);
+  });
+});
+
+// Runs the real tool: its own suite (scripts/performance/test) has no backend dependency
+describe('scripts/performance on a tiny menu (C-79)', () => {
+  const tool = path.resolve(__dirname, '../../../scripts/performance/run.mjs');
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta.'));
+    fs.mkdirSync(path.join(dir, 'tmp'));
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Starts the tool with a temporary folder of its own, to see what it leaves there. */
+  function startTool(...args: string[]) {
+    const child = spawn(process.execPath, [tool, ...args], {
+      env: { ...process.env, TMPDIR: path.join(dir, 'tmp') },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const output = { stdout: '', stderr: '' };
+    child.stdout.on('data', (chunk) => (output.stdout += chunk));
+    child.stderr.on('data', (chunk) => (output.stderr += chunk));
+    return { child, output, closed: once(child, 'close') };
+  }
+  const leftovers = () => fs.readdirSync(path.join(dir, 'tmp'));
+
+  it('should report the same response at every step, then remove its files', async () => {
+    const json = path.join(dir, 'report.json');
+    const sizes = ['--recipes', '1,10', '--bottles', '0,5', '--warmup', '0', '--samples', '1'];
+    const { closed, output } = startTool(...sizes, '--json', json);
+
+    expect(await closed, output.stderr).toEqual([0, null]);
+    expect(output.stdout).toContain('| 10 | 0 (back) |');
+    const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
+    for (const { recipes, response, images, measures } of results) {
+      expect(response.recipes).toBe(recipes);
+      expect(images.photos).toBe(recipes);
+      const [initial, more, back] = measures;
+      // Only the bottles read change, and they come back to the first number
+      expect(more.reads.Bottle.rows).toBe(initial.reads.Bottle.rows + 5);
+      expect(more.reads).toEqual({ ...initial.reads, Bottle: more.reads.Bottle });
+      expect(back.reads).toEqual(initial.reads);
+    }
+    // Ten recipes meet every reason to be unavailable
+    expect(results[1].response.available).toBe(6);
+    expect(leftovers()).toEqual([]);
+  }, 60_000);
+
+  it('should remove its files when interrupted', async () => {
+    const { child, closed, output } = startTool('--recipes', '10', '--samples', '1000000');
+    await expect.poll(leftovers, { timeout: 20_000 }).toHaveLength(1);
+    const [folder] = leftovers();
+    const database = path.join(dir, 'tmp', folder, '0/performance.db');
+    await expect.poll(() => fs.existsSync(database), { timeout: 20_000 }).toBe(true);
+    child.kill('SIGINT');
+
+    expect(await closed, output.stderr).toEqual([130, null]);
+    expect(leftovers()).toEqual([]);
+  }, 60_000);
 });

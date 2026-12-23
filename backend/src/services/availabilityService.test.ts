@@ -611,6 +611,29 @@ describe('loading the stock', () => {
     expect(forTwenty).toBeLessThanOrEqual(8);
   });
 
+  it('gives the same result in as many queries with bottles no recipe can use (C-79)', async () => {
+    await seedCocktails(3);
+    const calculate = async () => {
+      let result: Awaited<ReturnType<typeof calculateAllCocktailsAvailability>> = {};
+      const queries = await countQueries(async (db) => {
+        result = await calculateAllCocktailsAvailability(db);
+      });
+      return { result, queries };
+    };
+    const before = await calculate();
+    const other = await seedCategory({ name: 'Outside the recipes' });
+    await prisma.bottle.createMany({
+      data: Array.from({ length: 200 }, (_, index) => ({
+        name: `Other ${index}`,
+        categoryId: other.id,
+        capacityMl: 700,
+      })),
+    });
+
+    expect(before.result[Number(Object.keys(before.result)[0])].maxServings).toBe(70);
+    expect(await calculate()).toEqual(before);
+  });
+
   it('sends no query for an empty list of cocktails', async () => {
     await seedCocktails(1);
     let result: Map<number, unknown> | undefined;
