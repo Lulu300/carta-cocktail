@@ -159,7 +159,8 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
         <article
           className={cx(
-            'flex flex-col gap-7 min-w-0 wrap-break-word',
+            // A container, so that the ingredient list follows its width
+            '@container flex flex-col gap-7 min-w-0 wrap-break-word',
             cocktail.imagePath && 'pt-6 lg:pt-2',
           )}
         >
@@ -194,9 +195,8 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
                 <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
                 <GlassCountField glasses={glasses} onChange={setGlasses} />
               </div>
-              {/* One column of quantities, aligned, in tabular figures. With a larger text it
-                  wraps between words, and a long name breaks, rather than widen the page. */}
-              <dl className="grid grid-cols-[auto_minmax(3rem,1fr)] gap-x-[min(1.5rem,7.5vw)] gap-y-3">
+              {/* One column of quantities, aligned, in tabular figures */}
+              <dl className="quantity-list">
                 {keyedLines(cocktail).map(([key, ing]) => (
                   <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">

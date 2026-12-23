@@ -153,6 +153,32 @@
   }
 }
 
+/*
+ * Quantities in an aligned column, the names beside them. Without room for both, as with a larger
+ * text on a phone, each name goes under its quantity. A media query cannot tell: its rem ignores
+ * the text size of the page. The nearest container can; 18rem is the list of a 320 px phone at
+ * the normal size. Browsers without container queries (Firefox before 110) keep the two columns.
+ */
+@utility quantity-list {
+  display: grid;
+  /* Room for "pamplemousse" beside the widest quantity at 320 px; a longer word breaks */
+  grid-template-columns: max-content minmax(7.25rem, 1fr);
+  gap: 0.75rem 1.5rem;
+
+  @container not (min-width: 18rem) {
+    display: block;
+
+    & > dt:not(:first-child) {
+      margin-top: 0.75rem;
+    }
+
+    /* A quantity on two lines starts where its name does */
+    & > dt button {
+      text-align: start;
+    }
+  }
+}
+
 /* An eyebrow followed by a brass rule up to the end of the line. */
 @utility rule-after {
   display: flex;
