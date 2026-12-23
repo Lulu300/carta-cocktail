@@ -47,6 +47,7 @@
     "preferredBottleCategory": "A preferred bottle does not belong to the category of its recipe line: remove this preference or choose a bottle from the category of the line",
     "importAmbiguousBottle": "A bottle match is ambiguous or has changed. Preview the recipe again and choose a bottle for each occurrence.",
     "importBottleCategory": "Each bottle must belong to the category chosen for its recipe line.",
+    "importPreferenceConflict": "The recipe cannot be imported: the file puts some preferred bottles in another category than their recipe line. For each of them, choose to remove the preference or to use an existing bottle from the category of the line.",
     "importCategoryCollision": "This file refers to distinct stock categories whose names differ only by case or Unicode spelling. Give them distinct names and export the recipe again.",
     "importIngredientSpellings": "This recipe names distinct ingredients that differ only by case: {{names}}. Make one choice for each of them. If the import shows only one, reload the page and preview the recipe again.",
     "importConflictingChoices": "{{names}} differ only by case and share one choice, but the request gives different ones. Send a single choice for these units or categories.",

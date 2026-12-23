@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
-import { BadRequestError } from '../../errors';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import type { StoredTranslations } from '../../utils/translations';
 import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
@@ -219,14 +218,12 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
 function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: number): void {
   if (line.sourceType !== 'CATEGORY') return;
   for (const [preferredIndex, bottle] of (line.preferredBottles ?? []).entries()) {
-    // Older v1 files omit the category here. A preference must still belong to its line.
-    if (
-      bottle.categoryName &&
-      caseInsensitiveKey(bottle.categoryName) !== caseInsensitiveKey(line.sourceName)
-    ) {
-      throw new BadRequestError('errors.importBottleCategory');
-    }
-    if (bottle.categoryName)
+    // Older v1 files omit the category here. An export names another one than the line's when the
+    // bottle has moved since: the preference is kept apart for the admin to settle (C-86).
+    const isConflicting =
+      !!bottle.categoryName &&
+      caseInsensitiveKey(bottle.categoryName) !== caseInsensitiveKey(line.sourceName);
+    if (bottle.categoryName && !isConflicting)
       addMention(refs.categoryMentions, lowercase(line.sourceName), {
         spelling: bottle.categoryName,
         line: index,
@@ -239,6 +236,7 @@ function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: 
       name: bottle.name,
       categoryName: line.sourceName,
       categoryType: line.sourceDetail?.type || 'SPIRIT',
+      ...(isConflicting && { conflictingCategoryName: bottle.categoryName }),
     });
   }
 }
@@ -292,9 +290,16 @@ function groupByName<T extends { name: string }>(values: T[]) {
   return groups;
 }
 
+/** The category the file gives the bottle, which may contradict the line that prefers it. */
+function statedCategory(ref: ImportReferences['bottles'][number]): string {
+  return ref.conflictingCategoryName ?? ref.categoryName;
+}
+
 /**
  * An exact spelling cannot break a tie between bottles. Even with a single local
  * candidate, v1 cannot say whether repeated references used one stock or several.
+ * A preference that contradicts its line matches nothing on its own: its namesakes in the
+ * category of the line are only candidates.
  */
 export function matchBottles<
   Row extends { name: string; categoryId: number; category: { name: string } },
@@ -312,14 +317,13 @@ export function matchBottles<
       sameCategory(row.category.name, row.categoryId),
     );
     const occurrences = references.get(name)!;
-    const repeated = occurrences.some(
-      (other) =>
-        other !== ref &&
-        (!other.categoryName ||
-          sameCategory(other.categoryName, categories.get(lowercase(other.categoryName)))),
-    );
+    const repeated = occurrences.some((other) => {
+      const stated = statedCategory(other);
+      return other !== ref && (!stated || sameCategory(stated, categories.get(lowercase(stated))));
+    });
+    const isConflicting = ref.conflictingCategoryName !== undefined;
     let match: CaseInsensitiveMatch<Row>;
-    if (categoryId === null || repeated || candidates.length > 1)
+    if (isConflicting || categoryId === null || repeated || candidates.length > 1)
       match = { status: 'ambiguous', rows: candidates };
     else if (candidates.length === 1) match = { status: 'found', row: candidates[0] };
     else match = { status: 'none' };

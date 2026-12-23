@@ -305,6 +305,25 @@ describe('API request helper', () => {
       );
     });
 
+    it('lists the preferences an import leaves unsettled, and only those', async () => {
+      const details = [
+        { line: 1, preferredIndex: 0, name: 'Havana' },
+        { line: 1, preferredIndex: -1, name: 'Havana' },
+        { line: 1, name: 'Havana' },
+        { line: 1, preferredIndex: 0, name: null },
+        { line: 0, kind: 'bottle', name: 'Clairin' },
+        null,
+      ];
+      const error = await failedRequest(400, { error: 'Refused', details });
+      expect(error.unsettledPreferences()).toEqual([
+        { line: 1, preferredIndex: 0, name: 'Havana' },
+      ]);
+      expect(error.unresolvedReferences()).toEqual([{ line: 0, kind: 'bottle', name: 'Clairin' }]);
+      expect(error.foreignPreferences()).toEqual([]);
+      const conflict = await failedRequest(409, { error: 'In use', details });
+      expect(conflict.unsettledPreferences()).toEqual([]);
+    });
+
     it('reads the recipe lines that block an export, from a 409 only', async () => {
       const details = {
         cocktails: [

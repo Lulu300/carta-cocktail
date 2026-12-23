@@ -7,6 +7,7 @@ import {
   describeForeignPreference,
   describeUnknownReference,
   describeUnresolvedReference,
+  describeUnsettledPreference,
   REFERENCE_FIELDS,
   refusalDetails,
   refusalMessage,
@@ -30,6 +31,7 @@ describe('reference messages', () => {
     const keys = [
       'validation.unknownReference',
       'validation.foreignPreference',
+      'validation.unsettledPreference',
       'validation.unresolved.noUnit',
       ...UNRESOLVED_KINDS.map((kind) => `validation.unresolved.${kind}`),
       ...REFERENCE_FIELDS.map((field) => `validation.fields.${field}`),
@@ -64,6 +66,24 @@ describe('describeUnresolvedReference', () => {
   it('names nothing for a kind this version does not know, or a source without name', () => {
     expect(describeUnresolvedReference({ line: 0, kind: 'glass', name: 'Highball' })).toBeNull();
     expect(describeUnresolvedReference({ line: 0, kind: 'category', name: null })).toBeNull();
+  });
+});
+
+describe('describeUnsettledPreference', () => {
+  it.each([
+    [
+      'en',
+      'Row 2, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
+    ],
+    [
+      'fr',
+      'Ligne 2, préférence 1 : retirez la préférence pour « Havana » ou choisissez une bouteille existante à la place',
+    ],
+  ])('names the row, the preference and the bottle in %s', async (language, sentence) => {
+    await i18n.changeLanguage(language);
+    const preference = { line: 1, preferredIndex: 0, name: 'Havana' };
+    expect(describeUnsettledPreference(preference)).toBe(sentence);
+    expect(refusalDetails(badRequest('Refused', [preference]))).toEqual([sentence]);
   });
 });
 

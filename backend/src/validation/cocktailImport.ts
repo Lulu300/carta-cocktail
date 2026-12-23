@@ -276,6 +276,12 @@ export const BottleRef = z.strictObject({
   name: z.string(),
   categoryName: z.string(),
   categoryType: z.string(),
+  /**
+   * Only on a preferred bottle the file puts in another category than its line's (`categoryName`):
+   * that other category. Its status is then always `ambiguous`, and the confirmation needs an
+   * explicit choice for this occurrence: skip it, or use an existing bottle of the line's category.
+   */
+  conflictingCategoryName: z.string().optional(),
 });
 
 const IngredientRef = z.strictObject({

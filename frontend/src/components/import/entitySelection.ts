@@ -6,6 +6,7 @@ import type {
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import {
   existingRowFor,
+  isConflictingPreference,
   resolutionKey,
   type ExistingRows,
   type ImportEntityType,
@@ -16,7 +17,8 @@ export type ResolutionChoice = EntityResolutionAction['action'];
 
 /** What a row offers and shows as selected for a referenced entity. */
 export interface EntitySelection {
-  choice: ResolutionChoice;
+  /** Undefined for a conflicting preference until the admin picks an action. */
+  choice: ResolutionChoice | undefined;
   options: ExistingOption[];
   /** The entity "use existing" starts from; undefined when the admin must pick one. */
   suggestedId: number | undefined;
@@ -62,7 +64,7 @@ function optionsInCategory(
 }
 
 /** The entities the admin can pick. The backend's matches stay listed while the lists load. */
-function pickableOptions(
+export function pickableOptions(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   options: ExistingOption[],
@@ -86,6 +88,13 @@ function suggestedOption(
   return existingMatch?.id ?? options[0]?.id;
 }
 
+/** What a row shows as chosen before the admin acts: nothing for a conflict, only theirs to settle. */
+function defaultChoice({ ref, status }: ImportEntityResolution): ResolutionChoice | undefined {
+  if (isConflictingPreference(ref)) return undefined;
+  // An ambiguous entity has no resolution until the admin picks one of its matches
+  return status === 'missing' ? 'create' : 'use_existing';
+}
+
 export function entitySelection(
   entity: ImportEntityResolution,
   type: ImportEntityType,
@@ -95,8 +104,7 @@ export function entitySelection(
   const options = pickableOptions(entity, type, existingOptions);
   const suggestedId = suggestedOption(entity, type, options);
   return {
-    // An ambiguous entity has no resolution until the admin picks one of its matches
-    choice: resolution?.action ?? (entity.status === 'missing' ? 'create' : 'use_existing'),
+    choice: resolution?.action ?? defaultChoice(entity),
     options,
     suggestedId,
     selectedId: resolution?.existingId ?? suggestedId ?? '',

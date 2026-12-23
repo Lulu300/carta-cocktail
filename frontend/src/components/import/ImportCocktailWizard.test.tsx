@@ -15,6 +15,7 @@ import {
   buildUnit,
   buildUnitRef,
 } from '../../test/factories';
+import { axe } from '../../test/axe';
 import { server } from '../../test/msw/server';
 import {
   captureRequest,
@@ -308,6 +309,220 @@ describe('ImportCocktailWizard', () => {
     expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
       '1/0': { action: 'use_existing', existingId: 32, explicit: true },
       '1/1': { action: 'use_existing', existingId: 31, explicit: true },
+    });
+  });
+
+  describe('preferred bottles the file puts in another category than their row', () => {
+    const rhum = buildCategory({ id: 10, name: 'Rhum' });
+    const whisky = buildCategory({ id: 11, name: 'Whisky' });
+    const havana = buildBottle({ id: 41, name: 'Havana', category: whisky });
+    const namesake = buildBottle({ id: 42, name: 'Havana', category: rhum });
+    const clairin = buildBottle({ id: 43, name: 'Clairin', category: rhum });
+
+    /** Two rows of rum that prefer Havana, now a whisky. */
+    function previewConflicts(name: string, matches = [namesake]): ImportPreviewResponse {
+      return {
+        ...matchedPreview(name),
+        bottles: [0, 1].map((line) => ({
+          ref: buildBottleRef({
+            key: `${line}/0`,
+            line,
+            preferredIndex: 0,
+            name: 'Havana',
+            conflictingCategoryName: 'Whisky',
+          }),
+          status: 'ambiguous',
+          existingMatch: null,
+          ambiguousMatches: matches,
+        })),
+      };
+    }
+
+    beforeEach(() => {
+      mockApiResponse('get', '/api/categories', [rhum, whisky]);
+      mockApiResponse('get', '/api/bottles', [havana, namesake, clairin]);
+      answerPreview = (name) => HttpResponse.json(previewConflicts(name));
+    });
+
+    /** The buttons and the list of the row that settles a preference. */
+    function rowOf(name: RegExp) {
+      return within(screen.getByRole('button', { name }).parentElement!);
+    }
+
+    it.each([
+      {
+        language: 'en',
+        next: 'Next',
+        row: (line: number) => new RegExp(`Havana · Whisky · Row ${line}, preference 1`),
+        reason: 'The file puts this preferred bottle in “Whisky”, but row 1 uses “Rhum”.',
+        action:
+          'Use an existing bottle from the category chosen for this row, or remove the preference.',
+        use: 'Use existing',
+        create: 'Create',
+        remove: 'Remove the preference',
+        removed: 'This preference will not be imported. The rest of the row is kept.',
+        list: 'Existing entry',
+        required: 'Choice required',
+        made: 'Choice made',
+        confirm: 'Confirm import',
+        success: 'Cocktail imported successfully!',
+      },
+      {
+        language: 'fr',
+        next: 'Suivant',
+        row: (line: number) => new RegExp(`Havana · Whisky · Ligne ${line}, préférence 1`),
+        reason:
+          'Le fichier place cette bouteille préférée dans « Whisky », mais la ligne 1 utilise « Rhum ».',
+        action:
+          'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
+        use: 'Utiliser existant',
+        create: 'Créer',
+        remove: 'Retirer la préférence',
+        removed: 'Cette préférence ne sera pas importée. Le reste de la ligne est conservé.',
+        list: 'Élément existant',
+        required: 'Choix requis',
+        made: 'Choix effectué',
+        confirm: "Confirmer l'import",
+        success: 'Cocktail importé avec succès !',
+      },
+    ])('asks for a choice for each one, from the keyboard, in $language', async (text) => {
+      await i18n.changeLanguage(text.language);
+      const { container } = render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: text.next }));
+      const first = await screen.findByRole('button', { name: text.row(1) });
+      const next = screen.getByRole('button', { name: text.next });
+
+      // Neither action is chosen beforehand, although a namesake is in the category of the row
+      expect(screen.getByText(text.reason)).toBeInTheDocument();
+      expect(screen.getAllByText(text.action)).toHaveLength(2);
+      for (const name of [text.use, text.remove]) {
+        for (const button of rowOf(text.row(1)).getAllByRole('button', { name })) {
+          expect(button).toHaveAttribute('aria-pressed', 'false');
+        }
+      }
+      expect(rowOf(text.row(1)).queryByRole('button', { name: text.create })).toBeNull();
+      expect(first).toHaveTextContent(text.required);
+      expect(next).toBeDisabled();
+      expect(await axe(container)).toHaveNoViolations();
+
+      // Row 1: another bottle of the category
+      first.focus();
+      await user.tab();
+      expect(rowOf(text.row(1)).getByRole('button', { name: text.use })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      const list = rowOf(text.row(1)).getByLabelText(text.list);
+      expect(list).toHaveValue('');
+      expect(within(list).getAllByRole('option', { hidden: true })).toHaveLength(3);
+      expect(within(list).queryByRole('option', { name: /#41/ })).toBeNull();
+      expect(first).toHaveTextContent(text.required);
+      await user.selectOptions(list, '43');
+      expect(first).toHaveTextContent(text.made);
+      // The choice of a row says nothing of the other one, which names the same bottle
+      expect(screen.getByRole('button', { name: text.row(2) })).toHaveTextContent(text.required);
+      expect(next).toBeDisabled();
+
+      // Row 2: removed
+      list.focus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: text.row(2) })).toHaveFocus();
+      await user.tab();
+      await user.tab();
+      const remove = rowOf(text.row(2)).getByRole('button', { name: text.remove });
+      expect(remove).toHaveFocus();
+      await user.keyboard(' ');
+      expect(remove).toHaveAttribute('aria-pressed', 'true');
+      expect(remove).toHaveFocus();
+      expect(screen.getByText(text.removed)).toBeInTheDocument();
+
+      await user.click(next);
+      expect(screen.getByText(/#43/).closest('li')).toHaveTextContent(text.row(1));
+      await user.click(screen.getByRole('button', { name: text.confirm }));
+      expect(await screen.findByText(text.success)).toBeInTheDocument();
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+        '0/0': { action: 'use_existing', existingId: 43, explicit: true },
+        '1/0': { action: 'skip', explicit: true },
+      });
+    });
+
+    it('asks again once the category of the row is changed, and offers its bottles', async () => {
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      for (const row of [/Row 1/, /Row 2/]) {
+        await user.click(rowOf(row).getByRole('button', { name: 'Remove the preference' }));
+      }
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+
+      await user.click(screen.getByRole('button', { name: /^Rhum/ }));
+      await user.selectOptions(screen.getByLabelText('Existing entry'), '11');
+
+      expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      const list = rowOf(/Row 1/).getByLabelText('Existing entry');
+      expect(list).toHaveValue('');
+      expect(within(list).getByRole('option', { name: /#41/ })).toBeInTheDocument();
+      expect(within(list).queryByRole('option', { name: /#42|#43/ })).toBeNull();
+    });
+
+    it('only offers the removal when the category has no bottle', async () => {
+      mockApiResponse('get', '/api/bottles', [havana]);
+      answerPreview = (name) => HttpResponse.json(previewConflicts(name, []));
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+
+      expect(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' })).toBeDisabled();
+      expect(
+        rowOf(/Row 1/).getByText(
+          'The category chosen for this row has no bottle in stock: the preference can only be removed.',
+        ),
+      ).toBeInTheDocument();
+      expect(rowOf(/Row 1/).getByRole('button', { name: 'Remove the preference' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    });
+
+    it('names a refused preference, and asks again for a bottle that has moved since', async () => {
+      answerConfirm = () => {
+        // The bottle chosen on row 1 has left the category meanwhile
+        mockApiResponse('get', '/api/bottles', [
+          havana,
+          namesake,
+          { ...clairin, category: whisky, categoryId: whisky.id },
+        ]);
+        return HttpResponse.json(
+          { error: 'Refused', details: [{ line: 0, preferredIndex: 0, name: 'Havana' }] },
+          { status: 400 },
+        );
+      };
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      await user.selectOptions(rowOf(/Row 1/).getByLabelText('Existing entry'), '43');
+      await user.click(rowOf(/Row 2/).getByRole('button', { name: 'Remove the preference' }));
+      await goToConfirmationFromResolve();
+      await confirmImport();
+
+      expect(await screen.findByRole('listitem')).toHaveTextContent(
+        'Row 1, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
+      );
+      await user.click(screen.getByRole('button', { name: 'Refresh matches' }));
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required'),
+      );
+      expect(rowOf(/Row 1/).queryByRole('option', { name: /#43/ })).toBeNull();
+      // The other row keeps its choice
+      expect(screen.getByRole('button', { name: /Row 2/ })).toHaveTextContent('Choice made');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     });
   });
 

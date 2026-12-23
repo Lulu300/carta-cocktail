@@ -31,7 +31,10 @@ interface ImportExistingRow {
  * only once its numbers are valid (`invalidCreateFields`).
  */
 export interface ImportEntityRef extends Partial<
-  Pick<ImportPreviewResponse['bottles'][number]['ref'], 'key' | 'line' | 'preferredIndex'>
+  Pick<
+    ImportPreviewResponse['bottles'][number]['ref'],
+    'key' | 'line' | 'preferredIndex' | 'conflictingCategoryName'
+  >
 > {
   name?: string;
   /** Units and categories the file writes in several ways that differ only by case. */

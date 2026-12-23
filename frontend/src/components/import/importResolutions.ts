@@ -60,7 +60,9 @@ export function referenceLabel(
             line: ref.line + 1,
             index: ref.preferredIndex + 1,
           });
-    return [ref.name, ref.categoryName, position].filter(Boolean).join(' · ');
+    // The bottle as the file describes it, even when that contradicts its line
+    const category = ref.conflictingCategoryName ?? ref.categoryName;
+    return [ref.name, category, position].filter(Boolean).join(' · ');
   }
   if (type !== 'units') return ref.name ?? '';
   if (ref.name && ref.abbreviation) return `${ref.name} (${ref.abbreviation})`;
@@ -130,6 +132,14 @@ export function buildAutoResolutions(preview: ImportPreviewResponse): ImportReso
     }
   }
   return resolutions;
+}
+
+/**
+ * A preferred bottle the file puts in another category than its line. The admin settles it by hand:
+ * remove the preference, or use an existing bottle of the category chosen for the line.
+ */
+export function isConflictingPreference(ref: ImportEntityRef): boolean {
+  return ref.conflictingCategoryName !== undefined;
 }
 
 /** Reuse across recipe lines is allowed. Preferences on one line must be distinct. */
