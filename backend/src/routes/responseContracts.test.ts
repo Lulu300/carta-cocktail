@@ -905,15 +905,15 @@ describe('response contracts of the cocktail exports and imports', () => {
 });
 
 describe('response contracts of the bottle exports and imports', () => {
-  /** A bottle file with a translated category, a duplicate, a row left out and a value to check. */
+  /** A bottle file with a translated category, a duplicate, a row left out and two values to check. */
   function bottleFile(): Buffer {
     const rum = { name: 'Rum', type: 'SPIRIT', desiredStock: 1, minimumPercent: 30 };
     return Buffer.from(
       JSON.stringify({
         version: 1,
         categories: [
-          { ...rum, nameTranslations: { fr: 'Rhum' } },
-          { ...rum, name: 'Vermouth' },
+          { ...rum, nameTranslations: { fr: 'Rhum', de: 'Rum' } },
+          { ...rum, name: 'Vermouth', nameTranslations: { fr: 42 } },
         ],
         bottles: [
           { name: 'Havana Club 3', categoryName: 'Rum', capacityMl: 700 },
@@ -936,7 +936,7 @@ describe('response contracts of the bottle exports and imports', () => {
     const preview = expectContract(BottleImportPreviewResponse, res.body);
     expect(preview.categories.map((category) => category.status)).toEqual(['matched', 'missing']);
     expect(preview.bottles[0]?.potentialDuplicates).toHaveLength(1);
-    expect([preview.errors.length, preview.warnings.length]).toEqual([1, 1]);
+    expect([preview.errors.length, preview.warnings.length]).toEqual([1, 2]);
   });
 
   it('POST /api/bottles/import/preview lists the categories a name matches ignoring case', async () => {

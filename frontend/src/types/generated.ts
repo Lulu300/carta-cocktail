@@ -814,10 +814,8 @@ export type BottleImportCategoryRecord = {
   type: string;
   desiredStock: number;
   minimumPercent: number;
-  nameTranslations: {
-    fr?: string;
-    en?: string;
-  } | null;
+  /** Every language the file gives, those the forms do not offer included. */
+  nameTranslations: Record<string, string> | null;
 };
 
 export type BottleImportRecord = {
@@ -863,7 +861,11 @@ export type BottleImportRowWarning = {
   source: 'categories' | 'bottles';
   line: number;
   field: string;
-  code: 'lineBreak';
+  code: 'lineBreak' | 'unreadableTranslations';
+  /** Name of the row, for `unreadableTranslations`. */
+  rowName?: string;
+  /** The languages left out, for `unreadableTranslations`. Absent when none could be read. */
+  languages?: string[];
 };
 
 export type BottleCategoryPreview = {
@@ -1171,10 +1173,7 @@ export type BottleCategoryResolutions = Record<
         type?: string;
         desiredStock?: number;
         minimumPercent?: number;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
       };
     }
 >;
@@ -1212,10 +1211,7 @@ export type BottleImportConfirmInput = {
       type: string;
       desiredStock: number;
       minimumPercent: number;
-      nameTranslations: {
-        fr?: string;
-        en?: string;
-      } | null;
+      nameTranslations: Record<string, string> | null;
     }[];
   };
   resolutions?: {

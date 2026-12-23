@@ -209,6 +209,14 @@
           "unknown": "{{field}} to check"
         }
       },
+      "unreadableTranslations": {
+        "title_one": "{{count}} category with translations the import cannot read",
+        "title_other": "{{count}} categories with translations the import cannot read",
+        "hint": "These translations are left out. The categories can still be imported. To keep the translations, fix the file before importing it.",
+        "languages_one": "Unreadable translation: {{languages}}",
+        "languages_other": "Unreadable translations: {{languages}}",
+        "all": "No translation could be read"
+      },
       "format": {
         "title": "Expected format",
         "intro": "One row per bottle, in a CSV (comma or semicolon), JSON or ZIP file. Columns:",

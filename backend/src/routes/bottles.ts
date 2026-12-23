@@ -6,17 +6,19 @@ import { prisma } from '../lib/prisma';
 import multer from 'multer';
 import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, NotFoundError } from '../errors';
-import { parseNameTranslations, serializeTranslations } from '../utils/translations';
+import { parseNameTranslations } from '../utils/translations';
 import { buildExportPayload, buildCsvPayload } from '../utils/bottlesExport';
 import {
   ImportParseError,
   MAX_BOTTLE_IMPORT_BYTES,
   parseImportFile,
+  type ImportCategoryRecord,
   NormalizedImportPayload,
 } from '../utils/bottlesImport';
 import { deleteBottle, isForceRequested, previewBottleDeletion } from '../services/deletionService';
 import { syncBottle, syncNewBottles } from '../services/menuSyncService';
 import { categoryTypeNameFor, createMissingCategoryType } from '../services/categoryTypeService';
+import { importedTranslations } from '../services/importedTranslations';
 import { valid, validate } from '../validation/validate';
 import {
   deleteRequest,
@@ -41,7 +43,7 @@ import {
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { importedCategoryTypePath } from '../validation/categories';
 import { CaseInsensitiveIndex, previewMatch } from '../utils/uniqueness';
-import { nameToStore, translationsToStore } from '../utils/storedNames';
+import { nameToStore } from '../utils/storedNames';
 import { caseInsensitiveKey } from '../utils/invisibleCharacters';
 
 const router = Router();
@@ -114,13 +116,28 @@ function parseUploadedFile(file: Express.Multer.File, language: string): Normali
   }
 }
 
+/**
+ * The translations the file gives for each category, by its lowercased name: the key of its
+ * resolution. A file may list a category several times, under names that differ only by case.
+ */
+function translationsByCategory(categories: ImportCategoryRecord[]) {
+  const byKey = new Map<string, ImportCategoryRecord['nameTranslations'][]>();
+  for (const { name, nameTranslations } of categories) {
+    const key = name.toLowerCase();
+    const translations = byKey.get(key);
+    if (translations) translations.push(nameTranslations);
+    else byKey.set(key, [nameTranslations]);
+  }
+  return byKey;
+}
+
 router.post(
   '/import/preview',
   doc({
     operationId: 'previewBottleImport',
     summary: 'Preview the import of a bottle file',
     description:
-      'Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the `payload` of the answer goes back to `POST /api/bottles/import/confirm`.',
+      'Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the `payload` of the answer goes back to `POST /api/bottles/import/confirm`. Every language of the category names is proposed. A translation that is not a text is left out and listed in `warnings`.',
     upload: {
       field: IMPORT_FILE_FIELD,
       description:
@@ -194,13 +211,17 @@ router.post(
     operationId: 'confirmBottleImport',
     summary: 'Import bottles',
     description:
-      'Creates the bottles of the previewed payload, with the resolutions of the admin, in one transaction. The body may weigh up to 5 MB.',
+      'Creates the bottles of the previewed payload, with the resolutions of the admin, in one transaction. The body may weigh up to 5 MB. For a category to create, `nameTranslations` may hold a language other than `fr` and `en` only with the text `payload.categories` gives for the category of that key.',
     responses: { 201: BottleImportConfirmResponse },
-    errors: { 409: 'A category name of the file matches several categories ignoring case.' },
+    errors: {
+      400: 'Invalid request, or a category to create with translations in a language neither supported nor given by the payload. Nothing is written.',
+      409: 'A category name of the file matches several categories ignoring case.',
+    },
   }),
   validate(importConfirmSchemas),
   async (_req: AuthRequest, res: Response) => {
     const { payload, resolutions } = valid<typeof importConfirmSchemas>(res).body;
+    const fileTranslations = translationsByCategory(payload.categories);
 
     const created = await prisma.$transaction(
       async (tx) => {
@@ -222,6 +243,13 @@ router.post(
             const categoryName = name || key;
             // Checked before the lookup, so the request is refused or not whatever the database holds
             const typeName = await categoryTypeNameFor(tx, type, importedCategoryTypePath(key));
+            // By the key, which stays the file's name when the admin renames the category
+            const translations = importedTranslations(
+              nameTranslations,
+              fileTranslations.get(key.toLowerCase()) ?? [],
+              'categories',
+              key,
+            );
             // A category that exists ignoring case is used as it is, its type included
             const category = await existingCategories.findOrCreate(
               categoryName,
@@ -234,7 +262,7 @@ router.post(
                     type: typeName,
                     desiredStock,
                     minimumPercent,
-                    nameTranslations: serializeTranslations(translationsToStore(nameTranslations)),
+                    nameTranslations: translations,
                   },
                 });
               },

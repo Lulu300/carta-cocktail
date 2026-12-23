@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { Id, importMatch, Percent, RequiredText, StoredTranslations, Timestamp } from './common';
+import {
+  Id,
+  importMatch,
+  ImportTranslations,
+  Percent,
+  RequiredText,
+  StoredTranslations,
+  Timestamp,
+} from './common';
 import { AlcoholPercentage, Bottle, CapacityMl } from './bottles';
 import { Category, CategoryTypeName, DesiredStock } from './categories';
 import { SourceType, Tags } from './cocktails';
@@ -8,13 +16,6 @@ import { ConversionFactorToMl, Unit } from './units';
 
 // Format written by GET /cocktails/:id/export (version 1). Only the fields the
 // import reads are listed; the others are dropped.
-
-/**
- * Translated names a file gives. Entities stored before the `Translations` schema may hold other
- * languages than the forms offer, and the export writes them: every language is read (C-84). Unlike
- * `StoredTranslations`, which describes a response, the texts are trimmed as the forms' are.
- */
-const ImportTranslations = z.record(z.string(), z.string().trim()).nullable();
 
 const ImportUnit = z.object({
   name: z.string().optional(),
@@ -69,7 +70,7 @@ export const ImportRecipeV1 = z.object({
 // What the admin chose for each referenced entity. `data` lists the only fields
 // written on creation: anything else in the request (id, createdAt, purchasePrice...)
 // is dropped. For an entity to create, the confirmation then accepts a language the forms do not
-// offer only with the text of the file (`importedTranslations`, services/cocktail/cocktailImport.ts).
+// offer only with the text of the file (`importedTranslations`, services/importedTranslations.ts).
 
 // The admin may clear a name in the wizard: the route then uses the one in the file.
 const NameOrFileName = z.string().trim().optional();

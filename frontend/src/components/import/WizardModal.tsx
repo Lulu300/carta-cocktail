@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import Modal from '../ui/Modal';
 import { cx } from '../ui/classNames';
 
@@ -11,6 +11,7 @@ interface WizardModalProps {
   onClose: () => void;
   footer?: ReactNode;
   children: ReactNode;
+  ref?: Ref<HTMLDialogElement>;
 }
 
 function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: number }) {
@@ -62,10 +63,19 @@ export default function WizardModal({
   onClose,
   footer,
   children,
+  ref,
 }: WizardModalProps) {
   return (
     // A click outside would lose the file and every choice made so far
-    <Modal open onClose={onClose} title={title} size="xl" footer={footer} closeOnBackdrop={false}>
+    <Modal
+      ref={ref}
+      open
+      onClose={onClose}
+      title={title}
+      size="xl"
+      footer={footer}
+      closeOnBackdrop={false}
+    >
       {currentStep !== null && <StepIndicator steps={steps} currentStep={currentStep} />}
       {children}
     </Modal>

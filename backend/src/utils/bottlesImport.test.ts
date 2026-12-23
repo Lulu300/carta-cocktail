@@ -721,20 +721,80 @@ describe('parseJsonBottles', () => {
     ]);
   });
 
-  it('drops translations the confirmation would refuse, and keeps the category', () => {
+  it('reads every language of the translations, those the forms do not offer included', () => {
     const payload = parseJsonBottles(
       {
         version: 1,
         categories: [
-          { name: 'Rum', nameTranslations: { de: 'Rum' } },
-          { name: 'Gin', nameTranslations: { en: 'Gin', fr: 42 } },
+          { name: 'Rum', nameTranslations: { fr: ' Rhum ', de: 'Rum', 'pt-BR': 'Rum' } },
+          { name: 'Gin', nameTranslations: null },
+          { name: 'Vodka', nameTranslations: '  ' },
+          { name: 'Mezcal' },
         ],
         bottles: [],
       },
       'en',
     );
-    expect(payload.categories.map((c) => c.nameTranslations)).toEqual([null, null]);
-    expect(located(payload.errors)).toEqual([]);
+    expect(payload.categories.map((c) => c.nameTranslations)).toEqual([
+      { fr: 'Rhum', de: 'Rum', 'pt-BR': 'Rum' },
+      null,
+      null,
+      null,
+    ]);
+    expect(payload.errors).toEqual([]);
+    expect(payload.warnings).toEqual([]);
+  });
+
+  describe('translations that cannot be read', () => {
+    const unreadable = (languages?: string[]) => ({
+      source: 'categories',
+      line: 2,
+      field: 'nameTranslations',
+      code: 'unreadableTranslations',
+      rowName: 'Rum',
+      ...(languages && { languages }),
+    });
+
+    it.each([
+      ['a number', { en: 'Rum', fr: 42 }, { en: 'Rum' }, ['fr']],
+      ['null', { de: 'Rum', fr: null }, { de: 'Rum' }, ['fr']],
+      ['an object and a list', { fr: { a: 'b' }, de: ['Rum'] }, null, ['fr', 'de']],
+      ['a list instead of the languages', ['Rhum'], null, undefined],
+      ['a number instead of the languages', 42, null, undefined],
+      ['a text that is not JSON', 'Rhum', null, undefined],
+    ])(
+      'leaves out %s with a warning on its line, and keeps the category',
+      (_label, nameTranslations, kept, languages) => {
+        const payload = parseJsonBottles(
+          {
+            version: 1,
+            categories: [{ name: 'Gin' }, { name: 'Rum', nameTranslations }],
+            bottles: [],
+          },
+          'en',
+        );
+        expect(payload.categories.map((c) => c.name)).toEqual(['Gin', 'Rum']);
+        expect(payload.categories[1].nameTranslations).toEqual(kept);
+        expect(payload.errors).toEqual([]);
+        expect(payload.warnings).toEqual([unreadable(languages)]);
+      },
+    );
+
+    it('says nothing of the translations of a row left out for another reason', () => {
+      const payload = parseJsonBottles(
+        {
+          version: 1,
+          categories: [{ name: 'Rum', desiredStock: -1, nameTranslations: 42 }],
+          bottles: [],
+        },
+        'en',
+      );
+      expect(payload.categories).toEqual([]);
+      expect(located(payload.errors)).toEqual([
+        { source: 'categories', line: 1, field: 'desiredStock', code: 'outOfRange' },
+      ]);
+      expect(payload.warnings).toEqual([]);
+    });
   });
 
   it('tells which list a reported line belongs to', () => {
@@ -892,6 +952,36 @@ describe('parseZipBottles', () => {
     ]);
     expect(located(payload.errors)).toEqual([
       { source: 'categories', line: 3, field: 'desiredStock', code: 'outOfRange' },
+    ]);
+  });
+
+  it('reads every language of categories.csv, and warns about the cells it cannot read', () => {
+    const zip = zipOf({
+      'bottles.csv': 'name,capacityMl\nHavana,700',
+      'categories.csv':
+        'name,nameTranslations\n' +
+        'Rum,"{""fr"":""Rhum"",""de"":""Rum""}"\n' +
+        'Gin,"{""es"":""Ginebra"",""fr"":42}"\n' +
+        'Vodka,Wodka\nMezcal,\n',
+    });
+
+    const payload = parseZipBottles(zip, 'en');
+
+    expect(payload.categories.map((c) => [c.name, c.nameTranslations])).toEqual([
+      ['Rum', { fr: 'Rhum', de: 'Rum' }],
+      ['Gin', { es: 'Ginebra' }],
+      ['Vodka', null],
+      ['Mezcal', null],
+    ]);
+    const unreadable = {
+      source: 'categories',
+      field: 'nameTranslations',
+      code: 'unreadableTranslations',
+    };
+    expect(payload.errors).toEqual([]);
+    expect(payload.warnings).toEqual([
+      { ...unreadable, line: 3, rowName: 'Gin', languages: ['fr'] },
+      { ...unreadable, line: 4, rowName: 'Vodka' },
     ]);
   });
 
