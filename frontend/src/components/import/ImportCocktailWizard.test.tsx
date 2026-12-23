@@ -716,6 +716,9 @@ describe('ImportCocktailWizard', () => {
         'Conversion dans le fichier : 10 ml. Conversion de « cl » en stock : 2,5 ml. Les quantités sont importées telles quelles, les doses peuvent donc changer.',
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText('Vérifiez les conversions dans Unités : les doses peuvent changer.'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Suivant' }));
     await user.click(await screen.findByRole('button', { name: "Confirmer l'import" }));
     await waitFor(() => expect(confirmations).toHaveLength(1));

@@ -46,12 +46,7 @@ export default function SpellingNotice({
   const fields = merged.differingFields.map((field) => t(FIELD_KEYS[field]));
   return (
     <Alert tone="warning">
-      <p>{t('cocktails.importWizard.spellingsMerged', { names: merged.spellings.join(', ') })}</p>
-      {isCreated && fields.length > 0 && (
-        <p>
-          {t('cocktails.importWizard.mergedValuesLost', { fields: fields.join(', '), name: kept })}
-        </p>
-      )}
+      {/* First: it changes the doses, and a phone may only show the top of the notice */}
       {conversionGap && (
         <p>
           {t('cocktails.importWizard.conversionDiffers', {
@@ -59,6 +54,12 @@ export default function SpellingNotice({
             inFile: conversion(conversionGap.inFile),
             inStock: conversion(conversionGap.inStock),
           })}
+        </p>
+      )}
+      <p>{t('cocktails.importWizard.spellingsMerged', { names: merged.spellings.join(', ') })}</p>
+      {isCreated && fields.length > 0 && (
+        <p>
+          {t('cocktails.importWizard.mergedValuesLost', { fields: fields.join(', '), name: kept })}
         </p>
       )}
     </Alert>

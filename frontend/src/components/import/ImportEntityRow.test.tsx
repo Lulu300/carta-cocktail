@@ -940,6 +940,23 @@ describe('ImportEntityRow - names of the file that differ only by case', () => {
       expect(screen.getByRole('status')).toHaveTextContent(gap('10 ml', 'cl', '100 ml'));
     });
 
+    // A phone may only show the first lines of the notice: the doses matter most
+    it.each([
+      ['en', /^Conversion in the file: .*doses may change\.The file writes this name/],
+      ['fr', /^Conversion dans le fichier : .*donc changer\.Le fichier écrit ce nom/],
+    ])('says it before the spellings: %s', async (language, order) => {
+      await i18n.changeLanguage(language);
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(order);
+    });
+
     it('follows another unit picked, then the abbreviation typed for a new one', async () => {
       const user = userEvent.setup();
       render(

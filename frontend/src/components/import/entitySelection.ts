@@ -4,7 +4,12 @@ import type {
   ImportMatchStatus,
 } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import { existingRowFor, type ExistingRows, type ImportEntityType } from './importResolutions';
+import {
+  existingRowFor,
+  resolutionKey,
+  type ExistingRows,
+  type ImportEntityType,
+} from './importResolutions';
 import type { ExistingOption } from './useImportReferenceLists';
 
 export type ResolutionChoice = EntityResolutionAction['action'];
@@ -129,4 +134,17 @@ export function mergedConversionGap(
   const inFile = ref.conversionFactorToMl ?? null;
   const inStock = unit.conversionFactorToMl ?? null;
   return inFile === inStock ? undefined : { unit: unit.abbreviation ?? unit.name, inFile, inStock };
+}
+
+/** True when a row of the list shows a conversion gap, which may be folded or out of view. */
+export function hasMergedConversionGap(
+  units: ImportEntityResolution[],
+  resolutions: Record<string, EntityResolutionAction>,
+  existingRows: ExistingRows,
+): boolean {
+  return units.some((entity) => {
+    const resolution = resolutions[resolutionKey('units', entity.ref)];
+    const selection = entitySelection(entity, 'units', existingRows.units, resolution);
+    return mergedConversionGap(entity, 'units', resolution, selection, existingRows) !== undefined;
+  });
 }

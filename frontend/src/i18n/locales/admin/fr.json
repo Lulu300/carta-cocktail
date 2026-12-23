@@ -395,6 +395,7 @@
       "spellingsMerged": "Le fichier écrit ce nom de plusieurs façons qui ne diffèrent que par la casse : {{names}}. Toutes ces lignes utiliseront le seul choix fait ici.",
       "mergedValuesLost": "Le fichier leur donne des valeurs différentes ({{fields}}). Seules celles de « {{name}} » sont importées.",
       "conversionDiffers": "Conversion dans le fichier : {{inFile}}. Conversion de « {{unit}} » en stock : {{inStock}}. Les quantités sont importées telles quelles, les doses peuvent donc changer.",
+      "conversionsToCheck": "Vérifiez les conversions dans Unités : les doses peuvent changer.",
       "conversionMl": "{{factor, number}} ml",
       "noConversion": "aucune",
       "mergedFields": {

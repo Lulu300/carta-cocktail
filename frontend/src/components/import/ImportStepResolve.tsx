@@ -4,6 +4,7 @@ import { bottleDestinations } from './recipeBottleChoices';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
 import ImportQuantityCorrections from './ImportQuantityCorrections';
+import { hasMergedConversionGap } from './entitySelection';
 import { countUncorrected, type QuantityCorrections } from './quantityCorrections';
 import {
   IMPORT_ENTITY_TYPES,
@@ -111,10 +112,23 @@ export default function ImportStepResolve({
   // The quantities have their own warning: "all resolved" would contradict the disabled button
   const hideStatus = incompleteCount === 0 && uncorrected > 0;
 
-  const statusMessage = () => {
-    if (totalEntities === 0) return t('cocktails.importWizard.noDependencies');
-    if (incompleteCount === 0) return t('cocktails.importWizard.allResolved');
-    return t('cocktails.importWizard.unresolvedCount', { count: incompleteCount });
+  const renderStatus = () => {
+    if (incompleteCount > 0)
+      return (
+        <Alert tone="warning">
+          {t('cocktails.importWizard.unresolvedCount', { count: incompleteCount })}
+        </Alert>
+      );
+    // The import can go on: the row that gives the two conversions may be out of view
+    if (hasMergedConversionGap(preview.units, resolutions.units, lists))
+      return <Alert tone="warning">{t('cocktails.importWizard.conversionsToCheck')}</Alert>;
+    return (
+      <Alert tone="success">
+        {totalEntities === 0
+          ? t('cocktails.importWizard.noDependencies')
+          : t('cocktails.importWizard.allResolved')}
+      </Alert>
+    );
   };
 
   return (
@@ -128,7 +142,7 @@ export default function ImportStepResolve({
       {duplicate ? (
         <Alert tone="danger">{t('cocktails.importWizard.duplicatePreference')}</Alert>
       ) : hideStatus ? null : (
-        <Alert tone={incompleteCount === 0 ? 'success' : 'warning'}>{statusMessage()}</Alert>
+        renderStatus()
       )}
 
       <div className="space-y-6 max-h-[50vh] overflow-y-auto pr-1">
