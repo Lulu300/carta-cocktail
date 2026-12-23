@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-74]
 touches: [backend/src/routes/shortages.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json]
 sources: ["13-produit.md §Le résumé de pénurie"]
-branch:
+branch: docs/C-85-shortage-descriptions
 pr:
 ---
 
@@ -42,3 +42,4 @@ Un client MCP qui construit une liste de courses a besoin de `category.desiredSt
 ## Journal
 
 - 2026-12-22 — Créée depuis la relecture indépendante de la PR #376 (E-74).
+- 2026-12-23 — Première phase. Le résumé et la description OpenAPI ainsi que la description MCP nomment le seuil d'alerte et précisent que seules les catégories sous ce seuil sont listées, que `requiredPercent` le porte en pourcentage de bouteille et que `category.desiredStock` est la cible en bouteilles. Instantané MCP mis à jour par son seul test ; `frontend/src/types/generated.ts` est inchangé après régénération ; schémas, calcul, réponses et assertions des tests inchangés. Tests ciblés (143), types, lint et format passent. Constat non corrigé, hors critères : le commentaire du schéma `Shortage` dans `backend/src/validation/bottles.ts` dit encore « desired stock » ; il n'est publié ni dans OpenAPI ni dans MCP. Restent l'intégration de la dernière base, la validation complète et la relecture indépendante.
