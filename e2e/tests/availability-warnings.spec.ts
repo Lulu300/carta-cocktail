@@ -164,7 +164,7 @@ test('the stock warnings say why in a readable colour wherever the admin meets t
   const { recipeName, menuName, warnings } = await createStockProblems(new AdminApi(request));
   const start = LANGUAGES.find(({ labels }) => labels === startLabels)!;
   const other = LANGUAGES.find(({ labels }) => labels !== startLabels)!;
-  // Picked in the page: loading it again would cost as many requests as the whole journey
+  // Picked in the page: loading it again would add about 7 requests to the 24 of this journey
   const pickLanguage = async (from: typeof start, to: typeof start) => {
     await page.getByRole('button', { name: from.labels.changeLanguage }).click();
     await page.getByRole('menuitemradio', { name: to.name, exact: true }).click();
