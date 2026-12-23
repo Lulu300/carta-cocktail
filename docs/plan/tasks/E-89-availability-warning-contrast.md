@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/admin/cocktails/AvailabilityWarnings.tsx, frontend/src/components/admin/cocktails/AvailabilityWarnings.test.tsx, e2e/tests/availability-warnings.spec.ts, e2e/support/api.ts, e2e/support/labels.ts, frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, frontend/src/pages/admin/MenuEditPage.test.tsx, frontend/src/pages/admin/MenuBottleEditPage.test.tsx]
 sources: []
 branch: feature/E-89-availability-warning-contrast
-pr:
+pr: 406
 ---
 
 ## Contexte
@@ -82,12 +82,12 @@ En gras, les valeurs sous 4,5. Selon ce calcul, l’éditeur de menu est plus to
 
 ## Critères d'acceptation
 
-- [ ] Les raisons et « +N autres » ont un contraste d’au moins 4,5:1 dans les alertes rouge et orange, mesuré dans un navigateur.
-- [ ] axe ne signale aucune violation sérieuse ou critique sur la grille et la liste de `/admin/cocktails`, le formulaire d’un cocktail et l’éditeur de menu, en anglais et en français, sans filtrer `color-contrast`.
-- [ ] Le même contrôle échoue sur le code d’avant la correction.
-- [ ] Une ligne sélectionnée de la liste respecte aussi ce minimum.
-- [ ] Le nom de la ressource reste distinct de sa raison.
-- [ ] Les textes, les liens et le nombre de problèmes listés sont inchangés.
+- [x] Les raisons et « +N autres » ont un contraste d’au moins 4,5:1 dans les alertes rouge et orange, mesuré dans un navigateur.
+- [x] axe ne signale aucune violation sérieuse ou critique sur la grille et la liste de `/admin/cocktails`, le formulaire d’un cocktail et l’éditeur de menu, en anglais et en français, sans filtrer `color-contrast`.
+- [x] Le même contrôle échoue sur le code d’avant la correction.
+- [x] Une ligne sélectionnée de la liste respecte aussi ce minimum.
+- [x] Le nom de la ressource reste distinct de sa raison.
+- [x] Les textes, les liens et le nombre de problèmes listés sont inchangés.
 
 ## Tests à ajouter ou adapter
 
@@ -141,3 +141,29 @@ En gras, les valeurs sous 4,5. Selon ce calcul, l’éditeur de menu est plus to
 - 2026-12-23 · Le commentaire du parcours sur le changement de langue était faux : recharger la page coûte environ 7 requêtes, à comparer aux 24 calculées pour ce parcours. [E-94](E-94-hidden-menu-row-contrast.md) est précisée : fichiers touchés, parcours à compléter et marge du quota.
 - 2026-12-23 · CI du commit de test `9bc715e3` (la PR et `ee8df55c`) : [exécution 51263072132](https://github.com/Lulu300/carta-cocktail/actions/runs/51263072132), tâche 158349554263. Le parcours réussit en 5,2 s dans Chromium à 375 px, donc au-dessus du seuil. Les valeurs exactes restent à relever. La suite a utilisé 495 requêtes sur 600 en Chromium et 225 en mobile, soit 105 et 375 libres. Ces totaux ne donnent pas le coût du seul parcours.
 - 2026-12-23 · Quota : c'est le total du lancement qui doit laisser 100 requêtes libres, même au-delà d'une minute. Si la marge manque, le parcours sera allégé, puis le profil scindé si nécessaire. Le passage à `@matrix-only` n'est plus prévu.
+- 2026-12-23 · **Mesures après correction** sur la tête `4bdd286ce9e9101e1b507b72cdf0cfd54a8586a5`, base `8356391fbe0edeed10f75a00e8941b3129c86c43`. Cinq essais, lancés une fois chacun sur sa propre pile isolée : Chromium 159.0.8154.6 sans interface, 375 × 812 px, axe-core 4.14.1.
+
+  | Code | Lancement | Résultat |
+  |---|---|---|
+  | `8356391f` | parcours | refusé comme attendu, dès la grille : 4 violations `color-contrast`, toutes sur les textes pâlis |
+  | `d1ccf1d0` | relevé complet | dix états, aucun texte sous 4,5:1. Seul défaut : `label-content-name-mismatch` dans l'éditeur de menu, en anglais et en français |
+  | `d1ccf1d0` | parcours | refusé comme attendu, dans l'éditeur de menu, pour ce seul nom |
+  | `4bdd286c` | relevé complet | dix états, 152 textes d'alerte sur 152 conformes, minimum 5,34:1, aucune violation sérieuse ou critique |
+  | `4bdd286c` | profil Chromium complet | 30 parcours réussis, aucun ignoré |
+
+- 2026-12-23 · **Contrastes corrigés**, identiques en anglais et en français. Les raisons et « +N autres » ont maintenant celui des noms.
+
+  | État | Alerte | Noms, raisons et « +N autres » |
+  |---|---|---:|
+  | Grille, liste et formulaire | rouge | 6,00 |
+  | Grille, liste et formulaire | orange | 7,70 |
+  | Ligne sélectionnée, éditeur de menu | rouge | 5,34 |
+  | Ligne sélectionnée, éditeur de menu | orange | 6,83 |
+
+  Le formulaire liste tout et n'a pas de « +N autres ».
+- 2026-12-23 · Critères non mesurés par axe : le nom garde sa graisse et, s'il est un lien, son soulignement. Le parcours vérifie chaque texte et chaque lien des alertes, « +N autres » compris. La correction ne retire que les deux opacités.
+- 2026-12-23 · **Ligne masquée, hors de cette fiche** : relevée à part sur `4bdd286c`, elle reste à 2,39 en rouge et 2,89 en orange. [E-94](E-94-hidden-menu-row-contrast.md) la traite.
+- 2026-12-23 · **Quota** du profil Chromium complet sur `4bdd286c` : total, pic et fenêtre la plus chargée à 497, soit 103 requêtes libres sur 600 et aucun 429. Ce parcours en envoie 24. La [CI de cette tête](https://github.com/Lulu300/carta-cocktail/actions/runs/51276746253) en compte 491 en Chromium et 227 en mobile. Le parcours reste dans le profil courant, mais la marge au-dessus des 100 requêtes à garder libres n'est que de 3 dans cet essai.
+- 2026-12-23 · `verify.mjs E-89 --targeted` sur `4bdd286c`, arbre propre : 23 commandes réussies, 2308 tests du frontend, Smoke, 30 parcours en Chromium et 14 en mobile, aucun test ignoré. Requêtes : 495 en Chromium, 226 en mobile et 40 pour Smoke, aucun 429.
+- 2026-12-23 · Limites : seul Chromium à 375 px a été mesuré pour ce parcours. `d1ccf1d0` ne contient pas la base intégrée.
+- 2026-12-23 · Ce commit ne change que cette fiche. Le bilan de `verify.mjs E-89 --full` porte sur lui et figure dans la PR.
