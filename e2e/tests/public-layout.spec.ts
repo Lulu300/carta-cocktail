@@ -5,10 +5,22 @@ import { expectFitsScreen } from '../support/layout';
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
 
-async function createMenuWith(request: APIRequestContext, cocktailName: string) {
+/** A menu name of 63 letters without a space, as an import can bring. Random, for a unique slug. */
+function unbrokenName() {
+  const letters = Array.from({ length: 62 }, () =>
+    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+  );
+  return `M${letters.join('')}`;
+}
+
+async function createMenuWith(
+  request: APIRequestContext,
+  cocktailName: string,
+  menuName = uniqueName('Layout'),
+) {
   const api = new AdminApi(request);
   const cocktail = await api.createCocktail(cocktailName, 'trait');
-  return api.createPublicMenu(uniqueName('Layout'), [cocktail.id], uniqueName('Classics'));
+  return api.createPublicMenu(menuName, [cocktail.id], uniqueName('Classics'));
 }
 
 test.describe('on a 375 px phone', () => {
@@ -19,13 +31,17 @@ test.describe('on a 375 px phone', () => {
     request,
   }) => {
     const cocktailName = uniqueName('Le Grand Voyageur du Bout du Monde');
-    const menu = await createMenuWith(request, cocktailName);
+    const menuName = unbrokenName();
+    const menu = await createMenuWith(request, cocktailName, menuName);
+    const menuCard = page.getByRole('heading', { level: 2, name: menuName });
+    const menuTitle = page.getByRole('heading', { level: 1, name: menuName });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(menuCard).toBeVisible();
     await expectFitsScreen(page);
 
     await page.goto(`/menu/${menu.slug}`);
+    await expect(menuTitle).toBeVisible();
     await expect(page.getByText(cocktailName)).toBeVisible();
     await expect(page.getByTestId('public-cocktails-list-view')).toBeVisible();
     // On a phone, only the button of the other view shows: one tap switches
@@ -42,6 +58,7 @@ test.describe('on a 375 px phone', () => {
 
     await page.getByText(cocktailName).click();
     await expect(page.getByRole('heading', { level: 1, name: cocktailName })).toBeVisible();
+    await expect(page.getByRole('link', { name: `Back to menu, ${menuName}` })).toBeVisible();
     await expectFitsScreen(page);
 
     await page.getByRole('button', { name: '1 dash' }).click();
@@ -80,6 +97,22 @@ test.describe('on a 375 px phone', () => {
     await page.emulateMedia({ media: 'screen' });
     await original.click();
     await expect(original).toBeVisible();
+
+    // The same name on the way back, in French and with the text twice as large
+    await page.getByRole('button', { name: /Change language/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Français' }).click();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    const back = page.getByRole('link', { name: `Retour à la carte, ${menuName}` });
+    await expect(back).toBeVisible();
+    await expectFitsScreen(page);
+
+    await back.click();
+    await expect(menuTitle).toBeVisible();
+    await expectFitsScreen(page);
+
+    await page.getByRole('banner').getByRole('link').click();
+    await expect(menuCard).toBeVisible();
+    await expectFitsScreen(page);
   });
 });
 

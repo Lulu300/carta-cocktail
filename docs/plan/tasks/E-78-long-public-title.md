@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-73]
-touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/publicLayout.ts, e2e/tests/public-layout.spec.ts]
+touches: [frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/publicLayout.ts, e2e/tests/public-layout.spec.ts, frontend/src/pages/public/HomePage.tsx, frontend/src/pages/public/CocktailPublicPage.tsx]
 sources: ["12-mesures.md §Observations dans Chromium"]
-branch:
+branch: feature/E-78-long-public-title
 pr:
 ---
 
@@ -42,3 +42,5 @@ Conserver la navigation horizontale locale des sections quand elle est nécessai
 ## Journal
 
 - 2026-12-13 — Préparée à partir de la revue de la version 1.23.0.
+- 2026-12-23 — Extension de `touches` accordée par le coordinateur (option A) : le même nom de carte s’affiche sur la carte de l’accueil (`HomePage.tsx`) et dans le lien de retour de la fiche (`CocktailPublicPage.tsx`). Seuls les éléments qui affichent ce nom changent. Le débordement sur ces deux pages est déduit du code, pas encore mesuré : une modification sans défaut mesuré sur la base sera retirée, le contrôle restant.
+- 2026-12-23 — Phase légère : `wrap-anywhere` sur les trois éléments, parcours `public-layout` étendu avec un nom de 63 lettres sans requête API supplémentaire. Reste à faire au créneau navigateur : témoin avant/après (trois pages, 375 px et ordinateur, deux thèmes, deux langues, texte à 200 %, navigation et retour), exécution du parcours, intégration de la dernière base, `verify --full`.
