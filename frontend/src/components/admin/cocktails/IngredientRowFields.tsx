@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ChangeEvent } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
@@ -67,6 +67,28 @@ function sourceOptions(
         label: localize(ingredient),
       }));
   }
+}
+
+/**
+ * Unticking a box may remove it from the page while it shows the focus. As when a toast closes
+ * (Toaster), the focus moves before that, or it would fall back to the body: to the next box,
+ * else the previous one, else the unit of the line. The delete button is nearer than the unit,
+ * but a second press of Space would remove the line.
+ */
+function moveFocusOffBox(
+  { target: box, nativeEvent }: ChangeEvent<HTMLInputElement>,
+  unitName: string,
+) {
+  // focus() may scroll the page, which a click or a tap must not do. A box reached with Tab still
+  // matches :focus-visible when it is clicked, but the click then has a positive count (`detail`).
+  // No count, or zero, does not prove that the keyboard was used: :focus-visible alone decides.
+  const hasClickCount = nativeEvent instanceof UIEvent && nativeEvent.detail > 0;
+  if (hasClickCount || !box.matches(':focus-visible')) return;
+  const boxes = [...(box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input') ?? [])];
+  const index = boxes.indexOf(box);
+  // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
+  const target = boxes[index + 1] ?? boxes[index - 1] ?? box.form?.elements.namedItem(unitName);
+  if (target instanceof HTMLElement) target.focus();
 }
 
 interface IngredientRowFieldsProps {
@@ -217,8 +239,9 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
             // A preferred bottle stays listed when it is empty or was moved to another category,
             // so it can be unticked. No other bottle of another category is offered.
             const isMoved = (bottle: Bottle) => bottle.categoryId !== categoryId;
+            const isOffered = (bottle: Bottle) => !isMoved(bottle) && hasStock(bottle);
             const listedBottles = lists.bottles.filter(
-              (bottle) => field.value.includes(bottle.id) || (!isMoved(bottle) && hasStock(bottle)),
+              (bottle) => field.value.includes(bottle.id) || isOffered(bottle),
             );
             const movedCount = listedBottles.filter(isMoved).length;
             return (
@@ -234,13 +257,14 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                       <input
                         type="checkbox"
                         checked={field.value.includes(bottle.id)}
-                        onChange={(event) =>
-                          field.onChange(
-                            event.target.checked
-                              ? [...field.value, bottle.id]
-                              : field.value.filter((id) => id !== bottle.id),
-                          )
-                        }
+                        onChange={(event) => {
+                          if (event.target.checked) {
+                            field.onChange([...field.value, bottle.id]);
+                            return;
+                          }
+                          if (!isOffered(bottle)) moveFocusOffBox(event, `${path}.unitId`);
+                          field.onChange(field.value.filter((id) => id !== bottle.id));
+                        }}
                         className="accent-accent"
                       />
                       {isMoved(bottle)
