@@ -35,9 +35,11 @@ Cinq et six traits donnent la même mesure, et quatre traits s’affichent avec 
 
 Revoir la précision de `roundQuantity` pour les petites valeurs au-dessus du seuil, sans ajouter de décimales inutiles aux doses courantes.
 
+À titre d’illustration, trois décimales au-dessus du seuil suffisent pour ces exemples : 0,012, 0,014 et 0,017 tasse, soit au plus 3 % d’écart. Une autre méthode convient si elle respecte les critères.
+
 ## Critères d'acceptation
 
-- [ ] Les doses du tableau restent distinctes et croissantes, avec un écart inférieur à 5 %.
+- [ ] Les quatre exemples du tableau donnent quatre valeurs distinctes et croissantes, chacune avec un écart relatif absolu strictement inférieur à 5 %.
 - [ ] Les conversions courantes en cl, ml, onces et cuillères gardent leur affichage actuel, comme les fractions de tasse.
 - [ ] Une dose positive ne devient jamais nulle.
 
@@ -47,8 +49,11 @@ Tester les quatre doses du tableau en français et en anglais, les valeurs de pa
 
 ## Points d'attention
 
+Le seuil de 5 % ne vaut que pour les quatre exemples du tableau. Les autres conversions n’y sont pas soumises ici, par exemple 10 et 11 traits en tasses ou 1 ml en onces.
+
 Ne pas modifier la quantité enregistrée ni le calcul du nombre de verres de [F-23](F-23-scale-recipe.md), qui multiplie avant d’arrondir. Le chargement initial de la carte publique est proche de sa limite.
 
 ## Journal
 
 - 2026-12-22 — Créée pendant F-23, à la suite de la relecture de la PR #391. L’arrondi à deux décimales est antérieur à F-23 et à E-76, qui l’a gardé au-dessus de 0,01. Il touche déjà une recette de cinq traits pour un verre. Choisir plusieurs verres rend le cas plus fréquent. Distincte d’E-76, qui traitait les doses affichées à zéro.
+- 2026-12-22 — Décision du coordinateur : le critère de 5 % est technique et limité aux quatre exemples du tableau, qui doivent aussi rester distincts et croissants. Le défaut à corriger n’est pas étendu aux autres petites doses.
