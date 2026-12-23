@@ -6,6 +6,7 @@ import Select from '../ui/Select';
 import { cx } from '../ui/classNames';
 import {
   defaultCreateData,
+  existingRowFor,
   referenceLabel,
   type ExistingRows,
   type ImportEntityType,
@@ -54,6 +55,11 @@ export default function ImportEntityRow({
   );
   const selection = entitySelection(entity, type, existingOptions, resolution);
   const { choice, options, suggestedId, selectedId } = selection;
+  // The backend uses a stock row that holds the name asked for: no value of the file is imported.
+  // Like the hint of the field, unknown until the lists are loaded. Several rows: not importable.
+  const isCreated =
+    choice === 'create' &&
+    existingRowFor(type, resolution?.data ?? entity.ref, existingRows).status !== 'found';
 
   const choose = (next: ResolutionChoice) => {
     // The button is disabled when `options` is empty
@@ -101,7 +107,7 @@ export default function ImportEntityRow({
           <SpellingNotice
             type={type}
             entityRef={entity.ref}
-            isCreated={choice === 'create'}
+            isCreated={isCreated}
             conversionGap={mergedConversionGap(entity, type, resolution, selection, existingRows)}
           />
           {isAmbiguous && type === 'bottles' ? (

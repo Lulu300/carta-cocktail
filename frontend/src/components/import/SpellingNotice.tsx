@@ -16,7 +16,7 @@ const FIELD_KEYS: Record<MergedField, string> = {
 interface SpellingNoticeProps {
   type: ImportEntityType;
   entityRef: ImportEntityRef;
-  /** The values of the file only matter for an entity to create. */
+  /** The values of the file only matter for an entity really created, not for a row used as it is. */
   isCreated: boolean;
   conversionGap: ConversionGap | undefined;
 }
