@@ -11,7 +11,7 @@ depends_on: [C-73]
 touches: [backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailExport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/utils/validationMessage.test.ts, docs/agents/backend.md]
 sources: []
 branch: feature/C-84-export-legacy-values
-pr:
+pr: 400
 ---
 
 ## Contexte
