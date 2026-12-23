@@ -11,7 +11,7 @@ depends_on: [E-74]
 touches: [backend/src/routes/shortages.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json]
 sources: ["13-produit.md §Le résumé de pénurie"]
 branch: docs/C-85-shortage-descriptions
-pr:
+pr: 407
 ---
 
 ## Contexte
