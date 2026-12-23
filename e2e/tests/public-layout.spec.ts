@@ -50,10 +50,8 @@ async function isNameUnderQuantity(page: Page) {
 
 /** The recipe with the text twice as large: the page fits, and its long names are whole. */
 async function expectLargeTextFits(page: Page, cocktailName: string) {
-  expect(await isNameUnderQuantity(page), 'name under its quantity at normal size').toBe(false);
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   await expectFitsScreen(page);
-  expect(await isNameUnderQuantity(page), 'name under its quantity at 200%').toBe(true);
   await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
   await expectWholeName(page.getByRole('definition'), 'Lime');
 
@@ -67,6 +65,34 @@ async function expectLargeTextFits(page: Page, cocktailName: string) {
   await glasses.blur();
   await expect(glasses).not.toHaveAttribute('aria-invalid');
   expect(await next.boundingBox()).toEqual(pressed);
+}
+
+/**
+ * The recipe with the text of the browser twice as large. Unlike a size set on the page, the media
+ * queries follow it: the name of the ingredient goes under its quantity.
+ */
+async function expectLargeBrowserTextFits(page: Page, cocktailName: string) {
+  const cdp = await page.context().newCDPSession(page);
+  const setTextSize = (standard: number) =>
+    cdp.send('Page.setFontSizes', { fontSizes: { standard } });
+
+  expect(await isNameUnderQuantity(page), 'name under its quantity at normal size').toBe(false);
+  await setTextSize(32);
+  await expect.poll(() => isNameUnderQuantity(page), 'name under its quantity').toBe(true);
+  await expectFitsScreen(page);
+  await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
+  await expectWholeName(page.getByRole('definition'), 'Lime');
+  await setTextSize(16);
+  await expect.poll(() => isNameUnderQuantity(page), 'name back beside its quantity').toBe(false);
+  await cdp.detach();
+}
+
+/** The recipe at the normal size on the narrowest phone: the name stays beside its quantity. */
+async function expectNarrowPhoneFits(page: Page) {
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await expectFitsScreen(page);
+  expect(await isNameUnderQuantity(page), 'name under its quantity at 320 px').toBe(false);
+  await page.setViewportSize(PHONE);
 }
 
 async function createMenuWith(
@@ -157,6 +183,8 @@ test.describe('on a 375 px phone', () => {
     await expect(original).toBeVisible();
     await expectLargeTextFits(page, cocktailName);
     await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await expectLargeBrowserTextFits(page, cocktailName);
+    await expectNarrowPhoneFits(page);
 
     // The same name on the way back, in French, then with the text twice as large
     await page.getByRole('button', { name: /Change language/ }).click();
