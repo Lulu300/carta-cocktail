@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-84]
-touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/mcp/__snapshots__/tools.json]
+touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/mcp/__snapshots__/tools.json]
 sources: []
-branch:
+branch: feature/C-88-recipe-ingredient-case-collision
 pr:
 ---
 
@@ -67,3 +67,15 @@ Tester l’aller-retour par les routes, puis l’assistant avec les deux lignes.
 ## Journal
 
 - 2026-12-23 — Créée pendant C-84 à partir d’une sonde par les routes. L’assistant a été lu, pas essayé.
+- 2026-12-23 — Reproduit par les routes sur `9b6dad2322909aeda93709a7eabc9402559e05c6`, commit propre, avec une sonde temporaire non versionnée. Les choix envoyés sont ceux que l’assistant enverrait sans modification. Chaque cas est essayé dans les deux ordres. Le code de l’import est celui que [C-84](C-84-export-legacy-values.md) a livré.
+  - Ingrédients : `Lime` et `lime` deviennent un seul ingrédient, le dernier du fichier, avec un 201. Même résultat sur une base vide, avec les deux en stock, avec `Lime` seul et avec `LIME` seul.
+  - Unités : `CL` à 10 ml et `Cl` à 100 ml deviennent une seule unité, avec un 201. 1 `CL` devient 1 `Cl`, donc 100 ml au lieu de 10. Même perte quand les deux unités sont en stock. Avec `CL` seul en stock, c’est `Cl` qui passe à 10 ml.
+  - Catégories : sur une base vide, `Rum` et `RUM` deviennent une catégorie avec le type et les traductions de la dernière, sans message. Avec les deux en stock, le fichier est déjà refusé.
+- 2026-12-23 — Ingrédients : chaque graphie garde sa référence et son choix. Dans ce seul cas, la référence de l’aperçu porte `key`, le nom exact, à reprendre dans `resolutions.ingredients`. Seule la ligne de stock du même nom exact est proposée. Sinon `Lime` seul en stock absorberait encore `lime`. Un choix manquant pour une des graphies donne un 400 `importIngredientSpellings`, avant toute écriture. L’administrateur peut toujours associer les deux au même ingrédient, par deux choix explicites.
+- 2026-12-23 — Unités : le fichier est refusé, à l’aperçu et à la confirmation, avec les lignes et les abréviations, quand les facteurs de conversion diffèrent ou quand chaque graphie a son unité en stock. Raison : [C-07](C-07-schema-integrity.md) interdit d’en créer deux, et en garder une changerait les quantités. Un facteur donné sur une seule des graphies compte comme une différence. Si le facteur est le même et le stock sans conflit, une seule unité sert toutes les lignes et l’aperçu le dit.
+- 2026-12-23 — Catégories : la réunion voulue par C-07 est gardée, ainsi que le refus quand les deux sont en stock. L’aperçu donne maintenant les graphies réunies et les champs dont une valeur du fichier n’est pas reprise (`merged`). L’assistant l’affiche, même quand la catégorie est reconnue. Un client de l’API qui confirme sans aperçu ne reçoit pas cet avis.
+- 2026-12-23 — Fichiers sans collision : aperçus et confirmations comparés avant et après, identiques hors identifiants et dates, sur une base vide et avec des lignes d’une autre casse en stock.
+- 2026-12-23 — Limites. Une même abréviation écrite à l’identique avec deux facteurs garde le dernier, comme avant : ce n’est pas une collision de casse, et un export ne produit pas ce fichier. Les formes Unicode restent celles de [C-65](C-65-names-unicode-normalization.md). C-86 et C-89 ne sont pas touchées.
+- 2026-12-23 — Extension de `touches` : `frontend/src/types/importWizard.ts`, la vue de l’assistant sur les références, qui doit connaître `merged`.
+- 2026-12-23 — Phase légère seulement : tests ciblés des deux paquets. Restent l’intégration de la dernière base, le contrôle navigateur, la vérification complète et la relecture.
+- Notes de version : importing a recipe that uses two ingredients whose names differ only by case (`Lime` and `lime`) keeps both, instead of silently replacing one with the other. A file with two units that differ only by case is refused, naming the rows, when their conversions differ or when both exist in stock. When units or categories are merged for that reason, the import says so. An API or MCP client that sends one choice for both ingredients now gets a 400 and must use the `key` given by the preview. Aucune action requise, pas de `breaking: true`.
