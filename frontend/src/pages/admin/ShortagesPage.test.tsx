@@ -334,13 +334,28 @@ describe('ShortagesPage', () => {
 
   // Both section titles only give a total, so cards with the same totals repeat them.
   describe.each([
-    ['en', 'Dry gin', 'Shopping list'],
-    ['fr', 'Gin sec', 'Liste des courses'],
-  ])('landmarks of cards with the same totals, in %s', (language, ginName, openList) => {
+    ['en', 'Dry gin', 'Shopping list', 'Shopping list (bottles)'],
+    ['fr', 'Gin sec', 'Liste des courses', 'Liste des courses (bouteilles)'],
+  ])('landmarks of cards with the same totals, in %s', (language, ginName, openList, listTitle) => {
+    // One bottle and two cocktails, as Vodka.
+    const otherRum = buildShortage({
+      category: rum.category,
+      totalPercent: 100,
+      requiredPercent: 130,
+      bottles: [buildShortageBottle({ id: 31, name: 'Havana Club', remainingPercent: 100 })],
+      cocktails: [
+        { id: 33, name: 'Mojito', isAvailable: false },
+        { id: 34, name: 'Daiquiri', isAvailable: true },
+      ],
+    });
     // Category names are unique, their translations are not: two cards can show the same title.
     const otherGin = buildShortage({
       ...gin,
       category: { ...gin.category, id: 4, name: 'Genever' },
+      bottles: [
+        buildShortageBottle({ id: 41, name: 'Bols', remainingPercent: 0 }),
+        buildShortageBottle({ id: 42, name: 'Rutte', remainingPercent: 20 }),
+      ],
     });
 
     it.each([
@@ -349,12 +364,19 @@ describe('ShortagesPage', () => {
     ])('are unique with the shopping list %s', async (_state, isOpen) => {
       await i18n.changeLanguage(language);
       const user = userEvent.setup();
-      mockShortages([vodka, { ...vodka, category: { ...rum.category } }, gin, otherGin]);
+      mockShortages([vodka, otherRum, gin, otherGin]);
       const { container } = render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Rum' });
       expect(screen.getAllByRole('heading', { name: ginName })).toHaveLength(2);
-      if (isOpen) await user.click(screen.getByRole('button', { name: openList }));
+      const toggle = screen.getByRole('button', { name: openList });
+      if (isOpen) await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', String(isOpen));
+      expect(screen.queryAllByRole('region', { name: listTitle })).toHaveLength(isOpen ? 1 : 0);
+      const cards = screen.getAllByRole('article');
+      expect(cards).toHaveLength(4);
+      // Soft, so that axe still runs and reports the duplicated names when this fails.
+      for (const card of cards) expect.soft(within(card).queryAllByRole('region')).toEqual([]);
 
       const results = await axe(container);
       // Of moderate impact, so toHaveNoViolations would let it through.
