@@ -63,6 +63,11 @@ jobs:
         working-directory: .
         run: node --test 'scripts/upgrade-test/test/*.test.mjs'
 
+      # The measuring itself needs the backend packages: public.test.ts runs it on a tiny menu
+      - name: Performance tool unit tests
+        working-directory: .
+        run: node --test 'scripts/performance/test/*.test.mjs'
+
       - name: Workflow command tests
         working-directory: .
         run: node --test scripts/workflow/workflow.test.mjs
