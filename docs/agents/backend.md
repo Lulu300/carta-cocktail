@@ -37,6 +37,7 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 `availabilityService.ts` computes how many servings a cocktail can make:
 
 - `loadStock()` loads bottles, categories, ingredients and recipes in a fixed number of queries, whatever the number of cocktails
+- That number is fixed, not the volume: each call reads every bottle. The [performance tool](../../scripts/performance/README.md) measures what a public menu costs as the cellar and the recipes grow
 - `computeAvailability()` is pure: volumes come from `Unit.conversionFactorToMl` (`null` = not measured, the line only needs some stock), lines sharing a bottle or a category add up before dividing
 - A category counts all its non-empty bottles; `preferredAvailable` only warns when no preferred bottle is left. A preferred bottle moved to another category keeps its link but no longer counts: an update may keep such a link, a new one is refused (C-75)
 - An orphan line (known `sourceType` whose source key is NULL or names a missing row, shown "--" in the admin form) stays unavailable with its `reason` and in `missingIngredients`, but does not make the cocktail unavailable. A line with an unknown `sourceType` still does
@@ -56,6 +57,12 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
   before `res.json()` (`nameTranslations`, and the `pluralNameTranslations` and
   `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
+
+The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. A
+recipe import reads them all (C-84). For an entity to create, the confirmation accepts another
+language only with the text of the file for that entity, and refuses the request otherwise, even if
+an existing row ends up being used. Data sent with another choice (`use_existing`) is ignored. What
+is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are

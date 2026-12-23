@@ -4,6 +4,7 @@ const nodeSuites = [
   '.github/scripts/*.test.mjs',
   'docs/plan/build.test.mjs',
   'scripts/upgrade-test/test/*.test.mjs',
+  'scripts/performance/test/*.test.mjs',
   'scripts/workflow/workflow.test.mjs',
   'scripts/workflow/guides.test.mjs',
   'scripts/workflow/issues.test.mjs',
