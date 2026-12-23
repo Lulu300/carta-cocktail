@@ -145,7 +145,7 @@ describe('UnitConverter', () => {
     expect(trigger).toHaveAccessibleName('0,06 ml');
   });
 
-  // E-88: one to seven dashes each read differently once converted to cups
+  // E-88: four to seven dashes each read differently once converted to cups
   it.each([
     ['en', ['0.0096 cup', '0.012 cup', '0.014 cup', '0.017 cup']],
     ['fr', ['0,0096 tasse', '0,012 tasse', '0,014 tasse', '0,017 tasse']],

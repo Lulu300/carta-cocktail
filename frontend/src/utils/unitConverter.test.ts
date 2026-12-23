@@ -166,6 +166,17 @@ describe('roundQuantity on small converted doses', () => {
     });
   });
 
+  // 0.0192 and 0.0216 cup: the two precisions on each side of 0.02
+  it.each([
+    [8, '0.019', '0,019'],
+    [9, '0.02', '0,02'],
+  ])('writes %s dashes converted to cups with the precision of its range', (dashes, en, fr) => {
+    const shown = roundQuantity(convertUnit(dashes, dashUnit, cupUnit), cupUnit);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
   it.each([
     [0.00999, '0.00999', '0,00999'],
     [0.01, '0.01', '0,01'],
