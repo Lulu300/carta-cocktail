@@ -26,6 +26,7 @@ Constats faits sur les captures des essais navigateur de [C-86](C-86-moved-prefe
 
 - **En-têtes serrés, 375 px, en français.** À côté de la pastille « Correspondance trouvée », le nom de la bouteille se coupe tous les trois à cinq caractères et l’en-tête prend plus de cinq lignes. En anglais, à côté de « Match found », le même nom tient sur deux lignes. Les noms de l’essai ont une quinzaine de caractères sans espace.
 - **Guillemets isolés, en français, à 375 et 1280 px.** Dans le message d’une préférence en conflit, le guillemet ouvrant reste en fin de ligne, séparé du nom. Avec un nom long à 375 px, il est seul sur sa ligne.
+- **Valeur coupée dans la liste native fermée, à 375 px, dans les deux langues.** Une fois la bouteille choisie, la liste montre son nom et le début de la catégorie. La fin de la catégorie, le niveau et le numéro sont cachés. À 1280 px, la même valeur est entière.
 
 **Mesuré, sans défaut confirmé.** À 375 px, après défilement jusqu’à lui, le bouton « Retirer la préférence » est visible à 98,0 ou 98,7 % dans six mesures. Il manque 0,4 à 0,6 px sur 30, sous le seuil de 99 % de l’essai. Son libellé n’est pas coupé.
 
@@ -37,25 +38,35 @@ Constats faits sur les captures des essais navigateur de [C-86](C-86-moved-prefe
 
 Le même bouton est visible à 100 % dans les autres états mesurés à 375 px et partout à 1280 px.
 
-**Lu dans le code.** `admin/fr.json` met une espace ordinaire après tous ses guillemets ouvrants. C-86 a gardé cet usage pour rester cohérent avec le fichier.
+**Lu dans le code.** `admin/fr.json` met une espace ordinaire après tous ses guillemets ouvrants. C-86 a gardé cet usage pour rester cohérent avec le fichier. Dans l’import d’une recette, neuf textes sont concernés :
+
+- `cocktails.importWizard` : `preferenceConflict`, `mergedValuesLost` et `conversionDiffers`
+- `importMatches.usedAsItIs`
+- `validation.unsettledPreference`
+- `validation.unresolved` : `unit`, `category`, `bottle` et `ingredient`
+
+Seul `preferenceConflict` a été vu avec un guillemet isolé. `bottles.importWizard.rowErrors.valueRead` a le même usage, dans l’import de bouteilles. Les messages envoyés par le serveur n’ont pas été relevés.
 
 **À vérifier.**
 
 - L’en-tête avec des noms courants, qui contiennent des espaces, et avec les autres pastilles.
+- La liste native ouverte : montre-t-elle la valeur entière ? Deux bouteilles proches restent-elles distinctes une fois la liste fermée ?
 - L’écart du bouton : arrondi du défilement ou bord réellement caché ? Le mesurer aussi après un défilement à la main.
 - La présence de ces points avant C-86 et dans la version 1.23.0. Aucun essai ne l’a mesurée.
 
 ## Ce qu'il faut faire
 
-1. Reproduire les deux constats et le cas du bouton sur `develop`, puis consigner les mesures au Journal.
+1. Reproduire les trois constats et le cas du bouton sur `develop`, puis consigner les mesures au Journal.
 2. Rendre l’en-tête lisible à 375 px sans tronquer le nom ni masquer la pastille.
-3. Garder le guillemet avec le nom qu’il entoure. Relever d’abord les autres textes concernés, puis proposer au coordinateur de traiter ces messages seuls ou tout le fichier.
-4. Ne corriger le bouton que si la vérification confirme un défaut. Sinon, le consigner.
+3. Garder le guillemet avec le nom qu’il entoure. Vérifier la liste des textes ci-dessus, puis proposer au coordinateur de traiter l’assistant seul ou tout le fichier.
+4. Vérifier si la valeur coupée gêne le choix, puis soumettre la suite à donner au coordinateur. Aucune présentation n’est décidée.
+5. Ne corriger le bouton que si la vérification confirme un défaut. Sinon, le consigner.
 
 ## Critères d'acceptation
 
 - [ ] À 375 px, en français et en anglais, le nom d’une bouteille reste lisible à côté de chaque pastille, avec un nom courant et avec un nom sans espace.
 - [ ] Le nom et la pastille sont affichés en entier, sans défilement horizontal.
+- [ ] La décision sur la valeur coupée dans la liste fermée figure au Journal, et elle est appliquée.
 - [ ] Dans les textes retenus, aucun guillemet n’est séparé du nom qu’il entoure par un retour à la ligne.
 - [ ] Le cas du bouton est tranché par une mesure consignée au Journal.
 - [ ] L’affichage à 1280 px ne régresse pas.
@@ -74,3 +85,4 @@ jsdom ne calcule pas la mise en page : mesurer dans un navigateur, avant et apr�
 ## Journal
 
 - 2026-12-23 — Créée pendant C-86 (PR #412), identifiant réservé par le coordinateur. Constats repris des captures et des mesures de C-86, gardées hors dépôt. Aucune sonde propre à cette fiche.
+- 2026-12-23 — Complétée après la relecture des essais : valeur coupée dans la liste native fermée, et relevé des guillemets dans les textes de l’assistant.

@@ -16,7 +16,7 @@ pr:
 
 ## Contexte
 
-Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-preference-reimport.md), à l’étape « Vérifier les ingrédients » de l’import d’une recette. C-86 ne modifie pas ces couleurs et n’a rien corrigé ici.
+Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-preference-reimport.md), à l’étape « Vérifier les ingrédients » de l’import d’une recette. Le code de ces couleurs existait avant C-86, qui ne le modifie pas. C-86 montre ce statut plus souvent, car chaque préférence en conflit est ambiguë et demande un choix.
 
 [E-86](E-86-folded-row-required-choice.md) traite un autre défaut : une ligne repliée dont le choix devient obligatoire. Ici, le choix est fait et la ligne est dépliée.
 
@@ -59,3 +59,4 @@ Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-prefere
 ## Journal
 
 - 2026-12-23 — Créée pendant C-86 (PR #412), identifiant réservé par le coordinateur. Constat repris des captures de C-86, gardées hors dépôt. Aucune sonde propre à cette fiche.
+- 2026-12-23 — Précision après la relecture des essais : le code est antérieur, mais C-86 expose plus souvent ce statut.
