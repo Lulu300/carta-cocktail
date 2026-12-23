@@ -51,7 +51,7 @@ export function markdown({ environment, options, results }) {
       `- Node ${node}, SQLite ${sqlite} (${journalMode}), ${platform}, ${cpu}`,
       `- Load average ${loadAverage.map((load) => load.toFixed(1)).join(', ')} at the start`,
       `- ${options.warmup} warm-up requests, then ${options.samples} timed ones per step`,
-      '- “Foreign” bottles belong to categories that no recipe names. “(back)” is the first size again, on a warmer process: only a time beyond both of them can come from the stock.',
+      '- “Foreign” bottles belong to categories that no recipe names. “(back)” is the first size again, on a warmer process. Even a time above both of them can be noise: look for the same trend at every size and back, over several runs.',
     ].join('\n'),
     section(
       '1. Rows created',

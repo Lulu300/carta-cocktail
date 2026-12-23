@@ -34,7 +34,9 @@ For a quick check of the tool itself use
   the index of the recipe. A recipe keeps the same texts in every menu size.
 - Every menu size goes through all the bottle counts, then back to the first
   one. A gap between the first and last steps is noise or a warmer process.
-  Only a time beyond both of them can come from the stock.
+  Even a time above both of them can be noise. Before blaming the stock, check
+  that the same trend (0, 2,000, 10,000, then back) repeats over several runs.
+  No time limit applies.
 - The first response must list every recipe of the menu, and every later one
   must have its SHA-256. A difference stops the run with an error.
 - The report has one section each for the rows created, the SQL reads, the

@@ -10,7 +10,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWorkFolder, root, schedule } from '../bench.mjs';
@@ -33,9 +33,7 @@ async function waitFor(run, find) {
 }
 
 const pidOf = (run, role) => Number(new RegExp(`${role} process: (\\d+)`).exec(run.stderr)?.[1]);
-// The whole line, since the folder it names may be removed
-const folderOf = (run) =>
-  /^Working folder.*: (.+\/build\/performance\/carta\.\w{6})\n/m.exec(run.stderr)?.[1];
+const folderOf = (run) => /^Working folder.*: (.+)\n/m.exec(run.stderr)?.[1];
 
 /** Started by the test and still there. Zombies count until the system reaps them. */
 function isRunning(pid) {
@@ -63,7 +61,11 @@ async function stop(run) {
     assert.ok(await closesWithin(run, 5_000), `Still running, folder kept:\n${run.stderr}`);
   }
   const folder = folderOf(run);
-  if (folder) rmSync(folder, { recursive: true, force: true });
+  if (!folder) return;
+  // Read from the output, whatever the test has checked: only a folder of the tool may go
+  const isOwn = dirname(folder) === workFolders && /^carta\.\w{6}$/.test(basename(folder));
+  assert.ok(isOwn && !run.stderr.includes('Folder kept'), `Folder not removed:\n${run.stderr}`);
+  rmSync(folder, { recursive: true, force: true });
 }
 
 function launch(t, scenarios, spawnOptions = {}) {
@@ -123,24 +125,28 @@ for (const name of ['build', 'build/performance']) {
 }
 
 for (const cwd of [root, join(root, 'backend')]) {
-  test(`the folders stay in the worktree from ${cwd === root ? 'the root' : 'backend'}`, async (t) => {
-    const outside = temporaryFolder(t);
-    const env = { ...process.env, TMPDIR: outside };
-    const run = launch(t, ['first', 'second'], { cwd, env });
-    assert.deepEqual(await run.closed, [0, null], run.stderr);
-    const results = JSON.parse(run.stdout);
-    assert.deepEqual(
-      results.map(({ scenario }) => scenario),
-      ['first', 'second'],
-    );
-    assert.equal(dirname(folderOf(run)), workFolders);
-    assert.deepEqual(
-      results.map(({ dir }) => dir),
-      [join(folderOf(run), '0'), join(folderOf(run), '1')],
-    );
-    assert.equal(existsSync(folderOf(run)), false);
-    assert.deepEqual(readdirSync(outside), []);
-  });
+  test(
+    `the folders stay in the worktree from ${cwd === root ? 'the root' : 'backend'}`,
+    options,
+    async (t) => {
+      const outside = temporaryFolder(t);
+      const env = { ...process.env, TMPDIR: outside };
+      const run = launch(t, ['first', 'second'], { cwd, env });
+      assert.deepEqual(await run.closed, [0, null], run.stderr);
+      const results = JSON.parse(run.stdout);
+      assert.deepEqual(
+        results.map(({ scenario }) => scenario),
+        ['first', 'second'],
+      );
+      assert.equal(dirname(folderOf(run)), workFolders);
+      assert.deepEqual(
+        results.map(({ dir }) => dir),
+        [join(folderOf(run), '0'), join(folderOf(run), '1')],
+      );
+      assert.equal(existsSync(folderOf(run)), false);
+      assert.deepEqual(readdirSync(outside), []);
+    },
+  );
 }
 
 for (const [scenario, message] of [

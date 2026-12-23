@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { setTimeout } from 'timers/promises';
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import {
   setupTestDatabase,
   teardownTestDatabase,
@@ -985,8 +985,7 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
   // The tool gives its worker 10 s, then its children 10 s
   const STOP_TIMEOUT_MS = 25_000;
   const KILL_TIMEOUT_MS = 5_000;
-  // The whole line, since the folder it names may be removed
-  const WORK_FOLDER = /^Working folder.*: (.+\/build\/performance\/carta\.\w{6})\n/m;
+  const workFolders = path.join(root, 'build/performance');
 
   interface ToolRun {
     child: ChildProcess;
@@ -1034,7 +1033,7 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
   }
 
   const workerPid = (run: ToolRun) => Number(/^Worker process: (\d+)$/m.exec(run.stderr)?.[1]);
-  const workFolder = (run: ToolRun) => WORK_FOLDER.exec(run.stderr)?.[1] ?? '';
+  const workFolder = (run: ToolRun) => /^Working folder.*: (.+)\n/m.exec(run.stderr)?.[1] ?? '';
 
   const closesWithin = (run: ToolRun, timeoutMs: number): Promise<boolean> =>
     Promise.race([run.closed.then(() => true), setTimeout(timeoutMs, false, { ref: false })]);
@@ -1050,7 +1049,14 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
       }
     }
     const folder = workFolder(run);
-    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+    if (!folder) return;
+    // Read from the output, whatever the test has checked: only a folder of the tool may go
+    const isOwn =
+      path.dirname(folder) === workFolders && /^carta\.\w{6}$/.test(path.basename(folder));
+    if (!isOwn || run.stderr.includes('Folder kept')) {
+      throw new Error(`Folder not removed:\n${run.stderr}`);
+    }
+    fs.rmSync(folder, { recursive: true, force: true });
   }
 
   /** A run long enough to be interrupted, short enough to end by itself, once it has a database. */
@@ -1059,7 +1065,7 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
     const hasDatabase = () => fs.existsSync(path.join(workFolder(run), '0/performance.db'));
     await expect.poll(hasDatabase, { timeout: 20_000 }).toBe(true);
     const folder = workFolder(run);
-    expect(path.dirname(folder)).toBe(path.join(root, 'build/performance'));
+    expect(path.dirname(folder)).toBe(workFolders);
     return { run, folder };
   }
 
@@ -1101,7 +1107,9 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
 
     expect(await run.closed, run.stderr).toEqual([null, 'SIGKILL']);
     expect(run.stderr).toContain('Launcher gone: the worker stops');
-    expect(() => process.kill(workerPid(run), 0)).toThrow('ESRCH');
+    // stderr can close a moment before the system reaps the worker
+    const workerIsGone = () => expect(() => process.kill(workerPid(run), 0)).toThrow('ESRCH');
+    await vi.waitFor(workerIsGone, { timeout: KILL_TIMEOUT_MS });
     // The only case where the folder is removed by hand: afterEach does it here
     expect(fs.existsSync(folder)).toBe(true);
   }, 60_000);
