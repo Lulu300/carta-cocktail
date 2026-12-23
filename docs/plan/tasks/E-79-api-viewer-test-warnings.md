@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts]
+touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts, docs/plan/tasks/E-92-scalar-warnings-retirement.md]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
 branch: feature/E-79-api-viewer-test-warnings
 pr: https://github.com/Lulu300/carta-cocktail/pull/399
@@ -50,8 +50,8 @@ Ne pas neutraliser globalement les avertissements. Traiter un éventuel changeme
   | `Invalid prop … "containerClass"`, valeur `border-t` | 13 | `RequestAuthDataTableInput` (`@scalar/api-client` 3.29.2) | `RequestAuthTab`, même paquet | Le type TypeScript accepte une chaîne, mais la déclaration compilée n’admet qu’un objet ou une fonction. Vue avertit et applique quand même la bordure. |
 
   - **Notre application.** `ApiReference` ne transmet que `configuration`. Ces deux propriétés sont fixées à l’intérieur de Scalar et aucun réglage que nous passons ne les porte. `ApiDocsPage.tsx` reste donc inchangé. Seule la version de développement de Vue émet ces messages.
-  - **Version suivante.** Dans une copie temporaire avec les dépendances de la PR Dependabot #366 (`@scalar/api-reference` 1.89.0), `containerClass` disparaît et les 9 `Extraneous` restent. Le test corrigé y réussit aussi. L’entrée `containerClass` de `viewerConsole.ts` sera à retirer après cette mise à jour.
-- 2026-12-23 · `ApiDocsPage.test.tsx` surveille `console.warn` et `console.error`. Seuls les deux défauts ci-dessus sont retirés de la sortie, reconnus par leur message exact, la suite des composants et la valeur reçue. Tout autre message s’affiche et fait échouer le test concerné. Aucune configuration globale ne change.
+  - **Version suivante.** Le seul fichier `ApiDocsPage.test.tsx` a été joué une fois avec les dépendances de la PR Dependabot #366 (`b7cd5da6`, `@scalar/api-reference` 1.89.0), dans une copie temporaire du code de la base. `containerClass` n’apparaît plus et les 9 `Extraneous` restent. Le test corrigé y réussit aussi. Ni la suite, ni le build, ni le navigateur n’ont été essayés avec ces versions.
+- 2026-12-23 · `ApiDocsPage.test.tsx` surveille `console.warn` et `console.error`. Seuls les deux défauts ci-dessus sont retirés de la sortie, reconnus par leur message exact, la suite des composants et la valeur reçue. Tout autre message s’affiche, et fait échouer le test en cours s’il arrive avant la fin du fichier. Aucune configuration globale ne change.
 
   | Témoin, avec le vrai lecteur | Résultat |
   |---|---|
@@ -60,4 +60,11 @@ Ne pas neutraliser globalement les avertissements. Traiter un éventuel changeme
   | Retrait de l’entrée `Extraneous`, puis de l’entrée `containerClass` | 9 puis 13 messages affichés, échec |
   | `console.error` pendant un test | Affiché, échec du seul test concerné |
 - 2026-12-23 · Extensions de `touches`. `frontend/src/test/viewerConsole.ts` et son test séparent la reconnaissance des messages de la page et vérifient ce qu’elle refuse. `e2e/tests/api-docs.spec.ts` contrôle désormais les avertissements et erreurs de la console, ainsi que les exceptions de la page, pendant le parcours qui envoie une demande de démonstration.
-- 2026-12-23 · Reste à faire avant `done` : intégrer la dernière base, jouer le parcours E2E dans le navigateur et lancer la validation complète. Le nouveau contrôle E2E n’a encore été vérifié que par TypeScript.
+- 2026-12-23 · Relecture intermédiaire de `4a2e53fb` : changements demandés. La CI Linux de ce commit est verte, parcours E2E compris, mais le parcours lisait la console dès la réponse HTTP, avant son affichage par Scalar. Corrections :
+  - **Parcours.** Il attend le statut `200 OK` et le champ `"email"` dans la région « Response » du lecteur, puis vérifie la console, la politique de sécurité et les requêtes externes. Cette région reste vide jusqu’à la réponse réelle. Vérifié sous jsdom avec le vrai lecteur, dans une copie temporaire. Aucune valeur de la réponse n’est lue.
+  - **Arrêt de la surveillance.** Un test vérifie que `console.warn` et `console.error` sont tous deux rendus, puis que tout s’affiche sans être retenu. Il échoue si l’une des deux fonctions n’est pas rendue.
+  - **Portée dans le temps, test de la page.** Un message émis entre deux tests fait échouer le suivant, qui n’en est pas forcément la cause. Après le dernier test, il fait échouer le fichier. Après `afterAll`, il est seulement affiché.
+  - **Portée du parcours.** Il couvre l’application, le lecteur et le navigateur jusqu’à sa dernière vérification. Les avertissements propres à Vue n’existent que dans sa version de développement, absente du build servi.
+  - **Autre valeur observée.** Le panneau de demande ouvert sous jsdom émet aussi `containerClass` avec la valeur `false`. La suite ne l’ouvre pas. Cet avertissement n’est pas excepté et ferait échouer un test qui l’ouvrirait.
+- 2026-12-23 · Ajout de [E-92](E-92-scalar-warnings-retirement.md) à `touches`. La fiche suit le retrait des exceptions après une mise à jour effective de Scalar. Aucune dépendance ne change ici.
+- 2026-12-23 · Reste à faire avant `done` : intégrer la dernière base, jouer dans le navigateur le parcours et le témoin d’un message injecté pendant l’affichage de la réponse, puis lancer la validation complète.
