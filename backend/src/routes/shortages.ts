@@ -78,8 +78,9 @@ router.get(
   '/',
   doc({
     operationId: 'listShortages',
-    summary: 'List the categories below their desired stock',
-    description: 'With their bottles and the cocktails that use them.',
+    summary: 'List the categories below their alert threshold',
+    description:
+      'Only the categories below that threshold are listed, with their bottles and the cocktails that use them. `requiredPercent` is the threshold, in percent of a bottle: (`desiredStock` - 1) x 100 + `minimumPercent`. `category.desiredStock` is the restocking target, in bottles.',
     responses: { 200: z.array(Shortage) },
   }),
   async (_req: AuthRequest, res: Response) => {

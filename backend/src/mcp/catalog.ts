@@ -61,7 +61,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listShortages',
     title: 'List shortages',
     description:
-      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first), and the cocktails that use them, the unavailable ones first. Use it to build a shopping list. Example: {}',
+      'Lists only bottle categories below their alert threshold. `requiredPercent` is that threshold, in percent of a bottle: (`desiredStock` - 1) x 100 + `minimumPercent`. `category.desiredStock` is the restocking target, in bottles. Each category comes with the stock left (`totalPercent`, the sum of the remaining percentages of its bottles), each of its `bottles` (level, capacity, opened or sealed, empty ones first) and the `cocktails` that use it, the unavailable ones first. Use it to build a shopping list. Example: {}',
   },
   {
     name: 'list_bottles',
