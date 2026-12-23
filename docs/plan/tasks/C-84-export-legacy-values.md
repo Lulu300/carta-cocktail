@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-73]
 touches: [backend/src/validation/cocktailImport.ts, backend/src/services/cocktail/cocktailExport.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/utils/validationMessage.test.ts, backend/src/routes/cocktails.ts, frontend/src/components/import/ImportCocktailWizard.test.tsx, docs/agents/backend.md, docs/plan/tasks/C-87-negative-factor-recovery.md, docs/plan/tasks/C-88-recipe-ingredient-case-collision.md, docs/plan/tasks/C-89-bottle-import-category-languages.md, docs/plan/tasks/C-90-forms-keep-other-languages.md, docs/plan/tasks/C-91-export-unreadable-translations.md]
@@ -31,8 +31,8 @@ Aligner la lecture ou l’écriture du format v1 pour ces valeurs. Conserver les
 
 ## Critères d'acceptation
 
-- [ ] Une recette dont une unité, une catégorie ou un ingrédient porte une traduction dans une autre langue peut être exportée puis relue.
-- [ ] Un facteur de conversion négatif est corrigé ou signalé avec la ligne concernée, sans être écrit.
+- [x] Une recette dont une unité, une catégorie ou un ingrédient porte une traduction dans une autre langue peut être exportée puis relue.
+- [x] Un facteur de conversion négatif est corrigé ou signalé avec la ligne concernée, sans être écrit.
 
 ## Tests à ajouter ou adapter
 
@@ -64,4 +64,8 @@ Ne pas élargir les langues acceptées par les formulaires.
   - C-89 : une recette importée peut créer une catégorie avec d’autres langues. Si un export de bouteilles est ensuite importé là où cette catégorie n’existe pas, l’import la crée sans aucune traduction. S’il garde une catégorie locale, les traductions de celle-ci ne changent pas.
   - C-90 : une modification qui envoie seulement `fr` efface les autres langues de l’unité, de la catégorie ou de l’ingrédient importé.
 - 2026-12-23 — Ces trois pertes ont été reproduites par les routes, sur `640c4cd683394edffb54fb90937e68289dc7fa54` avec les modifications enregistrées ensuite dans `6ec0555d4b34fc84ddfb6feb455eeb9cc423a2be`. Pour C-89, la perte à la création est reproduite. Le cas d’une catégorie locale gardée est lu dans le code. Leur effet dans l’interface est déduit du code. Leur présence sur `develop` est aussi déduite, pas mesurée. Aucune base réelle n’a été examinée.
+- 2026-12-23 — `develop` intégré par fusion à `bce340d98733076d9e7b7dcef72d5ea9d4754ee1`, sans conflit. Il n’a changé aucun fichier de code de l’import ni de l’export.
+- 2026-12-23 — Contrôle navigateur sur `05f4ecef20a9197e68e00d6b7d7030fc79ade18c`, avec une pile isolée et un parcours temporaire, non versionné. Neuf résultats sur neuf : la connexion et huit parcours, en français et en anglais, à 375 × 812 et 1280 × 720. Une recette avec d’autres langues est importée, exportée à l’identique, puis réimportée sans nouvelle ligne de stock. Un invité n’obtient ni les notes ni les bouteilles préférées. Avec un facteur négatif, les lignes 1 et 3 sont nommées et lisibles, et rien n’est écrit, ni à l’aperçu ni à la confirmation. Huit captures regardées. 377 requêtes sur 600, aucun 429.
+- 2026-12-23 — Limites de ce contrôle : Chromium de bureau aux deux tailles, sans tactile ni mode mobile, ni Safari ni Firefox. Le refus de la confirmation est vérifié par la route, l’assistant s’arrêtant déjà à l’aperçu.
+- 2026-12-23 — `verify.mjs C-84 --targeted` réussi sur `05f4ecef20a9197e68e00d6b7d7030fc79ade18c` : 29 commandes, aucun test ignoré, profils ordinateur et téléphone. La vérification complète porte sur le commit qui clôt cette fiche. Son résultat est dans la [PR 400](https://github.com/Lulu300/carta-cocktail/pull/400).
 - Notes de version : une recette exportée avec des noms traduits dans une autre langue que le français ou l’anglais peut être réimportée sans perdre ces noms. Aucune action requise, pas de `breaking: true`.
