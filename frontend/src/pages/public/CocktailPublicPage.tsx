@@ -189,9 +189,12 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
           {cocktail.ingredients && cocktail.ingredients.length > 0 && (
             <section className="flex flex-col gap-3.5">
-              {/* On paper, one line for both: another would push a line to the next small page */}
-              <div className="flex flex-col gap-3.5 print:flex-row print:gap-6">
-                <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
+              {/* On paper, one line for both: another would push a line to the next small page. Its
+                  gaps are in points, which leave the room to the words when the text is larger. */}
+              <div className="flex flex-col gap-3.5 print:flex-row print:gap-[18pt]">
+                <h2 className={cx(SECTION_TITLE_CLASSES, 'print:gap-[10.5pt]')}>
+                  {t('public.ingredients')}
+                </h2>
                 <GlassCountField glasses={glasses} onChange={setGlasses} />
               </div>
               {/* One column of quantities, aligned, in tabular figures */}

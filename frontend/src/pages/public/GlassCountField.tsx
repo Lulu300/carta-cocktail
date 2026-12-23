@@ -35,8 +35,9 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
     // Leaving the field clears the error, which must not move the button the guest is pressing: it
     // wraps in the row of the field, and its place stays taken under it when a larger text leaves
     // no room beside. Its negative margin, within the gaps, keeps the height of the row.
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 text-sm text-fg-muted">
-      <label className="flex max-w-full shrink-0 flex-wrap items-center gap-3">
+    // On paper, the label wraps rather than push the number out of the frame of the card.
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 text-sm text-fg-muted print:flex-nowrap print:gap-x-[9pt] print:pe-[4pt]">
+      <label className="flex max-w-full shrink-0 flex-wrap items-center gap-3 print:shrink">
         {t('public.glassCount')}
         <span className="w-20 print:hidden">
           <Input
