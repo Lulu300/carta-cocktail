@@ -31,6 +31,24 @@ const en = {
   lightTheme: 'Light theme',
   viewMode: 'Display',
   gridView: 'Grid view',
+  listView: 'List view',
+  changeLanguage: 'Change language',
+  searchCocktails: 'Search cocktails',
+  batchExport: 'Batch export',
+  cancel: 'Cancel',
+  edit: 'Edit',
+  editCocktail: 'Edit Cocktail',
+  editMenu: 'Edit Menu',
+  hideMenuItem: (name: string) => `Visible, Hide ${name}`,
+  missing: '❌ Missing',
+  lowStock: '⚠️ Low stock',
+  moreProblems: (count: number) => `+${count} more`,
+  markedUnavailable: 'marked unavailable: switch it back on',
+  noBottle: 'no bottle in this category: add one',
+  emptyBottle: 'empty bottle: replace it',
+  notEnough: 'less than one serving left: restock it',
+  servingsLeft: (count: number) =>
+    count === 1 ? 'only 1 serving left' : `only ${count} servings left`,
 };
 
 export type Labels = typeof en;
@@ -64,6 +82,23 @@ const fr: Labels = {
   lightTheme: 'Thème clair',
   viewMode: 'Affichage',
   gridView: 'Vue grille',
+  listView: 'Vue liste',
+  changeLanguage: 'Changer de langue',
+  searchCocktails: 'Rechercher un cocktail',
+  batchExport: 'Exporter en lot',
+  cancel: 'Annuler',
+  edit: 'Modifier',
+  editCocktail: 'Modifier le cocktail',
+  editMenu: 'Modifier la carte',
+  hideMenuItem: (name) => `Visible, Masquer ${name}`,
+  missing: '❌ Manquant',
+  lowStock: '⚠️ Stock faible',
+  moreProblems: (count) => (count === 1 ? '+1 autre' : `+${count} autres`),
+  markedUnavailable: 'marqué indisponible : réactivez-le',
+  noBottle: 'aucune bouteille dans cette catégorie : ajoutez-en une',
+  emptyBottle: 'bouteille vide : remplacez-la',
+  notEnough: "moins d'une dose en stock : réapprovisionnez",
+  servingsLeft: (count) => (count === 1 ? 'plus que 1 dose' : `plus que ${count} doses`),
 };
 
 /** The texts the app shows a browser set to `locale`. */
