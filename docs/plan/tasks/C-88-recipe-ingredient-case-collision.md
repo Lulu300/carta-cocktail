@@ -11,7 +11,7 @@ depends_on: [C-84]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/mcp/__snapshots__/tools.json]
 sources: []
 branch: feature/C-88-recipe-ingredient-case-collision
-pr:
+pr: 405
 ---
 
 ## Contexte
