@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-84]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/components/import/, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, docs/plan/tasks/C-92-import-stock-unit-conversion.md]
@@ -49,10 +49,10 @@ C-84 augmente l’exposition : un fichier avec d’autres langues était refusé
 
 ## Critères d'acceptation
 
-- [ ] Une recette qui utilise `Lime` et `lime` est importée avec ses deux ingrédients, existants ou à créer.
-- [ ] Un client qui n’envoie qu’un choix pour deux graphies reçoit un refus explicite et rien n’est écrit.
-- [ ] Aucune collision d’unités ou de catégories ne change une donnée sans message.
-- [ ] Un fichier sans collision garde le même aperçu et la même confirmation.
+- [x] Une recette qui utilise `Lime` et `lime` est importée avec ses deux ingrédients, existants ou à créer.
+- [x] Un client qui n’envoie qu’un choix pour deux graphies reçoit un refus explicite et rien n’est écrit.
+- [x] Aucune collision d’unités ou de catégories ne change une donnée sans message.
+- [x] Un fichier sans collision garde le même aperçu et la même confirmation.
 
 ## Tests à ajouter ou adapter
 
@@ -97,4 +97,14 @@ Tester l’aller-retour par les routes, puis l’assistant avec les deux lignes.
   - **Alerte** : en français à 375 px, l’avis de conversion est entièrement caché à l’ouverture de l’étape, alors que « Suivant » est actif et qu’un message vert dit que tout est résolu. Il est visible en entier dans les trois autres cas. Le nom d’unité du test, long et aléatoire, occupe 10 lignes à côté du badge et aggrave le cas. Un autre nom long, un écran plus bas ou une unité plus loin dans la liste peut aussi cacher l’avis.
 - 2026-12-23 — Avis rendu visible. La conversion passe avant les graphies réunies. Quand l’import peut continuer malgré un écart sur une unité réunie, un avertissement court remplace le message vert au-dessus de la liste. Il suit la même règle que la ligne (`mergedConversionGap`), donc aussi un changement de choix. Un choix incomplet, une quantité à corriger ou une bouteille en double passent avant lui. Le contrat, l’action de « Suivant », le résumé final et les fichiers sans collision ne changent pas.
 - 2026-12-23 — Ce nouveau code est testé par composants, **pas encore mesuré dans un navigateur** : les mesures ci-dessus portent sur la fusion, avant ce correctif. Le prochain contrôle garde les mêmes noms longs et ajoute une unité plus loin dans la liste et un changement de choix. Prévision : 57 requêtes. Restent aussi la vérification complète et une nouvelle relecture.
+- 2026-12-23 — Avertissement **mesuré dans un navigateur** sur `45e841be46e0808d839ba13701d51acb0a0c6f8e` : un seul lancement, Chromium, anglais et français, 375 × 812 et 1280 × 720. Connexion et deux parcours réussis, import enregistré comme attendu, aucune violation axe sur 36 analyses. Quota : 57 requêtes sur 600 pour tout le lancement, comme prévu, aucun 429.
+  - À l’ouverture de l’étape, avant tout défilement, l’avertissement au-dessus de la liste est visible en entier dans les huit cas, sans message vert, avec « Suivant » actif.
+  - Unité réunie en tête de liste : l’avis de conversion est visible en entier dans les quatre cas. En français à 375 px, il l’est sur ses 5 lignes, mais la phrase sur les graphies réunies ne montre que 2 lignes sur 6. Le reste demande un défilement.
+  - Unité réunie après deux unités à créer : l’avis de détail est entièrement hors de la vue dans les quatre cas, de 298 à 520 px plus bas. Seul l’avertissement au-dessus de la liste prévient alors.
+  - Changement de choix : avec une unité de même conversion, les deux avertissements partent et le message vert revient. Avec l’unité d’origine, l’avertissement revient.
+- 2026-12-23 — Limites de ce contrôle : un seul moteur, deux tailles, une exécution. Les ouvertures n’ont pas eu d’analyse axe séparée, mais l’avertissement était affiché pendant celles de l’étape. Il ne nomme pas l’unité et le résumé final ne le répète pas.
+- 2026-12-23 — Limite de l’API, inchangée : un client qui confirme directement, sans aperçu, ne reçoit aucun avis sur une réunion ou un écart de conversion. La route de confirmation le dit et renvoie à l’aperçu. Les refus, eux, valent aussi à la confirmation. L’écart de conversion sans collision de casse reste dans [C-92](C-92-import-stock-unit-conversion.md), en attente d’une décision.
+- 2026-12-23 — Phase finale. `develop` est toujours à `cf84aac36f2b8c5759bbd6fd73ae27ca17045ea6`, déjà intégrée : aucune autre fusion, et le code contrôlé dans le navigateur est celui de la tête finale. Moteur Docker privé (Colima, `colima-carta` `1a492a2c-72cd-4056-9e92-6b548bd3cb3e`). Relevé depuis un enfant de Node avant `verify` : socket privé, Node 26.15.0, yq 4.55.1, actionlint 1.7.12, shellcheck 0.12.0, Compose 5.5.0, Buildx 0.37.2.
+- 2026-12-23 — `verify --targeted` réussi sur `45e841be46e0808d839ba13701d51acb0a0c6f8e`, arbre propre : 29 commandes, 2 508 tests du backend, 2 303 du frontend, Smoke, parcours `chromium` (29) et `mobile` (14), aucun test ignoré. Requêtes par lancement, sur 600 : 473 et 227, aucun 429.
+- 2026-12-23 — Le `verify --full` porte sur la tête qui contient cette entrée : son bilan est reporté dans la PR.
 - Notes de version : importing a recipe that uses two ingredients whose names differ only by case (`Lime` and `lime`) keeps both, instead of silently replacing one with the other. A file with two units that differ only by case is refused, naming the rows, when their conversions differ or when both exist in stock. When units or categories are merged for that reason, the import says so, and warns when the stock unit does not convert like the file. An API or Code Mode client that sends one choice for both ingredients now gets a 400 and must use the `key` given by the preview. One that sends different choices for merged units or categories gets a 400 too. Aucune action requise, pas de `breaking: true`.
