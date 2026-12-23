@@ -5,18 +5,36 @@ import { join } from 'node:path';
 import { git, snapshot } from './snapshot.mjs';
 
 const suite = 'src/utils/servings.test.ts';
+// One entry per rule, with the form it takes in each revision the pilot compares.
 const mutations = [
-  {
-    before: 'maxServings <= LOW_SERVINGS',
-    after: 'maxServings < LOW_SERVINGS',
-    survivor: 'test gap',
-  },
-  {
-    before: 'maxServings >= UNLIMITED_SERVINGS',
-    after: 'maxServings === UNLIMITED_SERVINGS',
-    survivor: 'rule to clarify (C-78)',
-  },
+  [
+    {
+      before: 'maxServings <= LOW_SERVINGS',
+      after: 'maxServings < LOW_SERVINGS',
+      survivor: 'test gap',
+    },
+  ],
+  [
+    {
+      before: 'maxServings >= UNLIMITED_SERVINGS',
+      after: 'maxServings === UNLIMITED_SERVINGS',
+      survivor: 'rule to clarify (C-78)',
+    },
+    // Since C-78: a response without the flag is unlimited only when no line at all is measured
+    {
+      before: 'ingredients.every(',
+      after: 'ingredients.some(',
+      survivor: 'test gap',
+    },
+  ],
 ];
+
+/** The form of a rule that the source contains: none or several stop the comparison. */
+export function formIn(source, forms) {
+  const present = forms.filter(({ before }) => source.includes(before));
+  if (present.length !== 1) throw new Error('Expected exactly one form of ' + forms[0].before);
+  return present[0];
+}
 
 export function mutate(source, { before, after }) {
   const parts = source.split(before);
@@ -98,7 +116,8 @@ async function pilot(ref, interrupt) {
   const file = join(cwd, 'src/utils/servings.ts');
   if (realpathSync(file) !== file) throw new Error('Expected a regular source path');
   const original = readFileSync(file, 'utf8');
-  const variants = mutations.map((mutation) => mutate(original, mutation));
+  const selected = mutations.map((forms) => formIn(original, forms));
+  const variants = selected.map((mutation) => mutate(original, mutation));
   const install = await run(
     cwd,
     signal,
@@ -112,7 +131,7 @@ async function pilot(ref, interrupt) {
   if (install !== 0) throw new Error('Frontend install failed');
   const baseline = await vitest(cwd, signal, 'baseline');
   const results = [];
-  for (const [i, { before, after, survivor }] of mutations.entries()) {
+  for (const [i, { before, after, survivor }] of selected.entries()) {
     writeFileSync(file, variants[i]);
     const { failed, durationMs } = await vitest(cwd, signal, i, baseline.tests);
     results.push({

@@ -13,13 +13,14 @@ import {
   buildIngredientAvailability,
   buildLowStockResource,
 } from '../../test/factories';
+import { buildFormerAvailability, buildMeasuredLine } from '../../test/formerAvailabilities';
 import {
   captureRequest,
   holdApiResponse,
   mockApiResponse,
   mockNetworkError,
 } from '../../test/msw/utils';
-import type { Cocktail, IngredientAvailability } from '../../types';
+import type { Cocktail, CocktailAvailability, IngredientAvailability } from '../../types';
 
 // Builds a ZIP of every selected recipe: services/exportZip.test.ts covers it.
 vi.mock('../../services/exportZip', () => ({
@@ -610,6 +611,42 @@ describe('CocktailsPage', () => {
       await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'servings');
 
       expect(await shownNames()).toEqual(['Mojito', 'Spritz', 'Americano', 'Negroni', 'Daiquiri']);
+    });
+
+    it.each([
+      ['a response from before the flag', false],
+      ['the flag', true],
+    ])('sorts no stock limit first, then the measured servings, with %s (C-78)', async (...row) => {
+      const [, flagged] = row;
+      const availabilityOf = (
+        maxServings: number,
+        overrides: Partial<CocktailAvailability> = {},
+      ): CocktailAvailability =>
+        flagged
+          ? buildAvailability({ maxServings, ...overrides })
+          : buildFormerAvailability({ maxServings, ...overrides });
+      const unlimited = flagged ? { unlimitedServings: true } : {};
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: availabilityOf(999, { ingredients: [buildMeasuredLine(999)] }),
+        2: availabilityOf(999, unlimited),
+        3: availabilityOf(1166, { ingredients: [buildMeasuredLine(1166)] }),
+        4: availabilityOf(999, { ...unlimited, offered: false, availableToGuests: false }),
+        5: availabilityOf(999, unlimited),
+      });
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Sort' }), 'servings');
+
+      // The name decides between the two without limit; the withdrawn one is last all the same
+      await waitFor(async () =>
+        expect(await shownNames()).toEqual([
+          'Americano',
+          'Negroni',
+          'Spritz',
+          'Mojito',
+          'Daiquiri',
+        ]),
+      );
     });
   });
 

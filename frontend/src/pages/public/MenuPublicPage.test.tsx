@@ -681,6 +681,19 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByText('4 doses')).toBeInTheDocument();
     });
 
+    it('tells measured servings from unmeasured stock for a signed-in admin (C-78)', async () => {
+      signIn(true);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: buildAvailability({ cocktailId: 1, maxServings: 1166 }),
+        2: buildAvailability({ cocktailId: 2, maxServings: 999, unlimitedServings: true }),
+      });
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      expect(await screen.findByText('1166 doses')).toBeInTheDocument();
+      expect(screen.getByText('Sans limite de stock')).toBeInTheDocument();
+    });
+
     it('tells the signed-in admin that an unpublished menu is a preview (U25)', async () => {
       signIn(true);
       mockMenu(cocktailMenu(mojitoMenu.cocktails, { isPublic: false }));

@@ -348,8 +348,10 @@ export type CocktailAvailability = {
   cocktailId: number;
   /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
-  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
+  /** Servings the stock allows: 0 when unavailable, 999 when `unlimitedServings` is true. A measured stock can also give 999 or more: never compare this number to 999. */
   maxServings: number;
+  /** The cocktail is available and no measured stock limits its servings. */
+  unlimitedServings: boolean;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
   /** The manual switch of the admin (`isAvailable` of the cocktail). */

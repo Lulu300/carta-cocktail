@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import i18n from '../../i18n';
 import {
   buildAvailability,
   buildCocktailIngredient,
   buildIngredient,
   buildPublicMenuCocktail,
 } from '../../test/factories';
+import {
+  buildMeasuredLine,
+  FORMER_IN_STOCK,
+  FORMER_OUT_OF_STOCK,
+} from '../../test/formerAvailabilities';
 import type { CocktailIngredient } from '../../types';
 import PublicCocktailItem from './PublicCocktailItem';
 
@@ -164,7 +170,11 @@ describe('PublicCocktailItem', () => {
           menuSlug="summer"
           viewMode="list"
           showAvailability
-          availability={buildAvailability({ cocktailId: 1, maxServings: 999 })}
+          availability={buildAvailability({
+            cocktailId: 1,
+            maxServings: 999,
+            unlimitedServings: true,
+          })}
         />
       </MemoryRouter>,
     );
@@ -181,12 +191,15 @@ describe('PublicCocktailItem', () => {
   });
 
   it.each([
-    [3, '3 servings', 'bg-warning'],
-    [999, 'No stock limit', 'bg-success'],
-    [0, '0 servings', 'bg-danger'],
+    [3, false, '3 servings', '3 doses', 'bg-warning'],
+    [998, false, '998 servings', '998 doses', 'bg-success'],
+    [999, false, '999 servings', '999 doses', 'bg-success'],
+    [1166, false, '1166 servings', '1166 doses', 'bg-success'],
+    [999, true, 'No stock limit', 'Sans limite de stock', 'bg-success'],
+    [0, false, '0 servings', '0 dose', 'bg-danger'],
   ])(
-    'shows %i servings to a signed-in admin by the shared rule',
-    (maxServings, text, toneClass) => {
+    'shows %i servings (unlimited: %s) to a signed-in admin by the shared rule',
+    async (maxServings, unlimitedServings, text, french, toneClass) => {
       render(
         <MemoryRouter>
           <PublicCocktailItem
@@ -194,7 +207,7 @@ describe('PublicCocktailItem', () => {
             menuSlug="summer"
             viewMode="grid"
             showAvailability
-            availability={buildAvailability({ cocktailId: 1, maxServings })}
+            availability={buildAvailability({ cocktailId: 1, maxServings, unlimitedServings })}
           />
         </MemoryRouter>,
       );
@@ -203,8 +216,57 @@ describe('PublicCocktailItem', () => {
       const pill = screen.getByText(text);
       expect(pill).toHaveClass('on-media');
       expect(pill.querySelector('[aria-hidden="true"]')).toHaveClass(toneClass);
+
+      await act(() => i18n.changeLanguage('fr'));
+      expect(screen.getByText(french)).toHaveClass('on-media');
     },
   );
+
+  it.each([...FORMER_IN_STOCK, ...FORMER_OUT_OF_STOCK])(
+    'reads a response from before the flag, in both languages: $name',
+    async ({ availability, en, fr }) => {
+      render(
+        <MemoryRouter>
+          <PublicCocktailItem
+            menuCocktail={buildPublicMenuCocktail({
+              id: 1,
+              cocktail: { available: availability.availableToGuests },
+            })}
+            menuSlug="summer"
+            viewMode="grid"
+            showAvailability
+            availability={availability}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getByText(en)).toHaveClass('on-media');
+      const unavailable = availability.isAvailable ? 0 : 1;
+      expect(screen.queryAllByText('Currently unavailable')).toHaveLength(unavailable);
+
+      await act(() => i18n.changeLanguage('fr'));
+      expect(screen.getByText(fr)).toHaveClass('on-media');
+    },
+  );
+
+  it.each([
+    [false, '999 servings'],
+    [true, 'No stock limit'],
+  ])('follows an explicit flag (%s) whatever the lines', (unlimitedServings, text) => {
+    // Lines that say the opposite of the flag
+    const lines = unlimitedServings ? { ingredients: [buildMeasuredLine(999)] } : {};
+    render(
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={buildPublicMenuCocktail({ id: 1 })}
+          menuSlug="summer"
+          viewMode="list"
+          showAvailability
+          availability={buildAvailability({ maxServings: 999, unlimitedServings, ...lines })}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
 
   it('shows a signed-in admin no servings for a cocktail switched off, only that it is unavailable (E-66)', () => {
     render(

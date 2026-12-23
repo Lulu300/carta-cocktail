@@ -1565,6 +1565,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "unlimitedServings": {
+            "type": "boolean"
+          },
           "ingredients": {
             "type": "array",
             "items": {
@@ -1751,6 +1754,7 @@
           "cocktailId",
           "isAvailable",
           "maxServings",
+          "unlimitedServings",
           "ingredients",
           "lowStock",
           "offered",
@@ -1800,6 +1804,9 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        "unlimitedServings": {
+          "type": "boolean"
         },
         "ingredients": {
           "type": "array",
@@ -1987,6 +1994,7 @@
         "cocktailId",
         "isAvailable",
         "maxServings",
+        "unlimitedServings",
         "ingredients",
         "lowStock",
         "offered",
