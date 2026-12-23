@@ -96,6 +96,7 @@ function fixture(t) {
   write('.github/scripts/fixture.test.mjs');
   write('docs/plan/build.test.mjs');
   write('scripts/upgrade-test/test/fixture.test.mjs');
+  write('scripts/performance/test/fixture.test.mjs');
   write('scripts/workflow/workflow.test.mjs');
   write('scripts/workflow/guides.test.mjs');
   write('scripts/workflow/issues.test.mjs');
@@ -213,6 +214,7 @@ test('full checks run the complete PR matrix and each package coverage exactly o
   assert.ok(lines.includes('. node --test scripts/workflow/guides.test.mjs'));
   assert.ok(lines.includes('. node --test scripts/workflow/issues.test.mjs'));
   assert.ok(lines.includes('. node --test scripts/workflow/dependency-watch.test.mjs'));
+  assert.ok(lines.includes('. node --test scripts/performance/test/*.test.mjs'));
   assert.ok(lines.includes('backend npm run typecheck'));
   assert.ok(lines.includes('frontend npx tsc -b'));
   assert.deepEqual(

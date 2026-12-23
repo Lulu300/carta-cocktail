@@ -22,6 +22,13 @@ required_actions: ${actions}
 `;
 }
 
+/** Notes whose closing line is replaced, or removed when `closing` is null. */
+function closedBy(closing, text = '') {
+  return notes().replace('\n---\n', closing === null ? '\n' : `\n${closing}\n`) + text;
+}
+
+const LATER_SEPARATOR = '\nOrdinary text.\n\n---\n\nMore text.\n';
+
 const VALID_ACTIONS = `
   - when: before
     action: "Back up the database."
@@ -49,6 +56,32 @@ test('a tag gets the path of its valid notes', { skip }, (t) => {
   assert.equal(result.status, 0, result.stdout);
   assert.equal(result.output, `path=${FILE}\n`);
 });
+
+const valid = {
+  'comments and an unknown key in the front matter': notes().replace(
+    'date:',
+    '# Reviewed twice\nnote: safe\ndate:',
+  ),
+  'a separator in the text': notes() + LATER_SEPARATOR,
+  'a longer separator in the text': `${notes()}\n----\n`,
+  'nothing after the closing line': notes().replace(/\n---\n[^]*/, '\n---'),
+};
+
+for (const [name, content] of Object.entries(valid)) {
+  test(`the pull request and the tag accept ${name}`, { skip }, (t) => {
+    const repo = repository(t);
+    const base = repo.commit();
+    repo.write(FILE, content);
+    repo.commit();
+    for (const args of [
+      ['changed', base],
+      ['tag', '1.5.0'],
+    ]) {
+      const result = repo.run('release-notes.mjs', args);
+      assert.equal(result.status, 0, result.stdout);
+    }
+  });
+}
 
 test('a pre-release uses the notes of its target version, unless it has its own', { skip }, (t) => {
   const repo = repository(t);
@@ -89,6 +122,24 @@ const invalid = {
   'one CR in the text': [`${notes()}a\rb\n`, ['line-endings']],
   'no opening line': [notes().slice(4), ['front-matter']],
   'an empty file': ['', ['front-matter']],
+  'no closing line': [closedBy(null), ['front-matter']],
+  'no closing line before key-value text': [
+    closedBy(null, 'Note: this release is safe.\n'),
+    ['front-matter'],
+  ],
+  'a closing line written as ...': [closedBy('...'), ['front-matter']],
+  ...Object.fromEntries(
+    ['----', '--- # text', '--- ', '---\t'].flatMap((closing) => [
+      [
+        `a closing line written as ${JSON.stringify(closing)}`,
+        [closedBy(closing), ['front-matter']],
+      ],
+      [
+        `${JSON.stringify(closing)} before a later separator`,
+        [closedBy(closing, LATER_SEPARATOR), ['front-matter']],
+      ],
+    ]),
+  ),
   'invalid YAML': [notes({ version: '[1.5.0' }), ['yaml']],
   'breaking as text': [notes({ breaking: '"false"' }), ['breaking']],
   'no list of actions': [notes({ actions: '' }), ['required-actions']],
@@ -124,6 +175,16 @@ for (const [name, [content, expected]] of Object.entries(invalid)) {
     }
   });
 }
+
+test('the message for an open front matter asks for the closing line', { skip }, (t) => {
+  const repo = repository(t);
+  repo.write(FILE, closedBy('--- '));
+  const result = repo.run('release-notes.mjs', ['tag', '1.5.0']);
+  assert.match(
+    result.stdout,
+    /front-matter::Close the front matter with a line that is exactly ---$/m,
+  );
+});
 
 test('a pull request only answers for the notes it changes', { skip }, (t) => {
   const repo = repository(t);

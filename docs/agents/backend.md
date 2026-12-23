@@ -37,6 +37,7 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 `availabilityService.ts` computes how many servings a cocktail can make:
 
 - `loadStock()` loads bottles, categories, ingredients and recipes in a fixed number of queries, whatever the number of cocktails
+- That number is fixed, not the volume: each call reads every bottle. The [performance tool](../../scripts/performance/README.md) measures what a public menu costs as the cellar and the recipes grow
 - `computeAvailability()` is pure: volumes come from `Unit.conversionFactorToMl` (`null` = not measured, the line only needs some stock), lines sharing a bottle or a category add up before dividing
 - A category counts all its non-empty bottles; `preferredAvailable` only warns when no preferred bottle is left. A preferred bottle moved to another category keeps its link but no longer counts: an update may keep such a link, a new one is refused (C-75)
 - An orphan line (known `sourceType` whose source key is NULL or names a missing row, shown "--" in the admin form) stays unavailable with its `reason` and in `missingIngredients`, but does not make the cocktail unavailable. A line with an unknown `sourceType` still does
