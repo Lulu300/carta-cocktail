@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { render, screen, waitFor } from '../../test/test-utils';
@@ -8,6 +8,7 @@ import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { buildSiteSettings } from '../../test/factories';
 import { captureRequest, mockApiError, mockApiResponse } from '../../test/msw/utils';
 import { OPENAPI_DOCUMENT } from '../../test/msw/handlers';
+import { takeUnexpectedMessages, watchViewerConsole } from '../../test/viewerConsole';
 import ApiDocsPage from './ApiDocsPage';
 // The page loads the viewer on demand: thousands of modules that block the thread, for seconds on a
 // busy machine. Loaded here first, they do not use up the time a test waits for the rendering. The
@@ -37,8 +38,21 @@ async function renderPage() {
 }
 
 describe('ApiDocsPage', () => {
+  // Watched from the first test to the last. A message printed between two tests fails the next
+  // one, and one printed after the last test fails the file. Later than afterAll, it only shows.
+  let stopWatching: () => void;
+  beforeAll(() => {
+    stopWatching = watchViewerConsole();
+  });
   beforeEach(() => {
     localStorage.setItem('token', 'session-token');
+    // Not in afterEach: a failure there would keep Testing Library from unmounting the page, and
+    // the next test would fail too
+    onTestFinished(() => expect(takeUnexpectedMessages()).toEqual([]));
+  });
+  afterAll(() => {
+    stopWatching();
+    expect(takeUnexpectedMessages()).toEqual([]);
   });
 
   it('shows the document of the backend in the viewer, loaded with the page', async () => {
