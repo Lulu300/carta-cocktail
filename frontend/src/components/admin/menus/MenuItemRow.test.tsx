@@ -93,4 +93,30 @@ describe('MenuItemRow', () => {
       expect(onToggleHidden).toHaveBeenCalledTimes(1);
     });
   });
+
+  // jsdom draws nothing: the contrasts are measured in availability-warnings.spec.ts and
+  // personal-bottle-menu.spec.ts
+  it('fades neither a visible row nor a hidden one', () => {
+    renderRow({}, true);
+    renderRow();
+    for (const row of screen.getAllByRole('listitem'))
+      expect(row.className).not.toMatch(/opacity-/);
+  });
+
+  it('tells a hidden row by dashes, not by its colours alone', () => {
+    renderRow({}, true);
+    renderRow();
+    const [hidden, visible] = screen.getAllByRole('listitem');
+
+    expect(hidden).toHaveClass('border', 'border-dashed', 'border-line-strong', 'bg-surface');
+    expect(visible).toHaveClass('border', 'border-line', 'bg-surface-2');
+    expect(visible).not.toHaveClass('border-dashed');
+  });
+
+  it('outlines the button of a hidden row at 3:1', () => {
+    renderRow({}, true);
+    expect(screen.getByRole('button', { name: 'Hidden, Show Negroni' })).toHaveClass(
+      'border-line-strong',
+    );
+  });
 });
