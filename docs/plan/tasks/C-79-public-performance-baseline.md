@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-70, C-71]
 touches: [scripts/performance/, backend/src/services/availabilityService.test.ts, backend/src/routes/public.test.ts, scripts/workflow/checks.mjs, scripts/workflow/workflow.test.mjs, .github/workflows/ci.yml, docs/agents/backend.md]
@@ -28,8 +28,8 @@ Préparer des jeux synthétiques stables, comparer le volume lu et transmis, le 
 
 ## Critères d'acceptation
 
-- [ ] La réponse métier est identique à stock utile constant.
-- [ ] Le rapport distingue nombre de recettes, volume du stock étranger et poids des images. Chaque mesure indique sa méthode.
+- [x] La réponse métier est identique à stock utile constant.
+- [x] Le rapport distingue nombre de recettes, volume du stock étranger et poids des images. Chaque mesure indique sa méthode.
 
 ## Tests à ajouter ou adapter
 
@@ -63,3 +63,12 @@ Pas de seuil temporel bloquant sur une machine partagée. Aucune modification du
 - 2026-12-23 — Troisième avis intermédiaire sur `ff6f8b4b`, un point demandé. Quand le nettoyage d’un test backend échoue, son propre dossier temporaire reste en place, mais rien n’en donnait le chemin. L’erreur d’origine le cite désormais. Un test normal n’affiche aucun chemin.
 - 2026-12-23 — Limite de l’essai précédent. Après les refus provoqués, deux dossiers temporaires vides ont été supprimés sans preuve qu’ils venaient de ces tests, et le résultat de la commande n’a pas été relevé. Les essais suivants utilisent un dossier temporaire privé dans le worktree, dont la création est journalisée avant le lancement. Seuls les chemins inscrits dans ce journal sont supprimés, une fois les processus terminés.
 - 2026-12-23 — CI de `ff6f8b4b`. Le job E2E a échoué pendant la construction de l’image backend, avant tout parcours. Le binaire de `better-sqlite3` n’a pas pu être téléchargé à temps, puis sa compilation demandait Python. Cette fiche ne touche ni à l’image ni aux dépendances. Le job n’a pas été relancé.
+- 2026-12-23 — Avis sur `2b6163a0`, accord pour mesurer. Base `0b31d889` intégrée par fusion sans conflit, tête mesurée `2b45a0d8`, arbre propre. Cinq exécutions complètes avec les réglages par défaut (10 requêtes de chauffe, 50 mesurées), puis deux avec 100 requêtes de chauffe. Node 26.15.0, SQLite 3.53.2 en WAL, macOS arm64, Apple M5 Pro, aucune autre validation en cours. La machine restait partagée, avec une charge de 1,6 à 3,7 au départ des exécutions et quelques processus système actifs.
+- 2026-12-23 — Résultats, volumes. Lignes créées, lectures SQL, octets, photos et empreintes sont identiques dans les sept exécutions. Pour 10, 60 et 120 recettes sans stock étranger, une requête reçoit 310, 1 211 et 2 291 lignes SQL en 21 lectures. Avec 2 000 ou 10 000 bouteilles hors carte, elle en reçoit exactement 2 000 ou 10 000 de plus, toutes de `Bottle`, soit environ 118 ou 590 ko estimés, et le nombre de lectures ne change pas. Ce sont les lignes rendues au pilote, celles que SQLite parcourt ne sont pas mesurées.
+- 2026-12-23 — Résultats, réponse et photos. Corps de 31,7, 188,6 et 377,2 ko pour 10, 60 et 120 recettes, avec la même empreinte pour toutes les quantités de bouteilles. Les lignes de recette en font environ 70 % et les étapes 17 %. Gzip de 4,1, 10,3 et 17,4 ko, estimation basse à cause des textes synthétiques. Photos `.webp` de 3,4, 20,2 et 40,5 Mo au total, jamais dans le JSON. Ce poids croît par construction et ne dit rien de vraies photos.
+- 2026-12-23 — Résultats, temps. Médiane des cinq médianes à 0, 2 000, 10 000 puis retour à 0. Pour 10 recettes 1,4, 2,2, 6,5 puis 1,2 ms. Pour 60 recettes 3,6, 4,4, 8,8 puis 3,4 ms. Pour 120 recettes 6,4, 7,2, 11,6 puis 6,1 ms. La hausse puis le retour sous la valeur de 2 000 se retrouvent dans les 21 séries (sept exécutions, trois tailles). Par rapport à la moyenne des deux mesures sans stock étranger, 10 000 bouteilles ajoutent de 4,8 à 5,7 ms et 2 000 de 0,7 à 1,5 ms, sans lien visible avec la taille de la carte.
+- 2026-12-23 — Lecture des écarts. Le retour à 0 est plus rapide que le départ dans les 15 séries, de 0,1 à 1,4 ms, ce qui est compatible avec la chauffe du processus et le bruit. Avec 100 requêtes de chauffe, l’écart ne dépasse plus 0,2 ms et la tendance reste la même. Pour 120 recettes, la médiane de départ va de 6,3 à 7,6 ms selon l’exécution, une différence de cet ordre n’est donc pas attribuable au stock. Ces temps ne se comparent pas aux 4,0 et 22,6 ms du contexte, obtenus avec une autre méthode.
+- 2026-12-23 — Transaction Prisma. L’ajout de 10 000 bouteilles en une seule transaction a pris de 405 à 444 ms, loin de la limite de 5 s de Prisma, sans aucun échec. Chaque exécution s’est terminée en 10 à 16 s et n’a rien laissé dans `build/performance`.
+- 2026-12-23 — Pour la suite. Un chargement ciblé du stock agirait sur les lignes de `Bottle` lues et sur ces quelques millisecondes, pas sur la réponse. Une projection légère agirait sur le corps, surtout sur les lignes de recette. Le choix reste à faire dans une autre fiche.
+- 2026-12-23 — `verify.mjs C-79 --targeted` sur `2b45a0d8`. Un premier passage a échoué sur huit tests de `check-integrity` et `migration-state`. Le dossier temporaire privé, trop profond dans le worktree, donnait à `tsx` un chemin de socket de 113 caractères, macOS en accepte 103 (`listen EINVAL`). Avec un dossier au nom plus court, ces huit tests passent, sans changement de code. Le second passage complet réussit, avec 2 428 tests backend, 384 tests Node de scripts et de support, sans aucun ignoré, le smoke et 43 parcours Playwright, sans réponse 429.
+- 2026-12-23 — Critères cochés, fiche terminée. Le bilan de `--full` sur ce commit est consigné dans la PR.
