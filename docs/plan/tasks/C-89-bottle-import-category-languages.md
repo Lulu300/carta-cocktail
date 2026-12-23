@@ -11,7 +11,7 @@ depends_on: [C-84]
 touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/importedTranslations.ts, backend/src/validation/common.ts, backend/src/validation/cocktailImport.ts]
 sources: []
 branch: fix/C-89-bottle-import-category-languages
-pr:
+pr: 408
 ---
 
 ## Contexte
