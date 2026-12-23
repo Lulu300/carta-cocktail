@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [C-84]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/importedTranslations.ts, backend/src/validation/common.ts, backend/src/validation/cocktailImport.ts]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/importedTranslations.ts, backend/src/validation/common.ts, backend/src/validation/cocktailImport.ts, docs/plan/tasks/C-93-bottle-import-category-case-collision.md]
 sources: []
 branch: fix/C-89-bottle-import-category-languages
 pr: 408
@@ -51,6 +51,11 @@ C-84 augmente l’exposition : l’import d’une recette peut maintenant créer
 - [ ] L’import de recettes garde les résultats de C-84.
 - [ ] Les formulaires refusent toujours les autres langues.
 
+Limites du premier critère. Il est tenu pour une catégorie dont le nom est unique dans le fichier, sans tenir compte de la casse. Deux cas restent hors de cette fiche :
+
+- Si le fichier contient `Rum` et `RUM`, une seule catégorie est créée et les valeurs de l’autre sont perdues sans avertissement. Ce défaut est antérieur. Il n’est ni corrigé ni accepté ici : [C-93](C-93-bottle-import-category-case-collision.md) attend une décision du propriétaire.
+- Si la colonne des traductions est entièrement illisible en base, l’export écrit `null`. Le fichier ne contient plus rien à signaler. [C-91](C-91-export-unreadable-translations.md) décrit le même défaut pour l’export des recettes. Sa décision ne couvre pas l’export de bouteilles.
+
 ## Tests à ajouter ou adapter
 
 Aller-retour par les routes. Remplacer le test « drops translations the confirmation would refuse, and keeps the category ». Couvrir le JSON et la liste des catégories en CSV.
@@ -70,6 +75,14 @@ Aller-retour par les routes. Remplacer le test « drops translations the confirm
 - 2026-12-23 — Noms qui ne diffèrent que par la casse dans le fichier (`Rum` et `RUM`) : ils partagent une seule clé de choix. Le texte de l’une ou l’autre est accepté, car l’assistant peut construire le choix à partir des deux.
 - 2026-12-23 — Assistant : les traductions illisibles ont leur propre avis. L’avis existant dit que les valeurs sont « importées telles quelles », ce qui serait faux ici.
 - 2026-12-23 — Extensions de `touches` : `services/importedTranslations.ts` pour partager la règle, `validation/common.ts` et `validation/cocktailImport.ts` pour partager aussi le schéma de lecture `ImportTranslations`, sans changement de l’import de recettes. `contracts/frontendTypes.ts` n’a pas eu besoin de changer. Le catalogue et l’instantané MCP ne changent pas.
-- 2026-12-23 — Sans le contrôle de langue, les cinq tests de refus de l’import de bouteilles échouent.
-- 2026-12-23 — Phase légère seulement : tests ciblés des deux paquets, réussis. Un contrôle navigateur est écrit mais ni exécuté ni vérifié par le compilateur : français et anglais, 375 et 1280 px. L’affichage de l’avis n’est donc testé que par composants. Restent la dernière base, ce contrôle, la vérification complète et la relecture indépendante.
+- 2026-12-23 — Premier essai de mutation (contrôle de langue retiré) fait sans journal ni SHA. Il ne compte pas comme preuve. Voir la reprise plus bas.
+- 2026-12-23 — Phase légère seulement : tests ciblés des deux paquets, lancés avant le commit et sans SHA dans leurs journaux. Ils ne prouvent donc pas l’état du commit. Un contrôle navigateur est écrit mais ni exécuté ni vérifié par le compilateur : français et anglais, 375 et 1280 px. L’affichage de l’avis n’est donc testé que par composants. Restent la dernière base, ce contrôle, la vérification complète et la relecture indépendante.
+- 2026-12-23 — Relecture intermédiaire de `c4907dbc9cdcfab49744094ebbf09b40a3e5b433` : favorable sur le fond, sans défaut bloquant ni régression. Suites ci-dessous.
+- 2026-12-23 — Catégories `Rum` et `RUM` dans un même fichier : **mesuré par les routes** sur `8356391fbe0edeed10f75a00e8941b3129c86c43` et `c4907dbc9cdcfab49744094ebbf09b40a3e5b433`, en JSON et en ZIP, dans les deux ordres. Réunion, catégorie gardée et destination des bouteilles sont identiques avant et après C-89. La catégorie gardée conserve maintenant ses autres langues. Aucun cas ne régresse. La règle n’est pas modifiée ici.
+- 2026-12-23 — Export de bouteilles : **mesuré par les routes**. Une colonne qui n’est pas du JSON, ou qui contient une liste, est exportée en `null` avec un 200. Seul le journal du serveur le dit. Une langue non textuelle dans un objet est écrite telle quelle, puis signalée à l’import. Comportement antérieur, inchangé.
+- 2026-12-23 — Avis de l’assistant : un nom ou une langue sans espace se replie en entier (`wrap-anywhere`, comme l’import de recettes). Dans un ZIP qui contient `bottles.json` et `categories.csv`, deux avertissements peuvent avoir la même liste, la même ligne, le même champ et le même code. Reproduit par les routes. Leur clé React était donc la même : la liste utilise maintenant la position. Les deux restent affichés « Catégories, ligne 2 », avec le nom de la catégorie. La priorité de `categories.csv` ne change pas.
+- 2026-12-23 — `translationsByCategory` ajoute au tableau au lieu de le recopier. Test de route ajouté : `Rhum` et `RHUM` en stock, `rhum` dans le fichier, création sous un autre nom avec toutes les langues.
+- 2026-12-23 — Mutations reprises avec journaux, sur une copie du commit : sans le contrôle de langue, cinq refus échouent. Avec une recherche par le nouveau nom au lieu de la clé, trois tests échouent. Avec l’ancienne clé React ou sans le repli, le test correspondant échoue.
+- 2026-12-23 — Extension de `touches` : la fiche C-93, demandée par la relecture pour suivre une limite hors des critères. Elle n’apporte aucun changement au produit. `responseContracts.test.ts` est un test associé.
+- 2026-12-23 — Contrôle navigateur réécrit hors dépôt et vérifié par le compilateur, **pas exécuté** : français et anglais, 375 × 812 et 1280 × 720, avis seul puis après quatre lignes en erreur. La visibilité avant défilement n’est pas encore mesurée. Constat à la lecture du code : l’avis suit la liste des erreurs dans une zone défilante, il peut donc commencer sous la partie visible.
 - Notes de version : une catégorie exportée avec des noms dans une autre langue que le français ou l’anglais garde ces noms à l’import de bouteilles. L’aperçu signale les traductions illisibles. Aucune action requise, pas de `breaking: true`.
