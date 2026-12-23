@@ -29,7 +29,7 @@ import {
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
 import i18n from '../../i18n';
 import '../../i18n/admin';
-import type { CocktailDetail, CocktailInput, SourceType } from '../../types';
+import type { Bottle, CocktailDetail, CocktailInput, SourceType } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
 
 const RUM_CATEGORY = buildCategory({ id: 1, name: 'Rum', minimumPercent: 0 });
@@ -1221,6 +1221,145 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
         ]),
       );
       expect(preferred).not.toHaveAccessibleDescription(/another category/);
+    });
+  });
+
+  describe('unticked with the keyboard (E-85)', () => {
+    const TARGET = 'Diplomatico';
+    const PLANTATION = bottle(5, 'Plantation');
+    // In another category too, and preferred: a moved bottle only has one after it in that case
+    const TALISKER = moved(bottle(6, 'Talisker'));
+    type Kind = 'empty' | 'moved';
+    type Position = 'first' | 'middle' | 'end' | 'alone';
+
+    /** The bottles of the line, in the order of the API, and those it prefers. */
+    const GROUPS: Record<Position, (target: Bottle) => { listed: Bottle[]; preferred: Bottle[] }> =
+      {
+        first: (target) => ({
+          listed: [target, HAVANA, PLANTATION],
+          preferred: [HAVANA, target],
+        }),
+        middle: (target) => ({
+          listed: [HAVANA, target, PLANTATION, TALISKER],
+          preferred: [HAVANA, target, TALISKER],
+        }),
+        end: (target) => ({ listed: [HAVANA, PLANTATION, target], preferred: [target, HAVANA] }),
+        alone: (target) => ({ listed: [target], preferred: [target] }),
+      };
+
+    const targetOf = (kind: Kind) =>
+      kind === 'moved' ? moved(DIPLOMATICO) : bottle(DIPLOMATICO.id, DIPLOMATICO.name, 0);
+
+    /** Opens the recipe with the line in that state, and returns its box and its neighbours. */
+    async function openWith(kind: Kind, position: Position) {
+      const target = targetOf(kind);
+      const { listed, preferred } = GROUPS[position](target);
+      // Lagavulin is in another category and Empty rum is empty: never ticked, never offered
+      const bottles = [...listed, LAGAVULIN, bottle(3, 'Empty rum', 0)];
+      mockApiResponse('get', '/api/bottles', bottles);
+      mockCocktail(recipePreferring(...preferred));
+      const group = await openRecipe();
+      const keptIds = preferred.filter((item) => item !== target).map((item) => item.id);
+      return { group, box: boxOf(group, TARGET), keptIds };
+    }
+
+    const boxOf = (group: HTMLElement, name: string) =>
+      within(group).getByRole('checkbox', { name: new RegExp(`^${name}`) });
+
+    /** The control of the rum line, the second one, or of the page, that a case expects. */
+    function control(name: string): HTMLElement {
+      const row = ingredientRows()[1]!;
+      if (name === 'Unit') return within(row).getByRole('combobox', { name });
+      if (name === 'Qty') return within(row).getByRole('spinbutton', { name });
+      if (name === 'Delete') return within(row).getByRole('button', { name });
+      if (name === 'Add Step') return screen.getByRole('button', { name });
+      return boxOf(row, name);
+    }
+
+    /** Tabs to the box from the unit of its line, as an admin without a mouse does. */
+    async function tabToBox(user: ReturnType<typeof userEvent.setup>, box: HTMLElement) {
+      act(() => control('Unit').focus());
+      for (let presses = 0; presses < 6 && document.activeElement !== box; presses++) {
+        await user.tab();
+      }
+      expect(box).toHaveFocus();
+    }
+
+    const CASES: [Position, string, { previous: string; next: string }][] = [
+      ['first', 'Havana', { previous: 'Delete', next: 'Plantation' }],
+      ['middle', 'Plantation', { previous: 'Havana', next: 'Talisker' }],
+      ['end', 'Plantation', { previous: 'Havana', next: 'Add Step' }],
+      ['alone', 'Unit', { previous: 'Qty', next: 'Delete' }],
+    ];
+
+    describe.each<Kind>(['empty', 'moved'])('%s bottle', (kind) => {
+      it.each(CASES)(
+        'moves the focus from the %s box to %s, between its neighbours',
+        async (position, expected, { previous, next }) => {
+          const user = userEvent.setup();
+          const updated = captureRecipe('put');
+          const { group, box, keptIds } = await openWith(kind, position);
+          await user.type(screen.getByRole('textbox', { name: /Name/ }), ' royal');
+          const others = boxes(group).filter(([name]) => !String(name).startsWith(TARGET));
+          await tabToBox(user, box);
+          await user.keyboard(' ');
+
+          expect(box).not.toBeInTheDocument();
+          expect(control(expected)).toHaveFocus();
+          // The neighbour that takes the focus is neither ticked nor unticked
+          expect(boxes(group)).toEqual(others);
+          await user.tab();
+          expect(control(next)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(expected)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(previous)).toHaveFocus();
+
+          await save(user);
+          expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+          const recipe = await updated.recipe();
+          expect(recipe.name).toBe('Mojito royal');
+          expect(recipe.ingredients).toEqual([
+            expect.objectContaining({ sourceType: 'INGREDIENT', ingredientId: 1, quantity: 2 }),
+            expect.objectContaining({ categoryId: 1, quantity: 5, preferredBottleIds: keptIds }),
+          ]);
+        },
+      );
+
+      it('moves no focus after a click, so that the page does not scroll', async () => {
+        const user = userEvent.setup();
+        const { group, box, keptIds } = await openWith(kind, 'middle');
+        // jsdom takes any focus for a visible one. Browsers show none on a box that was clicked.
+        const matches = box.matches.bind(box);
+        vi.spyOn(box, 'matches').mockImplementation(
+          (selector) => selector !== ':focus-visible' && matches(selector),
+        );
+        const candidates = [...within(group).getAllByRole('checkbox'), control('Unit')];
+        const moves = candidates
+          .filter((candidate) => candidate !== box)
+          .map((candidate) => vi.spyOn(candidate, 'focus'));
+        const updated = captureRecipe('put');
+        await user.click(box);
+
+        expect(box).not.toBeInTheDocument();
+        moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
+        await save(user);
+        expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+        expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual(keptIds);
+      });
+    });
+
+    it('keeps the focus on a box that stays, unticked or ticked again', async () => {
+      const user = userEvent.setup();
+      const { group } = await openWith('empty', 'middle');
+      const havana = boxOf(group, 'Havana');
+      await tabToBox(user, havana);
+      await user.keyboard(' ');
+      expect(havana).not.toBeChecked();
+      expect(havana).toHaveFocus();
+      await user.keyboard(' ');
+      expect(havana).toBeChecked();
+      expect(havana).toHaveFocus();
     });
   });
 
