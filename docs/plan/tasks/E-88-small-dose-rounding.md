@@ -11,7 +11,7 @@ depends_on: [E-76]
 touches: [frontend/src/utils/unitConverter.ts, frontend/src/utils/unitConverter.test.ts, frontend/src/components/ui/UnitConverter.test.tsx]
 sources: []
 branch: feature/E-88-small-dose-rounding
-pr:
+pr: https://github.com/Lulu300/carta-cocktail/pull/404
 ---
 
 ## Contexte
