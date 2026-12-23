@@ -62,7 +62,7 @@ interface SeededUnit extends Entity {
 /** A recipe line on one source, in a seeded unit. */
 export type RecipeLine = { quantity: number; unit: string } & (
   | { sourceType: 'BOTTLE'; bottleId: number }
-  | { sourceType: 'CATEGORY'; categoryId: number }
+  | { sourceType: 'CATEGORY'; categoryId: number; preferredBottleIds?: number[] }
   | { sourceType: 'INGREDIENT'; ingredientId: number }
 );
 
@@ -76,6 +76,13 @@ export class AdminApi {
    * the API quota (D-68). No journey edits them, and a restored backup keeps their ids.
    */
   private static units?: Promise<SeededUnit[]>;
+
+  /**
+   * The free ingredient in stock of the cocktails of this data set, as every request counts
+   * toward the API quota. Not static: each test keeps data of its own. A journey searches for
+   * "lime", so the name keeps that word.
+   */
+  private freeIngredient?: Promise<Entity>;
 
   constructor(private readonly request: APIRequestContext) {}
 
@@ -133,13 +140,15 @@ export class AdminApi {
 
   /**
    * A cocktail guests can open: an empty recipe is unavailable (E-66), so it gets a free
-   * ingredient in stock, on one line per unit given, or on one line in the first unit.
+   * ingredient in stock, on one line per unit given, or on one line in the first unit. The
+   * cocktails created by the same instance share that ingredient.
    */
   async createCocktail(name: string, ...unitAbbreviations: string[]): Promise<Entity> {
     const wanted = unitAbbreviations.length
       ? unitAbbreviations
       : [(await this.seededUnits())[0]?.abbreviation];
-    const { id: ingredientId } = await this.createIngredient(uniqueName('Lime'));
+    this.freeIngredient ??= this.createIngredient(uniqueName('Lime'));
+    const { id: ingredientId } = await this.freeIngredient;
     return this.createRecipe(
       name,
       wanted.map((unit) => ({ sourceType: 'INGREDIENT', ingredientId, quantity: 1, unit })),
