@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-74]
 touches: [frontend/src/components/admin/shortages/, frontend/src/pages/admin/ShortagesPage.test.tsx, frontend/src/i18n/locales/admin/]
 sources: ["13-produit.md §Le résumé de pénurie"]
-branch:
+branch: feature/E-84-shortage-section-landmarks
 pr:
 ---
 
@@ -44,3 +44,6 @@ Deux catégories peuvent avoir des noms traduits proches : vérifier l'unicité 
 ## Journal
 
 - 2026-12-22 — Créée depuis le contrôle de rendu de E-74 (PR #376). Identifiant réservé par le coordinateur.
+- 2026-12-23 — Retrait du rôle de région des blocs « Bouteilles » et « Cocktails » (autre possibilité de la fiche). `Category.name` est unique mais pas ses traductions : ajouter le nom affiché au nom des régions laisserait deux régions homonymes. La carte reste un `article` nommé par sa catégorie et les titres h3 restent atteignables. Aucun texte, lien ni fichier d'i18n modifié.
+- 2026-12-23 — Phase légère sous Node 26.15.0, base `1d8f4458`. Avant correctif, les quatre cas axe (FR et EN, liste de courses fermée et ouverte) échouent sur `landmark-unique`. Après, les 32 tests de `ShortagesPage.test.tsx` passent, ainsi que `tsc -b` et ESLint sur les fichiers touchés. La violation est d'impact « moderate » : le test lit `violations` directement, car `toHaveNoViolations` ne retient que « serious » et « critical ».
+- 2026-12-23 — Reste à faire : intégrer la dernière base, contrôle navigateur (plusieurs cartes, 375 et 1024 px, deux thèmes, FR et EN, navigation au clavier, liste de courses ouverte et fermée), impression de la liste (F-24), `verify.mjs E-84 --full --json`, puis cocher les critères. jsdom ne vérifie ni le rendu, ni l'impression, ni la restitution par un lecteur d'écran, et le test clavier part du premier lien de la carte.
