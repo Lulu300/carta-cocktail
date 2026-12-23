@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [E-74]
-touches: [backend/src/routes/shortages.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json]
+touches: [backend/src/routes/shortages.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, docs/operations.md, backend/src/validation/bottles.ts]
 sources: ["13-produit.md §Le résumé de pénurie"]
 branch: docs/C-85-shortage-descriptions
 pr: 407
@@ -43,3 +43,4 @@ Un client MCP qui construit une liste de courses a besoin de `category.desiredSt
 
 - 2026-12-22 — Créée depuis la relecture indépendante de la PR #376 (E-74).
 - 2026-12-23 — Première phase. Le résumé et la description OpenAPI ainsi que la description MCP nomment le seuil d'alerte et précisent que seules les catégories sous ce seuil sont listées, que `requiredPercent` le porte en pourcentage de bouteille et que `category.desiredStock` est la cible en bouteilles. Instantané MCP mis à jour par son seul test ; `frontend/src/types/generated.ts` est inchangé après régénération ; schémas, calcul, réponses et assertions des tests inchangés. Tests ciblés (143), types, lint et format passent. Constat non corrigé, hors critères : le commentaire du schéma `Shortage` dans `backend/src/validation/bottles.ts` dit encore « desired stock » ; il n'est publié ni dans OpenAPI ni dans MCP. Restent l'intégration de la dernière base, la validation complète et la relecture indépendante.
+- 2026-12-23 — Suites de la relecture intermédiaire de `086c343f`. Périmètre étendu à `docs/operations.md`, dont le tableau MCP présentait encore le stock souhaité comme seuil de `list_shortages`, et à `backend/src/validation/bottles.ts`, pour le seul commentaire du schéma `Shortage` qui portait la même erreur (schéma inchangé). Ce commentaire était le constat non corrigé de la première phase. La description MCP perd sa redondance et met les noms de champs entre accents graves, comme le reste du catalogue.
