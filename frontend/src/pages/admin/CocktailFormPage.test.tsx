@@ -29,7 +29,7 @@ import {
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
 import i18n from '../../i18n';
 import '../../i18n/admin';
-import type { CocktailDetail, CocktailInput, SourceType } from '../../types';
+import type { Bottle, CocktailDetail, CocktailInput, SourceType } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
 
 const RUM_CATEGORY = buildCategory({ id: 1, name: 'Rum', minimumPercent: 0 });
@@ -1221,6 +1221,223 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
         ]),
       );
       expect(preferred).not.toHaveAccessibleDescription(/another category/);
+    });
+  });
+
+  describe('focus once unticked (E-85)', () => {
+    const TARGET = 'Diplomatico';
+    const PLANTATION = bottle(5, 'Plantation');
+    // In another category too, and preferred: a moved bottle only has one after it in that case
+    const TALISKER = moved(bottle(6, 'Talisker'));
+    type Kind = 'empty' | 'moved';
+    type Position = 'first' | 'middle' | 'end' | 'alone';
+
+    /** The bottles of the line, in the order of the API, and those it prefers. */
+    const GROUPS: Record<Position, (target: Bottle) => { listed: Bottle[]; preferred: Bottle[] }> =
+      {
+        first: (target) => ({
+          listed: [target, HAVANA, PLANTATION],
+          preferred: [HAVANA, target],
+        }),
+        middle: (target) => ({
+          listed: [HAVANA, target, PLANTATION, TALISKER],
+          preferred: [HAVANA, target, TALISKER],
+        }),
+        end: (target) => ({ listed: [HAVANA, PLANTATION, target], preferred: [target, HAVANA] }),
+        alone: (target) => ({ listed: [target], preferred: [target] }),
+      };
+
+    const targetOf = (kind: Kind) =>
+      kind === 'moved' ? moved(DIPLOMATICO) : bottle(DIPLOMATICO.id, DIPLOMATICO.name, 0);
+
+    /** Opens the recipe with the line in that state, and returns its box and its neighbours. */
+    async function openWith(kind: Kind, position: Position) {
+      const target = targetOf(kind);
+      const { listed, preferred } = GROUPS[position](target);
+      // Lagavulin is in another category and Empty rum is empty: never ticked, never offered
+      const bottles = [...listed, LAGAVULIN, bottle(3, 'Empty rum', 0)];
+      mockApiResponse('get', '/api/bottles', bottles);
+      mockCocktail(recipePreferring(...preferred));
+      const group = await openRecipe();
+      const keptIds = preferred.filter((item) => item !== target).map((item) => item.id);
+      return { group, box: boxOf(group, TARGET), keptIds };
+    }
+
+    const boxOf = (group: HTMLElement, name: string) =>
+      within(group).getByRole<HTMLInputElement>('checkbox', { name: new RegExp(`^${name}`) });
+
+    /** The control of the rum line, the second one, or of the page, that a case expects. */
+    function control(name: string): HTMLElement {
+      const row = ingredientRows()[1]!;
+      if (name === 'Unit') return within(row).getByRole('combobox', { name });
+      if (name === 'Qty') return within(row).getByRole('spinbutton', { name });
+      if (name === 'Delete') return within(row).getByRole('button', { name });
+      if (name === 'Add Step') return screen.getByRole('button', { name });
+      return boxOf(row, name);
+    }
+
+    /** Tabs to the box from the unit of its line, as an admin without a mouse does. */
+    async function tabToBox(user: ReturnType<typeof userEvent.setup>, box: HTMLElement) {
+      act(() => control('Unit').focus());
+      for (let presses = 0; presses < 6 && document.activeElement !== box; presses++) {
+        await user.tab();
+      }
+      expect(box).toHaveFocus();
+    }
+
+    /** jsdom takes any focus for a visible one: gives the answer of a browser that shows none. */
+    function hideFocus(box: HTMLElement) {
+      const matches = box.matches.bind(box);
+      vi.spyOn(box, 'matches').mockImplementation(
+        (selector) => selector !== ':focus-visible' && matches(selector),
+      );
+    }
+
+    /** What each click on the box says, before the form handles it. */
+    function recordClicks(box: HTMLElement) {
+      const clicks: { detail: number; focusVisible: boolean }[] = [];
+      box.addEventListener('click', ({ detail }) =>
+        clicks.push({ detail, focusVisible: box.matches(':focus-visible') }),
+      );
+      return clicks;
+    }
+
+    /** Watches focus() on every control that could take the focus of the box: it may scroll. */
+    const spyOnFocusMoves = (group: HTMLElement, box: HTMLElement) =>
+      [...within(group).getAllByRole('checkbox'), control('Unit')]
+        .filter((candidate) => candidate !== box)
+        .map((candidate) => vi.spyOn(candidate, 'focus'));
+
+    /** The box is gone, the focus went nowhere else, and only its preference is not saved. */
+    async function expectNoMove(
+      user: ReturnType<typeof userEvent.setup>,
+      box: HTMLElement,
+      moves: ReturnType<typeof spyOnFocusMoves>,
+      keptIds: number[],
+    ) {
+      expect(box).not.toBeInTheDocument();
+      moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
+      expect(document.body).toHaveFocus();
+      const updated = captureRecipe('put');
+      await save(user);
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual(keptIds);
+    }
+
+    const CASES: [Position, string, { previous: string; next: string }][] = [
+      ['first', 'Havana', { previous: 'Delete', next: 'Plantation' }],
+      ['middle', 'Plantation', { previous: 'Havana', next: 'Talisker' }],
+      ['end', 'Plantation', { previous: 'Havana', next: 'Add Step' }],
+      ['alone', 'Unit', { previous: 'Qty', next: 'Delete' }],
+    ];
+
+    describe.each<Kind>(['empty', 'moved'])('%s bottle', (kind) => {
+      it.each(CASES)(
+        'moves the focus from the %s box to %s, between its neighbours',
+        async (position, expected, { previous, next }) => {
+          const user = userEvent.setup();
+          const updated = captureRecipe('put');
+          const { group, box, keptIds } = await openWith(kind, position);
+          await user.type(screen.getByRole('textbox', { name: /Name/ }), ' royal');
+          const others = boxes(group).filter(([name]) => !String(name).startsWith(TARGET));
+          await tabToBox(user, box);
+          await user.keyboard(' ');
+
+          expect(box).not.toBeInTheDocument();
+          expect(control(expected)).toHaveFocus();
+          // The neighbour that takes the focus is neither ticked nor unticked
+          expect(boxes(group)).toEqual(others);
+          await user.tab();
+          expect(control(next)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(expected)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(previous)).toHaveFocus();
+
+          await save(user);
+          expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+          const recipe = await updated.recipe();
+          expect(recipe.name).toBe('Mojito royal');
+          expect(recipe.ingredients).toEqual([
+            expect.objectContaining({ sourceType: 'INGREDIENT', ingredientId: 1, quantity: 2 }),
+            expect.objectContaining({ categoryId: 1, quantity: 5, preferredBottleIds: keptIds }),
+          ]);
+        },
+      );
+
+      it.each<Position>(['middle', 'alone'])(
+        'moves no focus when the %s box is reached with Tab, then clicked',
+        async (position) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, position);
+          await tabToBox(user, box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(box);
+
+          // The case that :focus-visible alone does not tell from Space, as measured in Chromium
+          expect(clicks).toEqual([{ detail: 1, focusVisible: true }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      it.each([
+        { action: 'a click on the box, not reached with Tab', part: 'box', isTabbed: false },
+        { action: 'Tab, then a click on the label', part: 'label', isTabbed: true },
+      ])(
+        'moves no focus after $action, as its focus is not visible',
+        async ({ part, isTabbed }) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, 'middle');
+          if (isTabbed) await tabToBox(user, box);
+          hideFocus(box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(part === 'box' ? box : box.labels![0]!);
+
+          // The browser passes a click on the label on to the box, with its count
+          expect(clicks).toEqual([{ detail: 1, focusVisible: false }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      // Space gives no count, but neither does box.click(), nor maybe assistive technology
+      it('follows :focus-visible when the click has no count', async () => {
+        const user = userEvent.setup();
+        const { box } = await openWith(kind, 'middle');
+        await tabToBox(user, box);
+        const clicks = recordClicks(box);
+        act(() => box.click());
+
+        expect(clicks).toEqual([{ detail: 0, focusVisible: true }]);
+        expect(control('Plantation')).toHaveFocus();
+      });
+
+      it('moves no focus when the click has no count and the focus is not visible', async () => {
+        const user = userEvent.setup();
+        const { group, box, keptIds } = await openWith(kind, 'middle');
+        await tabToBox(user, box);
+        hideFocus(box);
+        const clicks = recordClicks(box);
+        const moves = spyOnFocusMoves(group, box);
+        act(() => box.click());
+
+        expect(clicks).toEqual([{ detail: 0, focusVisible: false }]);
+        await expectNoMove(user, box, moves, keptIds);
+      });
+    });
+
+    it('keeps the focus on a box that stays, unticked or ticked again', async () => {
+      const user = userEvent.setup();
+      const { group } = await openWith('empty', 'middle');
+      const havana = boxOf(group, 'Havana');
+      await tabToBox(user, havana);
+      await user.keyboard(' ');
+      expect(havana).not.toBeChecked();
+      expect(havana).toHaveFocus();
+      await user.keyboard(' ');
+      expect(havana).toBeChecked();
+      expect(havana).toHaveFocus();
     });
   });
 

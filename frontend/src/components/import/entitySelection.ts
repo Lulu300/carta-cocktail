@@ -4,7 +4,12 @@ import type {
   ImportMatchStatus,
 } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import type { ImportEntityType } from './importResolutions';
+import {
+  existingRowFor,
+  resolutionKey,
+  type ExistingRows,
+  type ImportEntityType,
+} from './importResolutions';
 import type { ExistingOption } from './useImportReferenceLists';
 
 export type ResolutionChoice = EntityResolutionAction['action'];
@@ -96,4 +101,50 @@ export function entitySelection(
     suggestedId,
     selectedId: resolution?.existingId ?? suggestedId ?? '',
   };
+}
+
+/** A stock unit that converts otherwise than the file. Null is a unit without conversion. */
+export interface ConversionGap {
+  unit: string;
+  inFile: number | null;
+  inStock: number | null;
+}
+
+/**
+ * The gap between the file and the stock unit the import would use now, picked or met by the name
+ * typed for a new one. Only for spellings of the file merged into one unit: the preview says it for
+ * its own match (`stockConversion`), this follows the choice of the admin.
+ */
+export function mergedConversionGap(
+  { ref }: ImportEntityResolution,
+  type: ImportEntityType,
+  resolution: EntityResolutionAction | undefined,
+  { options, selectedId }: EntitySelection,
+  existingRows: ExistingRows,
+): ConversionGap | undefined {
+  if (type !== 'units' || !ref.merged) return undefined;
+  let unit: Pick<ExistingOption, 'name' | 'abbreviation' | 'conversionFactorToMl'> | undefined;
+  if (resolution?.action === 'create') {
+    const match = existingRowFor('units', resolution.data ?? ref, existingRows);
+    if (match.status === 'found') unit = match.row;
+  } else {
+    unit = options.find((option) => option.id === selectedId);
+  }
+  if (!unit) return undefined;
+  const inFile = ref.conversionFactorToMl ?? null;
+  const inStock = unit.conversionFactorToMl ?? null;
+  return inFile === inStock ? undefined : { unit: unit.abbreviation ?? unit.name, inFile, inStock };
+}
+
+/** True when a row of the list shows a conversion gap, which may be folded or out of view. */
+export function hasMergedConversionGap(
+  units: ImportEntityResolution[],
+  resolutions: Record<string, EntityResolutionAction>,
+  existingRows: ExistingRows,
+): boolean {
+  return units.some((entity) => {
+    const resolution = resolutions[resolutionKey('units', entity.ref)];
+    const selection = entitySelection(entity, 'units', existingRows.units, resolution);
+    return mergedConversionGap(entity, 'units', resolution, selection, existingRows) !== undefined;
+  });
 }

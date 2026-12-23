@@ -68,6 +68,11 @@ describe('resolutionKey', () => {
     );
     expect(resolutionKey('ingredients', {})).toBe('');
   });
+
+  it('uses the key of an ingredient the server keeps apart from another spelling', () => {
+    expect(resolutionKey('ingredients', { name: 'Lime', key: 'Lime' })).toBe('Lime');
+    expect(resolutionKey('ingredients', { name: 'lime', key: 'lime' })).toBe('lime');
+  });
 });
 
 describe('referenceLabel', () => {

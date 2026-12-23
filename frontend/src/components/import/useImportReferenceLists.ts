@@ -55,6 +55,7 @@ export interface ExistingOption {
   id: number;
   name: string;
   abbreviation?: string;
+  conversionFactorToMl?: number | null;
   category?: { name?: string };
   categoryId?: number;
   location?: string | null;

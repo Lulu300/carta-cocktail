@@ -30,14 +30,14 @@ export const DEFAULT_CATEGORY_TYPE = 'SPIRIT';
 export const DEFAULT_DESIRED_STOCK = 1;
 
 /**
- * The server assigns a key to every bottle occurrence. Other entities use
- * their lowercased abbreviation or name.
+ * The server assigns a key to every bottle occurrence, and to the ingredients of a file that differ
+ * only by case. Other entities use their lowercased abbreviation or name.
  */
 export function resolutionKey(
   type: ImportEntityType,
   ref: Pick<ImportEntityRef, 'name' | 'abbreviation' | 'key'>,
 ): string {
-  if (type === 'bottles' && ref.key !== undefined) return ref.key;
+  if (ref.key !== undefined) return ref.key;
   // `||`: a blank abbreviation falls back on the unit name
   const label = type === 'units' ? ref.abbreviation || ref.name : ref.name;
   return label?.toLowerCase() ?? '';
@@ -183,7 +183,7 @@ export function matchIgnoringCase<Row>(
 export interface ExistingRows {
   categoryTypes: CategoryType[];
   categories: Pick<Category, 'id' | 'name'>[];
-  units: Pick<Unit, 'id' | 'name' | 'abbreviation'>[];
+  units: Pick<Unit, 'id' | 'name' | 'abbreviation' | 'conversionFactorToMl'>[];
 }
 
 /** A category or unit row the creation data may meet. */

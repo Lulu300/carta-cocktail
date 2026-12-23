@@ -1,0 +1,51 @@
+---
+id: E-95
+title: "Écarter du CSS les règles Tailwind issues des seuls fichiers de tests"
+phase: E
+lane: frontend
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: []
+touches: [frontend/src/index.css, frontend/vite.config.ts]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+`frontend/src/index.css` importe Tailwind avec sa détection automatique des sources. Elle lit aussi les fichiers de tests : une chaîne qui ressemble à une classe devient une règle dans le CSS livré aux invités. La marge du chargement public est faible (139 828 octets de JavaScript initial pour un budget de 140 000 sur `ee8df55c`).
+
+## Problème constaté
+
+Sur `ee8df55c`, le CSS construit contient `.border-r-0` et `.pt-12\!`. Une recherche de ces deux classes dans `frontend/src` et `frontend/index.html` ne les trouve que dans `frontend/src/test/viewerConsole.test.ts`, lignes 100 et 84, qui simule des avertissements de Scalar.
+
+L’auteur et le relecteur de la PR #403 ont attribué à ces deux règles les 132 octets d’écart du CSS brut entre `ab9f2534` et `1ba6cd81`. Le gain sur la taille compressée n’a pas été mesuré.
+
+Le budget actuel (`bundle-budget.mjs`) ne compte que le JavaScript : ces règles alourdissent le chargement public sans entrer dans ce chiffre.
+
+## Ce qu'il faut faire
+
+1. Relever les fichiers que Tailwind lit comme sources et les règles qui ne viennent que des fichiers de tests.
+2. Exclure les tests de ces sources sans perdre de style utile à l’application.
+
+## Critères d'acceptation
+
+- [ ] Le CSS construit ne contient plus de règle issue des seuls fichiers de tests.
+- [ ] Toutes les règles utilisées par l’application restent présentes, vérifié par comparaison du CSS avant et après.
+- [ ] Le budget du chargement initial n’est pas relevé.
+
+## Tests à ajouter ou adapter
+
+Comparer les sélecteurs du CSS construit avant et après, et mesurer sa taille brute et compressée. Jouer les parcours Playwright existants.
+
+## Points d'attention
+
+- Ne pas modifier les tests de Scalar pour contourner la détection, ni relever le budget.
+- Vérifier que les classes composées dynamiquement restent détectées.
+
+## Journal
+
+- 2026-12-23 — Créée pendant E-88, à la demande du coordinateur, à partir du constat de la clôture de la PR #403. Références et présence des deux règles vérifiées sur `ee8df55c`. Rien n’est corrigé dans E-88.

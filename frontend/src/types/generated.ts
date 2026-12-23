@@ -735,6 +735,17 @@ export type ImportPreviewResponse = {
       nameTranslations: Record<string, string> | null;
       name?: string;
       conversionFactorToMl?: number | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+        /** Only when the unit in stock that matches converts otherwise than the file: the quantities are not converted, so the doses change. Null is a unit without conversion. */
+        stockConversion?: {
+          inFile: number | null;
+          inStock: number | null;
+        };
+      };
     };
     existingMatch: Unit | null;
     status: ImportMatchStatus;
@@ -747,6 +758,12 @@ export type ImportPreviewResponse = {
       type: string;
       desiredStock: number;
       nameTranslations?: Record<string, string> | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+      };
     };
     existingMatch: Category | null;
     status: ImportMatchStatus;
@@ -775,6 +792,8 @@ export type ImportPreviewResponse = {
       name: string;
       icon: string | null;
       nameTranslations: Record<string, string> | null;
+      /** Only when the file names another ingredient that differs only by case: the key of this one in resolutions.ingredients, its exact name. Without it, the key is the lowercased name. */
+      key?: string;
     };
     existingMatch: Ingredient | null;
     status: ImportMatchStatus;

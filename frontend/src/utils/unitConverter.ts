@@ -44,7 +44,9 @@ export function convertUnit(quantity: number, fromUnit: Unit, toUnit: Unit): num
 export function roundQuantity(quantity: number, unit: Unit): number {
   const decimals = (unit.conversionFactorToMl ?? 1) <= 1 ? 1 : 2;
   // Leave doses smaller than one rounding step to the localized formatter.
-  return quantity < 10 ** -decimals ? quantity : Number(quantity.toFixed(decimals));
+  if (quantity < 10 ** -decimals) return quantity;
+  // Just above 0.01, two decimals would write 5 and 6 dashes as the same "0.01 cup".
+  return Number(quantity.toFixed(decimals === 2 && quantity < 0.02 ? 3 : decimals));
 }
 
 /**
