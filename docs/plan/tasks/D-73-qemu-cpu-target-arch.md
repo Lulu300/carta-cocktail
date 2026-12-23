@@ -77,7 +77,7 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 
 ## Points d'attention
 
-- Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le retour au modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
+- Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
 - Ne pas modifier `.github/workflows/release.yml` ni les images publiées. Son commentaire renvoie à `QEMU_CPU` dans `backend/Dockerfile` et doit rester exact.
 - Changer un étage de base invalide le cache des dépendances. Prévoir un premier build plus long.
 - Il n’est pas établi que QEMU amd64 mène le build complet à terme une fois la variable retirée. Seul un `node -p` a été essayé.
