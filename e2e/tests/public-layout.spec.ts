@@ -1,10 +1,13 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
 import { expectFitsScreen } from '../support/layout';
 
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
+
+/** A section name without a space, wider than the screen once the text is twice as large. */
+const UNBROKEN_SECTION = 'Classics'.padEnd(24, 'a');
 
 /** A menu name of 63 characters without a space, as an import can bring. Unique, for its slug. */
 function unbrokenName() {
@@ -38,14 +41,34 @@ async function expectWholeName(element: Locator, name: string) {
   expect(cuts, 'boxes that cut the name').toEqual([]);
 }
 
+/** The recipe with the text twice as large: the page fits, and its long names are whole. */
+async function expectLargeTextFits(page: Page, cocktailName: string) {
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await expectFitsScreen(page);
+  await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
+  await expectWholeName(page.getByRole('definition'), 'Lime');
+
+  // Leaving the field clears its error, which must not move the button pressed next
+  const glasses = page.getByRole('spinbutton');
+  const next = page.getByRole('term').getByRole('button');
+  await glasses.fill('');
+  await expect(glasses).toHaveAttribute('aria-invalid', 'true');
+  await expectFitsScreen(page);
+  const pressed = await next.boundingBox();
+  await glasses.blur();
+  await expect(glasses).not.toHaveAttribute('aria-invalid');
+  expect(await next.boundingBox()).toEqual(pressed);
+}
+
 async function createMenuWith(
   request: APIRequestContext,
   cocktailName: string,
   menuName = uniqueName('Layout'),
+  sectionName = 'Classics',
 ) {
   const api = new AdminApi(request);
   const cocktail = await api.createCocktail(cocktailName, 'trait');
-  return api.createPublicMenu(menuName, [cocktail.id], 'Classics');
+  return api.createPublicMenu(menuName, [cocktail.id], sectionName);
 }
 
 test.describe('on a 375 px phone', () => {
@@ -57,7 +80,7 @@ test.describe('on a 375 px phone', () => {
   }) => {
     const cocktailName = uniqueName('Le Grand Voyageur du Bout du Monde');
     const menuName = unbrokenName();
-    const menu = await createMenuWith(request, cocktailName, menuName);
+    const menu = await createMenuWith(request, cocktailName, menuName, UNBROKEN_SECTION);
     const menuCard = page.getByRole('heading', { level: 2, name: menuName });
     const menuTitle = page.getByRole('heading', { level: 1, name: menuName });
 
@@ -123,6 +146,8 @@ test.describe('on a 375 px phone', () => {
     await page.emulateMedia({ media: 'screen' });
     await original.click();
     await expect(original).toBeVisible();
+    await expectLargeTextFits(page, cocktailName);
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
     // The same name on the way back, in French, then with the text twice as large
     await page.getByRole('button', { name: /Change language/ }).click();
@@ -130,12 +155,12 @@ test.describe('on a 375 px phone', () => {
     const back = page.getByRole('link', { name: `Retour à la carte, ${menuName}` });
     await expectWholeName(back, menuName);
     await expectFitsScreen(page);
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-    // The link alone: other parts of the recipe can be wider than the screen at this size
+    await expectLargeTextFits(page, cocktailName);
     await expectWholeName(back, menuName);
 
     await back.click();
     await expectWholeName(menuTitle, menuName);
+    await expectWholeName(page.getByRole('heading', { name: UNBROKEN_SECTION }), UNBROKEN_SECTION);
     await expectFitsScreen(page);
 
     await page.getByRole('banner').getByRole('link').click();
