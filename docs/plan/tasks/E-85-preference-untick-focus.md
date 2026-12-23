@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-83]
 touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx]
 sources: []
-branch:
+branch: feature/E-85-preference-untick-focus
 pr:
 ---
 
@@ -55,3 +55,13 @@ Compléter `CocktailFormPage.test.tsx` avec les deux sortes de préférées et l
 ## Journal
 
 - 2026-12-22 — Créée pendant E-83 (PR #388) après le contrôle dans un navigateur. Identifiant proposé par le coordinateur.
+- 2026-12-23 — Défaut reproduit sur `71c775c8`, avant toute modification, avec le build de production, Chromium 159 et une API simulée. Le parcours n’utilise que Tab puis Espace. Dans les 68 essais, 34 pour une préférée vide et 34 pour une préférée déplacée, le focus passe sur `BODY` dès le retrait de la case. La touche suivante repart de l’emplacement de la case, y compris au milieu du groupe et pour la seule case de la ligne.
+- 2026-12-23 — Règle retenue, la même pour une préférée vide ou déplacée : le focus va à la case suivante du groupe. En fin de groupe, il va à la case précédente. Quand la dernière case restante disparaît, il va au champ Unité de la même ligne. Le bouton Supprimer est plus proche, mais un second Espace y retirerait la ligne.
+- 2026-12-23 — Comme dans `Toaster`, le focus est déplacé avant le retrait. `moveFocusOutOfToast` n’est pas réutilisable telle quelle : elle revient au contrôle d’avant la notification. `setFocus` de React Hook Form non plus, car il attend un `setTimeout` et le focus passerait par `BODY`.
+- 2026-12-23 — Le focus n’est déplacé que si la case le montre (`:focus-visible`). À la souris et au doigt, rien ne change : le focus passe toujours sur `BODY`, sans contour perdu, et `focus()` ne peut pas faire défiler la page.
+- 2026-12-23 — Si la case voisine est elle aussi une préférée vide ou déplacée, un second Espace la décoche. C’est un nouveau geste : le premier ne change que la case décochée.
+- 2026-12-23 — Contrôle après correction sur `1d8cec87`, avec les 140 mêmes cas que la base : 140 réussis. 64 au clavier (première, milieu, fin et seule case, 375 et 1280 px, français et anglais, Tab et Maj+Tab), 8 pour une case qui reste, 4 après un clic sur une voisine, 32 à la souris et 32 au toucher émulé. Chaque cas compare le corps envoyé en entier. Au clavier, le nom, les notes et une quantité sont modifiés avant de décocher.
+- 2026-12-23 — Défilement : dans chacun des 64 cas à la souris ou au toucher, un second chargement prouve qu’un `focus()` ordinaire ferait défiler la page depuis la même position. Après correction, aucun appel à `focus()` ni au défilement, et les mêmes déplacements que sur la base, à 1 px près. Ceux-ci existaient déjà : la ligne perd de la hauteur quand la case et son aide changent, le navigateur compense parfois ce retrait, et un clic sur le texte d’une case coupée par le bord de l’écran la fait défiler de 4 px.
+- 2026-12-23 — Contour vérifié à l’œil sur des captures à 375 et 1280 px, sur une case et sur le champ Unité.
+- 2026-12-23 — Limites : Chromium seul, clavier et toucher émulés, API simulée, édition seulement (la création utilise le même composant). Aucun lecteur d’écran n’a été essayé, la machine étant partagée. jsdom traite tout focus comme visible : le test du clic y simule la réponse du navigateur, et le comportement réel est couvert par le contrôle dans Chromium.
+- 2026-12-23 — Phase légère sous Node 26 : types, lint et format du frontend, 188 tests ciblés réussis. Sans la correction, 8 des 11 nouveaux tests échouent. Restent l’intégration de `develop`, la vérification complète et la relecture. Les critères seront cochés ensuite.
