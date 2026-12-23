@@ -14,6 +14,7 @@ import {
   getAuthToken,
   prisma,
   seedCocktail,
+  seedCocktailUsing,
   seedCategory,
   seedBottle,
   seedUnit,
@@ -957,6 +958,26 @@ describe('public availability (manual switch and stock)', () => {
     for (const served of await fetchPublicCocktail(cocktail.id)) {
       expect(served).toMatchObject({ isAvailable: true, available: false });
     }
+  });
+
+  it('should add up what a recipe takes from a bottle and from its category (C-77)', async () => {
+    const unit = await seedUnit({ abbreviation: 'ml', conversionFactorToMl: 1 });
+    const rums = await seedCategory({ name: 'Rum' });
+    const bottle = await seedBottle({ categoryId: rums.id, capacityMl: 50 });
+    const cocktail = await seedCocktailUsing('Rum punch', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 30 },
+      { sourceType: 'CATEGORY', categoryId: rums.id, quantity: 30 },
+    ]);
+    await addCocktailToMenu(cocktail.id);
+    const expectAvailable = async (available: boolean) => {
+      for (const served of await fetchPublicCocktail(cocktail.id)) {
+        expect(served).toMatchObject({ isAvailable: true, available });
+      }
+    };
+
+    await expectAvailable(false);
+    await prisma.bottle.update({ where: { id: bottle.id }, data: { capacityMl: 60 } });
+    await expectAvailable(true);
   });
 
   it('should serve the same bytes whatever the bottles outside the recipes (C-79)', async () => {
