@@ -11,7 +11,7 @@ depends_on: [D-54]
 touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
 branch: feature/E-79-api-viewer-test-warnings
-pr:
+pr: https://github.com/Lulu300/carta-cocktail/pull/399
 ---
 
 ## Contexte
