@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/ui/ExportCocktailButton.test.tsx]
@@ -42,7 +42,7 @@ Le fichier joué seul sous macOS, avec Node 26.15.0 et le même code, donne les 
 
 ### Cause
 
-Non établie. Piste à vérifier : `afterEach` change la langue d’i18next sans `act()`, alors que les composants du test sont peut-être encore montés.
+Établie, détail au Journal. Le `afterEach` du fichier changeait la langue d’i18next sans `act()`, alors que les composants du test étaient encore montés.
 
 ## Ce qu'il faut faire
 
@@ -51,9 +51,9 @@ Non établie. Piste à vérifier : `afterEach` change la langue d’i18next sans
 
 ## Critères d'acceptation
 
-- [ ] La cause des avertissements est établie et consignée au Journal.
-- [ ] Le fichier n’émet plus aucun avertissement `act()`, seul comme dans la suite entière.
-- [ ] Toutes les assertions actuelles sont conservées, et une nouvelle erreur de console reste visible.
+- [x] La cause des avertissements est établie et consignée au Journal.
+- [x] Le fichier n’émet plus aucun avertissement `act()`, seul comme dans la suite entière.
+- [x] Toutes les assertions actuelles sont conservées, et une nouvelle erreur de console reste visible.
 
 ## Tests à ajouter ou adapter
 
@@ -79,5 +79,9 @@ Non établie. Piste à vérifier : `afterEach` change la langue d’i18next sans
   | `MissingSourcesList` | 1 | Le test en français, dont la boîte reste ouverte |
 
 - 2026-12-23 · Correction. Le `afterEach` du fichier ne change plus la langue : `src/test/setup.ts` revient déjà à l'anglais après le démontage. Aucune assertion, aide partagée ni ligne de produit ne change.
-- 2026-12-23 · Témoins du fichier après correction : seul, test français seul et huit ordres mélangés (graines 1 à 8, test français en position 1, 3, 4 ou 8), tous réussis sans avertissement. Un `console.error` injecté localement dans un test reste affiché, puis a été retiré.
-- 2026-12-23 · Restent à faire : intégrer la dernière base, compter dans la suite entière, exécuter `verify.mjs E-93 --full --json` et cocher les critères.
+- 2026-12-23 · Première série de témoins, vers 04 h 07 UTC, sur `bce340d9` avec la correction non encore commitée : seul, test français seul, huit ordres mélangés et un `console.error` injecté localement dans un test, puis retiré. Seuls le fichier seul et la graine 8 avaient été rejoués sur `83fa8722`, arbre propre. La série suivante la remplace.
+- 2026-12-23 · Base `9b6dad23` intégrée par la fusion `5adbf8e9`, sans conflit.
+- 2026-12-23 · Série rejouée à 05 h 13 UTC sur `5adbf8e9`, arbre propre : fichier seul, test français seul et graines 1 à 8 (test français en position 1, 3, 4 ou 8), tous réussis, 0 bloc `stderr` et 0 ligne `act()`. Témoin console sur le même SHA, seul le fichier de test étant modifié par la ligne injectée : le `console.error` reste affiché (1 bloc, 0 ligne `act()`). La ligne a ensuite été retirée et l'arbre était de nouveau propre. La console globale n'a pas été touchée.
+- 2026-12-23 · Suite frontend entière sur `5adbf8e9`, pendant `verify.mjs E-93 --targeted --json` : 160 fichiers, 2 222 tests, 0 bloc `stderr`, 0 ligne `act()` et 0 avertissement Vue, tous fichiers confondus. Le même passage réussit les tests Node, Smoke et 43 parcours Playwright (29 Chromium, 14 Pixel 7), avec au plus 475 et 228 requêtes sur 600 et aucune réponse 429.
+- 2026-12-23 · Points d'attention vérifiés : aucun message masqué, bouton d'export et aides de test partagées inchangés.
+- 2026-12-23 · Critères cochés, fiche terminée. Le bilan de `verify.mjs E-93 --full` et le décompte de la CI finale sont consignés dans la PR, avec leurs SHA.
