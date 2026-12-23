@@ -11,7 +11,7 @@ depends_on: [C-71, C-75]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts, backend/src/validation/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/i18n/locales/admin/, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts]
 sources: []
 branch: feature/C-86-moved-preference-reimport
-pr:
+pr: 412
 ---
 
 ## Contexte
