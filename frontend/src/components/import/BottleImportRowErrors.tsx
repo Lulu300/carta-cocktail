@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { BottleImportRowError, BottleImportRowWarning } from '../../types';
 import { datePattern, isoDatePattern } from '../../utils/dates';
 import Alert from '../ui/Alert';
+import { countRowsLeftOut } from './bottleImportResolutions';
 
 // Codes and sources this version can name. A newer backend may send others:
 // they get a generic reason, or the raw source, rather than an i18n key.
@@ -41,8 +42,9 @@ interface RowIssue {
   field: string;
   column?: number;
   code: string;
-  // Only on errors (a newer backend, or a warning, may not send them)
+  // Not on every issue
   rowName?: string;
+  languages?: string[];
   value?: string;
   min?: number;
   max?: number;
@@ -85,9 +87,12 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
   return (
     <Alert tone={TONES[tone]} title={title}>
       {hint && <p className="text-xs">{hint}</p>}
-      <ul className="space-y-1 text-xs">
-        {issues.map((issue) => (
-          <li key={`${issue.source}-${issue.line}-${issue.field}-${issue.column ?? ''}`}>
+      {/* A name or a language of the file may be a single long word */}
+      <ul className="space-y-1 text-xs wrap-anywhere">
+        {issues.map((issue, index) => (
+          // By position: bottles.json and categories.csv of one archive both number categories, so
+          // two issues can have the same source, line, field and code. The list never changes order.
+          <li key={index}>
             <span className="font-medium">{position(issue)}</span>{' '}
             <span>{reason(issue, fieldLabel(issue))}</span>
           </li>
@@ -95,11 +100,6 @@ function RowIssues({ issues, tone, title, hint, reason }: RowIssuesProps) {
       </ul>
     </Alert>
   );
-}
-
-/** A row with several invalid values has an error for each: the admin counts rows, not errors. */
-function countRows(errors: BottleImportRowError[]): number {
-  return new Set(errors.map(({ source, line }) => `${source}-${line}`)).size;
 }
 
 /** Rows of the file the backend left out, with the line and the reason. */
@@ -132,9 +132,35 @@ export default function BottleImportRowErrors({ errors }: { errors: BottleImport
     <RowIssues
       issues={errors}
       tone="error"
-      title={t('bottles.importWizard.rowErrors.title', { count: countRows(errors) })}
+      title={t('bottles.importWizard.rowErrors.title', { count: countRowsLeftOut(errors) })}
       hint={t('bottles.importWizard.rowErrors.hint')}
       reason={reason}
+    />
+  );
+}
+
+interface RowWarningsProps {
+  warnings: BottleImportRowWarning[];
+}
+
+/** Translations the import leaves out, by category. The category itself can still be imported. */
+export function BottleImportUnreadableTranslations({ warnings }: RowWarningsProps) {
+  const { t } = useTranslation();
+
+  return (
+    <RowIssues
+      issues={warnings}
+      tone="warning"
+      title={t('bottles.importWizard.unreadableTranslations.title', { count: warnings.length })}
+      hint={t('bottles.importWizard.unreadableTranslations.hint')}
+      reason={({ languages }) =>
+        languages
+          ? t('bottles.importWizard.unreadableTranslations.languages', {
+              count: languages.length,
+              languages: languages.join(', '),
+            })
+          : t('bottles.importWizard.unreadableTranslations.all')
+      }
     />
   );
 }
@@ -143,7 +169,7 @@ export default function BottleImportRowErrors({ errors }: { errors: BottleImport
  * Values the import keeps as they are but the admin should check, such as a name on several
  * lines: a quote the file misplaces can merge the lines after it into one value. Not blocking.
  */
-export function BottleImportRowWarnings({ warnings }: { warnings: BottleImportRowWarning[] }) {
+export function BottleImportRowWarnings({ warnings }: RowWarningsProps) {
   const { t } = useTranslation();
   const reasonKey = (code: string) =>
     `bottles.importWizard.rowWarnings.code.${KNOWN_WARNING_CODES.includes(code) ? code : 'unknown'}`;

@@ -9,6 +9,7 @@ import {
   buildAutoCategoryResolutions,
   countCategoriesToCreate,
   countCategoriesToResolve,
+  countRowsLeftOut,
   countRowsWithoutCategory,
   defaultCategoryData,
   existingCategoryFor,
@@ -289,5 +290,21 @@ describe('rowCategories', () => {
     const categories = rowCategories(existing, { rhum: creating('rhum') });
     expect(categoryOfName(categories, 'rhum')).toBeUndefined();
     expect(categories.options.filter((option) => option.isNew)).toEqual([]);
+  });
+});
+
+describe('countRowsLeftOut', () => {
+  const error = (source: 'bottles' | 'categories', line: number) => ({
+    source,
+    line,
+    field: 'name' as const,
+    code: 'required' as const,
+  });
+
+  it('counts a row once, whatever its number of errors, and each list apart', () => {
+    expect(countRowsLeftOut([])).toBe(0);
+    expect(
+      countRowsLeftOut([error('bottles', 2), error('bottles', 2), error('categories', 2)]),
+    ).toBe(2);
   });
 });

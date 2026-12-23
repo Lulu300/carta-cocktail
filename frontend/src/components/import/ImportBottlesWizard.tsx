@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { bottles as bottlesApi } from '../../services/api';
 import { useCategories } from '../../queries/categories';
@@ -17,7 +17,10 @@ import WizardResult from './WizardResult';
 import FileDropzone from './FileDropzone';
 import { exceedsUploadLimit, MAX_BOTTLE_IMPORT_BYTES } from '../../utils/uploadLimits';
 import BottleImportFormat from './BottleImportFormat';
-import BottleImportRowErrors, { BottleImportRowWarnings } from './BottleImportRowErrors';
+import BottleImportRowErrors, {
+  BottleImportRowWarnings,
+  BottleImportUnreadableTranslations,
+} from './BottleImportRowErrors';
 import BottleImportCategoryStep from './BottleImportCategoryStep';
 import BottleImportRowsStep from './BottleImportRowsStep';
 import BottleImportConfirmStep from './BottleImportConfirmStep';
@@ -25,7 +28,9 @@ import {
   buildAutoBottleImportResolutions,
   countCategoriesToResolve,
   countCategoriesWithoutType,
+  countRowsLeftOut,
   countRowsWithoutCategory,
+  isUnreadableTranslations,
   rowCategories,
 } from './bottleImportResolutions';
 import Alert from '../ui/Alert';
@@ -53,6 +58,13 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
   const [isLoading, setIsLoading] = useState(false);
   const { data: existingCategories = [] } = useCategories();
   const { data: categoryTypes = [] } = useCategoryTypes();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // The click on "Next" can scroll the dialog to reach the button, and the dialog stays for the
+  // whole import: without this, the rows would open below the top
+  useLayoutEffect(() => {
+    if (step === 'resolve' && dialogRef.current) dialogRef.current.scrollTop = 0;
+  }, [step]);
 
   const selectFile = (selected: File) => {
     if (exceedsUploadLimit(selected, MAX_BOTTLE_IMPORT_BYTES)) {
@@ -107,6 +119,10 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
   const updateRow = (index: string, resolution: BottleRowResolution) => {
     setResolutions((prev) => ({ ...prev, bottles: { ...prev.bottles, [index]: resolution } }));
   };
+
+  const warnings = preview?.warnings ?? [];
+  const unreadableTranslations = warnings.filter(isUnreadableTranslations);
+  const rowsLeftOut = countRowsLeftOut(preview?.errors ?? []);
 
   const rowsWithoutCategory = preview ? countRowsWithoutCategory(preview, resolutions) : 0;
   const categoriesWithoutType = countCategoriesWithoutType(resolutions, categoryTypes);
@@ -165,6 +181,7 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
 
   return (
     <WizardModal
+      ref={dialogRef}
       title={t('bottles.importWizard.title')}
       steps={[
         t('bottles.importWizard.steps.upload'),
@@ -201,16 +218,31 @@ export default function ImportBottlesWizard({ onClose, onImported }: ImportBottl
           {/* Above the scrolled list, so that it stays in sight */}
           {blockingWarning}
           <div className="space-y-6 max-h-[60vh] overflow-y-auto pr-1">
-            <div className="bg-surface-2 border border-line rounded-control p-3 text-sm flex gap-6 text-fg-muted">
-              <span>
-                {t('bottles.importWizard.summaryCategories', { count: preview.categories.length })}
-              </span>
-              <span>
-                {t('bottles.importWizard.summaryBottles', { count: preview.bottles.length })}
-              </span>
+            <div className="bg-surface-2 border border-line rounded-control p-3 text-sm text-fg-muted">
+              <div className="flex gap-6">
+                <span>
+                  {t('bottles.importWizard.summaryCategories', {
+                    count: preview.categories.length,
+                  })}
+                </span>
+                <span>
+                  {t('bottles.importWizard.summaryBottles', { count: preview.bottles.length })}
+                </span>
+              </div>
+              {/* The translations left out can push the errors out of sight. Plain text: the
+                  alert below already announces them */}
+              {unreadableTranslations.length > 0 && rowsLeftOut > 0 && (
+                <p className="mt-2 text-danger">
+                  {t('bottles.importWizard.rowErrors.title', { count: rowsLeftOut })}
+                </p>
+              )}
             </div>
+            {/* Before the errors: there can be many, and "Next" is within reach without scrolling */}
+            <BottleImportUnreadableTranslations warnings={unreadableTranslations} />
             <BottleImportRowErrors errors={preview.errors} />
-            <BottleImportRowWarnings warnings={preview.warnings ?? []} />
+            <BottleImportRowWarnings
+              warnings={warnings.filter((warning) => !isUnreadableTranslations(warning))}
+            />
             <BottleImportCategoryStep
               categories={preview.categories}
               resolutions={resolutions.categories}

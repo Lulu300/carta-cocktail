@@ -3,6 +3,8 @@ import type {
   BottleImportCategoryRecord,
   BottleImportPreviewResponse,
   BottleImportResolutions,
+  BottleImportRowError,
+  BottleImportRowWarning,
   BottleRowResolution,
   Category,
   CategoryType,
@@ -83,6 +85,19 @@ function importedRows(preview: BottleImportPreviewResponse, resolutions: BottleI
   return preview.bottles.filter(
     (_, index) => resolutions.bottles[String(index)]?.action !== 'skip',
   );
+}
+
+/**
+ * Rows of the file the backend left out. A row with several invalid values has an error for each:
+ * the admin counts rows, not errors.
+ */
+export function countRowsLeftOut(errors: BottleImportRowError[]): number {
+  return new Set(errors.map(({ source, line }) => `${source}-${line}`)).size;
+}
+
+/** The only warning about a value the import leaves out: the others are imported as they are. */
+export function isUnreadableTranslations({ code }: BottleImportRowWarning): boolean {
+  return code === 'unreadableTranslations';
 }
 
 /** Imported rows without a category: the confirmation would leave them out. */

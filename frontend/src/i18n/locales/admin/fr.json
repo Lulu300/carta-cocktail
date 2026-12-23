@@ -209,6 +209,14 @@
           "unknown": "{{field}} à vérifier"
         }
       },
+      "unreadableTranslations": {
+        "title_one": "{{count}} catégorie avec des traductions illisibles",
+        "title_other": "{{count}} catégories avec des traductions illisibles",
+        "hint": "Ces traductions sont écartées. Les catégories restent importables. Pour garder les traductions, corrigez le fichier avant de l'importer.",
+        "languages_one": "Traduction illisible : {{languages}}",
+        "languages_other": "Traductions illisibles : {{languages}}",
+        "all": "Aucune traduction n'a pu être lue"
+      },
       "format": {
         "title": "Format attendu",
         "intro": "Une ligne par bouteille, dans un fichier CSV (virgule ou point-virgule), JSON ou ZIP. Colonnes :",
