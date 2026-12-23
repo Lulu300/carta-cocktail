@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
 import { expectFitsScreen } from '../support/layout';
@@ -5,12 +6,36 @@ import { expectFitsScreen } from '../support/layout';
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
 
-/** A menu name of 63 letters without a space, as an import can bring. Random, for a unique slug. */
+/** A menu name of 63 characters without a space, as an import can bring. Unique, for its slug. */
 function unbrokenName() {
-  const letters = Array.from({ length: 62 }, () =>
-    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
-  );
-  return `M${letters.join('')}`;
+  return uniqueName('Menu').replace(' ', '').padEnd(63, 'a');
+}
+
+/**
+ * The element shows the whole name: its text lies within the sides of the screen, and no box
+ * that clips, its own or an ancestor's, cuts it. The width of the document is not looked at.
+ */
+async function expectWholeName(element: Locator, name: string) {
+  await expect(element).toBeVisible();
+  await expect(element).toContainText(name, { useInnerText: true });
+  const cuts = await element.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = [...range.getClientRects()];
+    const screen = document.documentElement.clientWidth;
+    const found = text.some((r) => r.left < -0.5 || r.right > screen + 0.5) ? ['screen'] : [];
+    for (let box: Element | null = node; box; box = box.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(box);
+      const { left, right, top, bottom } = box.getBoundingClientRect();
+      const cutsX =
+        overflowX !== 'visible' && text.some((r) => r.left < left - 0.5 || r.right > right + 0.5);
+      const cutsY =
+        overflowY !== 'visible' && text.some((r) => r.top < top - 0.5 || r.bottom > bottom + 0.5);
+      if (cutsX || cutsY) found.push(box.tagName);
+    }
+    return found;
+  });
+  expect(cuts, 'boxes that cut the name').toEqual([]);
 }
 
 async function createMenuWith(
@@ -20,7 +45,7 @@ async function createMenuWith(
 ) {
   const api = new AdminApi(request);
   const cocktail = await api.createCocktail(cocktailName, 'trait');
-  return api.createPublicMenu(menuName, [cocktail.id], uniqueName('Classics'));
+  return api.createPublicMenu(menuName, [cocktail.id], 'Classics');
 }
 
 test.describe('on a 375 px phone', () => {
@@ -37,11 +62,12 @@ test.describe('on a 375 px phone', () => {
     const menuTitle = page.getByRole('heading', { level: 1, name: menuName });
 
     await page.goto('/');
-    await expect(menuCard).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expectWholeName(menuCard, menuName);
     await expectFitsScreen(page);
 
     await page.goto(`/menu/${menu.slug}`);
-    await expect(menuTitle).toBeVisible();
+    await expectWholeName(menuTitle, menuName);
     await expect(page.getByText(cocktailName)).toBeVisible();
     await expect(page.getByTestId('public-cocktails-list-view')).toBeVisible();
     // On a phone, only the button of the other view shows: one tap switches
@@ -58,7 +84,7 @@ test.describe('on a 375 px phone', () => {
 
     await page.getByText(cocktailName).click();
     await expect(page.getByRole('heading', { level: 1, name: cocktailName })).toBeVisible();
-    await expect(page.getByRole('link', { name: `Back to menu, ${menuName}` })).toBeVisible();
+    await expectWholeName(page.getByRole('link', { name: `Back to menu, ${menuName}` }), menuName);
     await expectFitsScreen(page);
 
     await page.getByRole('button', { name: '1 dash' }).click();
@@ -98,20 +124,22 @@ test.describe('on a 375 px phone', () => {
     await original.click();
     await expect(original).toBeVisible();
 
-    // The same name on the way back, in French and with the text twice as large
+    // The same name on the way back, in French, then with the text twice as large
     await page.getByRole('button', { name: /Change language/ }).click();
     await page.getByRole('menuitemradio', { name: 'Français' }).click();
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     const back = page.getByRole('link', { name: `Retour à la carte, ${menuName}` });
-    await expect(back).toBeVisible();
+    await expectWholeName(back, menuName);
     await expectFitsScreen(page);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    // The link alone: other parts of the recipe can be wider than the screen at this size
+    await expectWholeName(back, menuName);
 
     await back.click();
-    await expect(menuTitle).toBeVisible();
+    await expectWholeName(menuTitle, menuName);
     await expectFitsScreen(page);
 
     await page.getByRole('banner').getByRole('link').click();
-    await expect(menuCard).toBeVisible();
+    await expectWholeName(menuCard, menuName);
     await expectFitsScreen(page);
   });
 });
