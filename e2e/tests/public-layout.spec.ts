@@ -6,6 +6,9 @@ import { expectFitsScreen } from '../support/layout';
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
 
+/** What a printed recipe card leaves to the page: 15 × 10 cm less its margins, in CSS pixels. */
+const PAPER = { width: 529, height: 340 };
+
 /** A section name without a space, wider than the screen once the text is twice as large. */
 const UNBROKEN_SECTION = 'Classics'.padEnd(24, 'a');
 
@@ -48,6 +51,41 @@ async function isNameUnderQuantity(page: Page) {
   return name!.y >= quantity!.y + quantity!.height;
 }
 
+/** The arrow of a quantity on several lines stays beside its last word, at its size. */
+async function expectArrowAfterLastWord(quantity: Locator) {
+  const { lines, ...arrow } = await quantity.evaluate((button) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const range = document.createRange();
+    range.selectNodeContents(button.querySelector('span')!);
+    const words = [...range.getClientRects()];
+    const last = words.at(-1)!;
+    const { left, top, width, height } = button.querySelector('svg')!.getBoundingClientRect();
+    return {
+      lines: new Set(words.map(({ top }) => top)).size,
+      gap: (left - last.right) / rem,
+      offCentre: (top + height / 2 - (last.top + last.height / 2)) / rem,
+      width: width / rem,
+    };
+  });
+  expect(lines, 'lines of the quantity').toBeGreaterThan(1);
+  expect(arrow.gap, 'gap before the arrow, in rem').toBeCloseTo(0.25, 1);
+  expect(arrow.offCentre, 'arrow on the line of the last word, in rem').toBeCloseTo(0, 1);
+  expect(arrow.width, 'width of the arrow, in rem').toBeCloseTo(0.75, 1);
+}
+
+/** On paper with the text twice as large, the number of glasses stays inside the card, by the title. */
+async function expectPrintedCountInCard(page: Page, count: Locator) {
+  await page.setViewportSize(PAPER);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const card = await page.locator('#recipe-card').boundingBox();
+  const title = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
+  const number = await count.boundingBox();
+  expect(number!.x + number!.width).toBeLessThan(card!.x + card!.width);
+  expect(number!.y).toBeLessThan(title!.y + title!.height);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.setViewportSize(PHONE);
+}
+
 /** The recipe with the text twice as large: the page fits, and its long names are whole. */
 async function expectLargeTextFits(page: Page, cocktailName: string) {
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -65,6 +103,16 @@ async function expectLargeTextFits(page: Page, cocktailName: string) {
   await glasses.blur();
   await expect(glasses).not.toHaveAttribute('aria-invalid');
   expect(await next.boundingBox()).toEqual(pressed);
+
+  // On the narrowest phone, a quantity of three figures wraps within the screen
+  const count = await glasses.inputValue();
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await glasses.fill('999');
+  await expect(next).toContainText('999');
+  await expectFitsScreen(page);
+  await expectArrowAfterLastWord(next);
+  await glasses.fill(count);
+  await page.setViewportSize(PHONE);
 }
 
 /**
@@ -177,6 +225,7 @@ test.describe('on a 375 px phone', () => {
     const title = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
     const count = await printedCount.boundingBox();
     expect(count!.y).toBeLessThan(title!.y + title!.height);
+    await expectPrintedCountInCard(page, printedCount);
 
     await page.emulateMedia({ media: 'screen' });
     await original.click();
