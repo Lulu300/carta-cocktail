@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildAvailability } from '../../../test/factories';
+import { FORMER_IN_STOCK, FORMER_OUT_OF_STOCK } from '../../../test/formerAvailabilities';
 import {
   availabilityStatus,
   matchesAvailabilityFilter,
@@ -60,6 +61,27 @@ describe('servingsRank', () => {
     expect(servingsRank(emptyRecipe)).toBe(0);
     expect(servingsRank(withdrawn)).toBe(-1);
     expect(servingsRank(undefined)).toBe(-1);
+  });
+
+  it.each([...FORMER_IN_STOCK, ...FORMER_OUT_OF_STOCK])(
+    'ranks a response from before the flag by its lines: $name',
+    ({ availability, unlimited }) => {
+      const rank = unlimited ? Number.MAX_SAFE_INTEGER : availability.maxServings;
+      expect(servingsRank(availability)).toBe(rank);
+      expect(servingsRank({ ...availability, offered: false })).toBe(-1);
+    },
+  );
+
+  it('puts a cocktail without stock limit above any measured number (C-78)', () => {
+    const unmeasured = servingsRank(
+      buildAvailability({ maxServings: 999, unlimitedServings: true }),
+    );
+    expect(servingsRank(buildAvailability({ maxServings: 999 }))).toBe(999);
+    expect(servingsRank(buildAvailability({ maxServings: 1166 }))).toBe(1166);
+    expect(unmeasured).toBeGreaterThan(1166);
+    expect(servingsRank({ ...withdrawn, maxServings: 999, unlimitedServings: true })).toBe(-1);
+    // The sort subtracts the ranks: two equal ones must fall back to the name
+    expect(unmeasured - unmeasured).toBe(0);
   });
 });
 

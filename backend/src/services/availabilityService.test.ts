@@ -388,12 +388,38 @@ describe('computeAvailability', () => {
     expect(result.maxServings).toBe(3);
   });
 
-  it('shows 999 servings when nothing is measured, the real count when a bottle allows more', () => {
+  it('tells the 999 servings of an unmeasured recipe from as many measured ones (C-78)', () => {
     const lime = line({ sourceType: 'INGREDIENT', ingredientId: LIME.id });
-    expect(computeAvailability(1, [lime], stock([])).maxServings).toBe(UNLIMITED_SERVINGS);
-    expect(computeAvailability(1, [bottleLine(1, 1, DASH)], stock([bottle(1)])).maxServings).toBe(
-      1166,
+    const measured = (capacityMl: number, unit = ML) =>
+      computeAvailability(1, [lime, bottleLine(1, 1, unit)], stock([bottle(1, { capacityMl })]));
+
+    expect(computeAvailability(1, [lime], stock([]))).toMatchObject({
+      maxServings: UNLIMITED_SERVINGS,
+      unlimitedServings: true,
+    });
+    expect(measured(998)).toMatchObject({ maxServings: 998, unlimitedServings: false });
+    expect(measured(999)).toMatchObject({ maxServings: 999, unlimitedServings: false });
+    expect(measured(700, DASH)).toMatchObject({ maxServings: 1166, unlimitedServings: false });
+  });
+
+  it('never calls an unavailable cocktail unlimited, measured or not (C-78)', () => {
+    const emptyBottle = stock([bottle(1, { remainingPercent: 0 })]);
+    const unavailable = { isAvailable: false, maxServings: 0, unlimitedServings: false };
+
+    expect(computeAvailability(1, [bottleLine(1, 1, SLICE)], emptyBottle)).toMatchObject(
+      unavailable,
     );
+    expect(computeAvailability(1, [bottleLine(1, 1, DASH)], emptyBottle)).toMatchObject(
+      unavailable,
+    );
+    expect(computeAvailability(1, [], emptyBottle)).toMatchObject(unavailable);
+  });
+
+  it('keeps a recipe of orphan lines without stock limit (C-24)', () => {
+    expect(computeAvailability(1, [line({ sourceType: 'BOTTLE' })], stock([]))).toMatchObject({
+      maxServings: UNLIMITED_SERVINGS,
+      unlimitedServings: true,
+    });
   });
 
   it('makes an empty recipe unavailable, with no servings (U18)', () => {

@@ -127,9 +127,13 @@ or runner failure stops the comparison. The [reporter](../../scripts/quality/mut
 uses Vitest error types. Each failed test must have at least one error, all of
 type `AssertionError`. Unhandled errors and module or nested suite errors make
 the result inconclusive, even when an assertion also failed.
+A rule rewritten since the audit lists one form per version in the pilot. Each
+revision must contain exactly one of them.
 A survivor is informational. Review
 whether the change is equivalent on valid inputs, exposes a gap in tests for
 a known rule, or needs the rule clarified before adding an assertion.
+
+These local runs of D-61 predate C-78.
 
 | Revision | Baseline | `<= 3` → `< 3` | `>= 999` → `=== 999` | Local duration |
 | --- | --- | --- | --- | ---: |
@@ -138,7 +142,12 @@ a known rule, or needs the rule clarified before adding an assertion.
 
 The three failures in `frontend/src/utils/servings.test.ts` check the tone at
 three servings, the full description and the low-stock flag. A survivor there
-would be a test gap. The other comparison changes the result above 999.
-The suite checks 998 and 999 and leaves larger measured quantities unresolved.
-This survivor is classified as a rule to clarify in [C-78](../plan/tasks/C-78-finite-servings.md).
-Equality alone cannot distinguish exactly 999 measured servings from unlimited stock.
+would be a test gap. The other comparison changed the result above 999. The suite
+of the time checked 998 and 999 and left larger measured quantities unresolved, so
+the pilot still classifies this survivor of the older revisions as a rule to clarify.
+
+[C-78](../plan/tasks/C-78-finite-servings.md) settled the rule. The frontend no longer
+compares servings to 999: it reads `unlimitedServings`, or the lines of a response from
+before that flag, unlimited only when no line has a count. In these revisions the pilot
+changes `ingredients.every(` to `ingredients.some(`, which would call a cocktail with one
+measured line unlimited. A survivor there would be a test gap.
