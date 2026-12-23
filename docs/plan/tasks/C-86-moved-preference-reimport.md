@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-71, C-75]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts]
 sources: []
@@ -31,41 +31,49 @@ Le refus vient de `addPreferredBottles` dans `importReferences.ts`, pendant la c
 
 C’est une régression depuis la version 1.23.0, qui accepte ce fichier à l’aperçu et à la confirmation. Le contrôle a été ajouté par C-71 (`4bc79884`), après cette version. Il n’est pas encore publié.
 
-## Décision à soumettre au propriétaire à son retour
+## Décision du propriétaire du 23 décembre 2026
 
-Aucune décision n’est prise. La réponse est attendue avant la prochaine publication.
+C-71 refuse volontairement une préférence qui contredit sa ligne. L’administrateur pourra résoudre cette contradiction à l’aperçu. Pour chaque préférence en conflit, sur chaque ligne, il choisit entre deux actions.
 
-C-71 refuse volontairement une préférence qui contredit sa ligne. Faut-il permettre à l’administrateur de résoudre cette contradiction à l’aperçu ?
+- Retirer cette préférence.
+- Choisir une bouteille compatible, donc une bouteille du stock qui appartient à la catégorie retenue pour la ligne.
 
-Recommandation : oui, par un choix explicite pour l’occurrence concernée. L’administrateur ignore la préférence ou choisit une bouteille de la catégorie de la ligne. Une correction limitée à l’export ne rendrait pas lisibles les fichiers déjà produits.
+Sans choix, la confirmation est refusée et rien n’est écrit. L’application ne retire et ne remplace aucune préférence d’office.
+
+Corriger seulement l’export ne suffirait pas, car les fichiers déjà produits resteraient illisibles.
 
 ## Ce qu'il faut faire
 
-À appliquer si la recommandation est retenue.
-
-1. Signaler à l’aperçu la ligne et la préférée en cause, au lieu de refuser le fichier entier.
-2. Exiger un choix explicite et le revérifier à la confirmation, dans la transaction.
-3. Garder la lecture et l’écriture du format v1 telles quelles.
+1. Signaler à l’aperçu chaque préférence en conflit avec sa ligne, la catégorie de cette ligne et la catégorie écrite dans le fichier, au lieu de refuser le fichier entier.
+2. Proposer les deux actions pour chaque occurrence. La même bouteille en conflit sur deux lignes demande deux choix. Si la catégorie retenue n’a aucune bouteille, seul le retrait reste possible.
+3. Exiger un choix explicite et le revérifier à la confirmation, dans la transaction, y compris l’appartenance de la bouteille choisie à la catégorie de la ligne.
+4. Garder la lecture et l’écriture du format v1 telles quelles.
 
 ## Critères d'acceptation
 
-- [ ] Le fichier de la reproduction peut être importé après un choix explicite. Le reste de la recette est conservé.
-- [ ] Sans choix explicite, la confirmation est refusée en nommant la ligne et la bouteille, et rien n’est écrit.
+- [ ] Le fichier de la reproduction peut être importé après le retrait explicite de la préférence, et aussi après le choix d’une bouteille compatible. Le reste de la recette est conservé.
+- [ ] Chaque préférence en conflit reçoit son propre choix, y compris quand plusieurs lignes ou plusieurs préférences d’une ligne sont en cause.
+- [ ] Tant qu’il manque un choix explicite, la confirmation est refusée en nommant la ligne et la bouteille, et rien n’est écrit.
+- [ ] Aucune préférence n’est retirée ni remplacée d’office. Un homonyme de la catégorie de la ligne n’est pas présélectionné.
 - [ ] Aucune préférence importée ne désigne une bouteille hors de la catégorie de sa ligne.
 - [ ] Les fichiers v1 sans contradiction gardent le même résultat.
 
 ## Tests à ajouter ou adapter
 
-Tester par les routes l’enchaînement déplacement, export, aperçu et confirmation, avec les deux choix et sans choix. Ajouter plusieurs préférées dont une seule déplacée, un homonyme dans la catégorie de la ligne et une base où la bouteille n’existe pas. Adapter le test « rejects a preference that contradicts its category line before matching ». Compter les lignes en base après chaque refus.
+Tester par les routes l’enchaînement déplacement, export, aperçu et confirmation, avec les deux choix et sans choix. Ajouter plusieurs préférées dont une seule déplacée, la même préférée en conflit sur deux lignes avec un choix différent pour chacune, un seul choix manquant sur deux, une bouteille choisie puis déplacée avant la confirmation, un homonyme dans la catégorie de la ligne et une base où la bouteille n’existe pas. Adapter le test « rejects a preference that contradicts its category line before matching ». Compter les lignes en base après chaque refus.
 
 ## Points d'attention
 
 - Ne retirer aucune préférence sans choix, à l’export comme à l’import.
 - Ne pas contourner C-71. Les homonymes, les doublons et les contrôles de la confirmation restent stricts. Un homonyme de la catégorie n’est pas retenu d’office.
 - Ne pas contourner C-75. Une nouvelle préférence hors catégorie reste refusée à l’enregistrement.
-- [C-83](C-83-recipe-import-bottle-resolution.md) modifie les mêmes fichiers sans changer le comportement. [C-84](C-84-export-legacy-values.md) traite d’autres valeurs refusées. Coordonner l’ordre des trois fiches.
+- La décision ne prévoit que ces deux actions. Ne pas ajouter la création d’une bouteille pour une préférence en conflit sans l’accord du propriétaire.
+- [C-83](C-83-recipe-import-bottle-resolution.md) et [C-84](C-84-export-legacy-values.md) sont terminées. Partir de leur version des fichiers communs.
+- [E-86](E-86-folded-row-required-choice.md) et [E-87](E-87-wizard-step-focus.md) modifient aussi l’assistant d’import. Ne pas les mener en même temps que cette fiche.
+- Le schéma de l’aperçu, les types générés et les textes de l’administration ne figurent pas dans `touches`. Les y ajouter avec la raison au Journal s’ils changent.
 - L’assistant d’import, l’import par lot et l’export ZIP n’ont pas été essayés.
 
 ## Journal
 
 - 2026-12-22 — Créée pendant C-75 à partir d’essais par les routes sur 1.23.0, `319d2030` et `ce4a6144`. Décision à soumettre au propriétaire à son retour, avant la prochaine publication : autoriser la résolution explicite d’une préférence qui contredit sa ligne ? Reprise après sa réponse, avec `status: todo` et `owner: agent`.
+- 2026-12-23 — Le propriétaire a répondu à la question du 22 décembre. L’administrateur choisit à l’aperçu, pour chaque préférence en conflit sur chaque ligne, entre la retirer et choisir une bouteille compatible. Sans choix, la confirmation est refusée sans écriture. Rien n’est retiré ni remplacé d’office. La condition de reprise est remplie et les prérequis sont terminés. La fiche passe à `todo` et `agent`. Aucun code n’est modifié.
