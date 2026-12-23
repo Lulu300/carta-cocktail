@@ -480,7 +480,12 @@
     row-gap: calc(34.5pt - var(--figure-line));
   }
 
+  /*
+   * The box of a figure is taller than its line: at the end of a page, it would add an empty one.
+   * Contained rather than clipped: another font than ours may draw its figures past the line.
+   */
   #recipe-card ol > li {
+    contain: layout;
     grid-template-columns: minmax(21pt, max-content) minmax(0, 1fr);
   }
 
@@ -491,9 +496,9 @@
     column-gap: calc(15pt - 0.5rem);
   }
 
-  /* The box of the letters is taller than this line: at the end of a page, it would add an empty one */
+  /* Without our font, figures that all stand on the line: some of Georgia's go down, some higher */
   #recipe-card ol > li > span:first-child {
+    font-family: 'Cormorant Garamond Variable', 'Times New Roman', serif;
     line-height: var(--figure-line);
-    overflow: hidden;
   }
 }

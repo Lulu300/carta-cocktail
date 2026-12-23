@@ -363,6 +363,25 @@ describe('CocktailPublicPage', () => {
     expect(container.querySelectorAll(selector)).toHaveLength(aligned);
   });
 
+  // Without the font of the site, a clipped line cut the figures that go under it
+  it('prints the figures of the steps whole, whatever the font that draws them', () => {
+    const rules = [...printRules().matchAll(/^ {2}(#recipe-card ol[^{}]*) \{([^{}]*)\}/gm)].map(
+      ([, selector = '', body = '']) => ({ selector, body }),
+    );
+    const bodyOf = (selector: string) =>
+      rules
+        .filter((rule) => rule.selector === selector)
+        .map((rule) => rule.body)
+        .join('');
+
+    expect(rules.map((rule) => rule.body).join('')).not.toMatch(/overflow|clip/);
+    // What the letters take past their line adds no empty page
+    expect(bodyOf('#recipe-card ol > li')).toContain('contain: layout;');
+    expect(bodyOf('#recipe-card ol > li > span:first-child')).toContain(
+      "font-family: 'Cormorant Garamond Variable', 'Times New Roman', serif;",
+    );
+  });
+
   // The shopping list and the menu print too. Firefox 104, still supported, ignores :has().
   it('keeps the print rules of the recipe off the other pages', () => {
     const paper = printRules();
