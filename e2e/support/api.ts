@@ -59,6 +59,13 @@ interface SeededUnit extends Entity {
   abbreviation: string;
 }
 
+/** A recipe line on one source, in a seeded unit. */
+export type RecipeLine = { quantity: number; unit: string } & (
+  | { sourceType: 'BOTTLE'; bottleId: number }
+  | { sourceType: 'CATEGORY'; categoryId: number }
+  | { sourceType: 'INGREDIENT'; ingredientId: number }
+);
+
 /**
  * The admin API, to prepare the data of a journey. The journey itself clicks through the
  * interface only for what it is about: everything else is created here, much faster.
@@ -88,15 +95,40 @@ export class AdminApi {
   createBottle(
     name: string,
     categoryId: number,
-    flags: { isApero?: boolean; isDigestif?: boolean } = {},
+    fields: { isApero?: boolean; isDigestif?: boolean; remainingPercent?: number } = {},
   ): Promise<Entity> {
     return this.send('post', '/api/bottles', {
       name,
       categoryId,
       capacityMl: 700,
       remainingPercent: 100,
-      ...flags,
+      ...fields,
     });
+  }
+
+  createIngredient(name: string): Promise<Entity> {
+    return this.send('post', '/api/ingredients', { name });
+  }
+
+  /** An ingredient the bar ran out of. The creation ignores the switch: only an update sets it. */
+  async createUnavailableIngredient(name: string): Promise<Entity> {
+    const { id } = await this.createIngredient(name);
+    return this.send('put', `/api/ingredients/${id}`, { isAvailable: false });
+  }
+
+  private seededUnits(): Promise<SeededUnit[]> {
+    return (AdminApi.units ??= this.send<SeededUnit[]>('get', '/api/units'));
+  }
+
+  /** A cocktail made of these lines, whatever the stock allows. */
+  async createRecipe(name: string, lines: RecipeLine[]): Promise<Entity> {
+    const units = await this.seededUnits();
+    const ingredients = lines.map(({ unit: wanted, ...line }) => {
+      const unit = units.find(({ abbreviation }) => abbreviation === wanted);
+      expect(unit, `the seed creates the unit ${wanted}`).toBeDefined();
+      return { ...line, unitId: unit!.id };
+    });
+    return this.send('post', '/api/cocktails', { name, ingredients });
   }
 
   /**
@@ -104,26 +136,14 @@ export class AdminApi {
    * ingredient in stock, on one line per unit given, or on one line in the first unit.
    */
   async createCocktail(name: string, ...unitAbbreviations: string[]): Promise<Entity> {
-    AdminApi.units ??= this.send<SeededUnit[]>('get', '/api/units');
-    const units = await AdminApi.units;
-    const wanted = unitAbbreviations.length ? unitAbbreviations : [units[0]?.abbreviation];
-    const unitIds = wanted.map((name) => {
-      const unit = units.find(({ abbreviation }) => abbreviation === name);
-      expect(unit, `the seed creates the unit ${name}`).toBeDefined();
-      return unit!.id;
-    });
-    const ingredient = await this.send<Entity>('post', '/api/ingredients', {
-      name: uniqueName('Lime'),
-    });
-    return this.send('post', '/api/cocktails', {
+    const wanted = unitAbbreviations.length
+      ? unitAbbreviations
+      : [(await this.seededUnits())[0]?.abbreviation];
+    const { id: ingredientId } = await this.createIngredient(uniqueName('Lime'));
+    return this.createRecipe(
       name,
-      ingredients: unitIds.map((unitId) => ({
-        sourceType: 'INGREDIENT',
-        ingredientId: ingredient.id,
-        quantity: 1,
-        unitId,
-      })),
-    });
+      wanted.map((unit) => ({ sourceType: 'INGREDIENT', ingredientId, quantity: 1, unit })),
+    );
   }
 
   /** A cocktail the admin switched off: on the menu, but the bar cannot make it now. */

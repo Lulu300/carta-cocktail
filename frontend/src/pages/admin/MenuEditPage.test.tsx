@@ -212,7 +212,7 @@ describe('MenuEditPage', () => {
       within(rowOf('Mojito')).getByRole('button', { name: /^Remove .+ from the menu$/ }),
     );
     await waitFor(() => expect(screen.queryByText('Mojito')).not.toBeInTheDocument());
-    await user.click(within(rowOf('Negroni')).getByRole('button', { name: /^Hide .+$/ }));
+    await user.click(within(rowOf('Negroni')).getByRole('button', { name: /^Visible, Hide .+$/ }));
 
     await waitFor(() => expect(received.updates).toHaveLength(2));
     expect(sentCocktails(0)).toEqual([
@@ -266,10 +266,12 @@ describe('MenuEditPage', () => {
     renderPage();
     await screen.findByText('Mojito');
 
-    await user.click(within(rowOf('Mojito')).getByRole('button', { name: /^Hide .+$/ }));
-    await user.click(within(rowOf('Negroni')).getByRole('button', { name: /^Hide .+$/ }));
-    await user.click(within(rowOf('Spritz')).getByRole('button', { name: /^Hide .+$/ }));
-    expect(within(rowOf('Mojito')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    await user.click(within(rowOf('Mojito')).getByRole('button', { name: /^Visible, Hide .+$/ }));
+    await user.click(within(rowOf('Negroni')).getByRole('button', { name: /^Visible, Hide .+$/ }));
+    await user.click(within(rowOf('Spritz')).getByRole('button', { name: /^Visible, Hide .+$/ }));
+    expect(
+      within(rowOf('Mojito')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
     await waitFor(() => expect(received.updates).toHaveLength(1));
 
     answers[0]!.reject('Boom');
@@ -277,9 +279,15 @@ describe('MenuEditPage', () => {
     // Without the refused Mojito change, and without the Spritz change still waiting.
     expect(hiddenFlags(1)).toEqual([false, true, false]);
     // The screen drops the refused change and keeps the ones still waiting.
-    expect(within(rowOf('Mojito')).getByRole('button', { name: /^Hide .+$/ })).toBeInTheDocument();
-    expect(within(rowOf('Negroni')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
-    expect(within(rowOf('Spritz')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Mojito')).getByRole('button', { name: /^Visible, Hide .+$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf('Negroni')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf('Spritz')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Boom');
 
     answers[1]!.resolve();
@@ -289,9 +297,15 @@ describe('MenuEditPage', () => {
 
     await waitFor(() => expect(received.menuReads).toHaveLength(2));
     expect(storedMenu.cocktails?.map((item) => item.isHidden)).toEqual([false, true, true]);
-    expect(within(rowOf('Mojito')).getByRole('button', { name: /^Hide .+$/ })).toBeInTheDocument();
-    expect(within(rowOf('Negroni')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
-    expect(within(rowOf('Spritz')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Mojito')).getByRole('button', { name: /^Visible, Hide .+$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf('Negroni')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf('Spritz')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
   });
 
   it('saves the menu info with its button only', async () => {

@@ -51,13 +51,11 @@ function WarningBox({ tone, title, items, maxListed }: WarningBoxProps) {
             ) : (
               <span className="font-medium">{item.name}</span>
             )}
-            {item.reason && <span className="opacity-80"> — {item.reason}</span>}
+            {item.reason && <span> — {item.reason}</span>}
           </li>
         ))}
       </ul>
-      {hidden > 0 && (
-        <div className="opacity-60">{t('cocktails.moreMissing', { count: hidden })}</div>
-      )}
+      {hidden > 0 && <div>{t('cocktails.moreMissing', { count: hidden })}</div>}
     </div>
   );
 }
