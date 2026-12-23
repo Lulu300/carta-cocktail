@@ -145,6 +145,33 @@ describe('UnitConverter', () => {
     expect(trigger).toHaveAccessibleName('0,06 ml');
   });
 
+  // E-88: one to seven dashes each read differently once converted to cups
+  it.each([
+    ['en', ['0.0096 cup', '0.012 cup', '0.014 cup', '0.017 cup']],
+    ['fr', ['0,0096 tasse', '0,012 tasse', '0,014 tasse', '0,017 tasse']],
+  ])('tells small cup doses apart in %s', async (language, cups) => {
+    await i18n.changeLanguage(language);
+    const dash = unit(6, 'dash', 0.6);
+    const cup = buildUnit({
+      id: 5,
+      name: 'Tasse',
+      nameTranslations: { fr: 'Tasse', en: 'Cup' },
+      conversionFactorToMl: 250,
+      menuDisplay: 'NAME',
+    });
+    mockApiResponse('get', '/api/public/units', [dash, cup]);
+    const user = userEvent.setup();
+    const { rerender } = render(converter(4, dash));
+    const trigger = await screen.findByRole('button', { name: '4 dash' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: cups[0] }));
+
+    for (const [index, text] of cups.entries()) {
+      rerender(converter(4 + index, dash));
+      expect(trigger).toHaveAccessibleName(text);
+    }
+  });
+
   it.each([
     ['en', '1.5 cl', '3.33 cs', '0.51 oz'],
     ['fr', '1,5 cl', '3,33 cs', '0,51 oz'],

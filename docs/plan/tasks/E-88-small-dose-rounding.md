@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-76]
 touches: [frontend/src/utils/unitConverter.ts, frontend/src/utils/unitConverter.test.ts, frontend/src/components/ui/UnitConverter.test.tsx]
 sources: []
-branch:
+branch: feature/E-88-small-dose-rounding
 pr:
 ---
 
@@ -57,3 +57,6 @@ Ne pas modifier la quantité enregistrée ni le calcul du nombre de verres de [F
 
 - 2026-12-22 — Créée pendant F-23, à la suite de la relecture de la PR #391. L’arrondi à deux décimales est antérieur à F-23 et à E-76, qui l’a gardé au-dessus de 0,01. Il touche déjà une recette de cinq traits pour un verre. Choisir plusieurs verres rend le cas plus fréquent. Distincte d’E-76, qui traitait les doses affichées à zéro.
 - 2026-12-22 — Décision du coordinateur : le critère de 5 % est technique et limité aux quatre exemples du tableau, qui doivent aussi rester distincts et croissants. Le défaut à corriger n’est pas étendu aux autres petites doses.
+- 2026-12-23 — Phase légère. Dans les unités à deux décimales (plus de 1 ml), une valeur de 0,01 à moins de 0,02 garde désormais trois décimales. Les seuils sont inchangés sous 0,01 et à partir de 0,02, comme les unités de 1 ml ou moins. La fenêtre est volontairement étroite : 1 ml en onces (0,0338) reste « 0,03 ». Seuls les affichages de cette plage changent, par exemple 0,5 ml en onces passe de 0,02 à 0,017.
+- 2026-12-23 — Tests ciblés sous Node 26 (convertisseur et page publique) : 127 réussis, `tsc -b`, ESLint des fichiers touchés et format corrects. Les mêmes tests du convertisseur, sur l’ancien code, échouent seulement sur les quatre nouveaux cas des quatre doses. Preuves et inventaire dans le dossier temporaire privé `/private/var/folders/36/rh_jckwx667d1dt3g_wnf1rr0000gn/T/carta.sv7Vjw`, créé par `mktemp -d`.
+- 2026-12-23 — Restent pour la phase finale, au signal du coordinateur : intégration de la dernière base, mesure du budget du chargement public, `verify.mjs E-88 --full`, puis critères cochés et `status: done`.

@@ -145,6 +145,70 @@ describe('roundQuantity', () => {
   });
 });
 
+// E-88: cups lose most of their precision just above 0.01 with two decimals
+describe('roundQuantity on small converted doses', () => {
+  const DASH_DOSES = [4, 5, 6, 7];
+
+  it.each([
+    ['en', ['0.0096', '0.012', '0.014', '0.017']],
+    ['fr', ['0,0096', '0,012', '0,014', '0,017']],
+  ])('keeps dashes converted to cups apart and close in %s', (language, texts) => {
+    const doses = DASH_DOSES.map((dashes) => {
+      const exact = convertUnit(dashes, dashUnit, cupUnit);
+      return { exact, shown: roundQuantity(exact, cupUnit) };
+    });
+    const shown = doses.map((dose) => dose.shown);
+
+    expect(shown.map((value) => formatQuantity(value, language))).toEqual(texts);
+    doses.forEach((dose, index) => {
+      expect(Math.abs(dose.shown / dose.exact - 1)).toBeLessThan(0.05);
+      expect(dose.shown).toBeGreaterThan(shown[index - 1] ?? 0);
+    });
+  });
+
+  it.each([
+    [0.00999, '0.00999', '0,00999'],
+    [0.01, '0.01', '0,01'],
+    [0.0104, '0.01', '0,01'],
+    [0.0196, '0.02', '0,02'],
+    [0.01999, '0.02', '0,02'],
+    [0.02, '0.02', '0,02'],
+    [0.0204, '0.02', '0,02'],
+  ])('rounds %s on each side of the thresholds', (value, en, fr) => {
+    const shown = roundQuantity(value, cupUnit);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
+  // Witnesses: what guests already read for everyday doses
+  it.each([
+    [1, clUnit, mlUnit, '10', '10'],
+    [15, mlUnit, clUnit, '1.5', '1,5'],
+    [1, mlUnit, clUnit, '0.1', '0,1'],
+    [1, mlUnit, ozUnit, '0.03', '0,03'],
+    [1.5, clUnit, ozUnit, '0.51', '0,51'],
+    [4, clUnit, ozUnit, '1.35', '1,35'],
+    [1.5, clUnit, buildUnit({ abbreviation: 'cs', conversionFactorToMl: 15 }), '1', '1'],
+    [2, clUnit, buildUnit({ abbreviation: 'cc', conversionFactorToMl: 5 }), '4', '4'],
+    [10, dashUnit, cupUnit, '0.02', '0,02'],
+    [1, clUnit, cupUnit, '0.04', '0,04'],
+  ])('keeps the usual display of everyday conversion #%#', (quantity, from, to, en, fr) => {
+    const shown = roundQuantity(convertUnit(quantity, from, to), to);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
+  it('never turns a positive dose into zero', () => {
+    for (const unit of [mlUnit, clUnit, ozUnit, cupUnit]) {
+      for (const value of [Number.MIN_VALUE, 1e-9, 0.00999, 0.01, 0.0199, 0.02, 0.0999, 0.1]) {
+        expect(roundQuantity(value, unit)).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
 describe('formatQuantity', () => {
   it('uses the decimal separator of the language', () => {
     expect(formatQuantity(3.33, 'en')).toBe('3.33');
