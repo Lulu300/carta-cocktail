@@ -61,6 +61,11 @@ function getCard(name: string): HTMLElement {
   return screen.getByRole('article', { name });
 }
 
+/** The part of a card under a section title. */
+function getSection(card: HTMLElement, name: string): HTMLElement {
+  return within(card).getByRole('heading', { level: 3, name }).parentElement!;
+}
+
 /** The bottles listed in a card, in order. */
 function bottleItems(card: HTMLElement): HTMLElement[] {
   return within(card).queryAllByRole('listitem');
@@ -327,6 +332,86 @@ describe('ShortagesPage', () => {
     });
   });
 
+  // Both section titles only give a total, so cards with the same totals repeat them.
+  describe.each([
+    ['en', 'Dry gin', 'Shopping list', 'Shopping list (bottles)'],
+    ['fr', 'Gin sec', 'Liste des courses', 'Liste des courses (bouteilles)'],
+  ])('landmarks of cards with the same totals, in %s', (language, ginName, openList, listTitle) => {
+    // One bottle and two cocktails, as Vodka.
+    const otherRum = buildShortage({
+      category: rum.category,
+      totalPercent: 100,
+      requiredPercent: 130,
+      bottles: [buildShortageBottle({ id: 31, name: 'Havana Club', remainingPercent: 100 })],
+      cocktails: [
+        { id: 33, name: 'Mojito', isAvailable: false },
+        { id: 34, name: 'Daiquiri', isAvailable: true },
+      ],
+    });
+    // Category names are unique, their translations are not: two cards can show the same title.
+    const otherGin = buildShortage({
+      ...gin,
+      category: { ...gin.category, id: 4, name: 'Genever' },
+      bottles: [
+        buildShortageBottle({ id: 41, name: 'Bols', remainingPercent: 0 }),
+        buildShortageBottle({ id: 42, name: 'Rutte', remainingPercent: 20 }),
+      ],
+    });
+
+    it.each([
+      ['closed', false],
+      ['open', true],
+    ])('are unique with the shopping list %s', async (_state, isOpen) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      mockShortages([vodka, otherRum, gin, otherGin]);
+      const { container } = render(<ShortagesPage />);
+
+      await screen.findByRole('heading', { name: 'Rum' });
+      expect(screen.getAllByRole('heading', { name: ginName })).toHaveLength(2);
+      const toggle = screen.getByRole('button', { name: openList });
+      if (isOpen) await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', String(isOpen));
+      expect(screen.queryAllByRole('region', { name: listTitle })).toHaveLength(isOpen ? 1 : 0);
+      const cards = screen.getAllByRole('article');
+      expect(cards).toHaveLength(4);
+      // Soft, so that axe still runs and reports the duplicated names when this fails.
+      for (const card of cards) expect.soft(within(card).queryAllByRole('region')).toEqual([]);
+
+      const results = await axe(container);
+      // Of moderate impact, so toHaveNoViolations would let it through.
+      expect(results.violations.filter(({ id }) => id === 'landmark-unique')).toEqual([]);
+      expect(results).toHaveNoViolations();
+    });
+  });
+
+  it('keeps the section titles and tabs through the links of a card in order', async () => {
+    const user = userEvent.setup();
+    mockShortages([vodka]);
+    render(<ShortagesPage />);
+
+    await screen.findByRole('heading', { name: 'Vodka' });
+    const card = getCard('Vodka');
+    expect(
+      within(card)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Bottles of this category (1)', 'Cocktails that use it (2)']);
+    const links = within(card).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Absolut',
+      '+Add a bottle',
+      'See the bottles of this category',
+      'Moscow Mule',
+      'Cosmopolitan',
+    ]);
+    links[0]!.focus();
+    for (const link of links.slice(1)) {
+      await user.tab();
+      expect(link).toHaveFocus();
+    }
+  });
+
   describe('cocktails that use each category', () => {
     it('names them with a link to each one, and says which ones are unavailable', async () => {
       mockShortages();
@@ -334,7 +419,7 @@ describe('ShortagesPage', () => {
 
       await screen.findByRole('heading', { name: 'Vodka' });
       const card = getCard('Vodka');
-      const section = within(card).getByRole('region', { name: 'Cocktails that use it (2)' });
+      const section = getSection(card, 'Cocktails that use it (2)');
       const [mule, cosmopolitan] = within(section).getAllByRole('listitem');
       expect(within(mule!).getByRole('link', { name: 'Moscow Mule' })).toHaveAttribute(
         'href',
@@ -354,9 +439,9 @@ describe('ShortagesPage', () => {
 
       await screen.findByRole('heading', { name: 'Rum' });
       const card = getCard('Rum');
-      expect(
-        within(card).getByRole('region', { name: 'Cocktails that use it (0)' }),
-      ).toHaveTextContent('No cocktail uses this category.');
+      expect(getSection(card, 'Cocktails that use it (0)')).toHaveTextContent(
+        'No cocktail uses this category.',
+      );
     });
   });
 

@@ -55,8 +55,15 @@ function validateNotes(file) {
   if (content.includes('\r')) {
     return [problem('line-endings', 'The notes file has CR characters: use LF line endings')];
   }
-  if (content.split('\n', 1)[0] !== '---') {
+  const [opening, ...lines] = content.split('\n');
+  if (opening !== '---') {
     return [problem('front-matter', 'The notes file must start with a --- line (front matter)')];
+  }
+  // yq stops at the first line that starts with ---, whatever follows. The
+  // release body and the in-app guide only stop at an exact --- line: they would
+  // drop the text or the actions of a note closed in any other way
+  if (lines.find((line) => line.startsWith('---')) !== '---') {
+    return [problem('front-matter', 'Close the front matter with a line that is exactly ---')];
   }
 
   const version = query(file, '.version');
