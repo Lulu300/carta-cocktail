@@ -8,7 +8,11 @@ import { SUPPORTED_LANGUAGES } from '../../validation/common';
 import type { ValidationIssue } from '../../validation/validate';
 import { SOURCE_KEYS, SourceType } from '../../validation/cocktails';
 import { categoryTypeNameFor, createMissingCategoryType } from '../categoryTypeService';
-import { parseNameTranslations, serializeTranslations } from '../../utils/translations';
+import {
+  parseNameTranslations,
+  serializeTranslations,
+  type StoredTranslations,
+} from '../../utils/translations';
 import { CaseInsensitiveIndex, CaseInsensitiveMatch, previewMatch } from '../../utils/uniqueness';
 import { nameToStore, translationsToStore } from '../../utils/storedNames';
 import { defaultMenuDisplay } from '../../utils/unitMenuDisplay';
@@ -21,7 +25,6 @@ import {
   ImportedLine,
   lowercase,
   matchBottles,
-  Translations,
 } from './importReferences';
 
 /**
@@ -230,13 +233,14 @@ function unresolved(details: UnresolvedReference[]): BadRequestError {
 const FORM_LANGUAGES: readonly string[] = SUPPORTED_LANGUAGES;
 
 /**
- * The translations of an entity to create, as they are stored. A language the forms do not offer
- * is kept when the file gives that very text (C-84). Any other is refused like the forms refuse
- * it, so the import adds no new one. `list` and `key` are where the request sent the choice.
+ * The `nameTranslations` column of an entity the admin asked to create. A language the forms do not
+ * offer is accepted only with the text the file gives for that entity, surrounding spaces aside
+ * (C-84): the import keeps older names but adds none. Otherwise the request is refused, even when
+ * an existing row turns out to be used. `list` and `key` are where the request sent the choice.
  */
 function importedTranslations(
-  sent: Record<string, string> | null | undefined,
-  { nameTranslations: inFile }: { nameTranslations?: Translations },
+  sent: StoredTranslations | null | undefined,
+  { nameTranslations: inFile }: { nameTranslations?: StoredTranslations | null },
   list: 'units' | 'categories' | 'ingredients',
   key: string,
 ) {

@@ -57,8 +57,11 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
   `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
-The forms accept `fr` and `en` only. Older rows may hold other languages: exports write them, and a
-recipe import keeps them exactly as the file gives them (C-84).
+The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. A
+recipe import reads them all (C-84). For an entity to create, the confirmation accepts another
+language only with the text of the file for that entity, and refuses the request otherwise, even if
+an existing row ends up being used. Data sent with another choice (`use_existing`) is ignored. What
+is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are

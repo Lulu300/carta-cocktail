@@ -27,6 +27,7 @@ import type {
 } from '../../types';
 // Registers the admin messages the details of a refused confirmation are written with
 import '../../i18n/admin';
+import i18n from '../../i18n';
 import ImportCocktailWizard from './ImportCocktailWizard';
 
 const mockLoadAsync = vi.fn();
@@ -849,6 +850,57 @@ describe('ImportCocktailWizard', () => {
       'Row 2, Quantity: value too small',
     );
   });
+
+  // The row is the position in the ingredients of the file, counted from 1
+  it.each([
+    {
+      language: 'en',
+      error: 'Validation error',
+      next: 'Next',
+      rows: [
+        'Row 1, Conversion factor (ml): value too small',
+        'Row 3, Conversion factor (ml): value too small',
+      ],
+    },
+    {
+      language: 'fr',
+      error: 'Erreur de validation',
+      next: 'Suivant',
+      rows: [
+        'Ligne 1, Facteur de conversion (ml) : valeur trop petite',
+        'Ligne 3, Facteur de conversion (ml) : valeur trop petite',
+      ],
+    },
+  ])(
+    'names each row of a negative conversion factor the preview refuses ($language)',
+    async ({ language, error, next, rows }) => {
+      await i18n.changeLanguage(language);
+      answerPreview = () =>
+        HttpResponse.json(
+          {
+            error,
+            details: [0, 2].map((line) => ({
+              path: `body.cocktail.ingredients.${line}.unit.conversionFactorToMl`,
+              code: 'too_small',
+              message: 'Too small: expected number to be >=0',
+            })),
+          },
+          { status: 400 },
+        );
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+      uploadJson(recipe('Legacy'));
+      await user.click(await screen.findByRole('button', { name: next }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(error);
+      const items = within(alert).getAllByRole('listitem');
+      expect(items.map((item) => item.textContent)).toEqual(rows);
+      // Nothing to resolve nor to confirm: the file itself is refused
+      expect(screen.queryByRole('button', { name: next })).not.toBeInTheDocument();
+      expect(confirmations).toEqual([]);
+    },
+  );
 
   it('lists each reference a refused confirmation names, then goes back to the choices', async () => {
     const unresolved = [
