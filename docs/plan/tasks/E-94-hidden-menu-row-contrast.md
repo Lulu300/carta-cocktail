@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-89]
-touches: [frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, e2e/tests/availability-warnings.spec.ts, e2e/support/]
+touches: [frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, e2e/tests/availability-warnings.spec.ts, e2e/tests/personal-bottle-menu.spec.ts, e2e/support/]
 sources: []
-branch:
+branch: fix/E-94-hidden-menu-row-contrast
 pr:
 ---
 
@@ -79,3 +79,31 @@ Sur `develop` au commit `4a4508f0`, avant E-89 : Chromium 159.0.8154.6 sans inte
 ## Journal
 
 - 2026-12-23 — Créée pendant E-89, identifiant réservé par le coordinateur. Mesures faites avant la correction d’E-89, sur une carte de cocktails seulement.
+- 2026-12-23 · **Référence avant correction** sur `692e9c20097b88c589e789277eb962b88596775a`, une seule exécution sur une pile Docker isolée : Chromium 159.0.8154.6 sans interface, 375 × 812 px, axe-core 4.14.1. Cartes de cocktails et de bouteilles, en anglais et en français. Les textes viennent d’axe, les icônes et les contours des pixels de captures à l’échelle 4. Le défaut est confirmé sur les cinq lignes masquées, avec les mêmes valeurs dans les deux langues.
+
+  | Élément, plus faible valeur | Minimum | Ligne visible | Ligne masquée |
+  |---|---:|---:|---:|
+  | Nom et liste des sections | 4,5 | 12,72 | **4,23** |
+  | Bouton « Masqué » | 4,5 | sans objet | **2,60** |
+  | Badge « Indisponible », alerte rouge | 4,5 | 5,34 | **2,39** |
+  | Alertes orange, badge « Vide » | 4,5 | 6,83 | **2,89** |
+  | Niveau d’une bouteille à 10 % | 4,5 | 8,47 | **3,17** |
+  | Icônes actives au repos | 3 | 6,28 | **2,62** |
+  | Icône « Retirer » au survol | 3 | 5,37 | **2,43** |
+  | Contour de focus | 3 | 7,06 | **2,84** |
+  | Contour de la liste des sections | 3 | 3,04 | **1,69** |
+  | Contour du bouton « Masqué » | 3 | sans objet | **1,09** |
+
+- 2026-12-23 · Contrôles de cette référence : une ligne visible pâlie à la main est refusée avec les mêmes valeurs. axe ne refuse que `color-contrast`, et seulement dans les lignes pâlies. Les 27 actions (monter, descendre, changer de section, masquer, afficher, retirer) et leurs rechargements donnent l’état attendu. 124 requêtes, aucun HTTP 429.
+- 2026-12-23 · `develop` intégré en avance rapide jusqu’à `e493f7bc9f6cc08077f52768b5f56f88c278c7d3`. Il n’apporte que C-85, sans effet sur les éditeurs, `e2e` ou les scripts : la référence reste valable.
+- 2026-12-23 · **Correction** (`575bb942`), dans `MenuItemRow` seulement. La ligne masquée perd son opacité. Elle prend le fond `surface` et une bordure pointillée `line-strong`, de même épaisseur. Le contour du bouton « Masqué » passe de `line` à `line-strong`, sinon il resterait sous 3:1. La ligne visible, les textes, les noms accessibles et les actions ne changent pas.
+- 2026-12-23 · Valeurs **calculées** après correction, à mesurer : texte 6,00 au moins, icônes 7,00, contours 3,04.
+- 2026-12-23 · Tests unitaires : les trois nouveaux échouent sur l’ancien composant, les sept autres passent. Les dix passent après la correction. jsdom ne calcule aucune couleur, ils ne prouvent donc pas le contraste.
+- 2026-12-23 · `availability-warnings.spec.ts` complété, sans nouveau parcours ni assertion retirée. La troisième alerte, « Aucune bouteille préférée disponible », est contrôlée partout où passait E-89. Dans l’éditeur, toute la ligne est contrôlée, visible puis masquée, dans les deux langues. Elle est ensuite déplacée, relue après rechargement et affichée de nouveau.
+- 2026-12-23 · **`touches` étendu** à `personal-bottle-menu.spec.ts` : ce parcours recharge déjà l’éditeur de bouteilles. L’état masqué s’y vérifie pour environ 4 requêtes, au lieu d’un nouveau parcours. Sa bouteille est maintenant à 10 %, pour contrôler le texte orange du niveau bas. L’invité la voit toujours.
+- 2026-12-23 · Aides communes aux deux parcours dans `e2e/support/` : `contrast.ts`, `languages.ts` et `menuEditor.ts`.
+- 2026-12-23 · **Quota observé avant changement** : 497 requêtes au plus en Chromium (E-89, `4bdd286c`), soit 3 de marge sous le maximum de 500. Les cocktails créés par une même instance d’`AdminApi` partagent désormais un ingrédient libre. Rien n’est partagé entre tests, et le préfixe « Lime » reste, car `search.public.spec.ts` cherche « lime ».
+- 2026-12-23 · **Quota projeté, non mesuré** : 26 requêtes en moins, comptées en exécutant `api.ts` avant et après face à un faux client, et 18 ou 19 en plus, lues dans le code. Total estimé : 489 ou 490. Seule la suite complète le confirmera.
+- 2026-12-23 · **Observations hors de cette fiche**, laissées telles quelles. axe ne tranche pas `aria-valid-attr-value` sur un bouton de la page qui porte `aria-controls`. Le contour de la liste des sections d’une ligne visible n’a que 0,04 de marge. En niveaux de gris, le symbole ❌ de « Manquant » se voit à peine, même sur une ligne visible, mais le mot reste lisible.
+- 2026-12-23 · Restent à faire, chacun sur accord du coordinateur : mesurer la correction dans un navigateur, vérifier que chacun des deux parcours refuse l’ancien composant, relever le quota de la suite complète, puis lancer `verify.mjs E-94 --full`. Les deux parcours n’ont **pas encore tourné** dans cette version. Aucun critère n’est coché avant.
+- 2026-12-23 · Limites : Chromium à 375 px seulement. Ni Firefox, ni WebKit, ni les cartes système (Apéritifs, Digestifs), qui utilisent la même ligne.
