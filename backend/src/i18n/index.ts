@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import i18next, { type InitOptions } from 'i18next';
 import middleware from 'i18next-http-middleware';
 import en from './en.json';
 import fr from './fr.json';
@@ -29,7 +29,7 @@ function toSupportedLanguage(code: string): string {
   return SUPPORTED_LANGUAGES.includes(baseLanguage) ? baseLanguage : '';
 }
 
-i18next.use(middleware.LanguageDetector).init({
+const options: InitOptions = {
   resources: {
     en: { translation: en },
     fr: { translation: fr },
@@ -46,6 +46,16 @@ i18next.use(middleware.LanguageDetector).init({
   // Messages go out as JSON and the frontend renders them as text: HTML-escaping
   // the interpolated values would show `&amp;` instead of `&`.
   interpolation: { escapeValue: false },
+};
+
+/**
+ * With the bundled messages above, init() is synchronous: i18next is ready when it returns, and
+ * an exception it throws fails the import. i18next gives a loading error to the callback, never
+ * to this promise, so the callback throws it. No loader is used today: an asynchronous one would
+ * need its own error handling. The server still awaits the promise before it listens.
+ */
+export const i18nReady = i18next.use(middleware.LanguageDetector).init(options, (error) => {
+  if (error) throw error;
 });
 
 export default i18next;
