@@ -47,6 +47,8 @@ export default function MenuItemRow({
   disabled = false,
 }: MenuItemRowProps) {
   const { t } = useTranslation();
+  const visibility = t(isHidden ? 'menus.hidden' : 'menus.visible');
+  const toggleAction = t(isHidden ? 'menus.showItem' : 'menus.hideItem', { name: label });
 
   return (
     <li
@@ -80,14 +82,15 @@ export default function MenuItemRow({
           type="button"
           onClick={onToggleHidden}
           disabled={disabled}
-          aria-label={t(isHidden ? 'menus.showItem' : 'menus.hideItem', { name: label })}
+          // Starts with the text shown, by which voice control finds the button (WCAG 2.5.3)
+          aria-label={`${visibility}, ${toggleAction}`}
           className={cx(
             'text-xs px-2.5 py-1 rounded-full disabled:opacity-50',
             isHidden ? 'border border-line text-fg-muted' : 'bg-surface-2 text-fg',
             focusRingClasses,
           )}
         >
-          {isHidden ? t('menus.hidden') : t('menus.visible')}
+          {visibility}
         </button>
         {onRemove && (
           <IconButton
