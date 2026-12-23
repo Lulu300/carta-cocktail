@@ -185,6 +185,25 @@ async function expectCustomQuantityFits(page: Page) {
 }
 
 /**
+ * With a word too long for the window, the list ends exactly at the edge of the page, also when a
+ * scrollbar takes some of it. A headless browser hides its own: a margin of the body stands for it,
+ * which 100vw does not see either.
+ */
+async function expectListReachesPageEdge(page: Page) {
+  for (const scrollbar of [0, 34]) {
+    await page.evaluate((width) => (document.body.style.marginRight = `${width}px`), scrollbar);
+    await expectFitsScreen(page);
+    const list = await page.locator('#recipe-card dl').boundingBox();
+    const edge = page.viewportSize()!.width - scrollbar;
+    expect(list!.x + list!.width, `end of the list, scrollbar of ${scrollbar} px`).toBeCloseTo(
+      edge,
+      0,
+    );
+  }
+  await page.evaluate(() => (document.body.style.marginRight = ''));
+}
+
+/**
  * At the normal size, a word that fits in the window beside its quantity stays whole, even past the
  * recipe, and one that cannot fit breaks within the screen. A short name leaves its quantity on one
  * line.
@@ -205,6 +224,10 @@ async function expectLongWordsFit(page: Page) {
   await expectWholeName(name, tooWide);
   expect(await countLines(name), 'lines of a word that cannot fit').toBeGreaterThan(1);
   await expectArrowAfterLastWord(page.getByRole('term').getByRole('button'));
+
+  await page.setViewportSize({ width: 816, height: 900 });
+  await expectListReachesPageEdge(page);
+  expect(await countLines(name), 'lines of the same word at 816 px').toBeGreaterThan(1);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectFitsScreen(page);

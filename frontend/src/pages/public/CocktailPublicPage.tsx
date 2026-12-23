@@ -123,7 +123,12 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
   };
 
   return (
-    <div className={cx(cocktail.imagePath ? RECIPE_CONTAINER : RECIPE_TEXT_CONTAINER, 'py-8')}>
+    <div
+      className={cx(
+        cocktail.imagePath ? RECIPE_CONTAINER : RECIPE_TEXT_CONTAINER,
+        'recipe-page py-8',
+      )}
+    >
       <Link
         to={menuPath}
         onClick={handleBack}

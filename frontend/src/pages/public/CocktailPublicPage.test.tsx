@@ -231,7 +231,7 @@ describe('CocktailPublicPage', () => {
         'lg:sticky',
         'photo-frame',
       );
-      expect(card?.parentElement).toHaveClass('max-w-[72rem]');
+      expect(card?.parentElement).toHaveClass('recipe-page', '[--recipe-width:72rem]');
     });
 
     it('keeps a recipe without a photo in one column of readable width', async () => {
@@ -243,7 +243,7 @@ describe('CocktailPublicPage', () => {
       const card = container.querySelector('#recipe-card');
       expect(screen.queryByRole('img')).not.toBeInTheDocument();
       expect(card).not.toHaveClass('lg:grid');
-      expect(card?.parentElement).toHaveClass('max-w-2xl');
+      expect(card?.parentElement).toHaveClass('recipe-page', '[--recipe-width:42rem]');
     });
   });
 

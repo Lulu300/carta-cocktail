@@ -8,13 +8,13 @@ export const PAGE_GUTTER = '[--page-gutter:clamp(1rem,4vw,3rem)] px-(--page-gutt
 export const PAGE_CONTAINER = `mx-auto w-full max-w-[88rem] ${PAGE_GUTTER}`;
 
 /**
- * Cocktail page with a photo: two columns from `lg`, photo and recipe. `quantity-list` (index.css)
- * repeats the width of this container and of the next one.
+ * Cocktail page with a photo: two columns from `lg`, photo and recipe. The width is a variable, as
+ * for the next one: `recipe-page` (index.css) reads it to place the recipe on a screen.
  */
-export const RECIPE_CONTAINER = `mx-auto w-full max-w-[72rem] ${PAGE_GUTTER}`;
+export const RECIPE_CONTAINER = `mx-auto w-full [--recipe-width:72rem] max-w-(--recipe-width) ${PAGE_GUTTER}`;
 
 /** Cocktail page without a photo: the recipe alone, at a readable line length. */
-export const RECIPE_TEXT_CONTAINER = `mx-auto w-full max-w-2xl ${PAGE_GUTTER}`;
+export const RECIPE_TEXT_CONTAINER = `mx-auto w-full [--recipe-width:42rem] max-w-(--recipe-width) ${PAGE_GUTTER}`;
 
 /**
  * As many columns of at least 16.5rem as the container holds: one on a phone (375 px), two
