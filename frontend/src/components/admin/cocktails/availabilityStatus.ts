@@ -1,5 +1,5 @@
 import type { CocktailAvailability, SourceType } from '../../../types';
-import { isLowServings } from '../../../utils/servings';
+import { hasUnlimitedServings, isLowServings } from '../../../utils/servings';
 import { bottleEditPath, newBottlePath } from '../bottles/bottleLinks';
 
 const INGREDIENTS_PATH = '/admin/ingredients';
@@ -69,10 +69,14 @@ export function matchesAvailabilityFilter(
   return status === filter;
 }
 
-/** Servings guests can order, for the sort: a withdrawn cocktail comes after the empty ones. */
+/**
+ * Servings guests can order, for the sort: a cocktail without stock limit comes before any
+ * number, a withdrawn one after the empty ones.
+ */
 export function servingsRank(availability: CocktailAvailability | undefined): number {
   if (!availability || !availability.offered) return -1;
-  return availability.maxServings;
+  // Not Infinity: the sort subtracts two ranks
+  return hasUnlimitedServings(availability) ? Number.MAX_SAFE_INTEGER : availability.maxServings;
 }
 
 /**

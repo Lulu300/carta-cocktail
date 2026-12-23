@@ -149,10 +149,10 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         <StockRow label={t('shortages.threshold')} value={`${category.minimumPercent}%`} />
       </dl>
 
-      <section aria-labelledby={`${titleId}-bottles`} className="border-t border-line pt-4">
-        <h3 id={`${titleId}-bottles`} className="eyebrow">
-          {t('shortages.bottlesTitle', { total: bottles.length })}
-        </h3>
+      {/* Not regions: cards with the same totals, or the same translated name, would give
+          landmarks the same name. The headings are enough to reach each part. */}
+      <div className="border-t border-line pt-4">
+        <h3 className="eyebrow">{t('shortages.bottlesTitle', { total: bottles.length })}</h3>
         <ShortageBottleList bottles={bottles} />
         <div className="mt-1 flex flex-wrap gap-x-6">
           <Link to={newBottlePath(category.id)} className={LINK_CLASSES}>
@@ -163,14 +163,12 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
             {t('shortages.viewBottles')}
           </Link>
         </div>
-      </section>
+      </div>
 
-      <section aria-labelledby={`${titleId}-cocktails`} className="border-t border-line pt-4">
-        <h3 id={`${titleId}-cocktails`} className="eyebrow">
-          {t('shortages.cocktailsTitle', { total: cocktails.length })}
-        </h3>
+      <div className="border-t border-line pt-4">
+        <h3 className="eyebrow">{t('shortages.cocktailsTitle', { total: cocktails.length })}</h3>
         <ShortageCocktailList cocktails={cocktails} />
-      </section>
+      </div>
     </article>
   );
 }
