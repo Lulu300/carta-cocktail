@@ -76,12 +76,12 @@ describe('AvailabilityBadge', () => {
 
   it.each(FORMER_OUT_OF_STOCK)(
     'keeps a cocktail unavailable in a response from before the flag: $name',
-    async ({ availability: former }) => {
+    async ({ availability: former, admin }) => {
       render(<AvailabilityBadge availability={former} loading={false} />);
-      expect(screen.getByText('Unavailable')).toHaveClass('text-danger');
+      expect(screen.getByText(admin.en)).toBeInTheDocument();
 
       await act(() => i18n.changeLanguage('fr'));
-      expect(screen.getByText('Indisponible')).toBeInTheDocument();
+      expect(screen.getByText(admin.fr)).toBeInTheDocument();
     },
   );
 

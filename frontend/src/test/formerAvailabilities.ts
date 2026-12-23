@@ -45,6 +45,11 @@ interface FormerCase {
   fr: string;
 }
 
+interface OutOfStockCase extends FormerCase {
+  /** The text of the admin badge, which says why rather than "0 servings". */
+  admin: { en: string; fr: string };
+}
+
 const UNLIMITED = { unlimited: true, en: 'No stock limit', fr: 'Sans limite de stock' };
 
 function measured(servings: number) {
@@ -99,19 +104,21 @@ const OUT_OF_STOCK = { isAvailable: false, maxServings: 0, availableToGuests: fa
 const NO_SERVINGS = { unlimited: false, en: '0 servings', fr: '0 dose' };
 
 /** Former responses for a cocktail the stock does not allow. */
-export const FORMER_OUT_OF_STOCK: FormerCase[] = [
+export const FORMER_OUT_OF_STOCK: OutOfStockCase[] = [
   {
     name: 'a missing free ingredient',
     availability: buildFormerAvailability({
       ...OUT_OF_STOCK,
       ingredients: [buildIngredientAvailability()],
     }),
+    admin: { en: 'Unavailable', fr: 'Indisponible' },
     ...NO_SERVINGS,
   },
   {
-    // An unknown source type: unavailable, though no line has a count
-    name: 'an unreadable line',
-    availability: buildFormerAvailability({ ...OUT_OF_STOCK, ingredients: [buildOrphanLine()] }),
+    // Unavailable since E-66, though no line has a count
+    name: 'an empty recipe',
+    availability: buildFormerAvailability({ ...OUT_OF_STOCK, ingredients: [] }),
+    admin: { en: 'Empty recipe', fr: 'Recette vide' },
     ...NO_SERVINGS,
   },
 ];
