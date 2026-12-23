@@ -133,6 +133,19 @@ describe('CocktailPublicPage', () => {
       expect(quantity.className).not.toMatch(/accent/);
     });
 
+    // quantity-list (index.css) keeps the arrow after the last word with "dt > div > button"
+    it('lets the list style the arrow of a quantity, not the units it opens', async () => {
+      render(<CocktailPublicPage />);
+      const quantity = await screen.findByRole('button', { name: '30 ml' });
+
+      await userEvent.click(quantity);
+
+      const list = quantity.closest('.quantity-list')!;
+      expect(within(list as HTMLElement).getAllByRole('button').length).toBeGreaterThan(1);
+      expect([...list.querySelectorAll(':scope > dt > div > button')]).toEqual([quantity]);
+      expect([...quantity.children].map(({ tagName }) => tagName)).toEqual(['SPAN', 'svg']);
+    });
+
     it('numbers the steps in brass figures of the title font, without a pill', async () => {
       render(<CocktailPublicPage />);
 

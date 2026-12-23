@@ -157,7 +157,8 @@
  * Quantities in an aligned column, the names beside them. With a larger text on a phone, each name
  * goes under its quantity. The query follows the text size of the browser; when only the text of
  * the page grows, the two columns stay and wrap within the screen. No container query: it can keep
- * the open list of units (UnitConverter) out of the scrolling area in Safari before 18.4.
+ * the open list of units (UnitConverter) out of the scrolling area in browsers before Chrome 129,
+ * Firefox 133 and Safari 18.4.
  */
 @utility quantity-list {
   --names-gap: min(1.5rem, 8vw);
@@ -174,9 +175,56 @@
     overflow-wrap: anywhere;
   }
 
-  /* A quantity on two lines starts at the edge, as its name does once under it */
-  & > dt button {
+  /* The trigger of UnitConverter alone: the buttons of its open list are deeper */
+  & > dt > div > button {
+    /* A quantity on two lines starts at the edge, as its name does once under it */
     text-align: start;
+
+    /*
+     * The arrow follows the last word, whatever the number of lines. The text keeps its place
+     * (0.75rem, and a gap of 0.25rem) and the arrow goes back over it: it cannot wrap alone.
+     */
+    @media screen {
+      display: inline-block;
+
+      & > span {
+        padding-inline-end: 1rem;
+      }
+
+      & > svg {
+        display: inline-block;
+        margin-block-start: 0.375rem; /* the middle of a line of 1.5rem */
+        margin-inline-start: -0.75rem;
+        vertical-align: top;
+      }
+    }
+  }
+
+  /* When only the text of the page is twice as large, room for "teaspoon" and its arrow at 375 px */
+  @media screen and (max-width: 23.5rem) {
+    --names-min: min(7.25rem, 36.25vw);
+  }
+
+  /*
+   * On a narrow phone the list may use the gutter on its right, as a long name always could: a
+   * quantity then wraps only when the screen is full. The names share one column, whose longest
+   * word stays whole beside a quantity of 8rem.
+   */
+  @media screen and (min-width: 20rem) and (max-width: 23rem) {
+    width: max-content;
+    min-width: 100%;
+    max-width: calc(100% + 1rem);
+    grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+
+    & > dt {
+      max-width: none;
+    }
+
+    & > dd {
+      width: min-content;
+      min-width: 100%;
+      max-width: max(var(--names-min), 100vw - 9rem - var(--names-gap));
+    }
   }
 
   /* Under the 320 px of the narrowest phone at the normal size. On paper, two columns. */
