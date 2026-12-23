@@ -1224,7 +1224,7 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
     });
   });
 
-  describe('unticked with the keyboard (E-85)', () => {
+  describe('focus once unticked (E-85)', () => {
     const TARGET = 'Diplomatico';
     const PLANTATION = bottle(5, 'Plantation');
     // In another category too, and preferred: a moved bottle only has one after it in that case
@@ -1264,7 +1264,7 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
     }
 
     const boxOf = (group: HTMLElement, name: string) =>
-      within(group).getByRole('checkbox', { name: new RegExp(`^${name}`) });
+      within(group).getByRole<HTMLInputElement>('checkbox', { name: new RegExp(`^${name}`) });
 
     /** The control of the rum line, the second one, or of the page, that a case expects. */
     function control(name: string): HTMLElement {
@@ -1283,6 +1283,45 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
         await user.tab();
       }
       expect(box).toHaveFocus();
+    }
+
+    /** jsdom takes any focus for a visible one: gives the answer of a browser that shows none. */
+    function hideFocus(box: HTMLElement) {
+      const matches = box.matches.bind(box);
+      vi.spyOn(box, 'matches').mockImplementation(
+        (selector) => selector !== ':focus-visible' && matches(selector),
+      );
+    }
+
+    /** What each click on the box says, before the form handles it. */
+    function recordClicks(box: HTMLElement) {
+      const clicks: { detail: number; focusVisible: boolean }[] = [];
+      box.addEventListener('click', ({ detail }) =>
+        clicks.push({ detail, focusVisible: box.matches(':focus-visible') }),
+      );
+      return clicks;
+    }
+
+    /** Watches focus() on every control that could take the focus of the box: it may scroll. */
+    const spyOnFocusMoves = (group: HTMLElement, box: HTMLElement) =>
+      [...within(group).getAllByRole('checkbox'), control('Unit')]
+        .filter((candidate) => candidate !== box)
+        .map((candidate) => vi.spyOn(candidate, 'focus'));
+
+    /** The box is gone, the focus went nowhere else, and only its preference is not saved. */
+    async function expectNoMove(
+      user: ReturnType<typeof userEvent.setup>,
+      box: HTMLElement,
+      moves: ReturnType<typeof spyOnFocusMoves>,
+      keptIds: number[],
+    ) {
+      expect(box).not.toBeInTheDocument();
+      moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
+      expect(document.body).toHaveFocus();
+      const updated = captureRecipe('put');
+      await save(user);
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual(keptIds);
     }
 
     const CASES: [Position, string, { previous: string; next: string }][] = [
@@ -1326,26 +1365,65 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
         },
       );
 
-      it('moves no focus after a click, so that the page does not scroll', async () => {
+      it.each<Position>(['middle', 'alone'])(
+        'moves no focus when the %s box is reached with Tab, then clicked',
+        async (position) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, position);
+          await tabToBox(user, box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(box);
+
+          // The case that :focus-visible alone does not tell from Space, as measured in Chromium
+          expect(clicks).toEqual([{ detail: 1, focusVisible: true }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      it.each([
+        { action: 'a click on the box, not reached with Tab', part: 'box', isTabbed: false },
+        { action: 'Tab, then a click on the label', part: 'label', isTabbed: true },
+      ])(
+        'moves no focus after $action, as its focus is not visible',
+        async ({ part, isTabbed }) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, 'middle');
+          if (isTabbed) await tabToBox(user, box);
+          hideFocus(box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(part === 'box' ? box : box.labels![0]!);
+
+          // The browser passes a click on the label on to the box, with its count
+          expect(clicks).toEqual([{ detail: 1, focusVisible: false }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      // Space gives no count, but neither does box.click(), nor maybe assistive technology
+      it('follows :focus-visible when the click has no count', async () => {
+        const user = userEvent.setup();
+        const { box } = await openWith(kind, 'middle');
+        await tabToBox(user, box);
+        const clicks = recordClicks(box);
+        act(() => box.click());
+
+        expect(clicks).toEqual([{ detail: 0, focusVisible: true }]);
+        expect(control('Plantation')).toHaveFocus();
+      });
+
+      it('moves no focus when the click has no count and the focus is not visible', async () => {
         const user = userEvent.setup();
         const { group, box, keptIds } = await openWith(kind, 'middle');
-        // jsdom takes any focus for a visible one. Browsers show none on a box that was clicked.
-        const matches = box.matches.bind(box);
-        vi.spyOn(box, 'matches').mockImplementation(
-          (selector) => selector !== ':focus-visible' && matches(selector),
-        );
-        const candidates = [...within(group).getAllByRole('checkbox'), control('Unit')];
-        const moves = candidates
-          .filter((candidate) => candidate !== box)
-          .map((candidate) => vi.spyOn(candidate, 'focus'));
-        const updated = captureRecipe('put');
-        await user.click(box);
+        await tabToBox(user, box);
+        hideFocus(box);
+        const clicks = recordClicks(box);
+        const moves = spyOnFocusMoves(group, box);
+        act(() => box.click());
 
-        expect(box).not.toBeInTheDocument();
-        moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
-        await save(user);
-        expect(await screen.findByText('cocktail list')).toBeInTheDocument();
-        expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual(keptIds);
+        expect(clicks).toEqual([{ detail: 0, focusVisible: false }]);
+        await expectNoMove(user, box, moves, keptIds);
       });
     });
 
