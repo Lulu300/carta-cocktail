@@ -58,8 +58,9 @@ beforeEach(() => {
   downloads = mockDownload();
 });
 
-afterEach(async () => {
-  await i18n.changeLanguage('en');
+// The shared setup restores English once the page is unmounted: doing it here would update a
+// mounted page outside act().
+afterEach(() => {
   clearToasts();
   vi.restoreAllMocks();
 });

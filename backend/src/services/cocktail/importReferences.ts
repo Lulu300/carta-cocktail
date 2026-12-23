@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 import { BadRequestError } from '../../errors';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
+import type { StoredTranslations } from '../../utils/translations';
 import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
 import { BottleRef, ImportRecipeV1 } from '../../validation/cocktailImport';
 
 type ImportedRecipe = z.output<typeof ImportRecipeV1>['cocktail'];
-type Translations = Record<string, string | undefined> | null;
 
 export type ImportedLine = NonNullable<ImportedRecipe['ingredients']>[number];
 
@@ -21,14 +21,14 @@ export interface UnitRef {
   name?: string;
   abbreviation: string;
   conversionFactorToMl?: number | null;
-  nameTranslations: Translations;
+  nameTranslations: StoredTranslations | null;
 }
 
 export interface CategoryRef {
   name: string;
   type: string;
   desiredStock: number;
-  nameTranslations?: Translations;
+  nameTranslations?: StoredTranslations | null;
 }
 
 /** Positions in the parsed file, never the optional position field or a database id. */
@@ -39,7 +39,7 @@ export function bottleKey(line: number, preferredIndex?: number): string {
 export interface IngredientRef {
   name: string;
   icon: string | null;
-  nameTranslations: Translations;
+  nameTranslations: StoredTranslations | null;
 }
 
 /** Version 1 has no bottle identifiers. Keep every occurrence, even within a category. */
@@ -64,7 +64,7 @@ function addBottleCategory(
   refs: ImportReferences,
   name: string,
   type: string,
-  nameTranslations?: Translations,
+  nameTranslations?: StoredTranslations | null,
 ): void {
   const key = lowercase(name);
   rememberCategory(refs, key, name);

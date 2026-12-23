@@ -6581,11 +6581,7 @@
                           {
                             "type": "object",
                             "propertyNames": {
-                              "type": "string",
-                              "enum": [
-                                "fr",
-                                "en"
-                              ]
+                              "type": "string"
                             },
                             "additionalProperties": {
                               "type": "string"
@@ -6609,11 +6605,7 @@
                           {
                             "type": "object",
                             "propertyNames": {
-                              "type": "string",
-                              "enum": [
-                                "fr",
-                                "en"
-                              ]
+                              "type": "string"
                             },
                             "additionalProperties": {
                               "type": "string"
@@ -6663,11 +6655,7 @@
                               {
                                 "type": "object",
                                 "propertyNames": {
-                                  "type": "string",
-                                  "enum": [
-                                    "fr",
-                                    "en"
-                                  ]
+                                  "type": "string"
                                 },
                                 "additionalProperties": {
                                   "type": "string"

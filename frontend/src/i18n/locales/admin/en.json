@@ -393,7 +393,7 @@
       "ambiguousBottle": "The name and category do not identify a single bottle. Choose the bottle for this entry, create one or skip it.",
       "negativeQuantities": "The file gives negative quantities. Correct each of these lines before importing.",
       "correctedQuantity": "Row {{row}}, {{name}}: quantity",
-      "correctedQuantityWithUnit": "Row {{row}}, {{name}}: quantity ({{unit}})",
+      "correctedQuantityWithUnit": "Row {{row}}, {{name}}: quantity ({{abbreviation}})",
       "fileQuantity": "The file gives {{quantity, number}}.",
       "enterZeroOrMore": "Enter 0 or more.",
       "duplicatePreference": "Choose different preferred bottles on the same row or skip the duplicate.",
