@@ -356,22 +356,40 @@ describe('a preferred bottle moved to another category before the export', () =>
     expect(preferencesOf(saved.body)).toEqual([[diplomatico.id]]);
   });
 
-  it('refuses a bottle outside the category, even moved after the preview', async () => {
+  it('refuses a bottle outside the category, without details', async () => {
+    const stock = await seedStock();
+    const file = await exportRumRecipe(stock, [[stock.havana.id]], () =>
+      moveBottle(stock.havana.id, stock.whisky.id),
+    );
+    const resolutions = choices(await preview(file), { '0/0': replacedBy(stock.havana.id) });
+    await expectRefused(file, resolutions, 'importBottleCategory');
+  });
+
+  it('refuses the bottle chosen once it has moved or left the stock, then takes another', async () => {
     const stock = await seedStock();
     const diplomatico = await seedBottle({ name: 'Diplomatico', categoryId: stock.rum.id });
+    const clairin = await seedBottle({ name: 'Clairin', categoryId: stock.rum.id });
     const file = await exportRumRecipe(stock, [[stock.havana.id]], () =>
       moveBottle(stock.havana.id, stock.whisky.id),
     );
     const matches = await preview(file);
-    const send = (id: number) => choices(matches, { '0/0': replacedBy(id) });
+    const chosen = choices(matches, { '0/0': replacedBy(diplomatico.id) });
 
-    await expectRefused(file, send(stock.havana.id), 'importBottleCategory');
+    // The choice was made: this refusal is not the one of a missing choice, and names nothing
     await moveBottle(diplomatico.id, stock.whisky.id);
-    await expectRefused(file, send(diplomatico.id), 'importBottleCategory');
+    await expectRefused(file, chosen, 'importBottleCategory');
     await request.delete(`/api/bottles/${diplomatico.id}`).set(authHeader()).expect(200);
-    await expectRefused(file, send(diplomatico.id), 'importUnresolved', [
+    await expectRefused(file, chosen, 'importUnresolved', [
       { line: 0, kind: 'bottle', name: 'Havana' },
     ]);
+
+    // A refreshed preview still suggests nothing
+    const refreshed = await preview(file);
+    expect(refreshed.bottles).toEqual(matches.bottles);
+    const saved = await confirm(file, choices(refreshed, { '0/0': replacedBy(clairin.id) })).expect(
+      201,
+    );
+    expect(preferencesOf(saved.body)).toEqual([[clairin.id]]);
   });
 
   it('checks the bottle against the category chosen for the line', async () => {

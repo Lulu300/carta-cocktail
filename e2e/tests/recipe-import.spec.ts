@@ -81,7 +81,7 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   const removed = dialog.getByRole('button', { name: /Row 3, preference 1/ });
   await expect(replaced).toContainText('Choice required');
   await expect(removed).toContainText('Choice required');
-  await expect(dialog.getByText(/but row 3 uses/)).toBeVisible();
+  await expect(dialog.getByText(/as the category of row 3/)).toBeVisible();
   await expect(next).toBeDisabled();
   await replaced.focus();
   await page.keyboard.press(tabKey(page));
@@ -108,16 +108,20 @@ test('recipe import accepts a unique bottle match and requires a choice between 
     headers: { Authorization: `Bearer ${adminToken()}` },
   });
   expect(saved.ok()).toBe(true);
-  expect(await saved.json()).toMatchObject({
-    ingredients: [
-      { bottleId: bottle.id },
-      {
-        categoryId: syrupCategory.id,
-        preferredBottles: [{ bottleId: preferred.id }, { bottleId: replacement.id }],
-      },
-      { categoryId: syrupCategory.id, preferredBottles: [] },
-    ],
-  });
+  const { ingredients }: { ingredients: { preferredBottles: { bottleId: number }[] }[] } =
+    await saved.json();
+  expect(ingredients).toMatchObject([
+    { bottleId: bottle.id, quantity: 3 },
+    { categoryId: syrupCategory.id, quantity: 1 },
+    { categoryId: syrupCategory.id, quantity: 2 },
+  ]);
+  // The API gives the lines in order, but not the preferred bottles of a line
+  const sorted = (ids: number[]) => ids.toSorted((a, b) => a - b);
+  expect(
+    ingredients.map(({ preferredBottles }) =>
+      sorted(preferredBottles.map(({ bottleId }) => bottleId)),
+    ),
+  ).toEqual([[], sorted([preferred.id, replacement.id]), []]);
 });
 
 /** A ZIP archive of uncompressed JSON files, in the order given. */

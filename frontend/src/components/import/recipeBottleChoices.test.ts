@@ -13,6 +13,7 @@ const lists = {
   ingredients: [],
   categoryTypes: [],
   hasError: false,
+  areBottlesKnown: true,
 };
 const preview: ImportPreviewResponse = {
   cocktail: { name: 'Punch', tags: [], alreadyExists: false },

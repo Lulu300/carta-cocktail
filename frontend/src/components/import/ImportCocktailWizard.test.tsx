@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { render, screen, fireEvent, waitFor, within } from '../../test/test-utils';
+import {
+  act,
+  createTestQueryClient,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
+import { qk } from '../../queries/keys';
 import { createQueryClient } from '../../queries/queryClient';
 import {
   buildBottle,
@@ -20,6 +29,7 @@ import { server } from '../../test/msw/server';
 import {
   captureRequest,
   errorResponse,
+  holdApiResponse,
   mockApiError,
   mockApiResponse,
   rejectNextFetch,
@@ -354,7 +364,8 @@ describe('ImportCocktailWizard', () => {
         language: 'en',
         next: 'Next',
         row: (line: number) => new RegExp(`Havana · Whisky · Row ${line}, preference 1`),
-        reason: 'The file puts this preferred bottle in “Whisky”, but row 1 uses “Rhum”.',
+        reason:
+          'The file puts this preferred bottle in “Whisky”, but gives “Rhum” as the category of row 1.',
         action:
           'Use an existing bottle from the category chosen for this row, or remove the preference.',
         use: 'Use existing',
@@ -372,7 +383,7 @@ describe('ImportCocktailWizard', () => {
         next: 'Suivant',
         row: (line: number) => new RegExp(`Havana · Whisky · Ligne ${line}, préférence 1`),
         reason:
-          'Le fichier place cette bouteille préférée dans « Whisky », mais la ligne 1 utilise « Rhum ».',
+          'Le fichier place cette bouteille préférée dans « Whisky », mais donne « Rhum » comme catégorie de la ligne 1.',
         action:
           'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
         use: 'Utiliser existant',
@@ -465,43 +476,128 @@ describe('ImportCocktailWizard', () => {
       expect(list).toHaveValue('');
       expect(within(list).getByRole('option', { name: /#41/ })).toBeInTheDocument();
       expect(within(list).queryByRole('option', { name: /#42|#43/ })).toBeNull();
-    });
-
-    it('only offers the removal when the category has no bottle', async () => {
-      mockApiResponse('get', '/api/bottles', [havana]);
-      answerPreview = (name) => HttpResponse.json(previewConflicts(name, []));
-      render(<ImportCocktailWizard onClose={vi.fn()} />);
-      uploadJson(recipe('Daiquiri'));
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-      await screen.findByRole('button', { name: /Row 1/ });
-
-      expect(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' })).toBeDisabled();
+      // The message still quotes the file, not the category just chosen
       expect(
         rowOf(/Row 1/).getByText(
-          'The category chosen for this row has no bottle in stock: the preference can only be removed.',
+          'The file puts this preferred bottle in “Whisky”, but gives “Rhum” as the category of row 1.',
         ),
       ).toBeInTheDocument();
-      expect(rowOf(/Row 1/).getByRole('button', { name: 'Remove the preference' })).toHaveAttribute(
-        'aria-pressed',
-        'false',
-      );
-      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     });
 
-    it('names a refused preference, and asks again for a bottle that has moved since', async () => {
-      answerConfirm = () => {
-        // The bottle chosen on row 1 has left the category meanwhile
-        mockApiResponse('get', '/api/bottles', [
-          havana,
-          namesake,
-          { ...clairin, category: whisky, categoryId: whisky.id },
-        ]);
-        return HttpResponse.json(
-          { error: 'Refused', details: [{ line: 0, preferredIndex: 0, name: 'Havana' }] },
-          { status: 400 },
+    describe.each([
+      {
+        language: 'en',
+        next: 'Next',
+        row: /Row 1, preference 1/,
+        use: 'Use existing',
+        remove: 'Remove the preference',
+        choose:
+          'Use an existing bottle from the category chosen for this row, or remove the preference.',
+        unknown:
+          'The bottles in stock are not available for now. You can choose one from the category of this row once they are loaded.',
+        none: 'The category chosen for this row has no bottle in stock: the preference can only be removed.',
+        failed: 'Some existing entries could not be loaded: they are missing from the lists.',
+        list: 'Existing entry',
+      },
+      {
+        language: 'fr',
+        next: 'Suivant',
+        row: /Ligne 1, préférence 1/,
+        use: 'Utiliser existant',
+        remove: 'Retirer la préférence',
+        choose:
+          'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
+        unknown:
+          'Les bouteilles en stock ne sont pas disponibles pour le moment. Vous pourrez en choisir une dans la catégorie de cette ligne une fois la liste chargée.',
+        none: 'La catégorie choisie pour cette ligne n’a aucune bouteille en stock : la préférence ne peut qu’être retirée.',
+        failed:
+          "Certains éléments existants n'ont pas pu être chargés : ils manquent dans les listes.",
+        list: 'Élément existant',
+      },
+    ])('without a bottle to offer, in $language', (text) => {
+      beforeEach(async () => {
+        await i18n.changeLanguage(text.language);
+        answerPreview = (name) => HttpResponse.json(previewConflicts(name, []));
+      });
+
+      async function openChoices(queryClient = createTestQueryClient()) {
+        render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+        uploadJson(recipe('Daiquiri'));
+        await user.click(await screen.findByRole('button', { name: text.next }));
+        await screen.findByRole('button', { name: text.row });
+      }
+
+      /** Exactly one of the three pieces of advice, and no action chosen nor allowed by it. */
+      function expectAdvice(shown: string) {
+        for (const advice of [text.choose, text.unknown, text.none]) {
+          expect(rowOf(text.row).queryAllByText(advice)).toHaveLength(advice === shown ? 1 : 0);
+        }
+        const use = rowOf(text.row).getByRole('button', { name: text.use });
+        expect(use.hasAttribute('disabled')).toBe(shown !== text.choose);
+        for (const button of [use, rowOf(text.row).getByRole('button', { name: text.remove })]) {
+          expect(button).toHaveAttribute('aria-pressed', 'false');
+        }
+        expect(screen.getByRole('button', { name: text.next })).toBeDisabled();
+      }
+
+      it('says so only once the stock is known to have none', async () => {
+        mockApiResponse('get', '/api/bottles', [havana]);
+        await openChoices();
+        await waitFor(() => expectAdvice(text.none));
+        expect(screen.queryByText(text.failed)).toBeNull();
+      });
+
+      it('stays neutral while the bottles load, then offers the one that arrives', async () => {
+        const release = holdApiResponse('get', '/api/bottles', [havana, clairin]);
+        await openChoices();
+        expectAdvice(text.unknown);
+
+        release();
+        await waitFor(() => expectAdvice(text.choose));
+        await user.click(rowOf(text.row).getByRole('button', { name: text.use }));
+        const list = rowOf(text.row).getByLabelText(text.list);
+        expect(list).toHaveValue('');
+        expect(within(list).getByRole('option', { name: /#43/ })).toBeInTheDocument();
+      });
+
+      it('stays neutral when the bottles cannot be loaded, next to the error', async () => {
+        mockApiError('get', '/api/bottles', 500, 'Down');
+        await openChoices();
+        expect(await screen.findByText(text.failed)).toBeInTheDocument();
+        expectAdvice(text.unknown);
+        // The preference can still be removed by hand
+        await user.click(rowOf(text.row).getByRole('button', { name: text.remove }));
+        expect(rowOf(text.row).getByRole('button', { name: text.remove })).toHaveAttribute(
+          'aria-pressed',
+          'true',
         );
-      };
-      render(<ImportCocktailWizard onClose={vi.fn()} />);
+      });
+
+      it('does not trust an empty category of the cache during a refresh, nor after it fails', async () => {
+        const queryClient = createTestQueryClient();
+        mockApiResponse('get', '/api/bottles', [havana]);
+        await openChoices(queryClient);
+        await waitFor(() => expectAdvice(text.none));
+
+        const refresh = () =>
+          act(() => void queryClient.invalidateQueries({ queryKey: qk.bottles }));
+        const release = holdApiResponse('get', '/api/bottles', { error: 'Down' }, 500);
+        refresh();
+        await waitFor(() => expectAdvice(text.unknown));
+        release();
+        expect(await screen.findByText(text.failed)).toBeInTheDocument();
+        expectAdvice(text.unknown);
+
+        mockApiResponse('get', '/api/bottles', [havana, clairin]);
+        refresh();
+        await waitFor(() => expectAdvice(text.choose));
+        expect(screen.queryByText(text.failed)).toBeNull();
+      });
+    });
+
+    /** Uses Clairin on row 1, removes the preference of row 2, and stops at the summary. */
+    async function settleBothRows(queryClient = createTestQueryClient()) {
+      render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
       uploadJson(recipe('Daiquiri'));
       await user.click(await screen.findByRole('button', { name: 'Next' }));
       await screen.findByRole('button', { name: /Row 1/ });
@@ -509,20 +605,79 @@ describe('ImportCocktailWizard', () => {
       await user.selectOptions(rowOf(/Row 1/).getByLabelText('Existing entry'), '43');
       await user.click(rowOf(/Row 2/).getByRole('button', { name: 'Remove the preference' }));
       await goToConfirmationFromResolve();
+      await screen.findByRole('button', { name: 'Confirm import' });
+    }
+
+    /** Clairin leaves the category of the rows: the next request for the bottles says so. */
+    function moveClairin() {
+      mockApiResponse('get', '/api/bottles', [
+        havana,
+        namesake,
+        { ...clairin, category: whisky, categoryId: whisky.id },
+      ]);
+    }
+
+    function expectOnlyRow1Open() {
+      expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required');
+      expect(rowOf(/Row 1/).queryByRole('option', { name: /#43/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /Row 2/ })).toHaveTextContent('Choice made');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    }
+
+    it('asks again, after a refresh, for a bottle that has moved since the preview', async () => {
+      // The answer of the server to a bottle outside the category: a message, no details
+      const message = 'Each bottle must belong to the category chosen for its recipe line.';
+      answerConfirm = () => {
+        moveClairin();
+        return errorResponse(400, message);
+      };
+      await settleBothRows();
+      await confirmImport();
+
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByText(message)).toBeInTheDocument();
+      expect(within(alert).queryByRole('listitem')).toBeNull();
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toMatchObject({
+        '0/0': { existingId: 43, explicit: true },
+      });
+      await user.click(screen.getByRole('button', { name: 'Refresh matches' }));
+
+      await waitFor(expectOnlyRow1Open);
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      await user.selectOptions(rowOf(/Row 1/).getByLabelText('Existing entry'), '42');
+      answerConfirm = (name) => HttpResponse.json(buildCocktail({ name }));
+      await goToConfirmationFromResolve();
+      await confirmImport();
+      expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+      expect(confirmations[1]!.resolutions.bottleOccurrences).toEqual({
+        '0/0': { action: 'use_existing', existingId: 42, explicit: true },
+        '1/0': { action: 'skip', explicit: true },
+      });
+    });
+
+    it('names the preference without a choice when the server refuses it', async () => {
+      answerConfirm = () =>
+        HttpResponse.json(
+          { error: 'Refused', details: [{ line: 0, preferredIndex: 0, name: 'Havana' }] },
+          { status: 400 },
+        );
+      const queryClient = createTestQueryClient();
+      await settleBothRows(queryClient);
+      // The list is refreshed behind the summary: the choice of row 1 no longer holds
+      moveClairin();
+      await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
+      await waitFor(() => expect(screen.queryByText(/#43/)).toBeNull());
       await confirmImport();
 
       expect(await screen.findByRole('listitem')).toHaveTextContent(
         'Row 1, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
       );
-      await user.click(screen.getByRole('button', { name: 'Refresh matches' }));
-
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required'),
-      );
-      expect(rowOf(/Row 1/).queryByRole('option', { name: /#43/ })).toBeNull();
-      // The other row keeps its choice
-      expect(screen.getByRole('button', { name: /Row 2/ })).toHaveTextContent('Choice made');
-      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+        '1/0': { action: 'skip', explicit: true },
+      });
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      expectOnlyRow1Open();
     });
   });
 

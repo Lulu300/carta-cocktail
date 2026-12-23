@@ -29,6 +29,8 @@ interface ImportEntityRowProps {
   entity: ImportEntityResolution;
   type: ImportEntityType;
   existingOptions: ExistingOption[];
+  /** Whether an empty list of bottles means that there is none (`areBottlesKnown`). */
+  areOptionsKnown?: boolean;
   resolution: EntityResolutionAction | undefined;
   onChange: (resolution: EntityResolutionAction) => void;
   allowSkip?: boolean;
@@ -43,6 +45,7 @@ export default function ImportEntityRow({
   entity,
   type,
   existingOptions,
+  areOptionsKnown = false,
   resolution,
   onChange,
   allowSkip = false,
@@ -114,7 +117,11 @@ export default function ImportEntityRow({
             conversionGap={mergedConversionGap(entity, type, resolution, selection, existingRows)}
           />
           {isConflicting ? (
-            <PreferenceConflictNotice entityRef={entity.ref} hasOptions={options.length > 0} />
+            <PreferenceConflictNotice
+              entityRef={entity.ref}
+              hasOptions={options.length > 0}
+              areOptionsKnown={areOptionsKnown}
+            />
           ) : isAmbiguous && type === 'bottles' ? (
             <p className="text-small text-fg-muted">
               {t('cocktails.importWizard.ambiguousBottle')}

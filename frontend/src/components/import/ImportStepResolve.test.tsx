@@ -33,6 +33,7 @@ const LISTS: ImportReferenceLists = {
   ingredients: [],
   categoryTypes: [],
   hasError: false,
+  areBottlesKnown: true,
 };
 
 /** The merged unit comes second: its row, and the notice in it, can start below the visible list. */
