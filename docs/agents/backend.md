@@ -39,6 +39,7 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 - `loadStock()` loads bottles, categories, ingredients and recipes in a fixed number of queries, whatever the number of cocktails
 - That number is fixed, not the volume: each call reads every bottle. The [performance tool](../../scripts/performance/README.md) measures what a public menu costs as the cellar and the recipes grow
 - `computeAvailability()` is pure: volumes come from `Unit.conversionFactorToMl` (`null` = not measured, the line only needs some stock), lines sharing a bottle or a category add up before dividing
+- A line naming a bottle also counts in the demand on its category when another line asks for that category: 30 ml of a bottle and 30 ml of its category need 60 ml when it is the only one. The bottle keeps its own limit, so another bottle only makes up for the category line (C-77)
 - A category counts all its non-empty bottles; `preferredAvailable` only warns when no preferred bottle is left. A preferred bottle moved to another category keeps its link but no longer counts: an update may keep such a link, a new one is refused (C-75)
 - An orphan line (known `sourceType` whose source key is NULL or names a missing row, shown "--" in the admin form) stays unavailable with its `reason` and in `missingIngredients`, but does not make the cocktail unavailable. A line with an unknown `sourceType` still does
 - A recipe with an orphan line, or a line of an unknown `sourceType`, cannot be exported: the import could not read the file. The export routes answer 409, with the lines in `details` for the admin (`MissingExportSources`) and without details for a guest
@@ -58,11 +59,20 @@ Never `JSON.stringify` or `JSON.parse` them by hand: use the helpers of `src/uti
   `abbreviationTranslations` of a unit): every response sends objects, never strings;
 - `parseTranslations(raw)` reads one column (exports).
 
-The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. A
-recipe import reads them all (C-84). For an entity to create, the confirmation accepts another
-language only with the text of the file for that entity, and refuses the request otherwise, even if
-an existing row ends up being used. Data sent with another choice (`use_existing`) is ignored. What
-is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
+The forms accept `fr` and `en` only. Older rows may hold other languages, which exports write. The
+recipe import (C-84) and the bottle import (C-89) read them all. For an entity to create, the
+confirmation accepts another language only with the text of the file for that entity, and refuses the
+request otherwise, even if an existing row ends up being used (`importedTranslations`,
+`src/services/importedTranslations.ts`). Data sent with another choice (`use_existing`) is ignored.
+What is stored follows the usual rules: texts are trimmed and composed (NFC), blank ones are left out.
+
+The confirmation keeps nothing from the preview. "The file" is what the same request says it holds:
+`recipe`, or the `payload.categories` entries whose lowercased name is the key of the choice. The
+check finds a choice that contradicts the request. It does not prove where the request comes from.
+
+A bottle file whose translations are not texts keeps its category: the preview leaves out what it
+cannot read, never converts it, and lists it in `warnings` (`unreadableTranslations`). A recipe file
+is still refused in that case (C-91).
 
 The names and translations of categories, units and ingredients, and the translations of category
 types, go through `nameToStore` / `translationsToStore` (`src/utils/storedNames.ts`) before they are

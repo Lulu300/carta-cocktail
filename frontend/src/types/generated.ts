@@ -735,6 +735,17 @@ export type ImportPreviewResponse = {
       nameTranslations: Record<string, string> | null;
       name?: string;
       conversionFactorToMl?: number | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+        /** Only when the unit in stock that matches converts otherwise than the file: the quantities are not converted, so the doses change. Null is a unit without conversion. */
+        stockConversion?: {
+          inFile: number | null;
+          inStock: number | null;
+        };
+      };
     };
     existingMatch: Unit | null;
     status: ImportMatchStatus;
@@ -747,6 +758,12 @@ export type ImportPreviewResponse = {
       type: string;
       desiredStock: number;
       nameTranslations?: Record<string, string> | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+      };
     };
     existingMatch: Category | null;
     status: ImportMatchStatus;
@@ -764,6 +781,8 @@ export type ImportPreviewResponse = {
       categoryType: string;
       /** Zero-based index on a category line only. */
       preferredIndex?: number;
+      /** Only on a preferred bottle the file puts in another category than its line's (`categoryName`): that other category. Its status is then always `ambiguous`, and the confirmation needs an explicit choice for this occurrence: skip it, or use an existing bottle of the line's category. */
+      conflictingCategoryName?: string;
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;
@@ -775,6 +794,8 @@ export type ImportPreviewResponse = {
       name: string;
       icon: string | null;
       nameTranslations: Record<string, string> | null;
+      /** Only when the file names another ingredient that differs only by case: the key of this one in resolutions.ingredients, its exact name. Without it, the key is the lowercased name. */
+      key?: string;
     };
     existingMatch: Ingredient | null;
     status: ImportMatchStatus;
@@ -795,10 +816,8 @@ export type BottleImportCategoryRecord = {
   type: string;
   desiredStock: number;
   minimumPercent: number;
-  nameTranslations: {
-    fr?: string;
-    en?: string;
-  } | null;
+  /** Every language the file gives, those the forms do not offer included. */
+  nameTranslations: Record<string, string> | null;
 };
 
 export type BottleImportRecord = {
@@ -844,7 +863,11 @@ export type BottleImportRowWarning = {
   source: 'categories' | 'bottles';
   line: number;
   field: string;
-  code: 'lineBreak';
+  code: 'lineBreak' | 'unreadableTranslations';
+  /** Name of the row, for `unreadableTranslations`. */
+  rowName?: string;
+  /** The languages left out, for `unreadableTranslations`. Absent when none could be read. */
+  languages?: string[];
 };
 
 export type BottleCategoryPreview = {
@@ -1152,10 +1175,7 @@ export type BottleCategoryResolutions = Record<
         type?: string;
         desiredStock?: number;
         minimumPercent?: number;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
       };
     }
 >;
@@ -1193,10 +1213,7 @@ export type BottleImportConfirmInput = {
       type: string;
       desiredStock: number;
       minimumPercent: number;
-      nameTranslations: {
-        fr?: string;
-        en?: string;
-      } | null;
+      nameTranslations: Record<string, string> | null;
     }[];
   };
   resolutions?: {

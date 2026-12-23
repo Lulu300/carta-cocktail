@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityResolutionAction, ImportEntityResolution } from '../../types';
-import { entitySelection, statusLabelKey } from './entitySelection';
+import { entitySelection, mergedConversionGap, statusLabelKey } from './entitySelection';
 import type { ImportEntityType } from './importResolutions';
 
 const havana = { id: 1, name: 'Havana', categoryId: 9, category: { name: 'Rhum' } };
@@ -80,5 +80,43 @@ describe('statusLabelKey', () => {
     const skip: EntityResolutionAction = { action: 'skip' };
     expect(statusLabelKey('units', 'ambiguous', skip)).toBe('importMatches.ambiguous');
     expect(statusLabelKey('bottles', 'missing', skip)).toBe('cocktails.importWizard.missing');
+  });
+});
+
+describe('mergedConversionGap', () => {
+  const cl = { id: 1, name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 100 };
+  const ref = { abbreviation: 'CL', conversionFactorToMl: 10 };
+  const merged = { spellings: ['CL', 'Cl'], differingFields: [] };
+  const gapOf = (entity: ImportEntityResolution, resolution: EntityResolutionAction | undefined) =>
+    mergedConversionGap(
+      entity,
+      'units',
+      resolution,
+      entitySelection(entity, 'units', [cl], resolution),
+      { units: [cl], categories: [], categoryTypes: [] },
+    );
+  const use: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
+
+  it('only concerns units whose spellings are merged', () => {
+    const entity: ImportEntityResolution = { ref, status: 'matched', existingMatch: cl };
+
+    expect(gapOf(entity, use)).toBeUndefined();
+    expect(gapOf({ ...entity, ref: { ...ref, merged } }, use)).toEqual({
+      unit: 'cl',
+      inFile: 10,
+      inStock: 100,
+    });
+  });
+
+  it('waits for the choice between several matches', () => {
+    const entity: ImportEntityResolution = {
+      ref: { ...ref, merged },
+      status: 'ambiguous',
+      existingMatch: null,
+      ambiguousMatches: [cl, { ...cl, id: 2 }],
+    };
+
+    expect(gapOf(entity, undefined)).toBeUndefined();
+    expect(gapOf(entity, use)).toMatchObject({ inStock: 100 });
   });
 });

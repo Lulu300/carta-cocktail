@@ -209,6 +209,14 @@
           "unknown": "{{field}} à vérifier"
         }
       },
+      "unreadableTranslations": {
+        "title_one": "{{count}} catégorie avec des traductions illisibles",
+        "title_other": "{{count}} catégories avec des traductions illisibles",
+        "hint": "Ces traductions sont écartées. Les catégories restent importables. Pour garder les traductions, corrigez le fichier avant de l'importer.",
+        "languages_one": "Traduction illisible : {{languages}}",
+        "languages_other": "Traductions illisibles : {{languages}}",
+        "all": "Aucune traduction n'a pu être lue"
+      },
       "format": {
         "title": "Format attendu",
         "intro": "Une ligne par bouteille, dans un fichier CSV (virgule ou point-virgule), JSON ou ZIP. Colonnes :",
@@ -391,6 +399,25 @@
       "reuseBottle": "Réutiliser la création de {{name}}",
       "refreshMatches": "Actualiser les correspondances",
       "ambiguousBottle": "Le nom et la catégorie ne suffisent pas à identifier la bouteille. Choisissez la bouteille à utiliser, créez-en une ou ignorez cette entrée.",
+      "preferenceConflict": "Le fichier place cette bouteille préférée dans « {{fileCategory}} », mais donne « {{category}} » comme catégorie de la ligne {{row}}.",
+      "preferenceConflictChoice": "Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.",
+      "preferenceConflictNoBottle": "La catégorie choisie pour cette ligne n’a aucune bouteille en stock : la préférence ne peut qu’être retirée.",
+      "preferenceConflictUnknownStock": "La liste des bouteilles de la catégorie choisie pour cette ligne n’est pas disponible pour le moment.",
+      "removePreference": "Retirer la préférence",
+      "preferenceRemoved": "Cette préférence ne sera pas importée. Le reste de la ligne est conservé.",
+      "spellingKeptApart": "Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.",
+      "spellingsMerged": "Le fichier écrit ce nom de plusieurs façons qui ne diffèrent que par la casse : {{names}}. Toutes ces lignes utiliseront le seul choix fait ici.",
+      "mergedValuesLost": "Le fichier leur donne des valeurs différentes ({{fields}}). Seules celles de « {{name}} » sont importées.",
+      "conversionDiffers": "Conversion dans le fichier : {{inFile}}. Conversion de « {{unit}} » en stock : {{inStock}}. Les quantités sont importées telles quelles, les doses peuvent donc changer.",
+      "conversionsToCheck": "Vérifiez les conversions dans Unités : les doses peuvent changer.",
+      "conversionMl": "{{factor, number}} ml",
+      "noConversion": "aucune",
+      "mergedFields": {
+        "name": "nom",
+        "type": "type",
+        "desiredStock": "stock souhaité",
+        "nameTranslations": "traductions"
+      },
       "negativeQuantities": "Le fichier contient des quantités négatives. Corrigez chacune de ces lignes avant d’importer.",
       "correctedQuantity": "Ligne {{row}}, {{name}} : quantité",
       "correctedQuantityWithUnit": "Ligne {{row}}, {{name}} : quantité ({{abbreviation}})",
@@ -876,6 +903,7 @@
     "issueInCategoryRow": "Catégorie {{row}}, {{field}} : {{rule}}",
     "unknownReference": "Ligne {{row}}, {{field}} : cet élément n'existe plus, choisissez-en un autre",
     "foreignPreference": "Ligne {{row}}, {{field}} : une bouteille n’est pas dans la catégorie de cette ligne, retirez-la ou choisissez-en une autre",
+    "unsettledPreference": "Ligne {{row}}, préférence {{index}} : retirez la préférence pour « {{name}} » ou choisissez une bouteille existante à la place",
     "unresolved": {
       "unit": "Ligne {{row}} : unité « {{name}} » ni associée ni créée",
       "noUnit": "Ligne {{row}} : aucune unité",

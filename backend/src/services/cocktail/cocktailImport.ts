@@ -1,20 +1,17 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequestError } from '../../errors';
 import { ImportRecipeV1, ImportResolutions } from '../../validation/cocktailImport';
 import { importedCategoryTypePath } from '../../validation/categories';
-import { SUPPORTED_LANGUAGES } from '../../validation/common';
 import type { ValidationIssue } from '../../validation/validate';
 import { SOURCE_KEYS, SourceType } from '../../validation/cocktails';
 import { categoryTypeNameFor, createMissingCategoryType } from '../categoryTypeService';
-import {
-  parseNameTranslations,
-  serializeTranslations,
-  type StoredTranslations,
-} from '../../utils/translations';
+import { importedTranslations } from '../importedTranslations';
+import { parseNameTranslations } from '../../utils/translations';
 import { CaseInsensitiveIndex, CaseInsensitiveMatch, previewMatch } from '../../utils/uniqueness';
-import { nameToStore, translationsToStore } from '../../utils/storedNames';
+import { nameToStore } from '../../utils/storedNames';
 import { defaultMenuDisplay } from '../../utils/unitMenuDisplay';
 import { caseInsensitiveKey, composeName } from '../../utils/invisibleCharacters';
 import { createCocktailIn, IngredientLineValue } from './cocktailService';
@@ -23,8 +20,12 @@ import {
   collectImportReferences,
   ImportReferences,
   ImportedLine,
+  ingredientKey,
+  isKeptApart,
   lowercase,
   matchBottles,
+  Mention,
+  spellingsOf,
 } from './importReferences';
 
 /**
@@ -51,7 +52,17 @@ export interface UnresolvedReference {
   name: string | null;
 }
 
-/** Bottle ids by occurrence, other ids by lowercased name or abbreviation. */
+/**
+ * Detail of an `errors.importPreferenceConflict` 400: a preferred bottle the file puts outside the
+ * category of its line, without an explicit choice. Both indexes are those of the file.
+ */
+export interface UnsettledPreference {
+  line: number;
+  preferredIndex: number;
+  name: string;
+}
+
+/** Bottle ids by occurrence, other ids by key (`ingredientKey`, else the lowercased name or abbreviation). */
 interface ResolvedIds {
   unit: Map<string, number>;
   category: Map<string, number>;
@@ -130,30 +141,52 @@ function matchReferences<Ref, Row extends { id: number }>(
 /**
  * Ingredient names may differ only by case. Unlike categories and units,
  * nothing makes them unique ignoring case. The exact row is proposed first, else the first row
- * equal ignoring case, never an ambiguity (`matchFirst`).
+ * equal ignoring case, never an ambiguity (`matchFirst`). When the file itself names `Lime` and
+ * `lime`, only the exact row is proposed: another one would silently make them one ingredient (C-88).
  */
-function exactOrFirst<Row>(rows: Row[], keyOf: (row: Row) => string): RowMatcher<Row> {
-  const index = new CaseInsensitiveIndex(rows, keyOf);
-  return { match: (value) => index.matchFirst(value) };
+function exactOrFirst<Row extends IngredientRow>(
+  refs: ImportReferences,
+  rows: Row[],
+): RowMatcher<Row> {
+  const index = new CaseInsensitiveIndex(rows, byName);
+  const stored = ingredientsByStoredName(rows);
+  return {
+    match: (name) => {
+      if (!isKeptApart(refs, name)) return index.matchFirst(name);
+      const row = stored.get(composeName(name));
+      return row ? { status: 'found', row } : { status: 'none' };
+    },
+  };
 }
 
 const byName = (row: { name: string }) => row.name;
 const byAbbreviation = (row: { abbreviation: string }) => row.abbreviation;
 
+/** The names or abbreviations a refusal gives, and the lines of the file that hold them, from 1. */
+function collisionDetails(mentions: Mention[]) {
+  const lines = [...new Set(mentions.map(({ line }) => line + 1))];
+  return { names: spellingsOf(mentions).join(', '), lines: lines.join(', ') };
+}
+
+const categoryCollision = () => new BadRequestError('errors.importCategoryCollision');
+const unitCollision = (mentions: Mention[]) =>
+  new BadRequestError('errors.importUnitCollision', collisionDetails(mentions));
+
 /** Before C-07, Rum and RUM could coexist. Check every source spelling before
  * accepting one resolution for the whole key. Null means a choice is required. */
-function matchCategories<Row extends { id: number }>(
-  refs: ImportReferences,
+function matchSpellings<Row extends { id: number }>(
+  mentionsByKey: Map<string, Mention[]>,
   rows: RowMatcher<Row>,
+  collision: (mentions: Mention[]) => BadRequestError,
 ) {
   const targets = new Map<string, number | null>();
   const matches = new Map<string, CaseInsensitiveMatch<Row>>();
-  for (const [key, spellings] of refs.categorySpellings) {
-    const candidates = Array.from(spellings, (name) => rows.match(name));
+  for (const [key, mentions] of mentionsByKey) {
+    const candidates = spellingsOf(mentions).map((name) => rows.match(name));
     const ids = new Set(
       candidates.flatMap((candidate) => (candidate.status === 'found' ? [candidate.row.id] : [])),
     );
-    if (ids.size > 1) throw new BadRequestError('errors.importCategoryCollision');
+    if (ids.size > 1) throw collision(mentions);
     // An ambiguous spelling must not disappear behind a later exact one.
     const match = candidates.find((candidate) => candidate.status === 'ambiguous') ?? candidates[0];
     matches.set(key, match);
@@ -163,15 +196,55 @@ function matchCategories<Row extends { id: number }>(
   return { targets, match: (name: string) => matches.get(lowercase(name))! };
 }
 
+function matchCategories<Row extends { id: number }>(
+  refs: ImportReferences,
+  rows: RowMatcher<Row>,
+) {
+  return matchSpellings(refs.categoryMentions, rows, categoryCollision);
+}
+
+/**
+ * `CL` and `Cl` share one unit, as the routes refuse a second one. With different conversion
+ * factors that would change the quantities of a line, so the file is refused instead (C-88).
+ */
+function matchUnits<Row extends { id: number }>(refs: ImportReferences, rows: RowMatcher<Row>) {
+  for (const mentions of refs.unitMentions.values()) {
+    const factors = new Set(mentions.map(({ details }) => details.conversionFactorToMl ?? null));
+    if (spellingsOf(mentions).length > 1 && factors.size > 1) throw unitCollision(mentions);
+  }
+  return matchSpellings(refs.unitMentions, rows, unitCollision);
+}
+
+/**
+ * A merged unit takes the conversion of the stock while the quantities stay as they are, which
+ * changes the doses of lines the admin may not know are concerned: the preview says so (C-88).
+ */
+function markStockConversions(
+  refs: ImportReferences,
+  units: RowMatcher<{ conversionFactorToMl: number | null }>,
+): void {
+  for (const ref of refs.units.values()) {
+    const match = units.match(ref.abbreviation);
+    if (!ref.merged || match.status !== 'found') continue;
+    const inFile = ref.conversionFactorToMl ?? null;
+    const inStock = match.row.conversionFactorToMl;
+    if (inFile !== inStock) ref.merged.stockConversion = { inFile, inStock };
+  }
+}
+
 export async function previewImport(recipe: ImportedRecipe) {
   const refs = collectImportReferences(recipe);
-  const units = new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation);
+  const units = matchUnits(
+    refs,
+    new CaseInsensitiveIndex(await prisma.unit.findMany(), byAbbreviation),
+  );
+  markStockConversions(refs, units);
   const categories = matchCategories(
     refs,
     new CaseInsensitiveIndex(await prisma.category.findMany(), byName),
   );
   const bottles = await prisma.bottle.findMany({ include: { category: true } });
-  const ingredients = exactOrFirst(await prisma.ingredient.findMany(), byName);
+  const ingredients = exactOrFirst(refs, await prisma.ingredient.findMany());
   return {
     cocktail: {
       name: recipe.name,
@@ -203,6 +276,50 @@ function byLowercaseKey<T>(resolutions: Record<string, T> | undefined): Map<stri
   return new Map(Object.entries(resolutions ?? {}).map(([key, value]) => [lowercase(key), value]));
 }
 
+/** What a choice does: data sent with an existing row or a skip is ignored. */
+function effectOf({ action, existingId, data }: Resolution<unknown>) {
+  if (action === 'create') return { action, data };
+  return action === 'use_existing' ? { action, existingId } : { action };
+}
+
+/**
+ * The choices of units or categories. Those that differ only by case share one: a request that
+ * gives several, under each spelling, must repeat the same, or one would silently win (C-88).
+ */
+function sharedChoices<Data>(
+  refs: Map<string, { merged?: object }>,
+  resolutions: Record<string, Resolution<Data>> | undefined,
+): Map<string, Resolution<Data>> {
+  for (const [key, { merged }] of refs) {
+    if (!merged) continue;
+    const sent = Object.entries(resolutions ?? {}).filter(([name]) => lowercase(name) === key);
+    const effects = sent.map(([, choice]) => effectOf(choice));
+    if (effects.some((effect) => !isDeepStrictEqual(effect, effects[0]))) {
+      const names = sent.map(([name]) => name).join(', ');
+      throw new BadRequestError('errors.importConflictingChoices', { names });
+    }
+  }
+  return byLowercaseKey(resolutions);
+}
+
+/**
+ * The choice of each ingredient. Those the file names in several ways that differ only by case need
+ * one each, under their exact name: a client that lowercases every key sends a single one, which
+ * would put the same ingredient on all their lines (C-88).
+ */
+function ingredientChoices(refs: ImportReferences, resolutions: Resolutions['ingredients']) {
+  const choices = byLowercaseKey(resolutions);
+  const byExactName = new Map(Object.entries(resolutions ?? {}));
+  for (const [key, names] of refs.ingredientSpellings) {
+    if (names.length === 1 || !choices.has(key)) continue;
+    if (!names.every((name) => byExactName.has(name)))
+      throw new BadRequestError('errors.importIngredientSpellings', { names: names.join(', ') });
+    choices.delete(key);
+    for (const name of names) choices.set(name, byExactName.get(name)!);
+  }
+  return choices;
+}
+
 /**
  * Applies the admin's choice to every entity the recipe refers to and returns the ids
  * found or created. A skipped entity, or one without a usable choice, is left out:
@@ -210,10 +327,9 @@ function byLowercaseKey<T>(resolutions: Record<string, T> | undefined): Map<stri
  */
 async function resolveEntities<Ref, Data>(
   refs: Map<string, Ref>,
-  resolutions: Record<string, Resolution<Data>> | undefined,
+  choices: ReadonlyMap<string, Resolution<Data>>,
   create: (data: Data, ref: Ref, key: string) => Promise<number>,
 ): Promise<Map<string, number>> {
-  const choices = byLowercaseKey(resolutions);
   const ids = new Map<string, number>();
   for (const [key, ref] of refs) {
     const choice = choices.get(key);
@@ -228,34 +344,6 @@ async function resolveEntities<Ref, Data>(
 
 function unresolved(details: UnresolvedReference[]): BadRequestError {
   return new BadRequestError('errors.importUnresolved', details);
-}
-
-const FORM_LANGUAGES: readonly string[] = SUPPORTED_LANGUAGES;
-
-/**
- * The `nameTranslations` column of an entity the admin asked to create. A language the forms do not
- * offer is accepted only with the text the file gives for that entity, surrounding spaces aside
- * (C-84): the import keeps older names but adds none. Otherwise the request is refused, even when
- * an existing row turns out to be used. `list` and `key` are where the request sent the choice.
- */
-function importedTranslations(
-  sent: StoredTranslations | null | undefined,
-  { nameTranslations: inFile }: { nameTranslations?: StoredTranslations | null },
-  list: 'units' | 'categories' | 'ingredients',
-  key: string,
-) {
-  const refused = Object.entries(sent ?? {})
-    .filter(([language, text]) => !FORM_LANGUAGES.includes(language) && inFile?.[language] !== text)
-    .map(([language]) => `"${language}"`);
-  if (refused.length > 0) {
-    const issue: ValidationIssue = {
-      path: `body.resolutions.${list}.${key}.data.nameTranslations`,
-      code: 'unrecognized_keys',
-      message: `Languages neither supported nor given by the file: ${refused.join(', ')}`,
-    };
-    throw new BadRequestError('errors.validationError', [issue]);
-  }
-  return serializeTranslations(translationsToStore(sent));
 }
 
 // --- Bottle choices --------------------------------------------------------
@@ -306,6 +394,29 @@ function bottleChoiceReader(resolutions: Resolutions | undefined) {
     if (!uniqueName) throw ambiguousBottle();
     return byName.get(lowercase(ref.name));
   };
+}
+
+/**
+ * A preference the file puts outside the category of its line is never dropped nor replaced on its
+ * own (C-86). Only two choices settle it, sent by hand for this very occurrence: a skip, or an
+ * existing bottle, whose category `checkExistingBottle` verifies. All the others are listed.
+ */
+function refuseUnsettledPreferences(
+  refs: ImportReferences['bottles'],
+  resolutions: Resolutions | undefined,
+): void {
+  const isSettled = (key: string) => {
+    const choice = resolutions?.bottleOccurrences?.[key];
+    if (!choice?.explicit) return false;
+    return choice.action === 'skip' || (choice.action === 'use_existing' && !!choice.existingId);
+  };
+  const unsettled = refs.flatMap(
+    ({ key, line, preferredIndex, name, conflictingCategoryName }): UnsettledPreference[] =>
+      conflictingCategoryName === undefined || preferredIndex === undefined || isSettled(key)
+        ? []
+        : [{ line, preferredIndex, name }],
+  );
+  if (unsettled.length > 0) throw new BadRequestError('errors.importPreferenceConflict', unsettled);
 }
 
 /** Another occurrence reuses the bottle this import created earlier, in the same category. */
@@ -442,9 +553,9 @@ interface IngredientRow {
  * only its decomposed form, which looks the same. Unlike categories and units, the case counts:
  * ingredient names may differ only by case (C-19).
  */
-function ingredientsByStoredName(rows: IngredientRow[]) {
-  const byName = new Map<string, IngredientRow>();
-  const add = (row: IngredientRow) => {
+function ingredientsByStoredName<Row extends IngredientRow>(rows: Row[]) {
+  const byName = new Map<string, Row>();
+  const add = (row: Row) => {
     const name = composeName(row.name);
     if (!byName.has(name) || row.name === name) byName.set(name, row);
   };
@@ -456,11 +567,23 @@ function ingredientsByStoredName(rows: IngredientRow[]) {
 // to create that already exists ignoring case is used as it is (`findOrCreate`). The names of a
 // created unit, category or ingredient are stored composed, like the routes store them
 async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutions | undefined) {
+  // Read first: a choice missing or contradicted refuses the request before any write
+  refuseUnsettledPreferences(refs.bottles, resolutions);
+  const chosenIngredients = ingredientChoices(refs, resolutions?.ingredients);
+  const chosenUnits = sharedChoices(refs.units, resolutions?.units);
+  const chosenCategories = sharedChoices(refs.categories, resolutions?.categories);
   const units = new CaseInsensitiveIndex(await db.unit.findMany(), byAbbreviation);
-  const unit = await resolveEntities(refs.units, resolutions?.units, async (data, ref, key) => {
+  // Refuses the units that cannot share one row, before any write
+  matchUnits(refs, units);
+  const unit = await resolveEntities(refs.units, chosenUnits, async (data, ref, key) => {
     const abbreviation = data.abbreviation || ref.abbreviation || key;
     // Checked before each lookup, so the request is refused or not whatever the database holds
-    const nameTranslations = importedTranslations(data.nameTranslations, ref, 'units', key);
+    const nameTranslations = importedTranslations(
+      data.nameTranslations,
+      [ref.nameTranslations],
+      'units',
+      key,
+    );
     const row = await units.findOrCreate(abbreviation, 'errors.ambiguousUnitAbbreviation', () =>
       db.unit.create({
         data: {
@@ -480,13 +603,18 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
   const { targets } = matchCategories(refs, categories);
   const category = await resolveEntities(
     refs.categories,
-    resolutions?.categories,
+    chosenCategories,
     async (data, ref, key) => {
       const name = data.name || ref.name || key;
       // The schema defaults the type to SPIRIT. The wizard keys resolutions by lowercased name, like `key`.
       // Checked before the lookup, so the request is refused or not whatever the database holds
       const typeName = await categoryTypeNameFor(db, data.type, importedCategoryTypePath(key));
-      const nameTranslations = importedTranslations(data.nameTranslations, ref, 'categories', key);
+      const nameTranslations = importedTranslations(
+        data.nameTranslations,
+        [ref.nameTranslations],
+        'categories',
+        key,
+      );
       const row = await categories.findOrCreate(name, 'errors.ambiguousCategoryName', async () => {
         await createMissingCategoryType(db, typeName);
         return db.category.create({
@@ -509,10 +637,15 @@ async function resolveAll(db: Db, refs: ImportReferences, resolutions: Resolutio
   const ingredients = ingredientsByStoredName(await db.ingredient.findMany());
   const ingredient = await resolveEntities(
     refs.ingredients,
-    resolutions?.ingredients,
+    chosenIngredients,
     async (data, ref, key) => {
       const name = nameToStore(data.name || ref.name || key);
-      const nameTranslations = importedTranslations(data.nameTranslations, ref, 'ingredients', key);
+      const nameTranslations = importedTranslations(
+        data.nameTranslations,
+        [ref.nameTranslations],
+        'ingredients',
+        key,
+      );
       const existing = ingredients.get(name);
       if (existing) return existing.id;
       const created = await db.ingredient.create({
@@ -537,13 +670,28 @@ type LineSource = Pick<
   'sourceType' | 'bottleId' | 'categoryId' | 'ingredientId'
 >;
 
+function sourceKey(line: ImportedLine, index: number, refs: ImportReferences): string {
+  switch (line.sourceType) {
+    case 'BOTTLE':
+      return bottleKey(index);
+    case 'CATEGORY':
+      return lowercase(line.sourceName);
+    case 'INGREDIENT':
+      return ingredientKey(refs, line.sourceName);
+  }
+}
+
 /**
  * The source of an imported line. A skipped bottle falls back on its category
  * (any bottle of the category will do) when the category is resolved.
  */
-function resolveSource(line: ImportedLine, index: number, ids: ResolvedIds): LineSource | null {
-  const key = line.sourceType === 'BOTTLE' ? bottleKey(index) : lowercase(line.sourceName);
-  const id = ids[SOURCE_KIND[line.sourceType]].get(key);
+function resolveSource(
+  line: ImportedLine,
+  index: number,
+  ids: ResolvedIds,
+  refs: ImportReferences,
+): LineSource | null {
+  const id = ids[SOURCE_KIND[line.sourceType]].get(sourceKey(line, index, refs));
   if (id) return { sourceType: line.sourceType, [SOURCE_KEYS[line.sourceType]]: id };
 
   const categoryName = line.sourceType === 'BOTTLE' ? line.sourceDetail?.categoryName : undefined;
@@ -584,12 +732,16 @@ function missingReferences(
  * Builds the recipe lines from the resolved ids. Every line must end with a unit and
  * the key of its source type: otherwise nothing is written and the 400 lists them all.
  */
-function toRecipeLines(lines: ImportedLine[], ids: ResolvedIds): IngredientLineValue[] {
+function toRecipeLines(
+  lines: ImportedLine[],
+  ids: ResolvedIds,
+  refs: ImportReferences,
+): IngredientLineValue[] {
   const missing: UnresolvedReference[] = [];
   const recipeLines: IngredientLineValue[] = [];
   lines.forEach((line, index) => {
     const unitId = line.unit ? ids.unit.get(lowercase(line.unit.abbreviation)) : undefined;
-    const source = resolveSource(line, index, ids);
+    const source = resolveSource(line, index, ids, refs);
     missing.push(...missingReferences(line, index, unitId, source));
     if (unitId && source) {
       recipeLines.push({
@@ -618,7 +770,7 @@ export async function confirmImport(recipe: ImportedRecipe, resolutions: Resolut
       notes: recipe.notes,
       tags: recipe.tags,
       isAvailable: true,
-      ingredients: toRecipeLines(recipe.ingredients ?? [], ids),
+      ingredients: toRecipeLines(recipe.ingredients ?? [], ids, refs),
       instructions: (recipe.instructions ?? []).map((step) => step.text),
     });
   });

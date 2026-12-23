@@ -1,6 +1,12 @@
 import type { ImportPreviewResponse } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import { buildAutoResolutions, existingRowFor, type ImportResolutions } from './importResolutions';
+import { pickableOptions } from './entitySelection';
+import {
+  buildAutoResolutions,
+  existingRowFor,
+  isConflictingPreference,
+  type ImportResolutions,
+} from './importResolutions';
 import type { ImportReferenceLists } from './useImportReferenceLists';
 
 type BottleMatch = ImportPreviewResponse['bottles'][number];
@@ -39,6 +45,9 @@ export function recipeBottleChoices(
 ) {
   const targets = bottleDestinations(preview, resolutions, lists);
   const destination = ({ ref }: BottleMatch) => targets.get(ref.categoryName.toLowerCase());
+  // A conflicting preference still names a bottle of the category the file gives it
+  const statedDestination = ({ ref }: BottleMatch) =>
+    targets.get((ref.conflictingCategoryName ?? ref.categoryName).toLowerCase());
   const sameName = (a: string, b: string) => caseInsensitiveKey(a) === caseInsensitiveKey(b);
   const bottles = preview.bottles.map(
     (entry): BottleMatch & { targetCategoryId?: number | null } => {
@@ -52,7 +61,9 @@ export function recipeBottleChoices(
         target === (original?.existingMatch?.id ?? caseInsensitiveKey(ref.categoryName));
       const repeated = preview.bottles.some(
         (other) =>
-          other !== entry && destination(other) === target && sameName(other.ref.name, ref.name),
+          other !== entry &&
+          statedDestination(other) === target &&
+          sameName(other.ref.name, ref.name),
       );
       if (unchanged && (!repeated || entry.status === 'ambiguous')) {
         return typeof target === 'number' ? { ...entry, targetCategoryId: target } : entry;
@@ -61,7 +72,7 @@ export function recipeBottleChoices(
       const candidates = lists.bottles.filter(
         (row) => row.categoryId === targetCategoryId && sameName(row.name, ref.name),
       );
-      if (repeated || candidates.length > 1)
+      if (isConflictingPreference(ref) || repeated || candidates.length > 1)
         return {
           ref,
           targetCategoryId,
@@ -83,8 +94,12 @@ export function recipeBottleChoices(
   const creations: BottleMatch[] = [];
   for (const entry of bottles) {
     const { ref } = entry;
+    const isConflicting = isConflictingPreference(ref);
     const options = creations.filter(
-      (other) => destination(other) === destination(entry) && sameName(other.ref.name, ref.name),
+      (other) =>
+        !isConflicting &&
+        destination(other) === destination(entry) &&
+        sameName(other.ref.name, ref.name),
     );
     reusable[ref.key] = options.map((other) => ({
       ...other.ref,
@@ -92,11 +107,17 @@ export function recipeBottleChoices(
     }));
     const manual = resolutions.bottles[ref.key];
     if (manual?.explicit) {
-      if (
+      const isReuseLost =
         manual.action === 'reuse_created' &&
-        !options.some((other) => other.ref.key === manual.createdKey)
-      )
-        delete choices[ref.key];
+        !options.some((other) => other.ref.key === manual.createdKey);
+      // The bottle chosen may have moved or been deleted since: the conflict is open again
+      const isBottleLost =
+        isConflicting &&
+        manual.existingId !== undefined &&
+        !pickableOptions(entry, 'bottles', lists.bottles).some(
+          ({ id }) => id === manual.existingId,
+        );
+      if (isReuseLost || isBottleLost) delete choices[ref.key];
       else choices[ref.key] = manual;
     }
     if (choices[ref.key]?.action === 'create') creations.push(entry);

@@ -6,7 +6,7 @@ import { tabKey } from '../support/keyboard';
 
 test.use({ storageState: ADMIN_STATE_FILE });
 
-test('recipe import accepts a unique bottle match and requires a choice between namesakes', async ({
+test('recipe import accepts a unique bottle match and requires a choice between namesakes and for a moved preference', async ({
   page,
   request,
 }) => {
@@ -17,9 +17,11 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   const rumCategory = await api.createCategory(rum);
   const syrupCategory = await api.createCategory(syrup, 'SYRUP');
   const bottle = await api.createBottle(brand, rumCategory.id);
-  await api.createBottle(brand, syrupCategory.id);
+  const replacement = await api.createBottle(brand, syrupCategory.id);
   const preferred = await api.createBottle(brand, syrupCategory.id);
 
+  // Not in stock: the file alone says that it no longer belongs to the category of its row
+  const moved = uniqueName('Moved');
   const recipe = {
     version: 1,
     cocktail: {
@@ -38,7 +40,18 @@ test('recipe import accepts a unique bottle match and requires a choice between 
           sourceDetail: { type: 'SYRUP' },
           quantity: 1,
           unit: { abbreviation: 'cl' },
-          preferredBottles: [{ name: brand, categoryName: syrup }],
+          preferredBottles: [
+            { name: brand, categoryName: syrup },
+            { name: moved, categoryName: rum },
+          ],
+        },
+        {
+          sourceType: 'CATEGORY',
+          sourceName: syrup,
+          sourceDetail: { type: 'SYRUP' },
+          quantity: 2,
+          unit: { abbreviation: 'cl' },
+          preferredBottles: [{ name: moved, categoryName: rum }],
         },
       ],
       instructions: [],
@@ -62,6 +75,29 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   const choice = dialog.getByLabel('Existing entry');
   await expect(choice).toHaveValue('');
   await choice.selectOption(String(preferred.id));
+
+  // The same moved bottle on two rows takes two choices, made from the keyboard
+  const replaced = dialog.getByRole('button', { name: /Row 2, preference 2/ });
+  const removed = dialog.getByRole('button', { name: /Row 3, preference 1/ });
+  await expect(replaced).toContainText('Choice required');
+  await expect(removed).toContainText('Choice required');
+  await expect(dialog.getByText(/as the category of row 3/)).toBeVisible();
+  await expect(next).toBeDisabled();
+  await replaced.focus();
+  await page.keyboard.press(tabKey(page));
+  await page.keyboard.press('Enter');
+  const substitute = dialog.getByLabel('Existing entry').last();
+  await expect(substitute).toHaveValue('');
+  await tabInDialogTo(page, substitute);
+  // The keys of a native list depend on the system: Playwright sets its option
+  await substitute.selectOption(String(replacement.id));
+  await expect(replaced).toContainText('Choice made');
+  await expect(next).toBeDisabled();
+  const remove = dialog.getByRole('button', { name: 'Remove the preference' }).last();
+  await tabInDialogTo(page, remove);
+  await page.keyboard.press('Space');
+  await expect(removed).toContainText('Choice made');
+  await expect(remove).toBeFocused();
   await next.click();
   await dialog.getByRole('button', { name: 'Confirm import' }).click();
 
@@ -72,12 +108,20 @@ test('recipe import accepts a unique bottle match and requires a choice between 
     headers: { Authorization: `Bearer ${adminToken()}` },
   });
   expect(saved.ok()).toBe(true);
-  expect(await saved.json()).toMatchObject({
-    ingredients: [
-      { bottleId: bottle.id },
-      { categoryId: syrupCategory.id, preferredBottles: [{ bottleId: preferred.id }] },
-    ],
-  });
+  const { ingredients }: { ingredients: { preferredBottles: { bottleId: number }[] }[] } =
+    await saved.json();
+  expect(ingredients).toMatchObject([
+    { bottleId: bottle.id, quantity: 3 },
+    { categoryId: syrupCategory.id, quantity: 1 },
+    { categoryId: syrupCategory.id, quantity: 2 },
+  ]);
+  // The API gives the lines in order, but not the preferred bottles of a line
+  const sorted = (ids: number[]) => ids.toSorted((a, b) => a - b);
+  expect(
+    ingredients.map(({ preferredBottles }) =>
+      sorted(preferredBottles.map(({ bottleId }) => bottleId)),
+    ),
+  ).toEqual([[], sorted([preferred.id, replacement.id]), []]);
 });
 
 /** A ZIP archive of uncompressed JSON files, in the order given. */

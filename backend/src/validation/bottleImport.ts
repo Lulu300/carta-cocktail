@@ -2,12 +2,12 @@ import { z } from 'zod';
 import {
   Id,
   importMatch,
+  ImportTranslations,
   NullableDate,
   Percent,
   RequiredText,
   StoredTranslations,
   Timestamp,
-  Translations,
 } from './common';
 import { AlcoholPercentage, BottleQuantity, CapacityMl, PurchasePrice } from './bottles';
 import { CategoryTypeName, DesiredStock } from './categories';
@@ -24,7 +24,7 @@ const ImportCategoryRecord = z.object({
   type: RequiredText,
   desiredStock: DesiredStock,
   minimumPercent: Percent,
-  nameTranslations: Translations,
+  nameTranslations: ImportTranslations,
 });
 
 /** Number of bottles the rows create, each row standing for `quantity` identical bottles. */
@@ -58,7 +58,9 @@ export const BottleImportPayload = z.object({
     }),
 });
 
-// A resolution without its id or data is ignored, as before.
+// A resolution without its id or data is ignored, as before. For a category to create, the
+// confirmation accepts a language the forms do not offer only with the text `payload.categories`
+// gives for that category (`importedTranslations`, services/importedTranslations.ts).
 const CategoryResolution = z.discriminatedUnion('action', [
   z.object({ action: z.literal('use_existing'), existingId: Id.optional() }),
   z.object({
@@ -70,7 +72,7 @@ const CategoryResolution = z.discriminatedUnion('action', [
         type: CategoryTypeName.default('SPIRIT'),
         desiredStock: DesiredStock.default(1),
         minimumPercent: Percent.default(30),
-        nameTranslations: Translations.optional(),
+        nameTranslations: ImportTranslations.optional(),
       })
       .optional(),
   }),
@@ -114,7 +116,8 @@ export const BottleImportCategoryRecord = z.strictObject({
   type: z.string(),
   desiredStock: z.number().int(),
   minimumPercent: z.number().int(),
-  nameTranslations: Translations,
+  /** Every language the file gives, those the forms do not offer included. */
+  nameTranslations: StoredTranslations,
 });
 
 /** A row of the file, standing for `quantity` identical bottles. */
@@ -169,14 +172,19 @@ export const BottleImportRowError = z.strictObject({
 });
 
 /**
- * A value of a row the import keeps as it is, but that the admin should check, located like a
- * row error. `lineBreak`: a line break in a single-line text field.
+ * A value of a kept row that the admin should check, located like a row error.
+ * `lineBreak`: a line break in a single-line text field, imported as it is.
+ * `unreadableTranslations`: translations that are not texts, left out. The rest of the row is kept.
  */
 export const BottleImportRowWarning = z.strictObject({
   source: ImportRowSource,
   line: z.number().int(),
   field: z.string(),
-  code: z.literal('lineBreak'),
+  code: z.enum(['lineBreak', 'unreadableTranslations']),
+  /** Name of the row, for `unreadableTranslations`. */
+  rowName: z.string().optional(),
+  /** The languages left out, for `unreadableTranslations`. Absent when none could be read. */
+  languages: z.array(z.string()).optional(),
 });
 
 const ExistingCategory = z.strictObject({
@@ -221,6 +229,6 @@ export const BottleImportConfirmResponse = z.strictObject({
 export const BottlesExport = z.strictObject({
   version: z.literal(1),
   exportedAt: Timestamp,
-  categories: z.array(BottleImportCategoryRecord.extend({ nameTranslations: StoredTranslations })),
+  categories: z.array(BottleImportCategoryRecord),
   bottles: z.array(BottleImportRecord),
 });

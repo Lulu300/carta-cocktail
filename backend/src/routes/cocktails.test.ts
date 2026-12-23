@@ -2611,3 +2611,179 @@ describe('export then import of values older than the current checks (C-84)', ()
     });
   });
 });
+
+describe('export then import of names that differ only by case (C-88)', () => {
+  const preview = (file: object, language = 'en') =>
+    request
+      .post('/api/cocktails/import/preview')
+      .set(authHeader())
+      .set('Accept-Language', language)
+      .send(file);
+  const confirm = (recipe: object, resolutions: object, language = 'en') =>
+    request
+      .post('/api/cocktails/import/confirm')
+      .set(authHeader())
+      .set('Accept-Language', language)
+      .send({ recipe, resolutions });
+
+  /** A recipe with 1 `Lime` and 2 `lime`, exported. */
+  async function exportedLimes() {
+    const unit = await seedUnit();
+    const lime = await seedIngredient({ name: 'Lime' });
+    const lowerLime = await seedIngredient({ name: 'lime' });
+    const cocktail = await seedFullCocktail({
+      name: 'Two limes',
+      unitId: unit.id,
+      ingredients: [
+        { sourceType: 'INGREDIENT', ingredientId: lime.id, quantity: 1 },
+        { sourceType: 'INGREDIENT', ingredientId: lowerLime.id, quantity: 2 },
+      ],
+    });
+    const exported = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
+    return { file: exported.body, unit, lime, lowerLime };
+  }
+
+  it('should give each line its own ingredient back, in the same stock and in an empty one', async () => {
+    const { file, unit, lime, lowerLime } = await exportedLimes();
+
+    const matched = ImportPreviewResponse.parse((await preview(file)).body);
+    expect(
+      matched.ingredients.map(({ ref, existingMatch }) => [ref.key, existingMatch?.id]),
+    ).toEqual([
+      ['Lime', lime.id],
+      ['lime', lowerLime.id],
+    ]);
+    const again = await confirm(file, {
+      units: { cl: { action: 'use_existing', existingId: unit.id } },
+      ingredients: {
+        Lime: { action: 'use_existing', existingId: lime.id },
+        lime: { action: 'use_existing', existingId: lowerLime.id },
+      },
+    });
+    expect(again.status).toBe(201);
+    expect(again.body.ingredients).toMatchObject([
+      { quantity: 1, ingredientId: lime.id },
+      { quantity: 2, ingredientId: lowerLime.id },
+    ]);
+
+    await cleanDatabase();
+    await seedRequiredData();
+    const { units, ingredients } = ImportPreviewResponse.parse((await preview(file)).body);
+    const created = await confirm(file, {
+      units: { cl: { action: 'create', data: units[0].ref } },
+      ingredients: Object.fromEntries(
+        ingredients.map(({ ref }) => [ref.key, { action: 'create', data: ref }]),
+      ),
+    });
+    expect(created.status).toBe(201);
+    const readBack = await request
+      .get(`/api/cocktails/${created.body.id}/export`)
+      .set(authHeader());
+    expect(readBack.body.cocktail).toEqual(file.cocktail);
+  });
+
+  it.each([
+    { language: 'en', message: /differ only by case: Lime, lime\. Make one choice for each/ },
+    { language: 'fr', message: /que par la casse : Lime, lime\. Faites un choix pour chacun/ },
+  ])('should refuse one choice for both, in $language, and write nothing', async (test) => {
+    const { file, unit, lowerLime } = await exportedLimes();
+    const cocktails = await prisma.cocktail.count();
+
+    const refused = await confirm(
+      file,
+      {
+        units: { cl: { action: 'use_existing', existingId: unit.id } },
+        ingredients: { lime: { action: 'use_existing', existingId: lowerLime.id } },
+      },
+      test.language,
+    );
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(test.message);
+    expect(await prisma.cocktail.count()).toBe(cocktails);
+  });
+
+  it.each([
+    { language: 'en', message: /^Recipe rows 1, 2 use units .+ \(CL, Cl\)/ },
+    { language: 'fr', message: /^Les lignes 1, 2 de la recette .+ \(CL, Cl\)/ },
+  ])('should name the lines of two units it cannot tell apart, in $language', async (test) => {
+    const ingredients = [
+      { sourceName: 'Mint', unit: { abbreviation: 'CL', conversionFactorToMl: 10 } },
+      { sourceName: 'Sugar', unit: { abbreviation: 'Cl', conversionFactorToMl: 100 } },
+    ].map((line) => ({ ...line, sourceType: 'INGREDIENT', quantity: 1 }));
+
+    const refused = await preview(
+      { version: 1, cocktail: { name: 'Units', ingredients } },
+      test.language,
+    );
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(test.message);
+  });
+
+  it('should report the units and categories it merges in the declared preview', async () => {
+    await seedUnit({ abbreviation: 'cl', conversionFactorToMl: 100 });
+    const line = (sourceName: string, type: string, abbreviation: string) => ({
+      sourceType: 'CATEGORY',
+      sourceName,
+      sourceDetail: { type },
+      quantity: 1,
+      unit: { abbreviation, conversionFactorToMl: 10 },
+    });
+
+    const res = await preview({
+      version: 1,
+      cocktail: {
+        name: 'Merged',
+        ingredients: [line('Rum', 'SPIRIT', 'CL'), line('RUM', 'LIQUEUR', 'Cl')],
+      },
+    });
+
+    expect(res.status).toBe(200);
+    // Strict: a field the contract does not declare fails here
+    const { units, categories } = ImportPreviewResponse.parse(res.body);
+    expect(units.map(({ ref }) => ref.merged)).toEqual([
+      {
+        spellings: ['CL', 'Cl'],
+        differingFields: [],
+        stockConversion: { inFile: 10, inStock: 100 },
+      },
+    ]);
+    expect(categories.map(({ ref }) => ref.merged)).toEqual([
+      { spellings: ['Rum', 'RUM'], differingFields: ['type'] },
+    ]);
+  });
+
+  it.each([
+    { language: 'en', message: /^CL, Cl differ only by case and share one choice/ },
+    { language: 'fr', message: /^CL, Cl ne diffèrent que par la casse et partagent un seul choix/ },
+  ])('should refuse different choices for a merged unit, in $language', async (test) => {
+    const units = [
+      await seedUnit({ abbreviation: 'oz' }),
+      await seedUnit({ abbreviation: 'dash' }),
+    ];
+    const ingredients = ['CL', 'Cl'].map((abbreviation) => ({
+      sourceType: 'INGREDIENT',
+      sourceName: 'Mint',
+      quantity: 1,
+      unit: { abbreviation },
+    }));
+
+    const refused = await confirm(
+      { version: 1, cocktail: { name: 'Merged', ingredients } },
+      {
+        units: {
+          CL: { action: 'use_existing', existingId: units[0].id },
+          Cl: { action: 'use_existing', existingId: units[1].id },
+        },
+        ingredients: { mint: { action: 'create', data: {} } },
+      },
+      test.language,
+    );
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(test.message);
+    expect(await prisma.cocktail.count()).toBe(0);
+    expect(await prisma.ingredient.count()).toBe(0);
+  });
+});

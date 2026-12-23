@@ -209,6 +209,14 @@
           "unknown": "{{field}} to check"
         }
       },
+      "unreadableTranslations": {
+        "title_one": "{{count}} category with translations the import cannot read",
+        "title_other": "{{count}} categories with translations the import cannot read",
+        "hint": "These translations are left out. The categories can still be imported. To keep the translations, fix the file before importing it.",
+        "languages_one": "Unreadable translation: {{languages}}",
+        "languages_other": "Unreadable translations: {{languages}}",
+        "all": "No translation could be read"
+      },
       "format": {
         "title": "Expected format",
         "intro": "One row per bottle, in a CSV (comma or semicolon), JSON or ZIP file. Columns:",
@@ -391,6 +399,25 @@
       "reuseBottle": "Reuse new bottle from {{name}}",
       "refreshMatches": "Refresh matches",
       "ambiguousBottle": "The name and category do not identify a single bottle. Choose the bottle for this entry, create one or skip it.",
+      "preferenceConflict": "The file puts this preferred bottle in “{{fileCategory}}”, but gives “{{category}}” as the category of row {{row}}.",
+      "preferenceConflictChoice": "Use an existing bottle from the category chosen for this row, or remove the preference.",
+      "preferenceConflictNoBottle": "The category chosen for this row has no bottle in stock: the preference can only be removed.",
+      "preferenceConflictUnknownStock": "The bottle list for the category selected for this row is currently unavailable.",
+      "removePreference": "Remove the preference",
+      "preferenceRemoved": "This preference will not be imported. The rest of the row is kept.",
+      "spellingKeptApart": "The file also names an ingredient that differs only by case. Each one keeps its own choice.",
+      "spellingsMerged": "The file writes this name in several ways that differ only by case: {{names}}. All these rows will use the single choice made here.",
+      "mergedValuesLost": "The file gives them different values ({{fields}}). Only those of “{{name}}” are imported.",
+      "conversionDiffers": "Conversion in the file: {{inFile}}. Conversion of “{{unit}}” in stock: {{inStock}}. The quantities are imported as they are, so the doses may change.",
+      "conversionsToCheck": "Check the conversions under Units: doses may change.",
+      "conversionMl": "{{factor, number}} ml",
+      "noConversion": "none",
+      "mergedFields": {
+        "name": "name",
+        "type": "type",
+        "desiredStock": "desired stock",
+        "nameTranslations": "translations"
+      },
       "negativeQuantities": "The file gives negative quantities. Correct each of these lines before importing.",
       "correctedQuantity": "Row {{row}}, {{name}}: quantity",
       "correctedQuantityWithUnit": "Row {{row}}, {{name}}: quantity ({{abbreviation}})",
@@ -876,6 +903,7 @@
     "issueInCategoryRow": "Category {{row}}, {{field}}: {{rule}}",
     "unknownReference": "Row {{row}}, {{field}}: this item no longer exists, choose another one",
     "foreignPreference": "Row {{row}}, {{field}}: a bottle is not in the category of this row, remove it or choose another one",
+    "unsettledPreference": "Row {{row}}, preference {{index}}: remove the preference for “{{name}}” or choose an existing bottle instead",
     "unresolved": {
       "unit": "Row {{row}}: unit \"{{name}}\" is neither matched nor created",
       "noUnit": "Row {{row}}: no unit",

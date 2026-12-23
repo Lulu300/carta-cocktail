@@ -452,13 +452,17 @@ describe('MenuBottleEditPage', () => {
     renderPage();
     await screen.findByText('Hendricks');
 
-    await user.click(within(rowOf('Hendricks')).getByRole('button', { name: /^Hide .+$/ }));
-    await user.click(within(rowOf('Lillet')).getByRole('button', { name: /^Hide .+$/ }));
+    await user.click(
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Visible, Hide .+$/ }),
+    );
+    await user.click(within(rowOf('Lillet')).getByRole('button', { name: /^Visible, Hide .+$/ }));
 
     expect(
-      within(rowOf('Hendricks')).getByRole('button', { name: /^Show .+$/ }),
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Hidden, Show .+$/ }),
     ).toBeInTheDocument();
-    expect(within(rowOf('Lillet')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Lillet')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
     // The second change waits for the first one: only the two Hendricks bottles are sent, together.
     await waitFor(() =>
       expect(received.entryUpdates).toEqual([{ ids: [10, 11], changes: { isHidden: true } }]),
@@ -469,17 +473,21 @@ describe('MenuBottleEditPage', () => {
     // No refetch between the two changes: it would show Lillet visible again.
     expect(received.menuReads).toHaveLength(1);
     expect(
-      within(rowOf('Hendricks')).getByRole('button', { name: /^Show .+$/ }),
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Hidden, Show .+$/ }),
     ).toBeInTheDocument();
-    expect(within(rowOf('Lillet')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Lillet')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
     answers[1]!();
 
     await waitFor(() => expect(received.menuReads).toHaveLength(2));
     expect(storedEntries().every((entry) => entry.isHidden)).toBe(true);
     expect(
-      within(rowOf('Hendricks')).getByRole('button', { name: /^Show .+$/ }),
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Hidden, Show .+$/ }),
     ).toBeInTheDocument();
-    expect(within(rowOf('Lillet')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Lillet')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
   });
 
   it('moves a group with one request that lists every entry in the new order', async () => {
@@ -521,14 +529,16 @@ describe('MenuBottleEditPage', () => {
     renderPage();
     await screen.findByText('Hendricks');
 
-    await user.click(within(rowOf('Hendricks')).getByRole('button', { name: /^Hide .+$/ }));
+    await user.click(
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Visible, Hide .+$/ }),
+    );
 
     await waitFor(() => expect(received.menuReads).toHaveLength(2));
     expect(received.entryUpdates).toEqual([
       { ids: entries.map((entry) => entry.id), changes: { isHidden: true } },
     ]);
     expect(
-      within(rowOf('Hendricks')).getByRole('button', { name: /^Show .+$/ }),
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Hidden, Show .+$/ }),
     ).toBeInTheDocument();
   });
 
@@ -539,12 +549,14 @@ describe('MenuBottleEditPage', () => {
     renderPage();
     await screen.findByText('Hendricks');
 
-    await user.click(within(rowOf('Hendricks')).getByRole('button', { name: /^Hide .+$/ }));
+    await user.click(
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Visible, Hide .+$/ }),
+    );
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Resource not found'));
     // The refetches never answer: the editor showed the group visible again by itself.
     expect(
-      within(rowOf('Hendricks')).getByRole('button', { name: /^Hide .+$/ }),
+      within(rowOf('Hendricks')).getByRole('button', { name: /^Visible, Hide .+$/ }),
     ).toBeInTheDocument();
   });
 
@@ -750,7 +762,7 @@ describe('MenuBottleEditPage', () => {
     renderPage();
     await screen.findByText('Hendricks');
 
-    await user.click(within(rowOf('Lillet')).getByRole('button', { name: /^Hide .+$/ }));
+    await user.click(within(rowOf('Lillet')).getByRole('button', { name: /^Visible, Hide .+$/ }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(received.entryUpdates).toHaveLength(1));
     expect(received.menuUpdates).toEqual([]);
@@ -758,7 +770,9 @@ describe('MenuBottleEditPage', () => {
     answers[0]!();
     await waitFor(() => expect(received.menuUpdates).toHaveLength(1));
     await waitFor(() => expect(received.menuReads).toHaveLength(2));
-    expect(within(rowOf('Lillet')).getByRole('button', { name: /^Show .+$/ })).toBeInTheDocument();
+    expect(
+      within(rowOf('Lillet')).getByRole('button', { name: /^Hidden, Show .+$/ }),
+    ).toBeInTheDocument();
   });
 
   it('shows the bottles a sync added', async () => {
@@ -911,7 +925,9 @@ describe('MenuBottleEditPage', () => {
       await waitFor(() => expect(received.menuReads).toHaveLength(2));
       await waitFor(() =>
         expect(
-          within(rowOf('Aperol', compositionCard())).getByRole('button', { name: /^Hide .+$/ }),
+          within(rowOf('Aperol', compositionCard())).getByRole('button', {
+            name: /^Visible, Hide .+$/,
+          }),
         ).toBeEnabled(),
       );
       expect(within(rowOf('Aperol', compositionCard())).getByText('Empty')).toBeInTheDocument();

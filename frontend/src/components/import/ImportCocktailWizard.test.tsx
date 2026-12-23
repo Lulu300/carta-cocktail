@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { render, screen, fireEvent, waitFor, within } from '../../test/test-utils';
+import {
+  act,
+  createTestQueryClient,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
+import { qk } from '../../queries/keys';
 import { createQueryClient } from '../../queries/queryClient';
 import {
   buildBottle,
@@ -10,11 +19,17 @@ import {
   buildCategoryRef,
   buildCategoryType,
   buildCocktail,
+  buildIngredient,
+  buildIngredientRef,
+  buildUnit,
+  buildUnitRef,
 } from '../../test/factories';
+import { axe } from '../../test/axe';
 import { server } from '../../test/msw/server';
 import {
   captureRequest,
   errorResponse,
+  holdApiResponse,
   mockApiError,
   mockApiResponse,
   rejectNextFetch,
@@ -304,6 +319,364 @@ describe('ImportCocktailWizard', () => {
     expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
       '1/0': { action: 'use_existing', existingId: 32, explicit: true },
       '1/1': { action: 'use_existing', existingId: 31, explicit: true },
+    });
+  });
+
+  describe('preferred bottles the file puts in another category than their row', () => {
+    const rhum = buildCategory({ id: 10, name: 'Rhum' });
+    const whisky = buildCategory({ id: 11, name: 'Whisky' });
+    const havana = buildBottle({ id: 41, name: 'Havana', category: whisky });
+    const namesake = buildBottle({ id: 42, name: 'Havana', category: rhum });
+    const clairin = buildBottle({ id: 43, name: 'Clairin', category: rhum });
+
+    /** Two rows of rum that prefer Havana, now a whisky. */
+    function previewConflicts(name: string, matches = [namesake]): ImportPreviewResponse {
+      return {
+        ...matchedPreview(name),
+        bottles: [0, 1].map((line) => ({
+          ref: buildBottleRef({
+            key: `${line}/0`,
+            line,
+            preferredIndex: 0,
+            name: 'Havana',
+            conflictingCategoryName: 'Whisky',
+          }),
+          status: 'ambiguous',
+          existingMatch: null,
+          ambiguousMatches: matches,
+        })),
+      };
+    }
+
+    beforeEach(() => {
+      mockApiResponse('get', '/api/categories', [rhum, whisky]);
+      mockApiResponse('get', '/api/bottles', [havana, namesake, clairin]);
+      answerPreview = (name) => HttpResponse.json(previewConflicts(name));
+    });
+
+    /** The buttons and the list of the row that settles a preference. */
+    function rowOf(name: RegExp) {
+      return within(screen.getByRole('button', { name }).parentElement!);
+    }
+
+    it.each([
+      {
+        language: 'en',
+        next: 'Next',
+        row: (line: number) => new RegExp(`Havana · Whisky · Row ${line}, preference 1`),
+        reason:
+          'The file puts this preferred bottle in “Whisky”, but gives “Rhum” as the category of row 1.',
+        action:
+          'Use an existing bottle from the category chosen for this row, or remove the preference.',
+        use: 'Use existing',
+        create: 'Create',
+        remove: 'Remove the preference',
+        removed: 'This preference will not be imported. The rest of the row is kept.',
+        list: 'Existing entry',
+        required: 'Choice required',
+        made: 'Choice made',
+        confirm: 'Confirm import',
+        success: 'Cocktail imported successfully!',
+      },
+      {
+        language: 'fr',
+        next: 'Suivant',
+        row: (line: number) => new RegExp(`Havana · Whisky · Ligne ${line}, préférence 1`),
+        reason:
+          'Le fichier place cette bouteille préférée dans « Whisky », mais donne « Rhum » comme catégorie de la ligne 1.',
+        action:
+          'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
+        use: 'Utiliser existant',
+        create: 'Créer',
+        remove: 'Retirer la préférence',
+        removed: 'Cette préférence ne sera pas importée. Le reste de la ligne est conservé.',
+        list: 'Élément existant',
+        required: 'Choix requis',
+        made: 'Choix effectué',
+        confirm: "Confirmer l'import",
+        success: 'Cocktail importé avec succès !',
+      },
+    ])('asks for a choice for each one, from the keyboard, in $language', async (text) => {
+      await i18n.changeLanguage(text.language);
+      const { container } = render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: text.next }));
+      const first = await screen.findByRole('button', { name: text.row(1) });
+      const next = screen.getByRole('button', { name: text.next });
+
+      // Neither action is chosen beforehand, although a namesake is in the category of the row
+      expect(screen.getByText(text.reason)).toBeInTheDocument();
+      expect(screen.getAllByText(text.action)).toHaveLength(2);
+      for (const name of [text.use, text.remove]) {
+        for (const button of rowOf(text.row(1)).getAllByRole('button', { name })) {
+          expect(button).toHaveAttribute('aria-pressed', 'false');
+        }
+      }
+      expect(rowOf(text.row(1)).queryByRole('button', { name: text.create })).toBeNull();
+      expect(first).toHaveTextContent(text.required);
+      expect(next).toBeDisabled();
+      expect(await axe(container)).toHaveNoViolations();
+
+      // Row 1: another bottle of the category
+      first.focus();
+      await user.tab();
+      expect(rowOf(text.row(1)).getByRole('button', { name: text.use })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      const list = rowOf(text.row(1)).getByLabelText(text.list);
+      expect(list).toHaveValue('');
+      expect(within(list).getAllByRole('option', { hidden: true })).toHaveLength(3);
+      expect(within(list).queryByRole('option', { name: /#41/ })).toBeNull();
+      expect(first).toHaveTextContent(text.required);
+      await user.selectOptions(list, '43');
+      expect(first).toHaveTextContent(text.made);
+      // The choice of a row says nothing of the other one, which names the same bottle
+      expect(screen.getByRole('button', { name: text.row(2) })).toHaveTextContent(text.required);
+      expect(next).toBeDisabled();
+
+      // Row 2: removed
+      list.focus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: text.row(2) })).toHaveFocus();
+      await user.tab();
+      await user.tab();
+      const remove = rowOf(text.row(2)).getByRole('button', { name: text.remove });
+      expect(remove).toHaveFocus();
+      await user.keyboard(' ');
+      expect(remove).toHaveAttribute('aria-pressed', 'true');
+      expect(remove).toHaveFocus();
+      expect(screen.getByText(text.removed)).toBeInTheDocument();
+
+      await user.click(next);
+      expect(screen.getByText(/#43/).closest('li')).toHaveTextContent(text.row(1));
+      await user.click(screen.getByRole('button', { name: text.confirm }));
+      expect(await screen.findByText(text.success)).toBeInTheDocument();
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+        '0/0': { action: 'use_existing', existingId: 43, explicit: true },
+        '1/0': { action: 'skip', explicit: true },
+      });
+    });
+
+    it('asks again once the category of the row is changed, and offers its bottles', async () => {
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      for (const row of [/Row 1/, /Row 2/]) {
+        await user.click(rowOf(row).getByRole('button', { name: 'Remove the preference' }));
+      }
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+
+      await user.click(screen.getByRole('button', { name: /^Rhum/ }));
+      await user.selectOptions(screen.getByLabelText('Existing entry'), '11');
+
+      expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      const list = rowOf(/Row 1/).getByLabelText('Existing entry');
+      expect(list).toHaveValue('');
+      expect(within(list).getByRole('option', { name: /#41/ })).toBeInTheDocument();
+      expect(within(list).queryByRole('option', { name: /#42|#43/ })).toBeNull();
+      // The message still quotes the file, not the category just chosen
+      expect(
+        rowOf(/Row 1/).getByText(
+          'The file puts this preferred bottle in “Whisky”, but gives “Rhum” as the category of row 1.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    describe.each([
+      {
+        language: 'en',
+        next: 'Next',
+        row: /Row 1, preference 1/,
+        use: 'Use existing',
+        remove: 'Remove the preference',
+        choose:
+          'Use an existing bottle from the category chosen for this row, or remove the preference.',
+        unknown: 'The bottle list for the category selected for this row is currently unavailable.',
+        none: 'The category chosen for this row has no bottle in stock: the preference can only be removed.',
+        failed: 'Some existing entries could not be loaded: they are missing from the lists.',
+        list: 'Existing entry',
+      },
+      {
+        language: 'fr',
+        next: 'Suivant',
+        row: /Ligne 1, préférence 1/,
+        use: 'Utiliser existant',
+        remove: 'Retirer la préférence',
+        choose:
+          'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
+        unknown:
+          'La liste des bouteilles de la catégorie choisie pour cette ligne n’est pas disponible pour le moment.',
+        none: 'La catégorie choisie pour cette ligne n’a aucune bouteille en stock : la préférence ne peut qu’être retirée.',
+        failed:
+          "Certains éléments existants n'ont pas pu être chargés : ils manquent dans les listes.",
+        list: 'Élément existant',
+      },
+    ])('without a bottle to offer, in $language', (text) => {
+      beforeEach(async () => {
+        await i18n.changeLanguage(text.language);
+        answerPreview = (name) => HttpResponse.json(previewConflicts(name, []));
+      });
+
+      async function openChoices(queryClient = createTestQueryClient()) {
+        render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+        uploadJson(recipe('Daiquiri'));
+        await user.click(await screen.findByRole('button', { name: text.next }));
+        await screen.findByRole('button', { name: text.row });
+      }
+
+      /** Exactly one of the three pieces of advice, and no action chosen nor allowed by it. */
+      function expectAdvice(shown: string) {
+        for (const advice of [text.choose, text.unknown, text.none]) {
+          expect(rowOf(text.row).queryAllByText(advice)).toHaveLength(advice === shown ? 1 : 0);
+        }
+        const use = rowOf(text.row).getByRole('button', { name: text.use });
+        expect(use.hasAttribute('disabled')).toBe(shown !== text.choose);
+        for (const button of [use, rowOf(text.row).getByRole('button', { name: text.remove })]) {
+          expect(button).toHaveAttribute('aria-pressed', 'false');
+        }
+        expect(screen.getByRole('button', { name: text.next })).toBeDisabled();
+      }
+
+      it('says so only once the stock is known to have none', async () => {
+        mockApiResponse('get', '/api/bottles', [havana]);
+        await openChoices();
+        await waitFor(() => expectAdvice(text.none));
+        expect(screen.queryByText(text.failed)).toBeNull();
+      });
+
+      it('stays neutral while the bottles load, then offers the one that arrives', async () => {
+        const release = holdApiResponse('get', '/api/bottles', [havana, clairin]);
+        await openChoices();
+        expectAdvice(text.unknown);
+
+        release();
+        await waitFor(() => expectAdvice(text.choose));
+        await user.click(rowOf(text.row).getByRole('button', { name: text.use }));
+        const list = rowOf(text.row).getByLabelText(text.list);
+        expect(list).toHaveValue('');
+        expect(within(list).getByRole('option', { name: /#43/ })).toBeInTheDocument();
+      });
+
+      it('stays neutral when the bottles cannot be loaded, next to the error', async () => {
+        mockApiError('get', '/api/bottles', 500, 'Down');
+        await openChoices();
+        expect(await screen.findByText(text.failed)).toBeInTheDocument();
+        expectAdvice(text.unknown);
+        // The preference can still be removed by hand
+        await user.click(rowOf(text.row).getByRole('button', { name: text.remove }));
+        expect(rowOf(text.row).getByRole('button', { name: text.remove })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      });
+
+      it('does not trust an empty category of the cache during a refresh, nor after it fails', async () => {
+        const queryClient = createTestQueryClient();
+        mockApiResponse('get', '/api/bottles', [havana]);
+        await openChoices(queryClient);
+        await waitFor(() => expectAdvice(text.none));
+
+        const refresh = () =>
+          act(() => void queryClient.invalidateQueries({ queryKey: qk.bottles }));
+        const release = holdApiResponse('get', '/api/bottles', { error: 'Down' }, 500);
+        refresh();
+        await waitFor(() => expectAdvice(text.unknown));
+        release();
+        expect(await screen.findByText(text.failed)).toBeInTheDocument();
+        expectAdvice(text.unknown);
+
+        mockApiResponse('get', '/api/bottles', [havana, clairin]);
+        refresh();
+        await waitFor(() => expectAdvice(text.choose));
+        expect(screen.queryByText(text.failed)).toBeNull();
+      });
+    });
+
+    /** Uses Clairin on row 1, removes the preference of row 2, and stops at the summary. */
+    async function settleBothRows(queryClient = createTestQueryClient()) {
+      render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+      uploadJson(recipe('Daiquiri'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      await user.selectOptions(rowOf(/Row 1/).getByLabelText('Existing entry'), '43');
+      await user.click(rowOf(/Row 2/).getByRole('button', { name: 'Remove the preference' }));
+      await goToConfirmationFromResolve();
+      await screen.findByRole('button', { name: 'Confirm import' });
+    }
+
+    /** Clairin leaves the category of the rows: the next request for the bottles says so. */
+    function moveClairin() {
+      mockApiResponse('get', '/api/bottles', [
+        havana,
+        namesake,
+        { ...clairin, category: whisky, categoryId: whisky.id },
+      ]);
+    }
+
+    function expectOnlyRow1Open() {
+      expect(screen.getByRole('button', { name: /Row 1/ })).toHaveTextContent('Choice required');
+      expect(rowOf(/Row 1/).queryByRole('option', { name: /#43/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /Row 2/ })).toHaveTextContent('Choice made');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    }
+
+    it('asks again, after a refresh, for a bottle that has moved since the preview', async () => {
+      // The answer of the server to a bottle outside the category: a message, no details
+      const message = 'Each bottle must belong to the category chosen for its recipe line.';
+      answerConfirm = () => {
+        moveClairin();
+        return errorResponse(400, message);
+      };
+      await settleBothRows();
+      await confirmImport();
+
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByText(message)).toBeInTheDocument();
+      expect(within(alert).queryByRole('listitem')).toBeNull();
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toMatchObject({
+        '0/0': { existingId: 43, explicit: true },
+      });
+      await user.click(screen.getByRole('button', { name: 'Refresh matches' }));
+
+      await waitFor(expectOnlyRow1Open);
+      await user.click(rowOf(/Row 1/).getByRole('button', { name: 'Use existing' }));
+      await user.selectOptions(rowOf(/Row 1/).getByLabelText('Existing entry'), '42');
+      answerConfirm = (name) => HttpResponse.json(buildCocktail({ name }));
+      await goToConfirmationFromResolve();
+      await confirmImport();
+      expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+      expect(confirmations[1]!.resolutions.bottleOccurrences).toEqual({
+        '0/0': { action: 'use_existing', existingId: 42, explicit: true },
+        '1/0': { action: 'skip', explicit: true },
+      });
+    });
+
+    it('names the preference without a choice when the server refuses it', async () => {
+      answerConfirm = () =>
+        HttpResponse.json(
+          { error: 'Refused', details: [{ line: 0, preferredIndex: 0, name: 'Havana' }] },
+          { status: 400 },
+        );
+      const queryClient = createTestQueryClient();
+      await settleBothRows(queryClient);
+      // The list is refreshed behind the summary: the choice of row 1 no longer holds
+      moveClairin();
+      await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
+      await waitFor(() => expect(screen.queryByText(/#43/)).toBeNull());
+      await confirmImport();
+
+      expect(await screen.findByRole('listitem')).toHaveTextContent(
+        'Row 1, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
+      );
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+        '1/0': { action: 'skip', explicit: true },
+      });
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByRole('button', { name: /Row 1/ });
+      expectOnlyRow1Open();
     });
   });
 
@@ -605,6 +978,121 @@ describe('ImportCocktailWizard', () => {
     expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
     expect(confirmations[0]!.resolutions.categories).toEqual({
       rhum: { action: 'use_existing', existingId: 11 },
+    });
+  });
+
+  describe('two ingredients that differ only by case', () => {
+    beforeEach(() => {
+      const lime = buildIngredient({ id: 20, name: 'Lime' });
+      mockApiResponse('get', '/api/ingredients', [lime]);
+      answerPreview = (name) =>
+        HttpResponse.json({
+          ...matchedPreview(name),
+          categories: [],
+          ingredients: [
+            {
+              ref: buildIngredientRef({ key: 'Lime', name: 'Lime' }),
+              existingMatch: lime,
+              status: 'matched',
+            },
+            {
+              ref: buildIngredientRef({ key: 'lime', name: 'lime', icon: '🟢' }),
+              existingMatch: null,
+              status: 'missing',
+            },
+          ],
+        } satisfies ImportPreviewResponse);
+    });
+
+    it('sends a choice for each one, under its own key', async () => {
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+      uploadJson(recipe('Two limes'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      expect(await screen.findByText('Ingredients (2)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Lime/ })).toHaveTextContent('Match found');
+      expect(screen.getByRole('button', { name: /^lime/ })).toHaveTextContent('To create');
+      expect(
+        screen.getByText(
+          'The file also names an ingredient that differs only by case. Each one keeps its own choice.',
+        ),
+      ).toBeInTheDocument();
+      // Editing one leaves the other alone
+      const name = screen.getByLabelText(/Name/);
+      await user.clear(name);
+      await user.type(name, 'lime zest');
+      await goToConfirmationFromResolve();
+      expect(screen.getByText('Entities to create (1)')).toBeInTheDocument();
+      expect(screen.getByText('Existing entities used (1)')).toBeInTheDocument();
+      await confirmImport();
+
+      expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+      expect(confirmations[0]!.resolutions.ingredients).toEqual({
+        Lime: { action: 'use_existing', existingId: 20 },
+        lime: {
+          action: 'create',
+          data: { name: 'lime zest', icon: '🟢', nameTranslations: null },
+        },
+      });
+    });
+
+    it('explains it in French', async () => {
+      await i18n.changeLanguage('fr');
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+      uploadJson(recipe('Two limes'));
+      await user.click(await screen.findByRole('button', { name: 'Suivant' }));
+
+      expect(
+        await screen.findByText(
+          'Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.',
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('warns in French that a merged unit converts otherwise in stock, and still imports', async () => {
+    await i18n.changeLanguage('fr');
+    const cl = buildUnit({ id: 30, abbreviation: 'cl', conversionFactorToMl: 2.5 });
+    mockApiResponse('get', '/api/units', [cl]);
+    answerPreview = (name) =>
+      HttpResponse.json({
+        ...matchedPreview(name),
+        categories: [],
+        units: [
+          {
+            ref: buildUnitRef({
+              abbreviation: 'Cl',
+              conversionFactorToMl: 10,
+              merged: {
+                spellings: ['CL', 'Cl'],
+                differingFields: [],
+                stockConversion: { inFile: 10, inStock: 2.5 },
+              },
+            }),
+            existingMatch: cl,
+            status: 'matched',
+          },
+        ],
+      } satisfies ImportPreviewResponse);
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(recipe('Two units'));
+    await user.click(await screen.findByRole('button', { name: 'Suivant' }));
+
+    expect(
+      await screen.findByText(
+        'Conversion dans le fichier : 10 ml. Conversion de « cl » en stock : 2,5 ml. Les quantités sont importées telles quelles, les doses peuvent donc changer.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Vérifiez les conversions dans Unités : les doses peuvent changer.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Suivant' }));
+    await user.click(await screen.findByRole('button', { name: "Confirmer l'import" }));
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    expect(confirmations[0]!.resolutions.units).toEqual({
+      cl: { action: 'use_existing', existingId: 30 },
     });
   });
 

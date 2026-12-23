@@ -92,7 +92,7 @@ export const ShortageCocktail = z.strictObject({
 });
 
 /**
- * A category whose bottles fall short of its desired stock (GET /shortages). Here, as
+ * A category whose bottles fall short of its alert threshold (GET /shortages). Here, as
  * categories.ts cannot import bottles.ts.
  */
 export const Shortage = z.strictObject({

@@ -30,14 +30,14 @@ export const DEFAULT_CATEGORY_TYPE = 'SPIRIT';
 export const DEFAULT_DESIRED_STOCK = 1;
 
 /**
- * The server assigns a key to every bottle occurrence. Other entities use
- * their lowercased abbreviation or name.
+ * The server assigns a key to every bottle occurrence, and to the ingredients of a file that differ
+ * only by case. Other entities use their lowercased abbreviation or name.
  */
 export function resolutionKey(
   type: ImportEntityType,
   ref: Pick<ImportEntityRef, 'name' | 'abbreviation' | 'key'>,
 ): string {
-  if (type === 'bottles' && ref.key !== undefined) return ref.key;
+  if (ref.key !== undefined) return ref.key;
   // `||`: a blank abbreviation falls back on the unit name
   const label = type === 'units' ? ref.abbreviation || ref.name : ref.name;
   return label?.toLowerCase() ?? '';
@@ -60,7 +60,9 @@ export function referenceLabel(
             line: ref.line + 1,
             index: ref.preferredIndex + 1,
           });
-    return [ref.name, ref.categoryName, position].filter(Boolean).join(' · ');
+    // The bottle as the file describes it, even when that contradicts its line
+    const category = ref.conflictingCategoryName ?? ref.categoryName;
+    return [ref.name, category, position].filter(Boolean).join(' · ');
   }
   if (type !== 'units') return ref.name ?? '';
   if (ref.name && ref.abbreviation) return `${ref.name} (${ref.abbreviation})`;
@@ -132,6 +134,14 @@ export function buildAutoResolutions(preview: ImportPreviewResponse): ImportReso
   return resolutions;
 }
 
+/**
+ * A preferred bottle the file puts in another category than its line. The admin settles it by hand:
+ * remove the preference, or use an existing bottle of the category chosen for the line.
+ */
+export function isConflictingPreference(ref: ImportEntityRef): boolean {
+  return ref.conflictingCategoryName !== undefined;
+}
+
 /** Reuse across recipe lines is allowed. Preferences on one line must be distinct. */
 export function hasDuplicatePreferences(
   preview: ImportPreviewResponse,
@@ -183,7 +193,7 @@ export function matchIgnoringCase<Row>(
 export interface ExistingRows {
   categoryTypes: CategoryType[];
   categories: Pick<Category, 'id' | 'name'>[];
-  units: Pick<Unit, 'id' | 'name' | 'abbreviation'>[];
+  units: Pick<Unit, 'id' | 'name' | 'abbreviation' | 'conversionFactorToMl'>[];
 }
 
 /** A category or unit row the creation data may meet. */

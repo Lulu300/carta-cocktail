@@ -4,14 +4,21 @@ import type {
   ImportMatchStatus,
 } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import type { ImportEntityType } from './importResolutions';
+import {
+  existingRowFor,
+  isConflictingPreference,
+  resolutionKey,
+  type ExistingRows,
+  type ImportEntityType,
+} from './importResolutions';
 import type { ExistingOption } from './useImportReferenceLists';
 
 export type ResolutionChoice = EntityResolutionAction['action'];
 
 /** What a row offers and shows as selected for a referenced entity. */
 export interface EntitySelection {
-  choice: ResolutionChoice;
+  /** Undefined for a conflicting preference until the admin picks an action. */
+  choice: ResolutionChoice | undefined;
   options: ExistingOption[];
   /** The entity "use existing" starts from; undefined when the admin must pick one. */
   suggestedId: number | undefined;
@@ -57,7 +64,7 @@ function optionsInCategory(
 }
 
 /** The entities the admin can pick. The backend's matches stay listed while the lists load. */
-function pickableOptions(
+export function pickableOptions(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   options: ExistingOption[],
@@ -81,6 +88,13 @@ function suggestedOption(
   return existingMatch?.id ?? options[0]?.id;
 }
 
+/** What a row shows as chosen before the admin acts: nothing for a conflict, only theirs to settle. */
+function defaultChoice({ ref, status }: ImportEntityResolution): ResolutionChoice | undefined {
+  if (isConflictingPreference(ref)) return undefined;
+  // An ambiguous entity has no resolution until the admin picks one of its matches
+  return status === 'missing' ? 'create' : 'use_existing';
+}
+
 export function entitySelection(
   entity: ImportEntityResolution,
   type: ImportEntityType,
@@ -90,10 +104,55 @@ export function entitySelection(
   const options = pickableOptions(entity, type, existingOptions);
   const suggestedId = suggestedOption(entity, type, options);
   return {
-    // An ambiguous entity has no resolution until the admin picks one of its matches
-    choice: resolution?.action ?? (entity.status === 'missing' ? 'create' : 'use_existing'),
+    choice: resolution?.action ?? defaultChoice(entity),
     options,
     suggestedId,
     selectedId: resolution?.existingId ?? suggestedId ?? '',
   };
+}
+
+/** A stock unit that converts otherwise than the file. Null is a unit without conversion. */
+export interface ConversionGap {
+  unit: string;
+  inFile: number | null;
+  inStock: number | null;
+}
+
+/**
+ * The gap between the file and the stock unit the import would use now, picked or met by the name
+ * typed for a new one. Only for spellings of the file merged into one unit: the preview says it for
+ * its own match (`stockConversion`), this follows the choice of the admin.
+ */
+export function mergedConversionGap(
+  { ref }: ImportEntityResolution,
+  type: ImportEntityType,
+  resolution: EntityResolutionAction | undefined,
+  { options, selectedId }: EntitySelection,
+  existingRows: ExistingRows,
+): ConversionGap | undefined {
+  if (type !== 'units' || !ref.merged) return undefined;
+  let unit: Pick<ExistingOption, 'name' | 'abbreviation' | 'conversionFactorToMl'> | undefined;
+  if (resolution?.action === 'create') {
+    const match = existingRowFor('units', resolution.data ?? ref, existingRows);
+    if (match.status === 'found') unit = match.row;
+  } else {
+    unit = options.find((option) => option.id === selectedId);
+  }
+  if (!unit) return undefined;
+  const inFile = ref.conversionFactorToMl ?? null;
+  const inStock = unit.conversionFactorToMl ?? null;
+  return inFile === inStock ? undefined : { unit: unit.abbreviation ?? unit.name, inFile, inStock };
+}
+
+/** True when a row of the list shows a conversion gap, which may be folded or out of view. */
+export function hasMergedConversionGap(
+  units: ImportEntityResolution[],
+  resolutions: Record<string, EntityResolutionAction>,
+  existingRows: ExistingRows,
+): boolean {
+  return units.some((entity) => {
+    const resolution = resolutions[resolutionKey('units', entity.ref)];
+    const selection = entitySelection(entity, 'units', existingRows.units, resolution);
+    return mergedConversionGap(entity, 'units', resolution, selection, existingRows) !== undefined;
+  });
 }

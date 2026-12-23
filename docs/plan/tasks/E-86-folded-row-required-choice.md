@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-83]
 touches: [frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/i18n/locales/admin/, e2e/tests/recipe-import.spec.ts]
 sources: []
@@ -63,29 +63,31 @@ Dans le cas de l’arrivée tardive, tant que les bouteilles ne sont pas arrivé
 - Ce qui se passe si l’administrateur clique sur Suivant avant l’arrivée des bouteilles, puis si elles arrivent à l’étape de confirmation.
 - Le parcours en français.
 
-## Décision à soumettre au propriétaire
+## Décision du propriétaire du 23 décembre 2026
 
-Aucune décision n’est prise. La question est à poser au propriétaire avant la prochaine publication, car le défaut n’est pas encore publié. Que doit faire une ligne repliée quand son choix devient obligatoire ?
+L’option B est retenue. L’option A, où la ligne se déplie seule, est écartée.
 
-- **A. Se déplier seule.** Le choix est visible aussitôt, comme pour une ligne ambiguë dès le départ. La page bouge pendant que l’administrateur travaille ailleurs, et les lignes situées dessous descendent.
-- **B. Rester repliée et être signalée.** La page ne bouge pas. Le message au-dessus de la liste nomme les lignes concernées et permet de les atteindre. Il faut un geste de plus pour choisir.
+- Les lignes restent repliées et la page ne bouge pas.
+- Une indication accessible donne un lien vers chaque ligne repliée qui attend un choix, y compris celles que l’administrateur a repliées lui-même.
+- Le passage d’une ligne reconnue à « à créer » est signalé aussi, sans bloquer Suivant.
+- Les choix, la saisie et le focus sont respectés.
 
-Questions liées :
-
-- Une ligne que l’administrateur a repliée lui-même alors qu’elle demandait déjà un choix doit-elle suivre la même règle ?
-- Une ligne reconnue qui passe à « à créer » doit-elle aussi être signalée, bien que ses valeurs par défaut soient acceptées ?
-
-Reprise après la réponse, avec `status: todo` et `owner: agent`. Retirer alors des critères ce qui ne concerne pas l’option retenue.
+Comme prévu dans l’option B, il faut un geste de plus pour choisir. Le lien mène à la ligne et l’administrateur la déplie.
 
 ## Ce qu'il faut faire
 
 1. Rejouer les cas du tableau dans un navigateur et compléter les points à vérifier avant de modifier le code.
-2. Appliquer l’option retenue à toute ligne de bouteille dont le choix devient obligatoire, quelle qu’en soit la cause et quel que soit l’ordre des réponses.
-3. Rendre l’indication visible et accessible sans dépendre de la couleur, et permettre de savoir quelle ligne bloque Suivant.
+2. Garder repliée une ligne repliée dont le choix devient obligatoire, quelle qu’en soit la cause. Après une actualisation, une ligne qui était repliée le reste, que les bouteilles arrivent avant ou après l’aperçu.
+3. Compléter le message au-dessus de la liste par un lien nommé vers chaque ligne repliée qui attend un choix. Le lien amène la ligne dans la partie visible de la liste et place le focus sur son en-tête.
+4. Signaler à part, avec un lien, les lignes repliées passées de reconnues à « à créer ». Ne pas les compter parmi les choix manquants.
+5. Rendre ces indications visibles et accessibles sans dépendre de la couleur, en français et en anglais.
 
 ## Critères d'acceptation
 
-- [ ] Quand le choix d’une ligne repliée devient obligatoire, une indication visible et accessible nomme la ligne ou montre ses choix, sans action préalable de l’administrateur.
+- [ ] Une ligne repliée dont le choix devient obligatoire reste repliée jusqu’à ce que l’administrateur la déplie.
+- [ ] Une indication visible et accessible nomme chaque ligne repliée qui attend un choix et donne un lien vers elle, y compris si l’administrateur l’a repliée lui-même.
+- [ ] Chaque lien fonctionne au clavier et à la souris. Il rend la ligne visible et place le focus sur son en-tête, sans la déplier ni choisir à la place de l’administrateur.
+- [ ] Une ligne repliée passée de reconnue à « à créer » est signalée avec un lien. Ce signal ne désactive pas Suivant et n’ajoute aucun choix manquant.
 - [ ] Le résultat est le même que les bouteilles arrivent avant ou après l’aperçu actualisé.
 - [ ] Tant que Suivant est désactivé par un choix manquant, l’administrateur peut savoir quelle ligne compléter et l’atteindre au clavier.
 - [ ] Le focus reste sur le contrôle utilisé quand la ligne change d’état. Il ne passe jamais sur `BODY` ni sur une autre ligne sans action de l’administrateur, et la frappe en cours n’est pas interrompue.
@@ -96,16 +98,18 @@ Reprise après la réponse, avec `status: todo` et `owner: agent`. Retirer alors
 ## Tests à ajouter ou adapter
 
 - `ImportEntityRow.test.tsx` : passage de reconnue à ambiguë, avec le focus sur un autre contrôle, puis retour à reconnue.
-- `ImportCocktailWizard.test.tsx` : changement de catégorie, réutilisation annulée, et actualisation dans les deux ordres d’arrivée avec des réponses retenues puis libérées. Vérifier le focus, le message, Suivant, les saisies et le corps envoyé.
-- Le parcours et le test d’actualisation ajoutés par C-83 acceptent aujourd’hui une ligne repliée ou dépliée. Les rendre stricts selon l’option retenue.
+- `ImportCocktailWizard.test.tsx` : changement de catégorie, réutilisation annulée, et actualisation dans les deux ordres d’arrivée avec des réponses retenues puis libérées. Vérifier la ligne repliée, le focus, le message, Suivant, les saisies et le corps envoyé.
+- Liens de l’indication, avec plusieurs lignes en attente, une ligne repliée à la main et une ligne passée à « à créer » alors que Suivant reste actif. Vérifier qu’un lien disparaît quand le choix est fait.
+- Le parcours et le test d’actualisation ajoutés par C-83 acceptent aujourd’hui une ligne repliée ou dépliée. Les rendre stricts, avec une ligne attendue repliée et atteinte par son lien.
 - Dans un navigateur, en français et en anglais, sur ordinateur et à 375 px : position de la ligne dans la zone défilante, contour du focus et contrôle axe. Essayer si possible un lecteur d’écran. À défaut, l’indiquer comme limite.
 
 ## Points d'attention
 
 - Ne modifier ni l’API, ni les règles de C-71 : une bouteille ambiguë exige un choix explicite.
-- Ne pas recréer les lignes pour les déplier : cela ferait perdre le focus et la saisie en cours.
+- Ne pas déplier une ligne à la place de l’administrateur. Ne pas recréer les lignes, car cela ferait perdre le focus et la saisie en cours.
+- Une ligne ambiguë ou à créer dès le premier aperçu reste dépliée au départ, comme aujourd’hui.
 - Ne pas annoncer plusieurs fois le même changement si plusieurs lignes changent ensemble.
-- [C-86](C-86-moved-preference-reimport.md) prévoit de modifier les mêmes composants. Coordonner l’ordre des deux fiches.
+- [C-86](C-86-moved-preference-reimport.md) modifie les mêmes composants et [E-87](E-87-wizard-step-focus.md) les mêmes tests. Ne pas mener ces fiches en même temps que celle-ci.
 - L’assistant d’import de bouteilles est un autre composant. Il n’a pas été examiné.
 
 ## Journal
@@ -113,3 +117,4 @@ Reprise après la réponse, avec `status: todo` et `owner: agent`. Retirer alors
 - 2026-12-22 — Créée pendant C-83 (PR #389), identifiant réservé par le coordinateur. Sondes jsdom temporaires, non versionnées : les six cas du tableau et le passage à « à créer » donnent les mêmes résultats sur `75682280` et `45621873`. Aucun navigateur utilisé.
 - 2026-12-22 — Question au propriétaire : quand le choix d’une ligne repliée devient obligatoire, la ligne se déplie-t-elle seule (A) ou reste-t-elle repliée en étant signalée et atteignable (B) ? La même règle vaut-elle pour une ligne repliée à la main, et faut-il signaler le passage à « à créer » ? Condition de reprise : réponse consignée ici, critères réduits à l’option retenue, puis `status: todo` et `owner: agent`.
 - 2026-12-23 — Précisions demandées à la relecture de C-83 : la capacité de 700 ml est observée dans la demande envoyée à l’API simulée, et le résumé nomme la bouteille à créer « Maison · Rhum » même si elle est destinée à Cane. Les sondes rejouées sur la base `1c0f973f` et sur la fusion `2d2a1039` donnent les mêmes résultats. La fiche reste bloquée, à proposer au propriétaire avant la prochaine publication.
+- 2026-12-23 — Le propriétaire a retenu l’option B. Les lignes restent repliées et une indication accessible donne un lien vers chacune, y compris les lignes repliées à la main. Le passage à « à créer » est signalé sans devenir bloquant. Les choix, la saisie et le focus sont respectés. Les critères sont recentrés sur cette option. La condition de reprise est remplie et le prérequis C-83 est terminé. La fiche passe à `todo` et `agent`. Aucun code n’est modifié.
