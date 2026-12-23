@@ -6500,7 +6500,7 @@
   {
     "name": "preview_cocktail_import",
     "title": "Preview a cocktail import",
-    "description": "Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Nothing is written. Example: {\"version\": 1, \"cocktail\": {\"name\": \"Negroni\", \"ingredients\": [{\"sourceType\": \"CATEGORY\", \"sourceName\": \"Gin\", \"quantity\": 3, \"unit\": {\"abbreviation\": \"cl\"}}]}}\n\nAPI operation: POST /api/cocktails/import/preview (previewCocktailImport). Errors carry the status, message and details of the API.",
+    "description": "Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Names that differ only by case are reported: such an ingredient has a `key`, such a unit or category a `merged` field. Nothing is written, and no tool confirms the import: use `confirmCocktailImport` through Code Mode or the API. Example: {\"version\": 1, \"cocktail\": {\"name\": \"Negroni\", \"ingredients\": [{\"sourceType\": \"CATEGORY\", \"sourceName\": \"Gin\", \"quantity\": 3, \"unit\": {\"abbreviation\": \"cl\"}}]}}\n\nAPI operation: POST /api/cocktails/import/preview (previewCocktailImport). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6808,6 +6808,56 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "merged": {
+                    "type": "object",
+                    "properties": {
+                      "spellings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "differingFields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "type",
+                            "desiredStock",
+                            "nameTranslations"
+                          ]
+                        }
+                      },
+                      "stockConversion": {
+                        "type": "object",
+                        "properties": {
+                          "inFile": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "inStock": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "inFile",
+                          "inStock"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "spellings",
+                      "differingFields"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7069,6 +7119,34 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "merged": {
+                    "type": "object",
+                    "properties": {
+                      "spellings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "differingFields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "type",
+                            "desiredStock",
+                            "nameTranslations"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "spellings",
+                      "differingFields"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7578,6 +7656,9 @@
               "ref": {
                 "type": "object",
                 "properties": {
+                  "key": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string"
                   },

@@ -6,12 +6,14 @@ import type {
   Category,
   CategoryType,
   EntityResolutionAction,
+  ImportEntityRef,
   ImportEntityResolution,
   Unit,
 } from '../../types';
 import ImportEntityRow from './ImportEntityRow';
 import { defaultCreateData, type ImportEntityType } from './importResolutions';
 import type { ExistingOption } from './useImportReferenceLists';
+import i18n from '../../i18n';
 import { buildCategory, buildCategoryType, buildUnit } from '../../test/factories';
 
 interface HarnessProps {
@@ -678,5 +680,323 @@ describe('ImportEntityRow - rows equal ignoring case', () => {
     expect(abbreviation).toHaveAccessibleDescription(
       'Already exists as "Centilitre (Cl)": it will be used as it is, and the other fields are ignored.',
     );
+  });
+});
+
+describe('ImportEntityRow - names of the file that differ only by case', () => {
+  it('says which spellings share the choice, and which values are left out', () => {
+    const entity: ImportEntityResolution = {
+      ref: {
+        name: 'RUM',
+        type: 'LIQUEUR',
+        desiredStock: 1,
+        merged: { spellings: ['Rum', 'RUM'], differingFields: ['type', 'nameTranslations'] },
+      },
+      existingMatch: null,
+      status: 'missing',
+    };
+    render(
+      <Harness
+        entity={entity}
+        type="categories"
+        initial={createResolution('categories', entity)}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The file writes this name in several ways that differ only by case: Rum, RUM. All these rows will use the single choice made here.' +
+        'The file gives them different values (type, translations). Only those of “RUM” are imported.',
+    );
+  });
+
+  it('shows it at once for a match, without the values an existing one ignores', () => {
+    render(
+      <Harness
+        entity={{
+          ref: {
+            abbreviation: 'Cl',
+            merged: { spellings: ['CL', 'Cl'], differingFields: ['name'] },
+          },
+          existingMatch: { id: 1, name: 'cl' },
+          status: 'matched',
+        }}
+        type="units"
+        initial={{ action: 'use_existing', existingId: 1 }}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(/only by case: CL, Cl\./);
+    expect(screen.queryByText(/different values/)).not.toBeInTheDocument();
+  });
+
+  it('names the abbreviation whose values a new unit gets', () => {
+    const entity: ImportEntityResolution = {
+      ref: {
+        name: 'Centilitre',
+        abbreviation: 'Cl',
+        merged: { spellings: ['CL', 'Cl'], differingFields: ['name'] },
+      },
+      existingMatch: null,
+      status: 'missing',
+    };
+    render(<Harness entity={entity} type="units" initial={createResolution('units', entity)} />);
+
+    expect(screen.getByText(/different values \(name\)\. Only those of “Cl”/)).toBeInTheDocument();
+  });
+
+  // The backend then uses the row in stock as it is: no value of the file is imported
+  describe('a name to create that may already be in stock', () => {
+    interface StockRow {
+      ref: ImportEntityRef;
+      match: Category | Unit;
+      props: Omit<HarnessProps, 'entity'>;
+    }
+    const rum = buildCategory({ id: 1, name: 'Rum' });
+    const cl = buildUnit({ id: 1, name: 'Centilitre', abbreviation: 'cl' });
+    const rows = {
+      categories: {
+        ref: {
+          name: 'RUM',
+          type: 'LIQUEUR',
+          merged: { spellings: ['Rum', 'RUM'], differingFields: ['type'] },
+        },
+        match: rum,
+        props: { type: 'categories', existingOptions: [rum], categories: [rum] },
+      },
+      units: {
+        ref: {
+          name: 'Centiliter',
+          abbreviation: 'Cl',
+          merged: { spellings: ['CL', 'Cl'], differingFields: ['name'] },
+        },
+        match: cl,
+        props: { type: 'units', existingOptions: [cl], units: [cl] },
+      },
+    } satisfies Record<string, StockRow>;
+    const matched = ({ ref, match }: StockRow) =>
+      ({ ref, existingMatch: match, status: 'matched' }) satisfies ImportEntityResolution;
+    const useMatch: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
+
+    it.each([
+      {
+        language: 'en',
+        list: 'categories',
+        create: 'Create',
+        field: /^Name/,
+        stock: 'Rum',
+        used: 'Already exists as "Rum": it will be used as it is, and the other fields are ignored.',
+        lost: 'The file gives them different values (type). Only those of “RUM” are imported.',
+      },
+      {
+        language: 'en',
+        list: 'units',
+        create: 'Create',
+        field: /^Abbreviation/,
+        stock: 'CL',
+        used: 'Already exists as "Centilitre (cl)": it will be used as it is, and the other fields are ignored.',
+        lost: 'The file gives them different values (name). Only those of “Cl” are imported.',
+      },
+      {
+        language: 'fr',
+        list: 'categories',
+        create: 'Créer',
+        field: /^Nom/,
+        stock: 'Rum',
+        used: 'Existe déjà sous « Rum » : elle sera utilisée telle quelle, et les autres champs ignorés.',
+        lost: 'Le fichier leur donne des valeurs différentes (type). Seules celles de « RUM » sont importées.',
+      },
+      {
+        language: 'fr',
+        list: 'units',
+        create: 'Créer',
+        field: /^Abréviation/,
+        stock: 'CL',
+        used: 'Existe déjà sous « Centilitre (cl) » : elle sera utilisée telle quelle, et les autres champs ignorés.',
+        lost: 'Le fichier leur donne des valeurs différentes (nom). Seules celles de « Cl » sont importées.',
+      },
+    ] as const)(
+      'announces the values of the file only if created: $list, $language',
+      async (test) => {
+        await i18n.changeLanguage(test.language);
+        const user = userEvent.setup();
+        const row = rows[test.list];
+        render(<Harness entity={matched(row)} initial={useMatch} {...row.props} />);
+        const notice = screen.getByRole('status');
+        expect(notice).not.toHaveTextContent(test.lost);
+
+        // The name of the file is the one in stock, ignoring case
+        await user.click(screen.getByRole('button', { name: test.create }));
+        const field = screen.getByLabelText(test.field);
+        expect(field).toHaveAccessibleDescription(test.used);
+        expect(notice).not.toHaveTextContent(test.lost);
+
+        await user.clear(field);
+        await user.type(field, 'Agricole');
+        expect(field).not.toHaveAccessibleDescription(test.used);
+        expect(notice).toHaveTextContent(test.lost);
+
+        await user.clear(field);
+        await user.type(field, test.stock);
+        expect(field).toHaveAccessibleDescription(test.used);
+        expect(notice).not.toHaveTextContent(test.lost);
+      },
+    );
+
+    it('keeps announcing them for a name several rows hold, which cannot be imported', () => {
+      const { ref, props } = rows.categories;
+      const upper = buildCategory({ id: 2, name: 'rUM' });
+      render(
+        <Harness
+          entity={{
+            ref,
+            existingMatch: null,
+            status: 'ambiguous',
+            ambiguousMatches: [rum, upper],
+          }}
+          {...props}
+          categories={[rum, upper]}
+          initial={{ action: 'create', data: defaultCreateData('categories', ref) }}
+        />,
+      );
+
+      expect(screen.getByLabelText(/^Name/)).toHaveAccessibleDescription(/^Matches Rum, rUM/);
+      expect(screen.getByText(/Only those of “RUM” are imported/)).toBeInTheDocument();
+    });
+
+    it('cannot tell before the lists are loaded, nor can the field', async () => {
+      const user = userEvent.setup();
+      render(<Harness entity={matched(rows.categories)} type="categories" initial={useMatch} />);
+
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(screen.getByLabelText(/^Name/)).not.toHaveAccessibleDescription();
+      expect(screen.getByText(/Only those of “RUM” are imported/)).toBeInTheDocument();
+    });
+  });
+
+  describe('a stock unit that converts otherwise than the file', () => {
+    const cl = buildUnit({
+      id: 1,
+      name: 'Centilitre',
+      abbreviation: 'cl',
+      conversionFactorToMl: 100,
+    });
+    const dash = buildUnit({
+      id: 2,
+      name: 'Dash',
+      abbreviation: 'dash',
+      conversionFactorToMl: null,
+    });
+    const oz = buildUnit({ id: 3, name: 'Ounce', abbreviation: 'oz', conversionFactorToMl: 10 });
+    const units = [cl, dash, oz];
+    const unitOf = (
+      conversionFactorToMl: number | null | undefined,
+      match: Unit | null = cl,
+    ): ImportEntityResolution => ({
+      ref: {
+        name: 'Centilitre',
+        abbreviation: 'Cl',
+        conversionFactorToMl,
+        merged: { spellings: ['CL', 'Cl'], differingFields: [] },
+      },
+      existingMatch: match,
+      status: match ? 'matched' : 'missing',
+    });
+    const gap = (inFile: string, unit: string, inStock: string) =>
+      `Conversion in the file: ${inFile}. Conversion of “${unit}” in stock: ${inStock}.`;
+
+    it.each([
+      { file: 10, stock: cl, message: gap('10 ml', 'cl', '100 ml') },
+      { file: 10, stock: dash, message: gap('10 ml', 'dash', 'none') },
+      { file: null, stock: cl, message: gap('none', 'cl', '100 ml') },
+      { file: undefined, stock: cl, message: gap('none', 'cl', '100 ml') },
+      { file: 10, stock: oz, message: null },
+      { file: null, stock: dash, message: null },
+      { file: undefined, stock: dash, message: null },
+    ])('for a match, file $file and stock $stock.conversionFactorToMl', (test) => {
+      render(
+        <Harness
+          entity={unitOf(test.file, test.stock)}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'use_existing', existingId: test.stock.id }}
+        />,
+      );
+
+      const notice = screen.getByRole('status');
+      if (test.message) expect(notice).toHaveTextContent(test.message);
+      else expect(notice).not.toHaveTextContent(/Conversion/);
+    });
+
+    it('shows it from the preview alone while the lists are loading', () => {
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(gap('10 ml', 'cl', '100 ml'));
+    });
+
+    // A phone may only show the first lines of the notice: the doses matter most
+    it.each([
+      ['en', /^Conversion in the file: .*doses may change\.The file writes this name/],
+      ['fr', /^Conversion dans le fichier : .*donc changer\.Le fichier écrit ce nom/],
+    ])('says it before the spellings: %s', async (language, order) => {
+      await i18n.changeLanguage(language);
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(order);
+    });
+
+    it('follows another unit picked, then the abbreviation typed for a new one', async () => {
+      const user = userEvent.setup();
+      render(
+        <Harness
+          entity={unitOf(10)}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'use_existing', existingId: cl.id }}
+        />,
+      );
+      const notice = screen.getByRole('status');
+
+      await user.selectOptions(screen.getByLabelText('Existing entry'), 'Ounce (oz)');
+      expect(notice).not.toHaveTextContent(/Conversion/);
+      await user.selectOptions(screen.getByLabelText('Existing entry'), 'Dash (dash)');
+      expect(notice).toHaveTextContent(gap('10 ml', 'dash', 'none'));
+
+      // A new unit named like an existing one uses that one
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(notice).toHaveTextContent(gap('10 ml', 'cl', '100 ml'));
+      const abbreviation = screen.getByLabelText(/Abbreviation/);
+      await user.clear(abbreviation);
+      await user.type(abbreviation, 'cl2');
+      expect(notice).not.toHaveTextContent(/Conversion/);
+    });
+
+    it('says nothing for a unit the file writes in one way', () => {
+      const { ref, ...entity } = unitOf(10);
+      render(
+        <Harness
+          entity={{ ...entity, ref: { ...ref, merged: undefined } }}
+          type="units"
+          existingOptions={units}
+          units={units}
+          initial={{ action: 'create', data: ref }}
+        />,
+      );
+
+      expect(screen.queryByText(/Conversion in the file/)).not.toBeInTheDocument();
+    });
   });
 });

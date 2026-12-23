@@ -129,12 +129,15 @@ const BottleOccurrenceResolution = z.union([
 ]);
 
 export const ImportResolutions = z.object({
+  // Units and categories that differ only by case share one choice: several keys of the same one
+  // must then say the same (`sharedChoices`, services/cocktail/cocktailImport.ts)
   units: resolutionsOf(UnitData),
   categories: resolutionsOf(CategoryData),
   /** Legacy name keys are accepted only for unambiguous bottles. */
   bottles: resolutionsOf(BottleData),
   /** Keyed by the bottle ref's key from the preview. */
   bottleOccurrences: z.record(z.string(), BottleOccurrenceResolution).optional(),
+  /** Keyed by the ref's key from the preview when it has one, else by lowercased name. */
   ingredients: resolutionsOf(IngredientData),
 });
 
@@ -224,11 +227,34 @@ export type MissingExportSources = z.output<typeof MissingExportSources>;
 
 // What the preview sends back as `ref` for each entity (services/cocktail/importReferences.ts)
 
+/**
+ * Only on a unit or a category the file writes in several ways that differ only by case. One choice
+ * serves them all, because no two units or categories may differ only by case.
+ */
+export const MergedSpellings = z.strictObject({
+  /** Every spelling, in the order of the file. */
+  spellings: z.array(z.string()),
+  /** What the file also gives with another value than this ref's: that value is not imported. */
+  differingFields: z.array(z.enum(['name', 'type', 'desiredStock', 'nameTranslations'])),
+});
+
+const MergedUnitSpellings = MergedSpellings.extend({
+  /**
+   * Only when the unit in stock that matches converts otherwise than the file: the quantities are
+   * not converted, so the doses change. Null is a unit without conversion.
+   */
+  stockConversion: z
+    .strictObject({ inFile: z.number().nullable(), inStock: z.number().nullable() })
+    .optional(),
+});
+export type MergedUnitSpellings = z.output<typeof MergedUnitSpellings>;
+
 const UnitRef = z.strictObject({
   name: z.string().optional(),
   abbreviation: z.string(),
   conversionFactorToMl: z.number().nullable().optional(),
   nameTranslations: StoredTranslations,
+  merged: MergedUnitSpellings.optional(),
 });
 
 const CategoryRef = z.strictObject({
@@ -236,6 +262,7 @@ const CategoryRef = z.strictObject({
   type: z.string(),
   desiredStock: z.number().int(),
   nameTranslations: StoredTranslations.optional(),
+  merged: MergedSpellings.optional(),
 });
 
 export const BottleRef = z.strictObject({
@@ -251,6 +278,11 @@ export const BottleRef = z.strictObject({
 });
 
 const IngredientRef = z.strictObject({
+  /**
+   * Only when the file names another ingredient that differs only by case: the key of this one in
+   * resolutions.ingredients, its exact name. Without it, the key is the lowercased name.
+   */
+  key: z.string().optional(),
   name: z.string(),
   icon: z.string().nullable(),
   nameTranslations: StoredTranslations,

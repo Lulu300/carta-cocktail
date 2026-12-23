@@ -10,6 +10,10 @@ import {
   buildCategoryRef,
   buildCategoryType,
   buildCocktail,
+  buildIngredient,
+  buildIngredientRef,
+  buildUnit,
+  buildUnitRef,
 } from '../../test/factories';
 import { server } from '../../test/msw/server';
 import {
@@ -605,6 +609,121 @@ describe('ImportCocktailWizard', () => {
     expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
     expect(confirmations[0]!.resolutions.categories).toEqual({
       rhum: { action: 'use_existing', existingId: 11 },
+    });
+  });
+
+  describe('two ingredients that differ only by case', () => {
+    beforeEach(() => {
+      const lime = buildIngredient({ id: 20, name: 'Lime' });
+      mockApiResponse('get', '/api/ingredients', [lime]);
+      answerPreview = (name) =>
+        HttpResponse.json({
+          ...matchedPreview(name),
+          categories: [],
+          ingredients: [
+            {
+              ref: buildIngredientRef({ key: 'Lime', name: 'Lime' }),
+              existingMatch: lime,
+              status: 'matched',
+            },
+            {
+              ref: buildIngredientRef({ key: 'lime', name: 'lime', icon: '🟢' }),
+              existingMatch: null,
+              status: 'missing',
+            },
+          ],
+        } satisfies ImportPreviewResponse);
+    });
+
+    it('sends a choice for each one, under its own key', async () => {
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+      uploadJson(recipe('Two limes'));
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      expect(await screen.findByText('Ingredients (2)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Lime/ })).toHaveTextContent('Match found');
+      expect(screen.getByRole('button', { name: /^lime/ })).toHaveTextContent('To create');
+      expect(
+        screen.getByText(
+          'The file also names an ingredient that differs only by case. Each one keeps its own choice.',
+        ),
+      ).toBeInTheDocument();
+      // Editing one leaves the other alone
+      const name = screen.getByLabelText(/Name/);
+      await user.clear(name);
+      await user.type(name, 'lime zest');
+      await goToConfirmationFromResolve();
+      expect(screen.getByText('Entities to create (1)')).toBeInTheDocument();
+      expect(screen.getByText('Existing entities used (1)')).toBeInTheDocument();
+      await confirmImport();
+
+      expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+      expect(confirmations[0]!.resolutions.ingredients).toEqual({
+        Lime: { action: 'use_existing', existingId: 20 },
+        lime: {
+          action: 'create',
+          data: { name: 'lime zest', icon: '🟢', nameTranslations: null },
+        },
+      });
+    });
+
+    it('explains it in French', async () => {
+      await i18n.changeLanguage('fr');
+      render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+      uploadJson(recipe('Two limes'));
+      await user.click(await screen.findByRole('button', { name: 'Suivant' }));
+
+      expect(
+        await screen.findByText(
+          'Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.',
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('warns in French that a merged unit converts otherwise in stock, and still imports', async () => {
+    await i18n.changeLanguage('fr');
+    const cl = buildUnit({ id: 30, abbreviation: 'cl', conversionFactorToMl: 2.5 });
+    mockApiResponse('get', '/api/units', [cl]);
+    answerPreview = (name) =>
+      HttpResponse.json({
+        ...matchedPreview(name),
+        categories: [],
+        units: [
+          {
+            ref: buildUnitRef({
+              abbreviation: 'Cl',
+              conversionFactorToMl: 10,
+              merged: {
+                spellings: ['CL', 'Cl'],
+                differingFields: [],
+                stockConversion: { inFile: 10, inStock: 2.5 },
+              },
+            }),
+            existingMatch: cl,
+            status: 'matched',
+          },
+        ],
+      } satisfies ImportPreviewResponse);
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+
+    uploadJson(recipe('Two units'));
+    await user.click(await screen.findByRole('button', { name: 'Suivant' }));
+
+    expect(
+      await screen.findByText(
+        'Conversion dans le fichier : 10 ml. Conversion de « cl » en stock : 2,5 ml. Les quantités sont importées telles quelles, les doses peuvent donc changer.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Vérifiez les conversions dans Unités : les doses peuvent changer.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Suivant' }));
+    await user.click(await screen.findByRole('button', { name: "Confirmer l'import" }));
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    expect(confirmations[0]!.resolutions.units).toEqual({
+      cl: { action: 'use_existing', existingId: 30 },
     });
   });
 

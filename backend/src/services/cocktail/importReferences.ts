@@ -1,15 +1,24 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import { BadRequestError } from '../../errors';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import type { StoredTranslations } from '../../utils/translations';
 import type { CaseInsensitiveMatch } from '../../utils/uniqueness';
-import { BottleRef, ImportRecipeV1 } from '../../validation/cocktailImport';
+import {
+  BottleRef,
+  ImportRecipeV1,
+  MergedSpellings,
+  type MergedUnitSpellings,
+} from '../../validation/cocktailImport';
 
 type ImportedRecipe = z.output<typeof ImportRecipeV1>['cocktail'];
 
 export type ImportedLine = NonNullable<ImportedRecipe['ingredients']>[number];
 
-/** Non-bottle resolutions are keyed by lowercased name (or unit abbreviation). */
+/**
+ * Non-bottle resolutions are keyed by lowercased name (or unit abbreviation), except ingredients
+ * the file names in several ways that differ only by case (`ingredientKey`).
+ */
 export function lowercase(value: string): string {
   return value.toLowerCase();
 }
@@ -22,6 +31,7 @@ export interface UnitRef {
   abbreviation: string;
   conversionFactorToMl?: number | null;
   nameTranslations: StoredTranslations | null;
+  merged?: MergedUnitSpellings;
 }
 
 export interface CategoryRef {
@@ -29,6 +39,7 @@ export interface CategoryRef {
   type: string;
   desiredStock: number;
   nameTranslations?: StoredTranslations | null;
+  merged?: z.output<typeof MergedSpellings>;
 }
 
 /** Positions in the parsed file, never the optional position field or a database id. */
@@ -37,26 +48,100 @@ export function bottleKey(line: number, preferredIndex?: number): string {
 }
 
 export interface IngredientRef {
+  /** Only for an ingredient kept apart from another spelling: the key of its choice. */
+  key?: string;
   name: string;
   icon: string | null;
   nameTranslations: StoredTranslations | null;
+}
+
+type MergedField = z.output<typeof MergedSpellings>['differingFields'][number];
+
+/** A line that names a unit or a category, with only the details it gives. */
+export interface Mention {
+  spelling: string;
+  line: number;
+  details: Partial<Record<MergedField | 'conversionFactorToMl', unknown>>;
 }
 
 /** Version 1 has no bottle identifiers. Keep every occurrence, even within a category. */
 export interface ImportReferences {
   units: Map<string, UnitRef>;
   categories: Map<string, CategoryRef>;
-  // The wizard has one choice per lowercased category, but older stocks may
-  // contain separate rows for several spellings of that key.
-  categorySpellings: Map<string, Set<string>>;
+  // One choice per lowercased unit or category: no two of them may differ only by case (C-07).
+  // Older stocks may still hold a row for several spellings of a key.
+  unitMentions: Map<string, Mention[]>;
+  categoryMentions: Map<string, Mention[]>;
   bottles: z.output<typeof BottleRef>[];
   ingredients: Map<string, IngredientRef>;
+  /** The names of the file by lowercased name. Several of them are distinct ingredients (C-19). */
+  ingredientSpellings: Map<string, string[]>;
 }
 
-function rememberCategory(refs: ImportReferences, key: string, spelling: string): void {
-  const spellings = refs.categorySpellings.get(key);
-  if (spellings) spellings.add(spelling);
-  else refs.categorySpellings.set(key, new Set([spelling]));
+function addMention(mentions: Map<string, Mention[]>, key: string, mention: Mention): void {
+  const sameKey = mentions.get(key);
+  if (sameKey) sameKey.push(mention);
+  else mentions.set(key, [mention]);
+}
+
+export function spellingsOf(mentions: Mention[]): string[] {
+  return [...new Set(mentions.map(({ spelling }) => spelling))];
+}
+
+/** Absent and empty translations say the same, but a line without the field says nothing. */
+function statedTranslations(translations: StoredTranslations | null | undefined) {
+  if (!translations) return translations;
+  return Object.keys(translations).length > 0 ? translations : null;
+}
+
+/**
+ * What the single reference kept for several spellings leaves out. Undefined for one spelling: the
+ * category of a preferred bottle may also differ from its line by Unicode form, which is not a case.
+ */
+function mergedSpellings(key: string, mentions: Mention[], ref: UnitRef | CategoryRef) {
+  const spellings = spellingsOf(mentions).filter((spelling) => lowercase(spelling) === key);
+  if (spellings.length === 1) return undefined;
+  const kept: Mention['details'] = {
+    ...ref,
+    nameTranslations: statedTranslations(ref.nameTranslations),
+  };
+  const isLost = (field: MergedField) =>
+    mentions.some(({ details }) => {
+      const stated = details[field];
+      return stated !== undefined && !isDeepStrictEqual(stated, kept[field]);
+    });
+  return {
+    spellings,
+    differingFields: MergedSpellings.shape.differingFields.element.options.filter(isLost),
+  };
+}
+
+function markMerged(refs: Map<string, UnitRef | CategoryRef>, mentions: Map<string, Mention[]>) {
+  for (const [key, ref] of refs) {
+    const merged = mergedSpellings(key, mentions.get(key)!, ref);
+    if (merged) ref.merged = merged;
+  }
+}
+
+/** Whether the file also names this ingredient in another case: each spelling has its own choice. */
+export function isKeptApart(refs: ImportReferences, name: string): boolean {
+  return refs.ingredientSpellings.get(lowercase(name))!.length > 1;
+}
+
+/** Key of an ingredient's choice: its exact name when another one differs only by case. */
+export function ingredientKey(refs: ImportReferences, name: string): string {
+  return isKeptApart(refs, name) ? name : lowercase(name);
+}
+
+function collectIngredientSpellings(lines: ImportedLine[]): Map<string, string[]> {
+  const spellings = new Map<string, string[]>();
+  for (const { sourceType, sourceName } of lines) {
+    if (sourceType !== 'INGREDIENT') continue;
+    const key = lowercase(sourceName);
+    const names = spellings.get(key) ?? [];
+    if (!names.includes(sourceName)) spellings.set(key, [...names, sourceName]);
+  }
+  return spellings;
 }
 
 // A category named by a bottle; a category line of the recipe describes it better
@@ -67,7 +152,6 @@ function addBottleCategory(
   nameTranslations?: StoredTranslations | null,
 ): void {
   const key = lowercase(name);
-  rememberCategory(refs, key, name);
   if (refs.categories.has(key)) return;
   refs.categories.set(key, {
     name,
@@ -78,7 +162,6 @@ function addBottleCategory(
 }
 
 function addSource(refs: ImportReferences, line: ImportedLine, index: number): void {
-  const key = lowercase(line.sourceName);
   const detail = line.sourceDetail;
   if (line.sourceType === 'BOTTLE') {
     refs.bottles.push({
@@ -89,6 +172,14 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
       categoryType: detail?.categoryType || 'SPIRIT',
     });
     if (detail?.categoryName) {
+      addMention(refs.categoryMentions, lowercase(detail.categoryName), {
+        spelling: detail.categoryName,
+        line: index,
+        details: {
+          type: detail.categoryType || undefined,
+          nameTranslations: statedTranslations(detail.categoryNameTranslations),
+        },
+      });
       addBottleCategory(
         refs,
         detail.categoryName,
@@ -97,7 +188,16 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
       );
     }
   } else if (line.sourceType === 'CATEGORY') {
-    rememberCategory(refs, key, line.sourceName);
+    const key = lowercase(line.sourceName);
+    addMention(refs.categoryMentions, key, {
+      spelling: line.sourceName,
+      line: index,
+      details: {
+        type: detail?.type || undefined,
+        desiredStock: detail?.desiredStock,
+        nameTranslations: statedTranslations(detail?.nameTranslations),
+      },
+    });
     refs.categories.set(key, {
       name: line.sourceName,
       type: detail?.type || 'SPIRIT',
@@ -105,7 +205,9 @@ function addSource(refs: ImportReferences, line: ImportedLine, index: number): v
       nameTranslations: detail?.nameTranslations || null,
     });
   } else {
+    const key = ingredientKey(refs, line.sourceName);
     refs.ingredients.set(key, {
+      ...(isKeptApart(refs, line.sourceName) && { key }),
       name: line.sourceName,
       icon: detail?.icon || null,
       nameTranslations: detail?.nameTranslations || null,
@@ -125,7 +227,11 @@ function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: 
       throw new BadRequestError('errors.importBottleCategory');
     }
     if (bottle.categoryName)
-      rememberCategory(refs, lowercase(line.sourceName), bottle.categoryName);
+      addMention(refs.categoryMentions, lowercase(line.sourceName), {
+        spelling: bottle.categoryName,
+        line: index,
+        details: {},
+      });
     refs.bottles.push({
       key: bottleKey(index, preferredIndex),
       line: index,
@@ -139,16 +245,30 @@ function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: 
 
 /** Lists the units, categories, bottles and ingredients the recipe lines name. */
 export function collectImportReferences(recipe: ImportedRecipe): ImportReferences {
+  const lines = recipe.ingredients ?? [];
   const refs: ImportReferences = {
     units: new Map(),
     categories: new Map(),
-    categorySpellings: new Map(),
+    unitMentions: new Map(),
+    categoryMentions: new Map(),
     bottles: [],
     ingredients: new Map(),
+    ingredientSpellings: collectIngredientSpellings(lines),
   };
-  for (const [index, line] of (recipe.ingredients ?? []).entries()) {
+  for (const [index, line] of lines.entries()) {
     if (line.unit) {
-      refs.units.set(lowercase(line.unit.abbreviation), {
+      const key = lowercase(line.unit.abbreviation);
+      const { abbreviation, name, conversionFactorToMl, nameTranslations } = line.unit;
+      addMention(refs.unitMentions, key, {
+        spelling: abbreviation,
+        line: index,
+        details: {
+          name,
+          conversionFactorToMl,
+          nameTranslations: statedTranslations(nameTranslations),
+        },
+      });
+      refs.units.set(key, {
         ...line.unit,
         nameTranslations: line.unit.nameTranslations || null,
       });
@@ -156,6 +276,8 @@ export function collectImportReferences(recipe: ImportedRecipe): ImportReference
     addSource(refs, line, index);
     addPreferredBottles(refs, line, index);
   }
+  markMerged(refs.units, refs.unitMentions);
+  markMerged(refs.categories, refs.categoryMentions);
   return refs;
 }
 
