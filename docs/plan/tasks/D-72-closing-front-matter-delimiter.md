@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-64]
 touches: [.github/scripts/release-notes.mjs, .github/scripts/release-notes.test.mjs]
 sources: ["10-workflow.md §Outillage"]
-branch:
-pr:
+branch: chore/D-72-closing-front-matter-delimiter
+pr: 397
 ---
 
 ## Contexte
@@ -79,3 +79,6 @@ Ce changement ajoute volontairement un motif de refus au tag. Ne modifier aucune
 - 2026-12-22 · Fiche créée à partir d’un constat fait pendant D-64, qui devait garder les motifs de refus du tag à l’identique.
 - 2026-12-22 · Tableaux établis sur les sorties réelles de la release et du guide, après la relecture de D-64. Une première sonde ne vérifiait que la présence de texte et d’un délimiteur. Pour un séparateur tardif, « kept » n’y garantissait pas la conservation de tout le texte, ni « read » une lecture YAML réussie.
 - 2026-12-22 · Seconde relecture de D-64 : ajout du texte clé-valeur, accepté quand la fermeture manque, et des deux règles signalées après `...` suivi d’un texte courant. Sonde refaite sur 57 notes, sans différence entre l’ancienne étape du tag et le script. La règle proposée ne change pas.
+- 2026-12-23 · Contrôle ajouté dans `validateNotes`, commun à `changed` et `tag`, avant la lecture par yq. La première ligne qui commence par `---` après l’ouverture doit être exactement `---`. Sinon, règle `front-matter` et message « Close the front matter with a line that is exactly --- ».
+- 2026-12-23 · Même série de 100 cas temporaires avant et après, dans les deux modes, avec yq 4.55.1 : 37 notes mal fermées acceptées avant sont refusées, aucun écart inattendu. 8 notes sans fermeture étaient déjà refusées (`yaml`, `version`, `breaking` ou `required-actions`) et le sont maintenant sous `front-matter`, car yq n’est plus appelé. Un retour chariot reste signalé en premier (`line-endings`). Les cas de la limite acceptée restent acceptés. Les 20 notes publiées restent valides et inchangées.
+- 2026-12-23 · Phase légère terminée, PR #397 en brouillon. Restent l’intégration de la dernière base, `--full` et la clôture de la fiche.
