@@ -89,6 +89,12 @@ const negroni = buildPublicCocktail({
   instructions: [{ id: 1, stepNumber: 1, text: 'Stir with ice.' }],
 });
 
+/** The rules of index.css for paper, without their comments. */
+function printRules(): string {
+  const css = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
+  return css.slice(css.lastIndexOf('@media print')).replaceAll(/\/\*[\s\S]*?\*\//g, '');
+}
+
 describe('CocktailPublicPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -328,16 +334,38 @@ describe('CocktailPublicPage', () => {
       screen.getByText('1', { selector: 'li > span' }),
     ]);
     expect(reached('.leading-6')).toEqual([screen.getByText('Use the large mixing glass.')]);
+    // The only title beside the quantities: its longest word sets the width of the names
+    expect(reached('dd .eyebrow')).toEqual([screen.getByText('Preferred Bottles')]);
     const titleRow = screen.getByRole('heading', { name: 'Ingredients' }).parentElement;
     expect(reached('section > div')).toEqual([titleRow]);
     expect(titleRow).toContainElement(screen.getByRole('spinbutton'));
     expect(card.parentElement).toHaveClass('recipe-page');
   });
 
+  it.each([
+    { count: 9, aligned: 0 },
+    { count: 10, aligned: 10 },
+    { count: 12, aligned: 12 },
+  ])('gives $aligned of $count printed steps a column for two figures', async (steps) => {
+    const { count, aligned } = steps;
+    const instructions = Array.from({ length: count }, (_, index) => ({
+      id: index + 1,
+      stepNumber: index + 1,
+      text: `Step ${index + 1}`,
+    }));
+    mockUseAuth.mockReturnValue({ user: null });
+    mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, instructions });
+    const { container } = render(<CocktailPublicPage />);
+    await screen.findByText('Step 1');
+    const selector = /#recipe-card ol > li:nth-last-child\([^{]*(?= \{)/.exec(printRules())![0];
+
+    expect(container.querySelectorAll('#recipe-card ol > li')).toHaveLength(count);
+    expect(container.querySelectorAll(selector)).toHaveLength(aligned);
+  });
+
   // The shopping list and the menu print too. Firefox 104, still supported, ignores :has().
   it('keeps the print rules of the recipe off the other pages', () => {
-    const css = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
-    const paper = css.slice(css.lastIndexOf('@media print')).replaceAll(/\/\*[\s\S]*?\*\//g, '');
+    const paper = printRules();
 
     const selectors = [...paper.matchAll(/^ {2}([^\s{}][^{}]*) \{/gm)].map(
       ([, selector = '']) => selector,

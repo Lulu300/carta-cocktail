@@ -447,19 +447,53 @@
     flex-wrap: wrap;
   }
 
+  /*
+   * The names keep 87pt, and more when the title of the preferred bottles, which grows, needs it for
+   * its longest word: the quantity then wraps. Any other word breaks, as it cannot widen the column.
+   */
   #recipe-card .quantity-list {
     --names-gap: 18pt;
     --names-min: 87pt;
 
+    grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
     row-gap: 9pt;
   }
 
-  /* The figure of a step grows, in the line and the column it has at the normal size */
+  #recipe-card dd {
+    min-width: var(--names-min);
+    overflow-wrap: anywhere;
+  }
+
+  /* Its letters grow, not the space between them (0.14em at the normal size) */
+  #recipe-card dd .eyebrow {
+    letter-spacing: 1.26pt;
+    overflow-wrap: break-word;
+  }
+
+  /*
+   * The figure of a step grows, in a line that leaves it some white at the top of a page. What the
+   * line gains is taken from the gap: a page holds as many steps.
+   */
+  #recipe-card ol {
+    --figure-line: max(24pt, 1.125rem);
+
+    row-gap: calc(34.5pt - var(--figure-line));
+  }
+
   #recipe-card ol > li {
     grid-template-columns: minmax(21pt, max-content) minmax(0, 1fr);
   }
 
+  /* From ten steps on, a column for two larger figures: all the texts start at the same place */
+  #recipe-card ol > li:nth-last-child(n + 10),
+  #recipe-card ol > li:nth-last-child(n + 10) ~ li {
+    grid-template-columns: minmax(calc(9pt + 1rem), max-content) minmax(0, 1fr);
+    column-gap: calc(15pt - 0.5rem);
+  }
+
+  /* The box of the letters is taller than this line: at the end of a page, it would add an empty one */
   #recipe-card ol > li > span:first-child {
-    line-height: 24pt;
+    line-height: var(--figure-line);
+    overflow: hidden;
   }
 }
