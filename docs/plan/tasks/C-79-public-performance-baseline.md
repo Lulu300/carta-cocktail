@@ -11,7 +11,7 @@ depends_on: [C-70, C-71]
 touches: [scripts/performance/, backend/src/services/availabilityService.test.ts, backend/src/routes/public.test.ts, scripts/workflow/checks.mjs, scripts/workflow/workflow.test.mjs, .github/workflows/ci.yml, docs/agents/backend.md]
 sources: ["11-fiabilite.md §Q8"]
 branch: feature/C-79-public-performance-baseline
-pr:
+pr: 398
 ---
 
 ## Contexte
