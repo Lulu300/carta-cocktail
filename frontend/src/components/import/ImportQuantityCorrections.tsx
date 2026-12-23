@@ -23,7 +23,12 @@ export default function ImportQuantityCorrections({
     <section className="space-y-2">
       <Alert tone="warning">{t('cocktails.importWizard.negativeQuantities')}</Alert>
       {lines.map(({ line, sourceName, quantity, unitAbbreviation }) => {
-        const values = { row: line + 1, name: sourceName, unit: unitAbbreviation, quantity };
+        const values = {
+          row: line + 1,
+          name: sourceName,
+          abbreviation: unitAbbreviation,
+          quantity,
+        };
         const fileValue = t('cocktails.importWizard.fileQuantity', values);
         const valid = isValidCorrection(corrections[line]);
         return (

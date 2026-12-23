@@ -393,7 +393,7 @@
       "ambiguousBottle": "Le nom et la catégorie ne suffisent pas à identifier la bouteille. Choisissez la bouteille à utiliser, créez-en une ou ignorez cette entrée.",
       "negativeQuantities": "Le fichier contient des quantités négatives. Corrigez chacune de ces lignes avant d’importer.",
       "correctedQuantity": "Ligne {{row}}, {{name}} : quantité",
-      "correctedQuantityWithUnit": "Ligne {{row}}, {{name}} : quantité ({{unit}})",
+      "correctedQuantityWithUnit": "Ligne {{row}}, {{name}} : quantité ({{abbreviation}})",
       "fileQuantity": "Le fichier indique {{quantity, number}}.",
       "enterZeroOrMore": "Saisissez 0 ou plus.",
       "duplicatePreference": "Choisissez des bouteilles préférées distinctes sur une même ligne ou ignorez le doublon.",

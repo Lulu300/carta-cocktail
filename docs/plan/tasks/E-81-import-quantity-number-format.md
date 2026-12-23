@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-72]
 touches: [frontend/src/components/import/ImportQuantityCorrections.tsx, frontend/src/i18n/locales/admin/]
 sources: []
-branch:
+branch: feature/E-81-import-quantity-number-format
 pr:
 ---
 
@@ -41,3 +41,4 @@ Chercher d’autres messages qui mêlent une variable `unit` et le format `numbe
 ## Journal
 
 - 2026-12-22 — Créée pendant C-73.
+- 2026-12-23 — Base `0b31d88`. La variable `unit` du message devient `abbreviation`, comme dans `MissingSourcesList.tsx`. Inventaire des messages : seul `ImportQuantityCorrections` passait `unit` à un message au format `number` (`fileQuantity`, avec `correctedQuantityWithUnit`). Test direct du composant en anglais et en français, avec et sans unité. Sur la source de base, le cas français échoue (« -1.5 ») ; avec le correctif, les deux cas passent. Format, types, lint, 279 tests ciblés (import et i18n), `build.mjs --check` et les tests du plan et des guides passent. La vérification complète reste à faire sur le commit final.
