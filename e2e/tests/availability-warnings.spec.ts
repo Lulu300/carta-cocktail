@@ -49,7 +49,9 @@ async function createStockProblems(api: AdminApi) {
   const rums = await api.createCategory(names.rums);
   const createRum = (name: string, remainingPercent: number) =>
     api.createBottle(name, rums.id, { remainingPercent });
-  // 700 ml bottles: 0, 7, 70 and 105 ml left, 182 ml in the category
+  // 700 ml bottles: 0, 7, 70 and 105 ml left, 182 ml in the category. A glass takes 180 ml of it,
+  // the 140 ml of the named bottles included (C-77), so the category allows a single serving.
+  // The three low counts differ: the form lists them all, and each text must be unique there.
   const emptyRum = await createRum(names.emptyRum, 0);
   const oldRum = await createRum(names.oldRum, 1);
   const whiteRum = await createRum(names.whiteRum, 10);
@@ -60,13 +62,13 @@ async function createStockProblems(api: AdminApi) {
     { sourceType: 'CATEGORY', categoryId: elderflower.id, quantity: 2, unit: 'cl' },
     { sourceType: 'BOTTLE', bottleId: emptyRum.id, quantity: 4, unit: 'cl' },
     { sourceType: 'BOTTLE', bottleId: oldRum.id, quantity: 4, unit: 'cl' },
-    { sourceType: 'BOTTLE', bottleId: whiteRum.id, quantity: 4, unit: 'cl' },
+    { sourceType: 'BOTTLE', bottleId: whiteRum.id, quantity: 2, unit: 'cl' },
     { sourceType: 'BOTTLE', bottleId: amberRum.id, quantity: 4, unit: 'cl' },
     {
       sourceType: 'CATEGORY',
       categoryId: rums.id,
       preferredBottleIds: [emptyRum.id],
-      quantity: 6,
+      quantity: 4,
       unit: 'cl',
     },
   ]);
@@ -79,9 +81,9 @@ async function createStockProblems(api: AdminApi) {
     {
       title: labels.lowStock,
       problems: [
-        { name: names.whiteRum, path: bottlePath(whiteRum.id), reason: labels.servingsLeft(1) },
+        { name: names.whiteRum, path: bottlePath(whiteRum.id), reason: labels.servingsLeft(3) },
         { name: names.amberRum, path: bottlePath(amberRum.id), reason: labels.servingsLeft(2) },
-        { name: names.rums, path: categoryPath(rums.id), reason: labels.servingsLeft(3) },
+        { name: names.rums, path: categoryPath(rums.id), reason: labels.servingsLeft(1) },
       ],
     },
     {
