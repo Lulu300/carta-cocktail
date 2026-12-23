@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: [E-89]
-touches: [frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, e2e/tests/, e2e/support/labels.ts]
+touches: [frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, e2e/tests/availability-warnings.spec.ts, e2e/support/]
 sources: []
 branch:
 pr:
@@ -65,14 +65,15 @@ Sur `develop` au commit `4a4508f0`, avant E-89 : Chromium 159.0.8154.6 sans inte
 
 ## Tests à ajouter ou adapter
 
-- Parcours Playwright à 375 px : masquer une ligne qui a des alertes rouge et orange, contrôler la ligne entière avec `expectAccessible` (`e2e/support/a11y.ts`), puis l’afficher de nouveau.
-- Vérifier que chaque texte attendu est visible et que son contraste a bien été mesuré. axe classe à part un contraste indéterminé et `expectAccessible` ne le signale pas. Le parcours `availability-warnings.spec.ts` d’E-89 fait déjà ce contrôle pour les alertes.
+- Compléter le parcours `availability-warnings.spec.ts` d’E-89, à 375 px, sans en créer un second. Il ouvre déjà l’éditeur de menu avec des alertes rouge et orange, dans les deux langues. Y masquer la ligne, la contrôler en entier avec `expectAccessible` (`e2e/support/a11y.ts`), puis l’afficher de nouveau.
+- Ses fonctions d’aide sont privées. Si un autre parcours en a besoin, par exemple pour une carte de bouteilles, les déplacer dans `e2e/support/` au lieu de les copier.
+- Vérifier que chaque texte attendu est visible et que son contraste a bien été mesuré. axe classe à part un contraste indéterminé et `expectAccessible` ne le signale pas. Le parcours d’E-89 fait déjà ce contrôle pour les alertes.
 - `MenuItemRow.test.tsx` : garder les cas existants, dont les noms du bouton dans les deux états.
 
 ## Points d'attention
 
 - Un bouton désactivé (premier « monter », dernier « descendre ») n’est pas soumis au minimum de contraste.
-- Chaque requête compte dans le quota de 600 par minute. Mesurer le coût avant de choisir entre le parcours courant et `@matrix-only`.
+- **Quota : 5 requêtes de marge.** Avec le parcours d’E-89, le profil Chromium a utilisé 495 requêtes sur 600 par minute en CI (`9bc715e3`). Il en reste 105, pour 100 à garder libres. Masquer et afficher une ligne envoie des requêtes, et recharger une page en coûte environ 7. Mesurer le coût dans la suite complète. C’est le total du lancement qui compte, même au-delà d’une minute. S’il dépasse la marge, retirer d’abord les requêtes inutiles, puis scinder le profil si nécessaire, selon le [guide du lanceur](../../../scripts/test-stack/README.md#adding-a-journey). Ne pas baisser la réserve de 100.
 - Firefox, WebKit et les autres largeurs n’ont pas été mesurés.
 
 ## Journal
