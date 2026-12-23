@@ -715,8 +715,6 @@ describe('ImportBottlesWizard', () => {
   });
 });
 
-// Data older than C-07 can hold two categories that differ only by case: the backend refuses to
-// create a third one, or to guess which one a row means (C-19)
 // Seen from the top of a list that scrolls: a long list of errors hid the translations lost
 describe('ImportBottlesWizard - notices of the rows', () => {
   const errors: BottleImportPreviewResponse['errors'] = [
@@ -858,8 +856,24 @@ describe('ImportBottlesWizard - notices of the rows', () => {
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(dialog.scrollTop).toBe(0);
   });
+
+  it('opens at the top of the dialog again when going back from the confirmation', async () => {
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    const user = await previewWith(samplePreview);
+    const dialog = screen.getByRole('dialog');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('button', { name: 'Confirm import' })).toBeInTheDocument();
+    dialog.scrollTop = 9;
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(dialog.scrollTop).toBe(0);
+  });
 });
 
+// Data older than C-07 can hold two categories that differ only by case: the backend refuses to
+// create a third one, or to guess which one a row means (C-19)
 describe('ImportBottlesWizard - categories equal ignoring case', () => {
   const rhum = buildCategory({ id: 1, name: 'Rhum' });
   const upperRhum = buildCategory({ id: 2, name: 'RHUM' });
