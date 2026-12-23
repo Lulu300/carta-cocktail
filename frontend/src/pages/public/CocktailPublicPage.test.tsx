@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
+import { mockDownload } from '../../test/download';
+import { server } from '../../test/msw/server';
 import i18n from '../../i18n';
 import {
   buildBottle,
@@ -26,6 +28,7 @@ import {
 } from '../../test/msw/utils';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { qk } from '../../queries/keys';
+import type { CocktailExportFormat } from '../../types';
 import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
@@ -776,6 +779,358 @@ describe('CocktailPublicPage', () => {
         expect(shownLines()).toEqual(['2 cl Gin']);
       });
     });
+  });
+});
+
+// F-23: the quantities of a round, computed on the page alone
+describe('CocktailPublicPage for several glasses', () => {
+  const cl = buildUnit({ id: 1, abbreviation: 'cl', conversionFactorToMl: 10 });
+  const ml = buildUnit({ id: 2, abbreviation: 'ml', conversionFactorToMl: 1 });
+  const piece = buildUnit({
+    id: 3,
+    name: 'Pièce',
+    abbreviation: 'pce',
+    conversionFactorToMl: null,
+    menuDisplay: 'NONE',
+  });
+  const STEP = 'Shake 2 cl of gin with ½ lemon.';
+  const REMINDER = 'The steps are written for one glass. Multiply any quantity they mention.';
+  const sour = buildPublicCocktail({
+    id: 42,
+    name: 'Gin Sour',
+    ingredients: [
+      buildCocktailIngredient({
+        id: 1,
+        position: 0,
+        quantity: 2,
+        unit: cl,
+        ingredient: buildIngredient({ id: 1, name: 'Gin' }),
+      }),
+      buildCocktailIngredient({
+        id: 2,
+        position: 1,
+        quantity: 0.5,
+        unit: piece,
+        ingredient: buildIngredient({ id: 2, name: 'Lemon' }),
+      }),
+      buildCocktailIngredient({
+        id: 3,
+        position: 2,
+        quantity: 1.25,
+        unit: cl,
+        ingredient: buildIngredient({ id: 3, name: 'Syrup' }),
+      }),
+    ],
+    instructions: [{ id: 1, stepNumber: 1, text: STEP }],
+  });
+
+  const shownQuantities = () => screen.getAllByRole('term').map((term) => term.textContent);
+
+  /** The number of glasses in the recipe card, shown on paper only. */
+  const printedCount = () => document.querySelector('#recipe-card .print\\:inline');
+
+  async function setGlasses(count: string) {
+    const user = userEvent.setup();
+    await user.clear(screen.getByRole('spinbutton'));
+    await user.type(screen.getByRole('spinbutton'), count);
+  }
+
+  async function chooseUnit(current: string, converted: string) {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: current }));
+    await user.click(screen.getByRole('button', { name: converted }));
+  }
+
+  beforeEach(() => {
+    mockUseAuth.mockReturnValue({ user: null });
+    mockApiResponse('get', '/api/public/units', [cl, ml, piece]);
+    mockApiResponse('get', '/api/public/cocktails/:id', sour);
+  });
+
+  it('multiplies every quantity, and gives the initial ones back for one glass', async () => {
+    render(<CocktailPublicPage />);
+    await screen.findByRole('button', { name: '2 cl' });
+    expect(screen.getByRole('spinbutton', { name: 'Number of glasses' })).toHaveValue(1);
+    expect(shownQuantities()).toEqual(['2 cl', '½', '1.25 cl']);
+
+    await setGlasses('4');
+    expect(shownQuantities()).toEqual(['8 cl', '2', '5 cl']);
+
+    await setGlasses('1');
+    expect(shownQuantities()).toEqual(['2 cl', '½', '1.25 cl']);
+  });
+
+  it('converts before and after the number changes', async () => {
+    render(<CocktailPublicPage />);
+    await chooseUnit('2 cl', '20 ml');
+
+    await setGlasses('4');
+    expect(shownQuantities()).toEqual(['80 ml', '2', '5 cl']);
+
+    await chooseUnit('5 cl', '50 ml');
+    expect(shownQuantities()).toEqual(['80 ml', '2', '50 ml']);
+
+    await setGlasses('1');
+    expect(shownQuantities()).toEqual(['20 ml', '½', '12.5 ml']);
+  });
+
+  it('writes the multiplied quantities with French decimals', async () => {
+    await i18n.changeLanguage('fr');
+    render(<CocktailPublicPage />);
+    await screen.findByRole('button', { name: '1,25 cl' });
+
+    await setGlasses('3');
+
+    expect(shownQuantities()).toEqual(['6 cl', '1½', '3,75 cl']);
+    expect(screen.getByRole('spinbutton', { name: 'Nombre de verres' })).toHaveValue(3);
+  });
+
+  // A third stored as 0.33 or 0.34 reads "⅓" for one glass: only the stored value is multiplied
+  describe('with fractions', () => {
+    const cup = buildUnit({
+      id: 4,
+      name: 'Tasse',
+      nameTranslations: { fr: 'Tasse', en: 'Cup' },
+      pluralName: 'Tasses',
+      pluralNameTranslations: { fr: 'Tasses', en: 'Cups' },
+      abbreviation: 'tasse',
+      conversionFactorToMl: 250,
+      menuDisplay: 'NAME',
+    });
+    const leaf = buildUnit({
+      id: 5,
+      name: 'Feuille',
+      nameTranslations: { fr: 'Feuille', en: 'Leaf' },
+      pluralName: 'Feuilles',
+      pluralNameTranslations: { fr: 'Feuilles', en: 'Leaves' },
+      abbreviation: 'feuille',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const gram = buildUnit({
+      id: 7,
+      name: 'Gramme',
+      nameTranslations: { fr: 'Gramme', en: 'Gram' },
+      pluralName: 'Grammes',
+      pluralNameTranslations: { fr: 'Grammes', en: 'Grams' },
+      abbreviation: 'g',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const bunch = buildUnit({
+      id: 8,
+      name: 'Botte',
+      abbreviation: 'bt',
+      conversionFactorToMl: null,
+      menuDisplay: 'NAME',
+    });
+    const oz = buildUnit({ id: 6, abbreviation: 'oz', conversionFactorToMl: 29.5735 });
+
+    function mockRecipe(...lines: [quantity: number, unit: typeof cup][]) {
+      mockApiResponse('get', '/api/public/units', [cl, ml, cup, oz]);
+      mockApiResponse('get', '/api/public/cocktails/:id', {
+        ...sour,
+        ingredients: lines.map(([quantity, unit], position) =>
+          buildCocktailIngredient({
+            id: position + 1,
+            position,
+            quantity,
+            unit,
+            ingredient: buildIngredient({ id: position + 1, name: `Source ${position}` }),
+          }),
+        ),
+      });
+    }
+
+    it.each([
+      {
+        language: 'en',
+        one: ['⅓ cup', '⅓', '⅓', '½ leaf'],
+        three: ['0.99 cup', '1.02', '1', '1½ leaves'],
+        hundred: ['33 cups', '34', '33⅓', '50 leaves'],
+        milliliters: ['82.5 ml', '247.5 ml'],
+      },
+      {
+        language: 'fr',
+        one: ['⅓ tasse', '⅓', '⅓', '½ feuille'],
+        three: ['0,99 tasse', '1,02', '1', '1½ feuille'],
+        hundred: ['33 tasses', '34', '33⅓', '50 feuilles'],
+        milliliters: ['82,5 ml', '247,5 ml'],
+      },
+    ])(
+      'multiplies the stored values in $language, with a unit chosen before or after',
+      async ({ language, one, three, hundred, milliliters }) => {
+        await i18n.changeLanguage(language);
+        mockRecipe([0.33, cup], [0.34, piece], [1 / 3, piece], [0.5, leaf]);
+        const recipeRequests = captureRequest('get', '/api/public/cocktails/:id');
+        const unitsRequests = captureRequest('get', '/api/public/units');
+        render(<CocktailPublicPage />);
+        await screen.findByRole('button', { name: one[0] });
+        expect(shownQuantities()).toEqual(one);
+
+        await setGlasses('100');
+        expect(shownQuantities()).toEqual(hundred);
+        await setGlasses('3');
+        expect(shownQuantities()).toEqual(three);
+
+        // Chosen after the number, then kept when it changes
+        await chooseUnit(three[0]!, milliliters[1]!);
+        expect(shownQuantities()).toEqual([milliliters[1], ...three.slice(1)]);
+        await setGlasses('1');
+        expect(shownQuantities()).toEqual([milliliters[0], ...one.slice(1)]);
+        await setGlasses('3');
+        expect(shownQuantities()).toEqual([milliliters[1], ...three.slice(1)]);
+
+        expect(recipeRequests.count()).toBe(1);
+        expect(unitsRequests.count()).toBe(1);
+      },
+    );
+
+    // The error of a quantity rounded to its glyph grows with the glasses: 25 for 25.5, 225 for 226
+    it.each([
+      ['en', ['¼', '2¼ grams', '⅓ botte'], ['1.02', '9.04 grams', '1.32 bt']],
+      ['fr', ['¼', '2¼ grammes', '⅓ botte'], ['1,02', '9,04 grammes', '1,32 botte']],
+    ])(
+      'keeps the stored decimals of a large round, with or without a plural, in %s',
+      async (language, one, four) => {
+        await i18n.changeLanguage(language);
+        mockRecipe([0.255, piece], [2.26, gram], [0.33, bunch]);
+        render(<CocktailPublicPage />);
+        await screen.findByRole('heading', { level: 1 });
+        expect(shownQuantities()).toEqual(one);
+
+        await setGlasses('4');
+        // Without the plural it needs, a unit falls back on its abbreviation. French keeps the
+        // singular below two.
+        expect(shownQuantities()).toEqual(four);
+        await setGlasses('100');
+        const grams = language === 'fr' ? '226 grammes' : '226 grams';
+        expect(shownQuantities()).toEqual(['25½', grams, '33 bt']);
+        await setGlasses('1');
+        expect(shownQuantities()).toEqual(one);
+      },
+    );
+
+    // 1 cl is 0.338 oz: rounded first, four glasses would read 1.36
+    it.each([
+      ['en', '1.35 oz'],
+      ['fr', '1,35 oz'],
+    ])('rounds a conversion after the multiplication, in %s', async (language, ounces) => {
+      await i18n.changeLanguage(language);
+      mockRecipe([1, cl]);
+      render(<CocktailPublicPage />);
+      await screen.findByRole('button', { name: '1 cl' });
+      await setGlasses('4');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: '4 cl' }));
+
+      expect(screen.getByRole('button', { name: ounces })).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the quantities of the last number while the field is invalid', async () => {
+    render(<CocktailPublicPage />);
+    await screen.findByRole('button', { name: '2 cl' });
+    await setGlasses('4');
+
+    await userEvent.setup().clear(screen.getByRole('spinbutton'));
+
+    expect(shownQuantities()).toEqual(['8 cl', '2', '5 cl']);
+    expect(printedCount()).toHaveTextContent(/^4$/);
+  });
+
+  it('leaves the steps as written, with a reminder from two glasses', async () => {
+    render(<CocktailPublicPage />);
+    expect(await screen.findByText(STEP)).toBeInTheDocument();
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+
+    await setGlasses('4');
+    expect(screen.getByText(STEP)).toBeInTheDocument();
+    expect(screen.getByText(REMINDER)).toBeInTheDocument();
+
+    await setGlasses('1');
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+  });
+
+  // jsdom applies no print stylesheet: the browser journey checks what paper shows
+  it('prints the number of glasses instead of the field', async () => {
+    render(<CocktailPublicPage />);
+    await screen.findByRole('button', { name: '2 cl' });
+    expect(printedCount()).toHaveClass('hidden');
+    expect(printedCount()).toHaveTextContent(/^1$/);
+
+    await setGlasses('4');
+
+    expect(printedCount()).toHaveTextContent(/^4$/);
+    expect(screen.getByRole('spinbutton').closest('.print\\:hidden')).not.toBeNull();
+    expect(screen.getByText('Number of glasses').closest('.print\\:hidden')).toBeNull();
+  });
+
+  it('sends nothing, and leaves the recipe and its export untouched', async () => {
+    const exported: CocktailExportFormat = {
+      version: 1,
+      exportedAt: '2026-12-22',
+      cocktail: {
+        name: 'Gin Sour',
+        description: null,
+        notes: null,
+        tags: [],
+        ingredients: [],
+        instructions: [],
+      },
+    };
+    mockApiResponse('get', '/api/public/cocktails/:id/export', exported);
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+    const downloads = mockDownload();
+    const queryClient = createTestQueryClient();
+    const sent: string[] = [];
+    const record = ({ request }: { request: Request }) =>
+      sent.push(`${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`);
+    renderWithFeedback(<CocktailPublicPage />, { queryClient });
+    const exportButton = await screen.findByTitle('Export');
+    await screen.findByRole('button', { name: '2 cl' });
+    const recipeInCache = () => queryClient.getQueriesData({ queryKey: ['public'] });
+    const before = structuredClone(recipeInCache());
+    server.events.on('request:start', record);
+    onTestFinished(() => server.events.removeListener('request:start', record));
+
+    await setGlasses('4');
+    expect(shownQuantities()).toEqual(['8 cl', '2', '5 cl']);
+    expect(sent).toEqual([]);
+    expect(recipeInCache()).toEqual(before);
+
+    await userEvent.setup().click(exportButton);
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    // The file comes from the server, which never hears of the number of glasses
+    expect(sent).toEqual(['GET /api/public/cocktails/42/export']);
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]![0] as Blob;
+    expect(JSON.parse(await blob.text())).toEqual(exported);
+  });
+
+  it('starts another recipe at one glass', async () => {
+    const queryClient = createTestQueryClient();
+    const { rerender } = render(<CocktailPublicPage />, { queryClient });
+    await screen.findByRole('button', { name: '2 cl' });
+    await setGlasses('4');
+    queryClient.setQueryData(qk.publicCocktail(43, 'guest'), { ...sour, id: 43, name: 'Fizz' });
+
+    mockParams.id = '43';
+    onTestFinished(() => {
+      mockParams.id = '42';
+    });
+    rerender(<CocktailPublicPage />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Fizz' })).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton')).toHaveValue(1);
+    expect(shownQuantities()).toEqual(['2 cl', '½', '1.25 cl']);
+  });
+
+  it('has no serious accessibility violation with a number of glasses', async () => {
+    const { container } = render(<CocktailPublicPage />);
+    await screen.findByRole('button', { name: '2 cl' });
+    await setGlasses('4');
+
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
