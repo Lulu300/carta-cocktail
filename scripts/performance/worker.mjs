@@ -19,10 +19,15 @@ const databasePath = join(dir, 'performance.db');
 const uploadDir = join(dir, 'uploads');
 
 // The launcher is gone, SIGKILL included: do not measure for nobody
-const stopWithLauncher = () => process.exit(1);
+const stopWithLauncher = () => {
+  console.error('Launcher gone: the worker stops');
+  process.exit(1);
+};
 process.on('disconnect', stopWithLauncher);
 
-// Every variable a developer's backend/.env could set: dotenv never overrides one that exists
+// The variables that decide what is measured and where it is written, set here because dotenv
+// never overrides one that exists. The others a backend/.env can hold (admin account, port, login
+// limit, token lifetime) change neither.
 Object.assign(process.env, {
   NODE_ENV: 'production',
   DATABASE_URL: `file:${databasePath}`,
@@ -185,7 +190,11 @@ async function main() {
     // Every step then reads from the database file, never from a WAL of its own size
     await checkpointWal();
 
-    response ??= describeResponse(await download(menuUrl));
+    if (!response) {
+      response = describeResponse(await download(menuUrl));
+      // Later responses are only compared with this one: it must be the whole menu
+      assert.equal(response.recipes, recipes, 'The first response lacks recipes');
+    }
     const check = (body) =>
       assert.equal(
         createHash('sha256').update(body).digest('hex'),

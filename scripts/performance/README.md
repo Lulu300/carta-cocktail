@@ -30,12 +30,25 @@ For a quick check of the tool itself use
   cellar (36 bottles, 12 categories, 16 free ingredients) is the same for every
   menu size. A recipe has five lines and four steps. Among the first ten, four
   are unavailable, each for a different reason.
+- [Descriptions and steps](texts.mjs) are invented French sentences, combined by
+  the index of the recipe. A recipe keeps the same texts in every menu size.
 - Every menu size goes through all the bottle counts, then back to the first
-  one. A gap between the first and last steps is noise or drift, not the stock.
-- Every response must have the same SHA-256 as the first one of its menu size.
-  A difference stops the run with an error.
+  one. A gap between the first and last steps is noise or a warmer process.
+  Only a time beyond both of them can come from the stock.
+- The first response must list every recipe of the menu, and every later one
+  must have its SHA-256. A difference stops the run with an error.
 - The report has one section each for the rows created, the SQL reads, the
   response, the photos and the times, and states the method above each table.
+
+Two sizes describe the synthetic data more than a real bar:
+
+- **Gzip.** Sentences come from short lists and names are numbered, so the body
+  compresses better than real texts would. Take the gzip size as a low estimate
+  and compare body sizes instead.
+- **Photos.** Four distinct photos are encoded by the upload code, then copied
+  under one name per recipe. Their total grows with the recipes by construction
+  and says nothing about the weight of real photos. The `-og.jpg` copy is for
+  link previews: the menu itself never loads it.
 
 The application runs in production mode with its real migrations, WAL journal
 and upload code, on a random loopback port. It does not cover nginx, the
@@ -45,13 +58,19 @@ runs from the same machine only.
 
 ## Files and cleanup
 
-Everything lives in one `carta.XXXXXX` folder of the system temporary folder,
-printed at the start: databases, photos and loader cache. The tool never opens
-another database, whatever `backend/.env` says. It removes the folder on
-success, on failure and on SIGINT, SIGTERM or SIGHUP, after the worker has
-stopped. After a SIGKILL the worker stops by itself: remove that exact folder
-by hand.
+Everything lives in a new `build/performance/carta.XXXXXX` folder of this
+checkout, which Git ignores: databases, photos and loader cache. Neither the
+working directory nor `TMPDIR` changes that, and a `build` that links elsewhere
+is refused. Keep the checkout on a local disk, as WAL needs one. The tool never
+opens another database, whatever `backend/.env` says.
+
+The folder is printed at the start, with the process ID of each worker. It is
+removed on success, on failure and on SIGINT, SIGTERM or SIGHUP, once no process
+of the worker is left. A worker that does not stop is killed after 10 seconds.
+After a SIGKILL the worker stops by itself: check that its process is gone, then
+remove that exact folder by hand. The empty `build/performance` folder stays.
 
 `node --test 'scripts/performance/test/*.test.mjs'` checks the options, the
-rows, the report and the cleanup without the backend packages.
-`backend/src/routes/public.test.ts` runs the whole tool on a tiny menu.
+rows, the report and the cleanup without the backend packages, with a fake
+worker. `backend/src/routes/public.test.ts` runs the whole tool on a tiny menu,
+interrupts it and kills it.

@@ -51,7 +51,7 @@ export function markdown({ environment, options, results }) {
       `- Node ${node}, SQLite ${sqlite} (${journalMode}), ${platform}, ${cpu}`,
       `- Load average ${loadAverage.map((load) => load.toFixed(1)).join(', ')} at the start`,
       `- ${options.warmup} warm-up requests, then ${options.samples} timed ones per step`,
-      '- “Foreign” bottles belong to categories that no recipe names. “(back)” is the first size again.',
+      '- “Foreign” bottles belong to categories that no recipe names. “(back)” is the first size again, on a warmer process: only a time beyond both of them can come from the stock.',
     ].join('\n'),
     section(
       '1. Rows created',
@@ -90,7 +90,7 @@ export function markdown({ environment, options, results }) {
     ),
     section(
       '3. Response of the menu',
-      'body of GET /api/public/menus/:slug for a guest, without the photos. Its SHA-256 is checked on every request: one row per menu size, since it is the same for every number of foreign bottles. Parts: bytes the JSON loses without the field. Gzip: zlib at the level of nginx, not a transfer through nginx.',
+      'body of GET /api/public/menus/:slug for a guest, without the photos. Its SHA-256 is checked on every request: one row per menu size, since it is the same for every number of foreign bottles. Parts: bytes the JSON loses without the field. Gzip: zlib at the level of nginx, not a transfer through nginx. The texts are combined from a short list of sentences and the names are numbered, so they compress better than those of a real bar: read the gzip size as a low estimate, and rely on the body size.',
       [
         'Recipes',
         'Available',
@@ -110,7 +110,7 @@ export function markdown({ environment, options, results }) {
     ),
     section(
       '4. Weight of the photos',
-      'body bytes of every file received once from /uploads, by copy, never with the JSON. Synthetic photos encoded by the upload code: only the growth with the recipes applies to real ones. A browser picks one copy per photo and loads those near the screen.',
+      'body bytes of every file received once from /uploads, by copy, never with the JSON. Four distinct synthetic photos encoded by the upload code, then copied under one name per recipe: the total grows with the recipes by construction and says nothing about the weight of real photos. A browser picks one WebP copy per photo and loads those near the screen. The menu never loads `-og.jpg`, which is for link previews.',
       ['Recipes', ...copies.map((copy) => `All \`${copy}\` (kB)`)],
       results.map(({ recipes, images }) => [
         recipes,

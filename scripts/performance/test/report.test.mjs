@@ -14,6 +14,19 @@ test('the rows are the same on every call, and the useful cellar for every menu 
   assert.equal(large.cocktailIngredient.length, 600);
 });
 
+test('a recipe keeps its own texts in every menu size', () => {
+  const textsOf = ({ cocktail, cocktailInstruction }) =>
+    cocktail.map(({ id, description }) => [
+      description,
+      cocktailInstruction.filter(({ cocktailId }) => cocktailId === id).map(({ text }) => text),
+    ]);
+  const texts = textsOf(menuRows(120));
+  assert.deepEqual(textsOf(menuRows(10)), texts.slice(0, 10));
+  assert.equal(new Set(texts.map(([description]) => description)).size, 120);
+  assert.equal(new Set(texts.map(([, steps]) => steps.join())).size, 120);
+  assert.ok(texts.every(([, steps]) => steps.length === 4));
+});
+
 test('no recipe can draw from a foreign bottle', () => {
   const { bottle, category, cocktailIngredient, cocktailPreferredBottle } = menuRows(120);
   const foreign = foreignBottles(2_000);

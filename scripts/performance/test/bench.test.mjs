@@ -1,80 +1,98 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { setTimeout } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
-import { schedule } from '../bench.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createWorkFolder, root, schedule } from '../bench.mjs';
 
-const bench = pathToFileURL(join(import.meta.dirname, '../bench.mjs')).href;
+const launcher = join(import.meta.dirname, 'fixtures/launcher.mjs');
+const workFolders = join(realpathSync(root), 'build/performance');
+// A test that hangs fails, and then stops what it has started
+const options = { timeout: 20_000 };
 
-// Stands in for worker.mjs, which needs the backend packages. `hang` has a child of its own in
-// the same group, as the Prisma CLI is.
-const worker = `
-import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-const [job, dir] = process.argv.slice(2);
-writeFileSync(dir + '/data', job);
-const { scenario } = JSON.parse(job);
-if (scenario === 'fail') process.exit(3);
-if (scenario === 'hang') {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
-  console.error('hanging ' + child.pid);
-  setInterval(() => {}, 1000);
-} else process.send({ job, dir }, () => process.disconnect());
-`;
+/** Waits for `find` to return something, but neither forever nor after the end of the run. */
+async function waitFor(run, find) {
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    const found = find();
+    if (found) return found;
+    if (run.ended) break;
+    await delay(20);
+  }
+  assert.fail(`Not seen before the end or 10 s:\n${run.stderr}`);
+}
 
-function launch(t, ...scenarios) {
-  const dir = mkdtempSync(join(tmpdir(), 'carta.'));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const temporary = join(dir, 'tmp');
-  mkdirSync(temporary);
-  writeFileSync(join(dir, 'worker.mjs'), worker);
-  writeFileSync(
-    join(dir, 'launcher.mjs'),
-    `import { runWorkers } from '${bench}';
-    const jobs = ${JSON.stringify(scenarios.map((scenario) => ({ scenario })))};
-    try {
-      const results = await runWorkers(jobs, [${JSON.stringify(join(dir, 'worker.mjs'))}]);
-      console.log(JSON.stringify(results));
-    } catch (error) {
-      console.error(error.message);
-      process.exitCode ||= 1;
-    }`,
-  );
-  const child = spawn(process.execPath, [join(dir, 'launcher.mjs')], {
-    env: { ...process.env, TMPDIR: temporary },
+const pidOf = (run, role) => Number(new RegExp(`${role} process: (\\d+)`).exec(run.stderr)?.[1]);
+// The whole line, since the folder it names may be removed
+const folderOf = (run) =>
+  /^Working folder.*: (.+\/build\/performance\/carta\.\w{6})\n/m.exec(run.stderr)?.[1];
+
+/** Started by the test and still there. Zombies count until the system reaps them. */
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
+}
+
+const closesWithin = (run, timeoutMs) =>
+  Promise.race([run.closed.then(() => true), delay(timeoutMs, false, { ref: false })]);
+
+/**
+ * Ends the run whatever the result of the test, then removes the folder it may have left. `close`
+ * waits for stderr, which the worker and its child share: nothing uses the folder by then.
+ */
+async function stop(run) {
+  run.child.kill('SIGTERM');
+  if (!(await closesWithin(run, 5_000))) {
+    run.child.kill('SIGKILL');
+    // The fake worker does not watch its launcher
+    const worker = pidOf(run, 'Worker');
+    if (worker && isRunning(worker)) process.kill(-worker, 'SIGKILL');
+    assert.ok(await closesWithin(run, 5_000), `Still running, folder kept:\n${run.stderr}`);
+  }
+  const folder = folderOf(run);
+  if (folder) rmSync(folder, { recursive: true, force: true });
+}
+
+function launch(t, scenarios, spawnOptions = {}) {
+  const child = spawn(process.execPath, [launcher, ...scenarios], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    ...spawnOptions,
   });
-  t.after(() => child.kill('SIGKILL'));
-  const output = { stdout: '', stderr: '' };
+  const run = { child, stdout: '', stderr: '', ended: false };
   for (const stream of ['stdout', 'stderr']) {
     child[stream].on('data', (chunk) => {
-      output[stream] += chunk;
+      run[stream] += chunk;
     });
   }
-  return { child, output, closed: once(child, 'close'), leftovers: () => readdirSync(temporary) };
+  run.closed = new Promise((resolve) => {
+    const end = (...result) => {
+      run.ended = true;
+      resolve(result);
+    };
+    child.once('close', end);
+    child.once('error', (error) => end(error.message));
+  });
+  t.after(() => stop(run));
+  return run;
 }
 
-async function hangingPid({ child, output }) {
-  while (!/hanging (\d+)/.test(output.stderr)) await once(child.stderr, 'data');
-  return Number(/hanging (\d+)/.exec(output.stderr)[1]);
-}
-
-/** Waits for the system to reap an orphan process, which can take a moment. */
-async function assertStopped(pid) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    await setTimeout(50);
-  }
-  assert.fail(`Process ${pid} is still running`);
+function temporaryFolder(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'carta.')));
+  t.after(() => rmSync(dir, { recursive: true }));
+  return dir;
 }
 
 test('the first size comes back last', () => {
@@ -85,43 +103,91 @@ test('the first size comes back last', () => {
   ]);
 });
 
-test('each worker has a folder of its own, removed at the end', async (t) => {
-  const { closed, output, leftovers } = launch(t, 'first', 'second');
-  assert.deepEqual(await closed, [0, null], output.stderr);
-  const results = JSON.parse(output.stdout);
-  assert.deepEqual(
-    results.map(({ job }) => JSON.parse(job).scenario),
-    ['first', 'second'],
-  );
-  assert.notEqual(results[0].dir, results[1].dir);
-  assert.deepEqual(leftovers(), []);
+test('a folder is new each time and leaves the others alone', (t) => {
+  const checkout = temporaryFolder(t);
+  mkdirSync(join(checkout, 'build/performance/kept'), { recursive: true });
+  const folders = [createWorkFolder(checkout), createWorkFolder(checkout)];
+  assert.notEqual(folders[0], folders[1]);
+  for (const folder of folders) assert.equal(dirname(folder), join(checkout, 'build/performance'));
+  assert.equal(readdirSync(join(checkout, 'build/performance')).length, 3);
 });
 
-test('a failed worker stops the run and leaves no file', async (t) => {
-  const { closed, output, leftovers } = launch(t, 'fail', 'second');
-  assert.deepEqual(await closed, [1, null]);
-  assert.match(output.stderr, /Worker exited with 3/);
-  assert.equal(output.stdout, '');
-  assert.deepEqual(leftovers(), []);
-});
-
-for (const [signal, code] of [
-  ['SIGINT', 130],
-  ['SIGTERM', 143],
-  ['SIGHUP', 129],
-]) {
-  test(`${signal} stops the worker and its children, then removes the files`, async (t) => {
-    const run = launch(t, 'hang', 'second');
-    const pid = await hangingPid(run);
-    assert.equal(run.leftovers().length, 1);
-    run.child.kill(signal);
-    // An impatient second signal must not skip the cleanup
-    run.child.kill('SIGTERM');
-    const [exitCode] = await run.closed;
-    assert.ok([code, 143].includes(exitCode), run.output.stderr);
-    assert.match(run.output.stderr, /Interrupted by SIG/);
-    assert.equal(run.output.stdout, '');
-    assert.deepEqual(run.leftovers(), []);
-    await assertStopped(pid);
+for (const name of ['build', 'build/performance']) {
+  test(`${name} may not lead out of the checkout`, (t) => {
+    const [checkout, outside] = [temporaryFolder(t), temporaryFolder(t)];
+    if (name !== 'build') mkdirSync(join(checkout, 'build'));
+    symlinkSync(outside, join(checkout, name));
+    assert.throws(() => createWorkFolder(checkout), /leads to another folder/);
+    assert.deepEqual(readdirSync(outside), []);
   });
+}
+
+for (const cwd of [root, join(root, 'backend')]) {
+  test(`the folders stay in the worktree from ${cwd === root ? 'the root' : 'backend'}`, async (t) => {
+    const outside = temporaryFolder(t);
+    const env = { ...process.env, TMPDIR: outside };
+    const run = launch(t, ['first', 'second'], { cwd, env });
+    assert.deepEqual(await run.closed, [0, null], run.stderr);
+    const results = JSON.parse(run.stdout);
+    assert.deepEqual(
+      results.map(({ scenario }) => scenario),
+      ['first', 'second'],
+    );
+    assert.equal(dirname(folderOf(run)), workFolders);
+    assert.deepEqual(
+      results.map(({ dir }) => dir),
+      [join(folderOf(run), '0'), join(folderOf(run), '1')],
+    );
+    assert.equal(existsSync(folderOf(run)), false);
+    assert.deepEqual(readdirSync(outside), []);
+  });
+}
+
+for (const [scenario, message] of [
+  ['fail', /Worker exited with 3/],
+  // Closed the channel without a result
+  ['silent', /Worker exited with 0/],
+  // Sent its result but never exits
+  ['linger', /Worker exited with SIGKILL/],
+]) {
+  test(
+    `a worker that ends as “${scenario}” stops the run and leaves no file`,
+    options,
+    async (t) => {
+      const run = launch(t, [scenario, 'second']);
+      assert.deepEqual(await run.closed, [1, null]);
+      assert.match(run.stderr, message);
+      assert.equal(run.stdout, '');
+      assert.equal(existsSync(folderOf(run)), false);
+    },
+  );
+}
+
+for (const [signal, code, scenario] of [
+  ['SIGINT', 130, 'hang'],
+  ['SIGTERM', 143, 'hang'],
+  ['SIGHUP', 129, 'hang'],
+  ['SIGINT', 130, 'stubborn'],
+]) {
+  test(
+    `${signal} stops a “${scenario}” worker and its child, then removes the files`,
+    options,
+    async (t) => {
+      const run = launch(t, [scenario, 'second']);
+      const child = await waitFor(run, () => pidOf(run, 'Child'));
+      const worker = pidOf(run, 'Worker');
+      assert.ok(existsSync(join(folderOf(run), '0/data')));
+      run.child.kill(signal);
+      if (scenario === 'stubborn') {
+        // The launcher now waits before SIGKILL: an impatient second signal must not skip the cleanup
+        await delay(100);
+        run.child.kill('SIGTERM');
+      }
+      assert.deepEqual(await run.closed, [code, null], run.stderr);
+      assert.match(run.stderr, new RegExp(`Interrupted by ${signal}`));
+      assert.equal(run.stdout, '');
+      assert.equal(existsSync(folderOf(run)), false);
+      assert.deepEqual([worker, child].filter(isRunning), []);
+    },
+  );
 }

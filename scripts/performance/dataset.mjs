@@ -1,3 +1,5 @@
+import { descriptionOf, stepsOf } from './texts.mjs';
+
 // Synthetic rows only, all derived from their index: two runs build the same menu, so its
 // response has the same bytes. The useful cellar never depends on the number of recipes.
 const SPIRITS = 12;
@@ -5,7 +7,6 @@ const BOTTLES_PER_CATEGORY = 3;
 const FREE_INGREDIENTS = 16;
 const FOREIGN_CATEGORIES = 10;
 const SECTIONS = 4;
-const STEPS = 4;
 
 // One reason each for a recipe to be unavailable, all met within the first ten recipes
 const EMPTY_CATEGORY = 5;
@@ -115,7 +116,7 @@ export function menuRows(recipeCount) {
     cocktail: recipes.map((recipe) => ({
       id: recipe + 1,
       name: `Cocktail ${padded(recipe)}`,
-      description: `Recette synthétique ${padded(recipe)}, équilibrée entre l’acidité et le sucre, servie bien fraîche.`,
+      description: descriptionOf(recipe),
       imagePath: photoName(recipe),
       tags: 'classique,frais',
       isAvailable: recipe % 9 !== 4,
@@ -130,11 +131,11 @@ export function menuRows(recipeCount) {
         bottleId: (categoryId - 1) * BOTTLES_PER_CATEGORY + 1,
       })),
     cocktailInstruction: recipes.flatMap((recipe) =>
-      range(STEPS).map((step) => ({
-        id: recipe * STEPS + step + 1,
+      stepsOf(recipe).map((text, step, steps) => ({
+        id: recipe * steps.length + step + 1,
         cocktailId: recipe + 1,
         stepNumber: step + 1,
-        text: `Étape ${step + 1} : verser les ingrédients dans le shaker, ajouter des glaçons et frapper dix secondes.`,
+        text,
       })),
     ),
     menu: [

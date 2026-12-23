@@ -1,8 +1,8 @@
-import { spawn } from 'child_process';
-import { once } from 'events';
+import { type ChildProcess, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { setTimeout } from 'timers/promises';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import {
   setupTestDatabase,
@@ -980,37 +980,96 @@ describe('public availability (manual switch and stock)', () => {
 
 // Runs the real tool: its own suite (scripts/performance/test) has no backend dependency
 describe('scripts/performance on a tiny menu (C-79)', () => {
-  const tool = path.resolve(__dirname, '../../../scripts/performance/run.mjs');
-  let dir: string;
+  const root = fs.realpathSync(path.resolve(__dirname, '../../..'));
+  const tool = path.join(root, 'scripts/performance/run.mjs');
+  // The tool gives its worker 10 s, then its children 10 s
+  const STOP_TIMEOUT_MS = 25_000;
+  const KILL_TIMEOUT_MS = 5_000;
+  // The whole line, since the folder it names may be removed
+  const WORK_FOLDER = /^Working folder.*: (.+\/build\/performance\/carta\.\w{6})\n/m;
+
+  interface ToolRun {
+    child: ChildProcess;
+    stdout: string;
+    stderr: string;
+    /** Exit code and signal, once stderr is closed: the worker and its children share it. */
+    closed: Promise<unknown[]>;
+  }
+
+  let runs: ToolRun[] = [];
+  /** Report and foreign TMPDIR of the test: no database goes there. */
+  let outside: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta.'));
-    fs.mkdirSync(path.join(dir, 'tmp'));
-  });
-  afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'carta.'));
   });
 
-  /** Starts the tool with a temporary folder of its own, to see what it leaves there. */
-  function startTool(...args: string[]) {
+  // Runs after a failure or a timeout too. The test may still be going on: what it uses is kept in
+  // constants before the first wait, so that a late cleanup never reaches the next test (D-58).
+  afterEach(
+    async () => {
+      const [ownRuns, ownFolder] = [runs, outside];
+      runs = [];
+      await Promise.all(ownRuns.map(stopTool));
+      fs.rmSync(ownFolder, { recursive: true });
+    },
+    STOP_TIMEOUT_MS + 2 * KILL_TIMEOUT_MS,
+  );
+
+  function startTool(cwd: string, ...args: string[]): ToolRun {
     const child = spawn(process.execPath, [tool, ...args], {
-      env: { ...process.env, TMPDIR: path.join(dir, 'tmp') },
+      cwd,
+      env: { ...process.env, TMPDIR: outside },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const output = { stdout: '', stderr: '' };
-    child.stdout.on('data', (chunk) => (output.stdout += chunk));
-    child.stderr.on('data', (chunk) => (output.stderr += chunk));
-    return { child, output, closed: once(child, 'close') };
+    const closed = new Promise<unknown[]>((resolve) => {
+      child.once('close', (...result) => resolve(result));
+      child.once('error', (error) => resolve([error.message]));
+    });
+    const run: ToolRun = { child, stdout: '', stderr: '', closed };
+    child.stdout.on('data', (chunk) => (run.stdout += chunk));
+    child.stderr.on('data', (chunk) => (run.stderr += chunk));
+    runs.push(run);
+    return run;
   }
-  const leftovers = () => fs.readdirSync(path.join(dir, 'tmp'));
+
+  const workerPid = (run: ToolRun) => Number(/^Worker process: (\d+)$/m.exec(run.stderr)?.[1]);
+  const workFolder = (run: ToolRun) => WORK_FOLDER.exec(run.stderr)?.[1] ?? '';
+
+  const closesWithin = (run: ToolRun, timeoutMs: number): Promise<boolean> =>
+    Promise.race([run.closed.then(() => true), setTimeout(timeoutMs, false, { ref: false })]);
+
+  /** Stops the tool, then its worker, and removes the folder they leave once both are gone. */
+  async function stopTool(run: ToolRun): Promise<void> {
+    run.child.kill('SIGTERM');
+    if (!(await closesWithin(run, STOP_TIMEOUT_MS))) {
+      // Its worker then stops by itself
+      run.child.kill('SIGKILL');
+      if (!(await closesWithin(run, KILL_TIMEOUT_MS))) {
+        throw new Error(`Still running, folder kept:\n${run.stderr}`);
+      }
+    }
+    const folder = workFolder(run);
+    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+  }
+
+  /** A run long enough to be interrupted, short enough to end by itself, once it has a database. */
+  async function startLongRun(cwd: string): Promise<{ run: ToolRun; folder: string }> {
+    const run = startTool(cwd, '--recipes', '10', '--bottles', '0', '--samples', '5000');
+    const hasDatabase = () => fs.existsSync(path.join(workFolder(run), '0/performance.db'));
+    await expect.poll(hasDatabase, { timeout: 20_000 }).toBe(true);
+    const folder = workFolder(run);
+    expect(path.dirname(folder)).toBe(path.join(root, 'build/performance'));
+    return { run, folder };
+  }
 
   it('should report the same response at every step, then remove its files', async () => {
-    const json = path.join(dir, 'report.json');
+    const json = path.join(outside, 'report.json');
     const sizes = ['--recipes', '1,10', '--bottles', '0,5', '--warmup', '0', '--samples', '1'];
-    const { closed, output } = startTool(...sizes, '--json', json);
+    const run = startTool(root, ...sizes, '--json', json);
 
-    expect(await closed, output.stderr).toEqual([0, null]);
-    expect(output.stdout).toContain('| 10 | 0 (back) |');
+    expect(await run.closed, run.stderr).toEqual([0, null]);
+    expect(run.stdout).toContain('| 10 | 0 (back) |');
     const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
     for (const { recipes, response, images, measures } of results) {
       expect(response.recipes).toBe(recipes);
@@ -1023,18 +1082,27 @@ describe('scripts/performance on a tiny menu (C-79)', () => {
     }
     // Ten recipes meet every reason to be unavailable
     expect(results[1].response.available).toBe(6);
-    expect(leftovers()).toEqual([]);
+    expect(fs.existsSync(workFolder(run))).toBe(false);
+    expect(fs.readdirSync(outside)).toEqual(['report.json']);
   }, 60_000);
 
   it('should remove its files when interrupted', async () => {
-    const { child, closed, output } = startTool('--recipes', '10', '--samples', '1000000');
-    await expect.poll(leftovers, { timeout: 20_000 }).toHaveLength(1);
-    const [folder] = leftovers();
-    const database = path.join(dir, 'tmp', folder, '0/performance.db');
-    await expect.poll(() => fs.existsSync(database), { timeout: 20_000 }).toBe(true);
-    child.kill('SIGINT');
+    const { run, folder } = await startLongRun(path.join(root, 'backend'));
+    run.child.kill('SIGINT');
 
-    expect(await closed, output.stderr).toEqual([130, null]);
-    expect(leftovers()).toEqual([]);
+    expect(await run.closed, run.stderr).toEqual([130, null]);
+    expect(fs.existsSync(folder)).toBe(false);
+    expect(fs.readdirSync(outside)).toEqual([]);
+  }, 60_000);
+
+  it('should stop its worker when killed, and leave only its folder', async () => {
+    const { run, folder } = await startLongRun(root);
+    run.child.kill('SIGKILL');
+
+    expect(await run.closed, run.stderr).toEqual([null, 'SIGKILL']);
+    expect(run.stderr).toContain('Launcher gone: the worker stops');
+    expect(() => process.kill(workerPid(run), 0)).toThrow('ESRCH');
+    // The only case where the folder is removed by hand: afterEach does it here
+    expect(fs.existsSync(folder)).toBe(true);
   }, 60_000);
 });
