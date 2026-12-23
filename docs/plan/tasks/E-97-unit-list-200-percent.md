@@ -47,6 +47,7 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 
 - Seule la largeur est en cause ici. La hauteur de la liste (619 px à 200 %) n’a pas été étudiée.
 - Mesures faites dans Chromium seul, toucher émulé, API simulée, texte agrandi par la racine.
+- Ne pas placer la liste dans un conteneur (`container-type`). Avant Safari 18.4, il isole aussi sa mise en page : la fin de la liste pourrait sortir de la zone de défilement, même à taille normale. E-91 l’a écarté pour cette raison.
 
 ## Journal
 
