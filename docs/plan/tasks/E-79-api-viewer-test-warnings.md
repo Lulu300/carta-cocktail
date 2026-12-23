@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [D-54]
-touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts, docs/plan/tasks/E-92-scalar-warnings-retirement.md]
+touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts, docs/plan/tasks/E-92-scalar-warnings-retirement.md, docs/plan/tasks/E-93-export-test-act-warnings.md]
 sources: ["12-mesures.md §Résultats sur la révision auditée"]
 branch: feature/E-79-api-viewer-test-warnings
 pr: https://github.com/Lulu300/carta-cocktail/pull/399
@@ -55,16 +55,21 @@ Ne pas neutraliser globalement les avertissements. Traiter un éventuel changeme
 
   | Témoin, avec le vrai lecteur | Résultat |
   |---|---|
-  | Test corrigé, puis six ordres mélangés et deux passages sous `taskpolicy -b` | Réussis, aucun avertissement affiché |
+  | Test corrigé, puis six ordres mélangés et deux passages sous `taskpolicy -b`, avant le commit `f34537a2` et sur le même code | Réussis, aucun avertissement affiché |
   | Document avec un schéma OAuth2, qui produit `containerClass` avec la valeur `border-r-0` | Affiché, échec du seul test concerné |
   | Retrait de l’entrée `Extraneous`, puis de l’entrée `containerClass` | 9 puis 13 messages affichés, échec |
   | `console.error` pendant un test | Affiché, échec du seul test concerné |
 - 2026-12-23 · Extensions de `touches`. `frontend/src/test/viewerConsole.ts` et son test séparent la reconnaissance des messages de la page et vérifient ce qu’elle refuse. `e2e/tests/api-docs.spec.ts` contrôle désormais les avertissements et erreurs de la console, ainsi que les exceptions de la page, pendant le parcours qui envoie une demande de démonstration.
 - 2026-12-23 · Relecture intermédiaire de `4a2e53fb` : changements demandés. La CI Linux de ce commit est verte, parcours E2E compris, mais le parcours lisait la console dès la réponse HTTP, avant son affichage par Scalar. Corrections :
-  - **Parcours.** Il attend le statut `200 OK` et le champ `"email"` dans la région « Response » du lecteur, puis vérifie la console, la politique de sécurité et les requêtes externes. Cette région reste vide jusqu’à la réponse réelle. Vérifié sous jsdom avec le vrai lecteur, dans une copie temporaire. Aucune valeur de la réponse n’est lue.
+  - **Parcours.** Il attend le statut `200 OK` et le champ `"email"` dans la région « Response » du lecteur, puis vérifie la console, la politique de sécurité et les requêtes externes. Avant la requête, cette région n’affiche qu’un écran d’attente, sans statut ni corps. Vérifié sous jsdom avec le vrai lecteur, dans une copie temporaire. Aucune valeur de la réponse n’est lue.
   - **Arrêt de la surveillance.** Un test vérifie que `console.warn` et `console.error` sont tous deux rendus, puis que tout s’affiche sans être retenu. Il échoue si l’une des deux fonctions n’est pas rendue.
   - **Portée dans le temps, test de la page.** Un message émis entre deux tests fait échouer le suivant, qui n’en est pas forcément la cause. Après le dernier test, il fait échouer le fichier. Après `afterAll`, il est seulement affiché.
   - **Portée du parcours.** Il couvre l’application, le lecteur et le navigateur jusqu’à sa dernière vérification. Les avertissements propres à Vue n’existent que dans sa version de développement, absente du build servi.
   - **Autre valeur observée.** Le panneau de demande ouvert sous jsdom émet aussi `containerClass` avec la valeur `false`. La suite ne l’ouvre pas. Cet avertissement n’est pas excepté et ferait échouer un test qui l’ouvrirait.
 - 2026-12-23 · Ajout de [E-92](E-92-scalar-warnings-retirement.md) à `touches`. La fiche suit le retrait des exceptions après une mise à jour effective de Scalar. Aucune dépendance ne change ici.
+- 2026-12-23 · Relecture intermédiaire de `897a42e6` : favorable sur le fond. Précisions apportées :
+  - **Journaux perdus.** Une commande relancée depuis le mauvais dossier a écrasé quatre journaux de la première phase : le témoin OAuth2, le témoin `console.error` et les deux témoins sans exception. Leurs résultats, dans le tableau plus haut, ne sont plus vérifiables par ces fichiers. Les mêmes témoins ont été rejoués pendant la deuxième phase, avec les mêmes résultats. Ces nouveaux journaux, dans le sous-dossier `light2/` des preuves, n’indiquent pas le SHA essayé.
+  - **Écran d’attente.** Le commentaire du parcours et cette fiche disaient la région « Response » vide avant la réponse. Elle affiche un écran d’attente.
+- 2026-12-23 · Ajout de [E-93](E-93-export-test-act-warnings.md) à `touches`, identifiant réservé par le coordinateur. La sortie de la CI contient encore 11 blocs d’avertissements React, 43 lignes « not wrapped in act », tous dans `ExportCocktailButton.test.tsx`. Ils sont sans rapport avec le lecteur. La fiche les suit, ni l’export ni ses tests ne changent ici.
+- 2026-12-23 · Base `71c775c8` intégrée par fusion, sans conflit. Les versions de Scalar et de Vue y sont celles du diagnostic, et E-92 cite les bonnes.
 - 2026-12-23 · Reste à faire avant `done` : intégrer la dernière base, jouer dans le navigateur le parcours et le témoin d’un message injecté pendant l’affichage de la réponse, puis lancer la validation complète.

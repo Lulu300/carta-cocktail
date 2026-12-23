@@ -53,8 +53,9 @@ test('the API page shows every route under the CSP of nginx, and tries one with 
   );
   await page.getByRole('button', { name: /^Send/ }).first().click();
   expect((await answer).status()).toBe(200);
-  // The viewer still has to show this answer, which can go wrong too. Its Response region stays
-  // empty until then, unlike the examples of the document. Only the name of a field is looked for.
+  // The viewer still has to show this answer, which can go wrong too. Before the request, its
+  // Response region only shows a placeholder, with neither a status nor a body. Only the name of a
+  // field is looked for.
   const response = page.getByRole('region', { name: 'Response', exact: true });
   await expect(response.getByRole('link', { name: '200 OK' })).toBeVisible();
   await expect(response.getByText('"email"', { exact: true })).toBeVisible();
