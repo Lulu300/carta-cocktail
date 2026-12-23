@@ -77,13 +77,16 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // A test that failed or timed out may leave its server running (no effect on an ended one)
+  // Both are read before the wait: if this hook expires and resumes late, `servers` and
+  // `tmpDir` already belong to the next test
   const started = servers;
+  const databaseDir = tmpDir;
   servers = [];
+  // A test that failed or timed out may leave its server running (no effect on an ended one)
   started.forEach(({ child }) => child.kill('SIGKILL'));
   // The database folder goes only once no server can use it any more
   await Promise.all(started.map(({ exitCode }) => exitCode));
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(databaseDir, { recursive: true, force: true });
 }, CLEANUP_TIMEOUT_MS);
 
 describe('server process', () => {
