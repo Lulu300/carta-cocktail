@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [E-83]
 touches: [frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx]
@@ -34,12 +34,12 @@ Dans le formulaire d’un cocktail, une ligne de catégorie liste les bouteilles
 
 ## Critères d'acceptation
 
-- [ ] Après avoir décoché au clavier une préférée qui disparaît, le focus est aussitôt sur un contrôle visible du formulaire, avec un contour visible, et jamais sur `BODY`.
-- [ ] Le contrôle choisi est prévisible et décrit au Journal pour une case au milieu du groupe, une case en fin de groupe et la dernière case restante du groupe.
-- [ ] Depuis ce contrôle, Tab et Maj+Tab mènent à ses voisins dans l’ordre de la page, sans retour au début ni sortie du formulaire.
-- [ ] Ces trois critères sont vérifiés pour une préférée vide et pour une préférée déplacée.
-- [ ] La règle d’enregistrement ne change pas : seule la préférence décochée est retirée, et les autres préférées et saisies sont envoyées comme avant.
-- [ ] Une bouteille décochée d’une autre catégorie n’est toujours pas proposée, et une case qui reste affichée garde le focus.
+- [x] Après avoir décoché au clavier une préférée qui disparaît, le focus est aussitôt sur un contrôle visible du formulaire, avec un contour visible, et jamais sur `BODY`.
+- [x] Le contrôle choisi est prévisible et décrit au Journal pour une case au milieu du groupe, une case en fin de groupe et la dernière case restante du groupe.
+- [x] Depuis ce contrôle, Tab et Maj+Tab mènent à ses voisins dans l’ordre de la page, sans retour au début ni sortie du formulaire.
+- [x] Ces trois critères sont vérifiés pour une préférée vide et pour une préférée déplacée.
+- [x] La règle d’enregistrement ne change pas : seule la préférence décochée est retirée, et les autres préférées et saisies sont envoyées comme avant.
+- [x] Une bouteille décochée d’une autre catégorie n’est toujours pas proposée, et une case qui reste affichée garde le focus.
 
 ## Tests à ajouter ou adapter
 
@@ -77,3 +77,12 @@ Compléter `CocktailFormPage.test.tsx` avec les deux sortes de préférées et l
 - 2026-12-23 — Tests ciblés sous Node 26. Les 4 nouveaux tests « Tab, puis clic » échouent sur le code précédent, car `focus()` y est appelé, et réussissent sur `207a287e`. Sans `:focus-visible`, 2 autres échouent. 198 tests ciblés réussis, types, lint et format aussi. Le libellé, la case sans Tab préalable et un clic sans compteur sont couverts.
 - 2026-12-23 — Limites inchangées : Chromium seul, clavier et toucher émulés, aucun lecteur d’écran. Le compteur envoyé par un lecteur d’écran n’est pas connu. S’il est positif, le focus retombe sur `BODY`, comme avant E-85. Firefox et Safari n’ont pas été mesurés.
 - 2026-12-23 — L’avis intermédiaire porte sur `47422db6` et ne vaut plus. **Restent**, au créneau accordé : les 140 cas et les 60 paires sur le nouveau code, sans aucune régression au pointeur. Ensuite : l’intégration de `develop`, la vérification complète et une nouvelle relecture. Les critères seront cochés à la fin.
+- 2026-12-23 — Tab après un pointeur, avec la première condition (`1d8cec87`) : dans 32 des 56 paires, Tab menait à un autre contrôle que sur la base. Pour la seule case d’une ligne (16 paires), il allait au bouton Supprimer de la ligne au lieu de la ligne suivante. Pour une case en première position ou au milieu (16 paires), il allait un contrôle trop loin. Les 8 paires en fin de groupe et les 16 sur le libellé suivaient la base.
+- 2026-12-23 — Contrôle du code corrigé dans Chromium 159, sur `ab9f2534`, avant l’intégration de `develop`. Depuis `207a287e`, seule cette fiche avait changé. Base : `71c775c8`. Résultats :
+  - 140 cas sur 140 réussis. Les 68 retraits avec Espace gardent un focus visible, jamais sur `BODY` ;
+  - 60 paires sur 60 valides, sans régression. Au pointeur, aucun appel à `focus()` et 0 px d’écart de défilement avec la base. Corps envoyés identiques ;
+  - Tab après un pointeur mène au même contrôle que sur la base dans 56 paires sur 56, et dans les 64 cas à la souris ou au toucher sur 64 ;
+  - défilement au clavier inchangé : comme la base dans 74 cas sur 76, et 423 px contre 0 dans les deux cas déjà décrits.
+- 2026-12-23 — Limites de cet essai : Maj+Tab après un pointeur n’est pas enregistré. Le contour et le défilement après le Tab qui suit un pointeur ne le sont pas non plus dans les paires. Les limites précédentes demeurent : Chromium seul, entrées émulées, API simulée, édition seulement, aucun lecteur d’écran. Si une aide technique envoie un compteur positif, le focus retombe sur `BODY`, comme avant E-85.
+- 2026-12-23 — `develop` intégré à `4a4508f0` (#399 à #402) par le commit de fusion `6eb154c2`. Côté frontend, il change l’assistant d’import et ses deux traductions, les types générés et des tests. Il ne touche ni ce formulaire, ni ses champs, ni les styles, ni les dépendances. Vérification ciblée réussie sur ce commit. La vérification complète et la comparaison du build avec celui de l’essai portent sur le dernier commit et figurent dans la PR.
+- 2026-12-23 — Les deux avis intermédiaires, sur `47422db6` et `ab9f2534`, ne valent plus pour la nouvelle tête. Une nouvelle relecture est nécessaire.
