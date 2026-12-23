@@ -31,11 +31,13 @@ const AUTH_INPUT: [string, ...unknown[]] = [
 
 describe('watchViewerConsole', () => {
   const printed = { warn: vi.fn(), error: vi.fn() };
+  let original: Pick<Console, 'warn' | 'error'>;
   let stopWatching: () => void;
 
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(printed.warn);
     vi.spyOn(console, 'error').mockImplementation(printed.error);
+    original = { warn: console.warn, error: console.error };
     stopWatching = watchViewerConsole();
   });
 
@@ -121,12 +123,26 @@ describe('watchViewerConsole', () => {
     ]);
   });
 
-  it('reports a message once, and nothing after it stops', () => {
+  it('reports a message once', () => {
     console.warn('first');
+
     expect(takeUnexpectedMessages()).toEqual(['warn: first']);
+    expect(takeUnexpectedMessages()).toEqual([]);
+  });
+
+  it('gives both functions of the console back, then prints everything and reports nothing', () => {
+    const known = vueWarning(EXTRANEOUS_CLASS, SECTION_CONTAINER, ['Lazy'], ['TraversedEntry']);
+    expect(console.warn).not.toBe(original.warn);
+    expect(console.error).not.toBe(original.error);
 
     stopWatching();
-    console.warn('second');
+
+    expect(console.warn).toBe(original.warn);
+    expect(console.error).toBe(original.error);
+    console.warn(...known);
+    console.error('late');
+    expect(printed.warn).toHaveBeenCalledExactlyOnceWith(...known);
+    expect(printed.error).toHaveBeenCalledExactlyOnceWith('late');
     expect(takeUnexpectedMessages()).toEqual([]);
   });
 });

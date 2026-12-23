@@ -38,7 +38,8 @@ async function renderPage() {
 }
 
 describe('ApiDocsPage', () => {
-  // Watched from the first test to the last: the viewer can still warn between two of them
+  // Watched from the first test to the last. A message printed between two tests fails the next
+  // one, and one printed after the last test fails the file. Later than afterAll, it only shows.
   let stopWatching: () => void;
   beforeAll(() => {
     stopWatching = watchViewerConsole();

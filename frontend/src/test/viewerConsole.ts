@@ -51,8 +51,10 @@ const unexpectedMessages: string[] = [];
 
 /**
  * Leaves the known warnings of the API viewer out of the console. Any other warning or error is
- * still printed, and kept for takeUnexpectedMessages() so that the test can fail on it.
- * Returns the function that gives the console back.
+ * still printed, and kept for takeUnexpectedMessages() so that a test can fail on it: the one
+ * running when it reads them, not always the one that caused them.
+ * Returns the function that gives the console back: from then on, everything is printed and
+ * nothing is kept.
  */
 export function watchViewerConsole(): () => void {
   const { warn, error } = console;
