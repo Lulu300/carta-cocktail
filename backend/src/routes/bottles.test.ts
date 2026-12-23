@@ -2759,6 +2759,27 @@ describe('bottle import of category names in other languages (C-89)', () => {
     expect(await storedCategories()).toEqual([['Aged rum', RUM]]);
   });
 
+  it('should keep the languages of a category created under another name because several match', async () => {
+    const local = { fr: 'Rhum local', nl: 'Rum (nl)' };
+    await seedCategory({ name: 'Rhum', nameTranslations: JSON.stringify(local) });
+    await seedCategory({ name: 'RHUM' });
+    const preview = await previewOf(jsonFile([{ name: 'rhum', nameTranslations: RUM }]));
+
+    const imported = await confirm(preview.payload, {
+      rhum: { action: 'create', data: { name: 'Rhum blanc', nameTranslations: RUM } },
+    });
+
+    expect(preview.categories.map(({ status }) => status)).toEqual(['ambiguous']);
+    expect(imported.status).toBe(201);
+    expect(await storedCategories()).toEqual([
+      ['Rhum', local],
+      ['RHUM', null],
+      ['Rhum blanc', RUM],
+    ]);
+    const created = await prisma.category.findUniqueOrThrow({ where: { name: 'Rhum blanc' } });
+    expect((await prisma.bottle.findFirstOrThrow()).categoryId).toBe(created.id);
+  });
+
   // The wizard keeps one choice for them, built from either
   it.each([RUM, { de: 'RUM (de)' }])(
     'should accept the texts of either category whose names differ only by case (%o)',

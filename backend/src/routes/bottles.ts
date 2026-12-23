@@ -124,7 +124,9 @@ function translationsByCategory(categories: ImportCategoryRecord[]) {
   const byKey = new Map<string, ImportCategoryRecord['nameTranslations'][]>();
   for (const { name, nameTranslations } of categories) {
     const key = name.toLowerCase();
-    byKey.set(key, [...(byKey.get(key) ?? []), nameTranslations]);
+    const translations = byKey.get(key);
+    if (translations) translations.push(nameTranslations);
+    else byKey.set(key, [nameTranslations]);
   }
   return byKey;
 }
