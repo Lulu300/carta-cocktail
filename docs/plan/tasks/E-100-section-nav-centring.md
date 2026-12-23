@@ -1,0 +1,81 @@
+---
+id: E-100
+title: "Centrer la bande des catégories avec ses tailles finales"
+phase: E
+lane: frontend
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: []
+touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Constat fait pendant [E-91](E-91-recipe-text-200-percent.md), qui ne modifie pas `SectionNav.tsx`. Le décalage existe aussi sans E-91.
+
+## Problème constaté
+
+À l'ouverture d'un menu, le lien actif de la bande des catégories peut rester 2 px à côté de son centre. Mesuré avec une catégorie sans espaces de 63 lettres, en français, à 320 px, texte à 100 %, vue en grille, Chromium 159.0.8154.6.
+
+### Observé dans la matrice d'E-91
+
+Dans un passage de `048f8366`, tous les liens de la bande sont 2 px plus à droite que dans les autres : le premier commence à -76 px au lieu de -78, à tailles égales. Rien d'autre ne change. `scrollLeft` n'était pas relevé : les valeurs de 92 et 94 px étaient calculées depuis la place du lien. Les deux passages suivants ne montrent pas le décalage.
+
+### Relevé par le diagnostic
+
+160 visites de cette page, nombre fixé d'avance, `scrollLeft` lu directement :
+
+| | `scrollLeft` 94 | `scrollLeft` 92 |
+|---|---|---|
+| Base `cf84aac3` | 77 | 3 |
+| Tête d'E-91 `048f8366` | 78 | 2 |
+
+Les tailles finales sont les mêmes partout (bande de 320 px, lien de 476, placé à 16) et donnent 94. Les cinq décalages font partie des 25 premières visites lancées.
+
+La moitié des visites enregistrait aussi l'état des polices, par simple écoute :
+
+| Inter à l'insertion de la bande | Visites | Décalées |
+|---|---|---|
+| chargée | 78 | 0 |
+| en chargement | 2 | 2 |
+
+Dans ces deux visites, Inter était chargée quand le défilement a été vu, 5 à 7 ms plus tard.
+
+## Cause probable
+
+`SectionNav.tsx` centre le lien dans un effet, au montage et quand la section active change. Rien ne recentre quand une taille change ensuite. Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours.
+
+Le relevé va dans ce sens, sans le prouver :
+
+- la largeur du lien au moment du centrage n'a pas été vue. Les relevés commencent à l'affichage suivant, déjà avec la largeur finale ;
+- deux visites seulement sont dans ce cas.
+
+La bande avait 320 px à chaque relevé, ce qui rend peu probable une autre largeur de bande.
+
+## Ce qu'il faut faire
+
+Recentrer le lien actif quand sa taille ou celle de la bande change après le montage, sans déplacer une bande que l'utilisateur a fait défiler. Vérifier d'abord la cause avec une police volontairement lente.
+
+## Critères d'acceptation
+
+- [ ] Avec une police qui arrive après le montage, le lien actif finit centré selon ses tailles finales.
+- [ ] Une bande déplacée à la main n'est pas recentrée par un changement de taille.
+- [ ] Le suivi de la section active pendant le défilement ne change pas.
+
+## Tests à ajouter ou adapter
+
+`SectionNav.test.tsx` : changer la largeur du lien après le montage et contrôler `scrollLeft`, avec et sans défilement par l'utilisateur.
+
+## Points d'attention
+
+- Effet mesuré : 2 px sur un nom de 63 lettres. L'effet sur des noms ordinaires, ou avec une police lente, n'est pas mesuré.
+- Chromium seul.
+
+## Journal
+
+- 2026-12-23 — Constat pendant la mesure d'E-91, puis diagnostic de 160 visites sur les deux builds. Identifiant réservé par le coordinateur.

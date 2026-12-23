@@ -47,8 +47,9 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 
 - Seule la largeur est en cause ici. La hauteur de la liste (619 px à 200 %) n’a pas été étudiée.
 - Mesures faites dans Chromium seul, toucher émulé, API simulée, texte agrandi par la racine.
-- Ne pas placer la liste dans un conteneur (`container-type`). Avant Safari 18.4, il isole aussi sa mise en page : la fin de la liste pourrait sortir de la zone de défilement, même à taille normale. E-91 l’a écarté pour cette raison.
+- Ne pas placer la liste dans un conteneur (`container-type`). Il isole aussi sa mise en page dans Chrome et Edge avant 129, Firefox avant 133 et Safari avant 18.4 : la fin de la liste pourrait sortir de la zone de défilement, même à taille normale. E-91 l’a écarté pour cette raison.
 
 ## Journal
 
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
+- 2026-12-23 — **Mesuré pendant E-91** (Chromium, 375 px, texte à 200 % par la racine, recette complète en français, 999 verres, souris) : liste fermée, la page fait 375 px ; liste ouverte, 416 px, avant comme avec les règles finales d’E-91, alors ajoutées à la page. La liste ouverte est donc la cause restante dans ce cas. E-91 ne modifie ni `UnitConverter.tsx` ni la liste. Le bouton de la quantité reçoit son style de `quantity-list` (`index.css`) par `dt > div > button` : garder cette structure, ou changer les deux ensemble.
