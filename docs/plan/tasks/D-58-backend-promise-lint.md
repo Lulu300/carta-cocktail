@@ -5,7 +5,7 @@ phase: D
 lane: backend
 criticite: moyenne
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [backend/eslint.config.js, backend/tsconfig.json, backend/src/i18n/index.ts, backend/src/index.ts, backend/src/test/serverDoubles.ts]
@@ -29,8 +29,8 @@ Le démarrage i18n et l’arrêt de Prisma peuvent laisser un rejet à un gestio
 
 ## Critères d'acceptation
 
-- [ ] Les deux règles détectent un oubli volontaire sur un exemple isolé. Le code existant passe sans désactivation globale.
-- [ ] Le démarrage normal et l’arrêt propre ou en erreur ont un résultat observable et borné. Les fichiers générés restent exclus.
+- [x] Les deux règles détectent un oubli volontaire sur un exemple isolé. Le code existant passe sans désactivation globale.
+- [x] Le démarrage normal et l’arrêt propre ou en erreur ont un résultat observable et borné. Les fichiers générés restent exclus.
 
 ## Tests à ajouter ou adapter
 
@@ -56,4 +56,7 @@ Tester le chemin de rejet pertinent avec une dépendance simulée et vérifier l
 - 2026-12-23 · Première phase légère terminée dans la [PR #393](https://github.com/Lulu300/carta-cocktail/pull/393). Avis intermédiaire favorable sur `291cefbc9d04ee4c0df6f405455273302f290472`, rendu caduc par les commits suivants.
 - 2026-12-23 · Après chaque test, `index.test.ts` arrête les serveurs qu’il a lancés et attend leur fermeture, 10 s au plus, avant de supprimer la base. Avec une expiration forcée à 300 ms, les sept tests échouent et ne laissent ni serveur ni dossier `carta-server-*`.
 - 2026-12-23 · Un nouveau test envoie `SIGINT` pendant l’arrêt lancé par `SIGTERM`. La doublure retient la déconnexion jusqu’à l’arrivée du second signal. Le serveur l’ignore, ferme la base une seule fois et sort avec 0. Sans la garde `shuttingDown`, le test échoue.
-- 2026-12-23 · Restent l’intégration de la dernière base, la suite avec couverture, le smoke, la vérification complète et une nouvelle relecture indépendante.
+- 2026-12-23 · Second avis intermédiaire favorable sur `64294868d0676820e0ba99e0d594aea99f36ef2b`, rendu caduc par les commits suivants. Sa suggestion est appliquée. Le nettoyage retient le dossier de la base avant d’attendre les serveurs. Un témoin exécute le vrai texte de `afterEach` avec une suppression simulée et une fermeture tardive. L’ancienne version visait le dossier du test suivant, la nouvelle vise le sien. Ce témoin reste hors dépôt et ne remplace pas un vrai dépassement du délai de 10 s. L’essai à 300 ms ne couvrait qu’une interruption au démarrage.
+- 2026-12-23 · `develop` (`d711ae1e5ec210804c111749e358bfd2bd1351f2`) intégré par fusion (`95101073`), sans conflit. `verify.mjs D-58 --targeted` réussit sur `3f5323c753fd056d91f83ff30f0b4b08228315e5`, Node 26.15.0, avec 2 415 tests backend, 343 tests de scripts sans aucun ignoré, le smoke et 43 parcours Playwright, sans réponse 429.
+- 2026-12-23 · Témoins non rejoués après la fusion : l’échec des nouveaux tests avec l’ancien `src/index.ts`, l’échec sans la garde `shuttingDown`, l’expiration à 300 ms, le rejet de Prisma sur base jetable, l’exemple des options TypeScript et la mesure du lint. Ils datent d’arbres modifiés avant commit.
+- 2026-12-23 · Critères cochés, fiche terminée. Le bilan de `--full` et le contrôle du serveur compilé sur ce commit sont consignés dans la PR.
