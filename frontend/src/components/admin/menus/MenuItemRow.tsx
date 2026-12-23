@@ -53,8 +53,10 @@ export default function MenuItemRow({
   return (
     <li
       className={cx(
-        'flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-control border border-line bg-surface-2',
-        isHidden && 'opacity-50',
+        'flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-control border',
+        // The admin still reads and edits a hidden item: dashes set it apart, never an opacity,
+        // which would take its texts under the minimum contrast.
+        isHidden ? 'border-dashed border-line-strong bg-surface' : 'border-line bg-surface-2',
       )}
     >
       <ReorderButtons
@@ -86,7 +88,7 @@ export default function MenuItemRow({
           aria-label={`${visibility}, ${toggleAction}`}
           className={cx(
             'text-xs px-2.5 py-1 rounded-full disabled:opacity-50',
-            isHidden ? 'border border-line text-fg-muted' : 'bg-surface-2 text-fg',
+            isHidden ? 'border border-line-strong text-fg-muted' : 'bg-surface-2 text-fg',
             focusRingClasses,
           )}
         >
