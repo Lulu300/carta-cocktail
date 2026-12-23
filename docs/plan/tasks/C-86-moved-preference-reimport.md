@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-71, C-75]
 touches: [backend/src/services/cocktail/importReferences.ts, backend/src/services/cocktail/cocktailImport.ts, backend/src/i18n/, frontend/src/components/import/, e2e/tests/recipe-import.spec.ts, backend/src/validation/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/i18n/locales/admin/, frontend/src/services/api.ts, frontend/src/utils/refusalDetails.ts, docs/plan/tasks/E-102-stale-manual-substitute.md, docs/plan/tasks/E-103-recipe-match-narrow-width.md, docs/plan/tasks/E-104-settled-row-red-status.md]
@@ -51,12 +51,24 @@ Corriger seulement l’export ne suffirait pas, car les fichiers déjà produits
 
 ## Critères d'acceptation
 
-- [ ] Le fichier de la reproduction peut être importé après le retrait explicite de la préférence, et aussi après le choix d’une bouteille compatible. Le reste de la recette est conservé.
-- [ ] Chaque préférence en conflit reçoit son propre choix, y compris quand plusieurs lignes ou plusieurs préférences d’une ligne sont en cause.
-- [ ] Tant qu’il manque un choix explicite, la confirmation est refusée en nommant la ligne et la bouteille, et rien n’est écrit.
-- [ ] Aucune préférence n’est retirée ni remplacée d’office. Un homonyme de la catégorie de la ligne n’est pas présélectionné.
-- [ ] Aucune préférence importée ne désigne une bouteille hors de la catégorie de sa ligne.
-- [ ] Les fichiers v1 sans contradiction gardent le même résultat.
+- [x] Le fichier de la reproduction peut être importé après le retrait explicite de la préférence, et aussi après le choix d’une bouteille compatible. Le reste de la recette est conservé.
+  - Preuve : `importPreferenceConflicts.test.ts` déplace Havana de Rum vers Whisky, exporte, puis importe une fois par choix. Il relit le nom, la description, les notes, les étiquettes, la quantité, l’unité, la catégorie et les étapes. Dans Chromium, l’essai sur `3553c32d` importe un fichier exporté par l’application, par retrait puis par remplacement, en anglais et en français.
+  - Limite : l’essai navigateur relit seulement les catégories, les quantités et les préférées. La photo n’est vérifiée ni par ces tests ni par l’essai.
+- [x] Chaque préférence en conflit reçoit son propre choix, y compris quand plusieurs lignes ou plusieurs préférences d’une ligne sont en cause.
+  - Preuve : les tests de routes couvrent la même bouteille sur deux lignes avec un choix différent, puis deux préférences d’une même ligne. Le parcours Playwright `recipe-import` fait les deux choix sur deux lignes et relit la recette.
+  - Limite : ce parcours utilise un fichier écrit par le test et `selectOption` pour la liste. Les essais avant et après n’avaient qu’un conflit par fichier. Deux conflits sur une même ligne ne sont testés que par les routes.
+- [x] Tant qu’il manque un choix explicite, la confirmation est refusée en nommant la ligne et la bouteille, et rien n’est écrit.
+  - Preuve : les tests de routes vérifient le refus en anglais et en français, `details` et le nombre de lignes de huit tables, y compris avec un seul choix manquant sur deux. `ImportCocktailWizard.test.tsx` vérifie que l’assistant nomme la ligne, la préférence et la bouteille.
+  - Limite : dans le navigateur, Suivant reste désactivé. Ce refus du serveur n’y a donc pas été provoqué, et le test de l’assistant simule l’API.
+- [x] Aucune préférence n’est retirée ni remplacée d’office. Un homonyme de la catégorie de la ligne n’est pas présélectionné.
+  - Preuve : l’aperçu répond `ambiguous` sans correspondance, même avec un seul homonyme. La confirmation refuse neuf formes de choix qui ne sont pas explicites ou pas permises. Dans Chromium, aucune action n’est active au départ, et le choix est redemandé après un changement de destination ou un déplacement.
+  - Limite : l’homonyme d’une préférence en conflit n’est vérifié que par les tests automatiques, pas dans un navigateur.
+- [x] Aucune préférence importée ne désigne une bouteille hors de la catégorie de sa ligne.
+  - Preuve : la confirmation relit la catégorie de la bouteille dans la transaction. Les tests de routes refusent une bouteille d’une autre catégorie, déplacée ou supprimée après l’aperçu, et suivent la catégorie de destination. Dans Chromium, une bouteille déplacée après l’aperçu donne un vrai refus 400 sans nouvelle recette.
+  - Limite : le critère vaut au moment de l’import. Une bouteille déplacée ensuite garde son lien, selon la règle de [C-75](C-75-reclassified-preferred-bottle.md).
+- [x] Les fichiers v1 sans contradiction gardent le même résultat.
+  - Preuve : les tests d’import existants passent. Côté serveur, un seul a changé, celui du refus d’une préférence contradictoire, comme prévu par cette fiche. Dans l’assistant, deux fichiers de tests existants reçoivent la nouvelle propriété `areBottlesKnown`, sans autre changement. Le nouveau champ de l’aperçu n’apparaît que pour une préférence en conflit.
+  - Limite : la preuve repose sur ces tests et sur la lecture du code. Aucune comparaison avant et après n’a été faite sur un lot de fichiers réels.
 
 ## Tests à ajouter ou adapter
 
@@ -104,7 +116,7 @@ Tester par les routes l’enchaînement déplacement, export, aperçu et confirm
   - **Après, pannes simulées.** Liste des bouteilles en échec, avec des réponses 500 fabriquées, et liste en retard. L’assistant affiche le texte neutre et n’accepte que le retrait. Ces deux états ne prouvent pas le comportement lors d’une vraie panne.
   - **Clavier.** Espace pour le retrait dans son scénario principal, Entrée pour les autres boutons. La frappe du nom choisit la bonne option dans la liste native, 12 fois sur 12.
   - **Affichage.** Aucun débordement, aucun défaut axe sérieux ou critique, contour du focus entier sur les 16 mesures. Aucun des messages et boutons mesurés n’a de texte coupé. La liste native fermée n’entre pas dans cette mesure : à 375 px, elle coupe la fin de sa valeur.
-  - **Non essayé dans le navigateur.** Deux conflits dans un fichier, une confirmation sans choix et un homonyme. Ces cas reposent sur les tests automatiques.
+  - **Hors de ces essais.** Deux conflits dans un fichier, une confirmation sans choix et un homonyme. Ces cas reposent sur les tests automatiques. Parmi eux, seul le cas de deux conflits, sur deux lignes, passe aussi dans Chromium, avec le parcours Playwright de la suite.
   - **Requêtes.** 91 avant et 275 après, au total comme au pic, sans 429. Elles sont comptées à part de la suite Playwright.
 - 2026-12-23 — Les huit constats sont conservés, sans changer le seuil. Le coordinateur les juge non bloquants.
   - **Six sur le bouton « Retirer la préférence » à 375 px.** Il manque 0,4 à 0,6 px sur 30 après défilement, et le libellé n’est pas coupé. Deux sont observés, quatre viennent des états simulés. À vérifier dans [E-103](E-103-recipe-match-narrow-width.md).
@@ -115,4 +127,10 @@ Tester par les routes l’enchaînement déplacement, export, aperçu et confirm
 - 2026-12-23 — Extension de `touches` à deux fiches de suivi, identifiants réservés par le coordinateur, sans correction ici. [E-103](E-103-recipe-match-narrow-width.md) porte sur la lisibilité à petite largeur et les guillemets isolés, [E-104](E-104-settled-row-red-status.md) sur le rouge d’une ligne déjà résolue. Les textes de C-86 gardent les espaces ordinaires du fichier `fr.json`.
 - 2026-12-23 — CI de `177c106b`, verte du premier coup : CI 51338799556, Smoke 51338799405 et E2E 51338799428. 30 parcours Chromium avec 483 requêtes et 14 parcours mobiles avec 200, au total comme au pic, toutes avec une réponse et sans 429. Lignes modifiées couvertes : 16 sur 16 en backend, 28 sur 28 en frontend. Cette tête ne diffère de la fusion `d39a5097` que par trois fiches.
 - 2026-12-23 — Relecture intermédiaire des essais, favorable et transcrite dans la PR. Elle porte sur la paire mesurée. Ses précisions sont reportées ici, dans E-103 et dans E-104, sans changer le produit.
-- 2026-12-23 — Reste à faire : les deux `verify.mjs`, sur la même base, la clôture de la fiche et la relecture indépendante de la tête finale. Aucun critère n’est coché pour l’instant.
+- 2026-12-23 — `verify.mjs C-86 --targeted` réussi sur `a944cddb`, base `2fcd30d0`, lancé une seule fois sur un arbre propre. 29 commandes sur 29 : 2 571 tests backend, 2 349 tests frontend et 384 tests Node, aucun ignoré, le Smoke, 30 parcours Chromium et 14 mobiles. `a944cddb` n’ajoute que trois fiches à `177c106b`.
+- 2026-12-23 — Requêtes de ce ciblé, total égal au pic : 486 pour Chromium et 201 pour le mobile, sans 429, sous le plafond de 500 par profil. Une requête mobile, une lecture de carte publique, a été fermée par le navigateur avant la réponse (499). Elle est comptée et son parcours réussit. `keep` a accepté et gardé hors dépôt le rapport et les comptes des deux profils. Les 91 et 275 requêtes des essais avant et après n’entrent pas dans ces chiffres.
+- 2026-12-23 — Exclus du ciblé : audit, build, budgets et couverture des deux paquets, images multiplateformes.
+- 2026-12-23 — Quatre chemins modifiés sont hors `touches`. Ce sont des tests associés, admis par les règles du plan : `importPreferenceConflicts.test.ts` pour les tests de routes demandés, `cocktailImport.test.ts` pour le test à adapter, `api.test.ts` et `refusalDetails.test.ts` pour deux fichiers déjà dans `touches`.
+- 2026-12-23 — Portée des preuves. Les essais avant et après valent pour `c4235974` et `3553c32d`. Le ciblé vaut pour le code intégré avec C-77. Le changement de cette fiche est identique dans les deux, hors documentation. Les huit constats, les flèches indécises et les limites des essais restent valables.
+- 2026-12-23 — Suivis laissés ouverts : la valeur coupée dans la liste native fermée à 375 px, l’écart du bouton et les guillemets dans E-103, la couleur dans E-104, le choix d’une bouteille ordinaire devenue inutilisable dans E-102, et le passage de Tab par `BODY` à revoir avec E-87.
+- 2026-12-23 — Critères cochés, fiche terminée. `verify.mjs C-86 --full` et la relecture indépendante restent à faire sur ce commit. Leur bilan sera consigné dans la PR.
