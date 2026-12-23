@@ -11,7 +11,7 @@ depends_on: [E-89]
 touches: [frontend/src/components/admin/menus/MenuItemRow.tsx, frontend/src/components/admin/menus/MenuItemRow.test.tsx, e2e/tests/availability-warnings.spec.ts, e2e/tests/personal-bottle-menu.spec.ts, e2e/support/]
 sources: []
 branch: fix/E-94-hidden-menu-row-contrast
-pr:
+pr: 409
 ---
 
 ## Contexte
