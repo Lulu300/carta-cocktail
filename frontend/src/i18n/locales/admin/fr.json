@@ -402,7 +402,7 @@
       "preferenceConflict": "Le fichier place cette bouteille préférée dans « {{fileCategory}} », mais donne « {{category}} » comme catégorie de la ligne {{row}}.",
       "preferenceConflictChoice": "Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.",
       "preferenceConflictNoBottle": "La catégorie choisie pour cette ligne n’a aucune bouteille en stock : la préférence ne peut qu’être retirée.",
-      "preferenceConflictUnknownStock": "Les bouteilles en stock ne sont pas disponibles pour le moment. Vous pourrez en choisir une dans la catégorie de cette ligne une fois la liste chargée.",
+      "preferenceConflictUnknownStock": "La liste des bouteilles de la catégorie choisie pour cette ligne n’est pas disponible pour le moment.",
       "removePreference": "Retirer la préférence",
       "preferenceRemoved": "Cette préférence ne sera pas importée. Le reste de la ligne est conservé.",
       "spellingKeptApart": "Le fichier nomme aussi un ingrédient qui ne diffère que par la casse. Chacun garde son propre choix.",

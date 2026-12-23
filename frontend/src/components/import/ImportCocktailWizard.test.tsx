@@ -493,8 +493,7 @@ describe('ImportCocktailWizard', () => {
         remove: 'Remove the preference',
         choose:
           'Use an existing bottle from the category chosen for this row, or remove the preference.',
-        unknown:
-          'The bottles in stock are not available for now. You can choose one from the category of this row once they are loaded.',
+        unknown: 'The bottle list for the category selected for this row is currently unavailable.',
         none: 'The category chosen for this row has no bottle in stock: the preference can only be removed.',
         failed: 'Some existing entries could not be loaded: they are missing from the lists.',
         list: 'Existing entry',
@@ -508,7 +507,7 @@ describe('ImportCocktailWizard', () => {
         choose:
           'Utilisez une bouteille existante de la catégorie choisie pour cette ligne ou retirez la préférence.',
         unknown:
-          'Les bouteilles en stock ne sont pas disponibles pour le moment. Vous pourrez en choisir une dans la catégorie de cette ligne une fois la liste chargée.',
+          'La liste des bouteilles de la catégorie choisie pour cette ligne n’est pas disponible pour le moment.',
         none: 'La catégorie choisie pour cette ligne n’a aucune bouteille en stock : la préférence ne peut qu’être retirée.',
         failed:
           "Certains éléments existants n'ont pas pu être chargés : ils manquent dans les listes.",
