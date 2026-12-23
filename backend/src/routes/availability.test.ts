@@ -389,12 +389,12 @@ describe('very large servings and unmeasured stock (C-78)', () => {
 });
 
 describe('a bottle named next to its category (C-77)', () => {
-  /** 30 ml of the named rum and 30 ml of any rum, with these volumes left in each bottle. */
-  async function seedRumPunch(namedMl: number, otherMl?: number) {
+  /** 30 ml of the named rum and 30 ml of any rum, with `otherMl` at 0 when there is no other. */
+  async function seedRumPunch(namedMl: number, otherMl: number) {
     const unit = await seedUnit({ abbreviation: 'ml', conversionFactorToMl: 1 });
     const rums = await seedCategory({ name: 'Rum' });
     const named = await seedBottle({ name: 'Named', categoryId: rums.id, capacityMl: namedMl });
-    if (otherMl !== undefined) {
+    if (otherMl > 0) {
       await seedBottle({ name: 'Other', categoryId: rums.id, capacityMl: otherMl });
     }
     return publish(unit.id, [
@@ -404,13 +404,14 @@ describe('a bottle named next to its category (C-77)', () => {
   }
 
   it.each([
-    { namedMl: 50, otherMl: undefined, servings: 0, missing: ['Rum'] },
-    { namedMl: 60, otherMl: undefined, servings: 1, missing: [] },
-    { namedMl: 120, otherMl: undefined, servings: 2, missing: [] },
+    { namedMl: 50, otherMl: 0, servings: 0, missing: ['Rum'] },
+    { namedMl: 60, otherMl: 0, servings: 1, missing: [] },
+    { namedMl: 120, otherMl: 0, servings: 2, missing: [] },
     { namedMl: 30, otherMl: 30, servings: 1, missing: [] },
     { namedMl: 20, otherMl: 700, servings: 0, missing: ['Named'] },
+    { namedMl: 20, otherMl: 35, servings: 0, missing: ['Named', 'Rum'] },
   ])(
-    'should give the admin and guests $servings servings with $namedMl ml and $otherMl ml',
+    'should allow $servings servings to the admin and guests with $namedMl ml named and $otherMl ml in another',
     async ({ namedMl, otherMl, servings, missing }) => {
       const cocktailId = await seedRumPunch(namedMl, otherMl);
 

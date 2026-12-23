@@ -554,6 +554,23 @@ describe('computeAvailability', () => {
         { sourceId: 1, isAvailable: true, availableCount: 1, missingReason: null },
         { sourceId: RUM.id, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
       ]);
+      // The bottle keeps its own count, next to the category that stops the cocktail
+      expect(result.lowStock).toMatchObject([{ sourceType: 'BOTTLE', sourceId: 1, servings: 1 }]);
+    });
+
+    it('flags both lines when the named bottle and the category are short', () => {
+      const result = computeAvailability(
+        1,
+        [bottleLine(1, 30), categoryLine(RUM.id, 30)],
+        rums(20, 35),
+      );
+
+      expect(result).toMatchObject({ isAvailable: false, maxServings: 0, lowStock: [] });
+      expect(result.ingredients).toMatchObject([
+        { sourceId: 1, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+        // (20 + 35) ml / (30 + 30) ml
+        { sourceId: RUM.id, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+      ]);
     });
 
     it('flags the bottle line when only the named bottle is short', () => {
