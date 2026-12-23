@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-54]
 touches: [frontend/src/pages/admin/ApiDocsPage.tsx, frontend/src/pages/admin/ApiDocsPage.test.tsx, frontend/src/test/viewerConsole.ts, frontend/src/test/viewerConsole.test.ts, e2e/tests/api-docs.spec.ts, docs/plan/tasks/E-92-scalar-warnings-retirement.md, docs/plan/tasks/E-93-export-test-act-warnings.md]
@@ -28,8 +28,8 @@ Isoler les avertissements par origine, corriger les propriétés passées par l�
 
 ## Critères d'acceptation
 
-- [ ] Chaque avertissement reproduit est attribué au composant qui l’émet.
-- [ ] Les nouvelles erreurs restent visibles. Le rendu et les requêtes de démonstration fonctionnent.
+- [x] Chaque avertissement reproduit est attribué au composant qui l’émet.
+- [x] Les nouvelles erreurs restent visibles. Le rendu et les requêtes de démonstration fonctionnent.
 
 ## Tests à ajouter ou adapter
 
@@ -72,4 +72,18 @@ Ne pas neutraliser globalement les avertissements. Traiter un éventuel changeme
   - **Écran d’attente.** Le commentaire du parcours et cette fiche disaient la région « Response » vide avant la réponse. Elle affiche un écran d’attente.
 - 2026-12-23 · Ajout de [E-93](E-93-export-test-act-warnings.md) à `touches`, identifiant réservé par le coordinateur. La sortie de la CI contient encore 11 blocs d’avertissements React, 43 lignes « not wrapped in act », tous dans `ExportCocktailButton.test.tsx`. Ils sont sans rapport avec le lecteur. La fiche les suit, ni l’export ni ses tests ne changent ici.
 - 2026-12-23 · Base `71c775c8` intégrée par fusion, sans conflit. Les versions de Scalar et de Vue y sont celles du diagnostic, et E-92 cite les bonnes.
-- 2026-12-23 · Reste à faire avant `done` : intégrer la dernière base, jouer dans le navigateur le parcours et le témoin d’un message injecté pendant l’affichage de la réponse, puis lancer la validation complète.
+- 2026-12-23 · Test de la page rejoué sur `29cdbe66`, base intégrée, avec le SHA inscrit dans chaque journal. Réussi seul, dans trois ordres mélangés et deux fois sous `taskpolicy -b`, ces cinq derniers passages en parallèle, sans aucun avertissement Vue. Les témoins échouent tous comme prévu : OAuth2, `console.error` et avertissement Vue inconnu sur le même composant (échec du seul test concerné), retrait de chacune des deux exceptions (9 puis 13 messages, échec des quatre tests).
+- 2026-12-23 · Témoin dans le navigateur, sur `29cdbe66` : build de production servi par nginx avec sa CSP, Chromium 159 sans interface, pile isolée. Le parcours inchangé réussit. Quatre copies injectent un seul message au moment où la réponse s’affiche, et chacune échoue sur la seule assertion attendue, avec ce seul message.
+
+  | Message injecté | Assertion en échec |
+  |---|---|
+  | `console.warn` | `consoleProblems` |
+  | `console.error` | `consoleProblems` |
+  | Exception non rattrapée | `consoleProblems` |
+  | Script en ligne, refusé par la CSP | `violations` |
+
+  - **Verdict du script.** `FAILED`, pour une seule raison : il exige qu’aucun processus n’ait de fichier ouvert dans la copie du dépôt. Après 180 s, la machine virtuelle du moteur Docker gardait encore ouvert un fichier de configuration que la pile avait monté. Le lanceur avait terminé son démontage et l’inventaire du moteur était vide. L’essai n’a pas été relancé.
+  - **Quota.** 51 requêtes sur 600, aucune réponse 429.
+- 2026-12-23 · `verify.mjs E-79 --targeted` réussi sur `29cdbe66` : 384 tests Node de scripts et de support, 2 215 tests frontend, aucun ignoré, Smoke et 43 parcours Playwright. Au plus 472 requêtes sur 600 pour le profil Chromium et 227 sur 600 pour le profil Pixel 7, aucune réponse 429. La sortie frontend ne contient aucun avertissement Vue. Il y reste les 11 blocs suivis par E-93.
+- 2026-12-23 · Limites. Le parcours API n’est joué que dans Chromium, au format bureau. Ni Firefox ni Safari n’ont été essayés. Les deux exceptions sont à réévaluer dès que Scalar change de version, voir E-92. La comparaison avec la PR #366 reste celle du diagnostic, sur `e40652e9`, et n’a pas été refaite sur la nouvelle base.
+- 2026-12-23 · Critères cochés, fiche terminée. Le bilan de `--full` sur ce commit est consigné dans la PR.
