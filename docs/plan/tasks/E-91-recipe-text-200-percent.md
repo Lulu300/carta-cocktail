@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/pages/public/GlassCountField.tsx, frontend/src/pages/public/CocktailPublicPage.test.tsx, frontend/src/pages/public/CocktailPublicPage.tsx, frontend/src/pages/public/SectionBlock.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/index.css, frontend/src/pages/public/publicLayout.ts, e2e/tests/public-layout.spec.ts, e2e/tests/guest-french-phone.spec.ts, e2e/support/layout.ts, docs/agents/frontend.md, docs/plan/tasks/E-96-menu-names-cut.md, docs/plan/tasks/E-97-unit-list-200-percent.md, docs/plan/tasks/E-98-search-count-200-percent.md, docs/plan/tasks/E-100-section-nav-centring.md, docs/plan/tasks/E-105-printed-notes-dark-box.md, docs/plan/tasks/E-106-tap-above-hidden-unit.md]
 sources: []
 branch: fix/E-91-recipe-text-200-percent
-pr:
+pr: 413
 ---
 
 ## Contexte
@@ -44,9 +44,27 @@ La CI Linux avait relevé 456 px sur la fiche en français à 200 % (`aa430d30`)
 
 ## Critères d'acceptation
 
-- [ ] À 375 px et texte à 200 %, la fiche recette tient dans la fenêtre avec des noms ordinaires, dans les deux langues.
-- [ ] Un titre de section sans espaces tient dans la fenêtre à 200 %.
-- [ ] La présentation à taille normale et l'impression de la fiche ne changent pas, hors des exceptions à l'impression accordées par le propriétaire (Points d'attention).
+- [x] À 375 px et texte à 200 %, la fiche recette tient dans la fenêtre avec des noms ordinaires, dans les deux langues.
+  - Preuve : comparaison complète dans Chromium (`84384ac3`), avec les deux façons d’agrandir le texte. Même fiche ordinaire, dans les deux langues, dans le WebKit système et Firefox sur Linux (`2b14a6ae`), avec le texte de la page agrandi. Le parcours `public-layout.spec.ts` contrôle la largeur à 200 % en anglais et en français, et passe sur `7ef148d1`.
+  - Limite : liste des unités fermée ([E-97](E-97-unit-list-200-percent.md)). Quand seul le texte de la page grandit, des mots ordinaires se coupent sur deux lignes. Aucun vrai téléphone n’a été essayé.
+- [x] Un titre de section sans espaces tient dans la fenêtre à 200 %.
+  - Preuve : menu `unbroken` dans les deux langues, dans Chromium (`84384ac3`), le WebKit système et Firefox sur Linux (`2b14a6ae`). Le parcours `public-layout.spec.ts` contrôle un titre de 24 lettres en entier, à 200 %. `MenuPublicPage.test.tsx` garde la classe qui coupe le mot.
+  - Limite : le titre se coupe dans le mot, sur plusieurs lignes. Les noms de cocktails coupés dans les cartes sont suivis dans [E-96](E-96-menu-names-cut.md).
+- [x] La présentation à taille normale et l'impression de la fiche ne changent pas, hors des exceptions étroites ci-dessous. Chacune est décrite dans les [Points d’attention](#points-dattention).
+  - Preuve : comparaison complète dans Chromium (`84384ac3` contre `953adf7d`), écran et papier. Les relevés de WebKit et de Firefox portent sur l’écran seul. À 100 %, les 36 PDF de la recette ordinaire qui tenaient sur la base gardent les mêmes mots aux mêmes places.
+  - **Accordées par le propriétaire, impression** :
+    1. description à sa taille normale, sans blanc sous la fiche, et 2 pages pour l’ingrédient de 63 lettres (9 PDF, 100 %, 999 verres) ;
+    2. nom de bouteille préférée très long, coupé dans un mot, sur 8 pages au plus ;
+    3. Times New Roman pour les numéros des étapes si la police du site manque ;
+    4. à 100 %, avec photo, sur A3 dans les deux sens et A4 paysage, texte 2,1 à 2,3 cm plus à gauche ;
+    5. à 200 %, étapes plus serrées, avec un retrait plus petit ;
+    6. texte agrandi jusqu’à 200 %, espaces habituels entre les blocs et les ingrédients, et retour à la ligne du nombre de verres ou des quantités. À 200 % sur `<html>`, avec photo sur les feuilles du point 4, texte environ 2,4 cm plus à gauche.
+  - **Accordée par le propriétaire, écran** : dans le WebKit système, à taille normale, petits écarts de dessin des quantités (17 images sur 45) et deux boîtes décalées de 0,01 px, sans changer ni les mots, ni les lignes, ni la mise en page.
+  - **Décidées par le coordinateur, pas par le propriétaire** :
+    1. champ du nombre de verres en erreur à 320 px, six fiches : la suite est 20 px plus haut en anglais et 4 px en français (F-23) ;
+    2. un pixel du bloc « Notes » à 1440 px dans le WebKit système, jugé négligeable ;
+    3. trois cellules avec photo de `carta.NmOMDP`, à 1440 et 1920 px, jugées non bloquantes après la mesure, hors de la règle prévue. Le verdict brut reste `INCOMPLETE`.
+  - Limite : une liste ou un mot qui dépassait déjà la fenêtre sur la base change, puisque c’est le défaut corrigé. L’impression n’est mesurée que dans Chromium.
 
 ## Tests à ajouter ou adapter
 
@@ -54,7 +72,7 @@ La CI Linux avait relevé 456 px sur la fiche en français à 200 % (`aa430d30`)
 
 ## Points d'attention
 
-- **Moteurs observés.** Chromium sur Mac pour toutes les mesures. Le WebKit de ce Mac et Firefox sur Linux pour une partie des cas à l’écran, 73 et 28, un passage chacun sur `2b14a6ae`. Ni Safari, ni iPhone, ni téléphone réel. L’impression n’est mesurée que dans Chromium.
+- **Moteurs observés.** Chromium sur Mac pour toutes les mesures. Le WebKit système de ce Mac et Firefox sur Linux pour une partie des cas à l’écran, 73 et 28, un passage chacun sur `2b14a6ae`. Le parcours français à 375 px a aussi tourné dans le WebKit de Playwright sur Mac (`73631ebb`), puis dans Chromium, Firefox et WebKit de Playwright sur Linux (`7ef148d1`). Tous ces commits ont le même arbre `frontend`. Ni Safari, ni iPhone, ni téléphone réel. L’impression n’est mesurée que dans Chromium.
 - **WebKit, rendu des quantités à taille normale, accepté par le propriétaire.** Dans 17 des 45 cas essayés sur `2b14a6ae`, l’image diffère de la base alors que celle-ci tenait. Les écarts sont surtout sur une ou deux lettres des quantités, dessinées moins d’un pixel d’écran plus à gauche (« e » de « soupe », « i » de « cuillères ») : 66 à 137 pixels par image. Deux cas ont une boîte de texte décalée de 0,01 px : « 1 dash » (fiche ordinaire en anglais, 375 px, 16,01 à 68,42 devient 16 à 68,41) et « 2 traits » (fiche complète en français, 375 px, 16,01 à 70,2 devient 16 à 70,19).
   - **Étendue du décalage**, relue ensuite : à taille normale, 43 quantités sur 77, dans 25 listes sur 28, ont un bord de leur texte, ou les deux, 0,01 px plus à gauche. Les flèches se décalent de 0,01 ou 0,02 px. Les lignes sont les mêmes.
   - **L’accord ne vaut que si** les mots, les retours à la ligne et la mise en page sont ceux de la base. Il ne couvre ni un autre moteur, ni le texte agrandi, ni l’impression.
@@ -67,10 +85,23 @@ La CI Linux avait relevé 456 px sur la fiche en français à 200 % (`aa430d30`)
 - **Mot très long sur un grand écran.** Il reste entier tant qu’il tient dans la fenêtre, barre de défilement déduite, même hors de la colonne de la recette. Un mot qui dépassait déjà le bord de moins d’un demi-pixel est coupé : le navigateur ne comptait pas ce dépassement, et la page ne défilait pas.
 - **Nouveau bloc sur la fiche recette.** À l’écran, la page va jusqu’au bord droit et chaque bloc garde sa place par une marge (`recipe-page`, `index.css`). Un bloc ajouté ailleurs que dans l’`article`, une de ses sections ou à côté de `#recipe-card` serait trop large.
 - **Quantité d’un seul chiffre, sans unité, et texte agrandi sur `<html>`.** Un long mot à côté (14 lettres ou plus dans les listes calculées) peut se couper à 125, 150 ou 200 % alors qu’il tenait sur la base. À taille normale, rien ne change.
-- **Champ du nombre de verres en erreur, 320 px, taille normale.** Six fiches changent, près du troisième critère : l’ordinaire, la complète et celle de la CI, en anglais et en français. À partir de la liste, tout est plus haut que sur la base, de 20 px en anglais et de 4 px en français. C’est la correction de l’appui perdu (F-23) : l’erreur a sa place réservée et n’agrandit plus la rangée. Sans erreur, ces fiches ne bougent pas.
+- **Champ du nombre de verres en erreur, 320 px, taille normale.** Six fiches changent, près du troisième critère : l’ordinaire, la complète et celle de la CI, en anglais et en français. À partir de la liste, tout est plus haut que sur la base, de 20 px en anglais et de 4 px en français. C’est la correction de l’appui perdu (F-23) : l’erreur a sa place réservée et n’agrandit plus la rangée. Sans erreur, ces fiches ne bougent pas. **Accepté par le coordinateur**, pour ces six fiches en erreur seulement : le bouton garde sa place quand le message disparaît, comme F-23 le demande. Ce n’est pas un accord du propriétaire.
 - **Impression, exceptions accordées par le propriétaire.** À 200 %, la description garde sa taille normale (18 pt au plus) ; elle est la seule. Il n’y a plus de blanc sous la fiche. À 100 % et 999 verres, un ingrédient de 63 lettres peut prendre 2 pages au lieu d’une : 9 PDF nommés, où la base le perdait ou le rognait.
-- **Impression avec photo sur A3 et A4 paysage.** Le texte commence environ 66 pt plus à gauche que sur la base, qui rognait des mots. La photo reste à gauche, de 3,2 × 4 cm. Les autres feuilles gardent leur mise en page.
-- **Impression à 200 %, étapes.** Le chiffre a une ligne plus haute, prise sur le blanc entre les étapes. À partir de 10 étapes, tous les textes commencent 6 pt plus à droite, alignés ; à taille normale, rien ne bouge. Sans la police du site, à 200 %, les textes des étapes à deux chiffres ne sont plus alignés : 3 pt plus à droite pour les étapes 10 et 12, 1 pt pour l’étape 11. La base les aligne. Rien n’est perdu ni coupé.
+- **Impression à 100 % avec photo, sur A3 dans les deux sens et A4 paysage, exception accordée par le propriétaire.** La colonne du texte est plus large : à droite de la photo, le texte commence plus à gauche que sur la base. La photo reste à gauche, de 3,2 × 4 cm. Les autres feuilles gardent leur mise en page.
+  - **Écart avec la base** : 65,2 à 66,3 pt dans les 12 PDF de la recette ordinaire, 59,2 pt dans les 6 du mot de 63 lettres (environ 2,1 à 2,3 cm).
+  - **Sur la base, ces 18 PDF sont tous en défaut.** Recette ordinaire : le libellé du nombre de verres sort du cadre de 2,3 à 12,5 pt, et il manque le numéro de l’étape 1 (1 verre) ou le nombre 999. Mot de 63 lettres : sa fin manque. La nouvelle version n’a aucun de ces défauts.
+  - **Pas mesuré** : d’autres recettes avec photo sur ces feuilles, à 100 %.
+- **Impression à 200 %, étapes, exception accordée par le propriétaire.** Avec la police du site et les deux agrandissements. À 100 %, rien ne bouge.
+  - **Retrait du texte, contre la base** : du début de la ligne au texte de l’étape, il passe de 60 pt à 30 pt pour une recette courte, et à 36 pt dès 10 étapes (environ 21 mm, puis 11 ou 13). Le texte commence donc 30 ou 24 pt plus à gauche que sur la base.
+  - **Entre recettes, sur la nouvelle version** : 6 pt de plus dès 10 étapes que pour une recette courte. Dans une même recette, tous les textes sont alignés.
+  - **Hauteur, contre la base** : la ligne du numéro passe de 48 à 27 pt et le blanc entre les étapes de 21 à 7,5 pt, d’après les règles CSS. Dans les PDF de 12 étapes relus, deux numéros qui se suivent sont à 36,7 à 37,5 pt l’un de l’autre, contre 69 pt sur la base. La ligne n’est « plus haute » que par rapport à celle de 24 pt d’une version précédente de cette branche.
+  - **Sans la police du site** : les textes des étapes à deux chiffres ne sont plus alignés avec ceux des étapes 1 à 9 de la même fiche. Ils commencent 3 pt plus à droite pour les étapes 10 et 12, 1 pt pour l’étape 11 (environ 1 mm au plus). La base les aligne.
+  - Aucun texte n’est perdu ni rogné. L’accord ne couvre que l’impression.
+- **Impression avec le texte agrandi jusqu’à 200 %, toute la fiche, exception accordée par le propriétaire.** Mesuré à 200 %, dans Chromium.
+  - **Espaces** : ceux entre les blocs et entre les ingrédients gardent leur taille normale au lieu de doubler. L’interligne des notes, lui, grandit encore avec le texte. Le nombre de verres et les quantités passent à la ligne si la place manque.
+  - **Pages** : sur 144 PDF, 91 sont plus courts que sur la base et 53 ont la même longueur. Le cas du nom de bouteille très long, accordé à part, n’en fait pas partie.
+  - **Avec photo, sur A3 dans les deux sens et A4 paysage** : le texte commence 67,4 à 69,0 pt plus à gauche que sur la base (environ 2,4 cm), dans 18 PDF. Seulement à 200 % sur `<html>`, pas avec le texte du navigateur.
+  - **Sur la base**, chacun de ces 144 PDF a au moins un texte absent, coupé ou hors du cadre. La nouvelle version n’a aucun refus.
 - **Impression d’un nom de bouteille préférée très long, exception accordée par le propriétaire.** Elle vaut seulement pour une personne connectée, avec photo, le nom « Domaine de Châteauneuf-du-Pape Réserve Exceptionnelle Vieilles Vignes », 200 % sur `<html>`, 4 ou 999 verres, A3 dans les deux sens et A4 paysage, avec et sans les fonds. Ce nom peut se couper dans un mot, entre deux lignes ou deux pages (« Châteauneuf / -du-Pape » à 4 verres, « Châteauneu / f-du-Pape » à 999). La fiche fait 8 pages au plus : une de plus que la base à 999 verres, autant qu’elle à 4. Toutes les lettres et le nombre de verres restent lisibles, et le titre « Bouteilles favorites » garde ses mots entiers. Sur la base, le nombre de verres manque et des lettres sortent du cadre : lisibles sans les fonds, noires sur sombre avec.
 - **Impression sans la police du site, exception accordée par le propriétaire.** Si la police du site ne se charge pas, les numéros des étapes de la fiche recette imprimée sont écrits en Times New Roman et non en Georgia, à toutes les tailles, 100 % compris. L’accord ne vaut que pour ces numéros : l’écran et les autres textes ne sont pas concernés, et aucun chiffre ni texte ne peut être perdu. Raison : certains chiffres de Georgia descendent sous la ligne. À 100 %, sur la recette admin en carte et en A3, la fiche garde ses 4 pages et ses 168 éléments de texte. Seules les boîtes des numéros 1 à 12 changent : haut décalé de 0,466 pt, largeur variable, bord gauche inchangé.
 - **Limite, si Times New Roman manque aussi.** L’appareil prend sa propre police à empattements. La règle ne rogne plus ce qui dépasse de la ligne, mais aucun PDF n’a été mesuré dans ce cas : tout est mesuré avec Times New Roman, dans Chromium sur Mac.
@@ -259,3 +290,24 @@ La CI Linux avait relevé 456 px sur la fiche en français à 200 % (`aa430d30`)
   - **Cause probable, calculée** : la flèche tourne pendant 150 ms quand la liste des unités se ferme, et sa boîte est plus large pendant ce temps. La lecture a eu lieu entre 106 et 159 ms après le clic. Le calcul donne 0,1692 rem après 100 ms de rotation. L’angle n’a pas été relevé : ce n’est pas une preuve.
   - **Correction, dans le test seulement** : il attend la fin des animations du bouton avant de lire la flèche. Les valeurs attendues et les tolérances ne changent pas. En cas de nouvel échec, le message donne la taille de la boîte et la rotation.
   - **Requêtes de ce passage** : il en restait au pire 108 sur 600 dans Chromium, avec ce parcours interrompu, et 398 sur Pixel 7. À relire sur un passage complet.
+- 2026-12-24 — **Bloquée, deux questions au propriétaire**, posées par le coordinateur sur le troisième critère. Elles ne concernent que le papier. Ces deux différences étaient écrites dans les Points d’attention, mais aucun de ses accords ne les couvre.
+  1. À 100 %, avec photo, sur A3 dans les deux sens et A4 paysage : la colonne du texte peut-elle rester plus large, avec un texte qui commence environ 2,1 à 2,3 cm plus à gauche que sur la base ? Sur la base, les 18 PDF mesurés perdaient ou coupaient du texte.
+  2. À 200 % : les étapes peuvent-elles garder un retrait et une hauteur de numéro plus petits que sur la base ? Le retrait passe de 60 pt à 30 pt, ou 36 pt dès 10 étapes. Sans la police du site, les textes des étapes 10 à 12 commencent aussi 1 à 3 pt plus à droite que ceux des étapes 1 à 9.
+- 2026-12-24 — **Correction de référence sur les étapes imprimées.** Les Points d’attention disaient « 6 pt plus à droite » et « une ligne plus haute » sans préciser à quoi ils comparaient. Les 6 pt séparent deux recettes de la nouvelle version, courte et de 10 étapes ou plus. Contre la base, le texte va vers la gauche et les étapes se resserrent. Relu dans les PDF déjà mesurés (`carta.NmOMDP`) et dans les règles CSS, sans nouvelle mesure.
+- 2026-12-24 — **Condition de reprise** : réponse du propriétaire aux deux questions consignée ici, puis signal du coordinateur. D’ici là, ni changement de code, ni commit, ni push, ni validation. Les trois critères restent ouverts.
+- 2026-12-24 — **Réponses du propriétaire, pour l’impression seulement.**
+  1. « Oui, accepter cette colonne plus large sur ces formats (recommandé) » : à 100 %, avec photo, sur A3 dans les deux sens et A4 paysage. La photo ne change pas, et le texte commence 2,1 à 2,3 cm plus à gauche (18 PDF mesurés).
+  2. « Oui, accepter le retrait et l’espacement plus serré à 200 % » : pour les étapes. Le retrait passe d’environ 21 mm à 11 mm, ou 13 mm dès 10 étapes. Sans la police du site, le décalage des étapes 10 à 12 est d’environ 1 mm au plus. La ligne du numéro passe de 48 à 27 pt. Dans les PDF de 12 étapes, deux numéros qui se suivent sur une page sont à environ 13 mm l’un de l’autre, contre 24 (36,7 à 37,5 pt, contre 69).
+  - **Formulation remplacée** : la question 2 disait d’abord mal ce qui change en hauteur. Le coordinateur l’a corrigée et reposée. Seule la réponse à la question corrigée, citée ici, fait foi.
+- 2026-12-24 — **Reprise.** La tâche revient à l’agent, le code ne change pas.
+- 2026-12-24 — **Validation ciblée de `7ef148d1`, un passage : réussie**, après l’échec de `3b9e2fec`. 23 commandes sur 23, 30 parcours Chromium et 14 Pixel 7, aucun test ignoré. Il reste au pire 112 requêtes sur 600 dans Chromium et 398 sur Pixel 7, sans 429. Sur Pixel 7, le navigateur a fermé deux requêtes avant la réponse. Elles sont comptées, et les parcours passent.
+- 2026-12-24 — **Matrice des trois moteurs sur GitHub Actions, Linux, `7ef148d1`** ([lancement 51579183531](https://github.com/Lulu300/carta-cocktail/actions/runs/51579183531)). Chromium, Firefox et WebKit de Playwright : 9 tests sur 9 chacun. Chaque moteur fait 108 requêtes, toutes avec une réponse, dont 2 `GET /api/public/units`. Il en reste 492 sur 600 au pire, sans 429.
+  - Suite principale du même lancement : 30 et 14 parcours, 491 et 200 requêtes, 109 et 400 libres.
+  - CI de la PR sur le même commit ([lancement 51579067836](https://github.com/Lulu300/carta-cocktail/actions/runs/51579067836)) : 30 et 14 parcours, 483 et 200 requêtes, 117 et 400 libres.
+  - Dans la comparaison de Firefox sur Linux (`2b14a6ae`), la bande des catégories est 19 px plus à droite sur la tête que sur la base, en français à 200 %. Ce n’est pas l’écart avec Chromium, de 19,5 et 19,64 px. Suivi dans [E-100](E-100-section-nav-centring.md).
+- 2026-12-24 — **Bloquée, une question groupée au propriétaire**, posée par le coordinateur sur le troisième critère. Les deux réponses ci-dessus restent valables. Elles ne couvrent que la colonne à 100 % et les étapes à 200 %, pas le reste de la fiche imprimée à 200 %.
+  - **Question** : « À l’impression avec le texte agrandi jusqu’à 200 %, acceptes-tu que toute la fiche garde les espacements habituels entre les blocs et les ingrédients, avec retour à la ligne du nombre de verres ou des quantités si nécessaire ? À 200 % sur la page, avec photo sur A3 portrait ou paysage et A4 paysage, le texte commence aussi environ 2,4 cm plus à gauche. Dans les 144 PDF contrôlés à 200 %, le texte reste entier et aucune fiche ne prend plus de pages. »
+  - **Mesures** dans les Points d’attention, relues dans `carta.NmOMDP` sans nouvelle mesure.
+- 2026-12-24 — **Condition de reprise** : réponse du propriétaire consignée ici, puis signal du coordinateur. D’ici là, ni changement de code, ni commit, ni push, ni validation. Les trois critères restent ouverts.
+- 2026-12-24 — **Réponse du propriétaire à la question groupée** : « Oui, accepter ces ajustements sur l’ensemble de la fiche imprimée (recommandé) ». Elle vaut pour l’impression avec le texte agrandi jusqu’à 200 % : espaces habituels entre les blocs et les ingrédients, retour à la ligne du nombre de verres ou des quantités si nécessaire. À 200 % sur `<html>`, avec photo sur A3 dans les deux sens et A4 paysage, le texte commence environ 2,4 cm plus à gauche. Les deux accords précédents restent valables. L’interligne des notes n’est pas concerné, il grandit toujours avec le texte.
+- 2026-12-24 — **Reprise et clôture.** La tâche revient à l’agent, le code ne change pas. Les trois critères sont cochés, avec leurs preuves, leurs limites et l’auteur de chaque exception. PR [#413](https://github.com/Lulu300/carta-cocktail/pull/413). `verify --full` n’a pas encore tourné : il se lance sur ce dernier commit, et son bilan ira dans la PR. La relecture finale vient ensuite.
