@@ -1,10 +1,16 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
-import { expectFitsScreen } from '../support/layout';
+import { countLines, expectFitsScreen, writeText } from '../support/layout';
 
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
+
+/** What a printed recipe card leaves to the page: 15 × 10 cm less its margins, in CSS pixels. */
+const PAPER = { width: 529, height: 340 };
+
+/** A section name without a space, wider than the screen once the text is twice as large. */
+const UNBROKEN_SECTION = 'Classics'.padEnd(24, 'a');
 
 /** A menu name of 63 characters without a space, as an import can bring. Unique, for its slug. */
 function unbrokenName() {
@@ -38,14 +44,216 @@ async function expectWholeName(element: Locator, name: string) {
   expect(cuts, 'boxes that cut the name').toEqual([]);
 }
 
+/** Whether the ingredient's name is under its quantity, rather than beside it. */
+async function isNameUnderQuantity(page: Page) {
+  const quantity = await page.getByRole('term').boundingBox();
+  const name = await page.getByRole('definition').boundingBox();
+  return name!.y >= quantity!.y + quantity!.height;
+}
+
+/** The arrow of a quantity on several lines stays beside its last word, at its size. */
+async function expectArrowAfterLastWord(quantity: Locator) {
+  const { lines, pose, ...arrow } = await quantity.evaluate(async (button) => {
+    // Closing the list turns the arrow, and its box is wider halfway: read it at rest. As in
+    // expectAccessible, neither a cancelled transition nor an endless animation decides the result.
+    // Asked again after each wait: a transition that replaces a cancelled one counts too.
+    const moving = () =>
+      button
+        .getAnimations({ subtree: true })
+        .filter(
+          ({ playState, effect }) =>
+            playState === 'running' && effect?.getComputedTiming().endTime !== Infinity,
+        );
+    for (let left = moving(); left.length > 0; left = moving()) {
+      await Promise.allSettled(left.map(({ finished }) => finished));
+    }
+
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const range = document.createRange();
+    range.selectNodeContents(button.querySelector('span')!);
+    const words = [...range.getClientRects()];
+    const last = words.at(-1)!;
+    const svg = button.querySelector('svg')!;
+    const { left, top, width, height } = svg.getBoundingClientRect();
+    const { rotate, transform } = getComputedStyle(svg);
+    return {
+      lines: new Set(words.map(({ top }) => top)).size,
+      gap: (left - last.right) / rem,
+      offCentre: (top + height / 2 - (last.top + last.height / 2)) / rem,
+      width: width / rem,
+      pose: `box of ${width} x ${height} px, rotate ${rotate}, transform ${transform}`,
+    };
+  });
+  expect(lines, 'lines of the quantity').toBeGreaterThan(1);
+  expect(arrow.gap, `gap before the arrow, in rem (${pose})`).toBeCloseTo(0.25, 1);
+  expect(arrow.offCentre, `arrow on the line of the last word, in rem (${pose})`).toBeCloseTo(0, 1);
+  expect(arrow.width, `width of the arrow, in rem (${pose})`).toBeCloseTo(0.75, 1);
+}
+
+/** On paper with the text twice as large, the number of glasses grows inside the card, by the title. */
+async function expectPrintedCountInCard(page: Page, count: Locator) {
+  await page.setViewportSize(PAPER);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const card = await page.locator('#recipe-card').boundingBox();
+  const title = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
+  const number = await count.boundingBox();
+  expect(number!.x + number!.width).toBeLessThan(card!.x + card!.width);
+  expect(number!.y).toBeLessThan(title!.y + title!.height);
+  await expect(count).toHaveCSS('font-size', '28px');
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.setViewportSize(PHONE);
+}
+
+/** The recipe with the text twice as large: the page fits, and its long names are whole. */
+async function expectLargeTextFits(page: Page, cocktailName: string) {
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await expectFitsScreen(page);
+  await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
+  await expectWholeName(page.getByRole('definition'), 'Lime');
+
+  // Leaving the field clears its error, which must not move the button pressed next
+  const glasses = page.getByRole('spinbutton');
+  const next = page.getByRole('term').getByRole('button');
+  await glasses.fill('');
+  await expect(glasses).toHaveAttribute('aria-invalid', 'true');
+  await expectFitsScreen(page);
+  const pressed = await next.boundingBox();
+  await glasses.blur();
+  await expect(glasses).not.toHaveAttribute('aria-invalid');
+  expect(await next.boundingBox()).toEqual(pressed);
+
+  // On the narrowest phone, a quantity of three figures wraps within the screen
+  const count = await glasses.inputValue();
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await glasses.fill('999');
+  await expect(next).toContainText('999');
+  await expectFitsScreen(page);
+  await expectArrowAfterLastWord(next);
+  await glasses.fill(count);
+  await page.setViewportSize(PHONE);
+}
+
+/**
+ * The recipe with the text of the browser twice as large. Unlike a size set on the page, the media
+ * queries follow it: the name of the ingredient goes under its quantity.
+ */
+async function expectLargeBrowserTextFits(page: Page, cocktailName: string) {
+  const cdp = await page.context().newCDPSession(page);
+  const setTextSize = (standard: number) =>
+    cdp.send('Page.setFontSizes', { fontSizes: { standard } });
+
+  expect(await isNameUnderQuantity(page), 'name under its quantity at normal size').toBe(false);
+  await setTextSize(32);
+  await expect.poll(() => isNameUnderQuantity(page), 'name under its quantity').toBe(true);
+  await expectFitsScreen(page);
+  await expectWholeName(page.getByRole('heading', { level: 1 }), cocktailName);
+  await expectWholeName(page.getByRole('definition'), 'Lime');
+  await setTextSize(16);
+  await expect.poll(() => isNameUnderQuantity(page), 'name back beside its quantity').toBe(false);
+  await cdp.detach();
+}
+
+/** The recipe at the normal size on the narrowest phone: the name stays beside its quantity. */
+async function expectNarrowPhoneFits(page: Page) {
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await expectFitsScreen(page);
+  expect(await isNameUnderQuantity(page), 'name under its quantity at 320 px').toBe(false);
+  await page.setViewportSize(PHONE);
+}
+
+/** A quantity in a unit of the user, without conversion or arrow, stays on one line beside "Gin". */
+async function expectCustomQuantityFits(page: Page) {
+  const term = page.getByRole('term');
+  // Added beside the trigger, hidden meanwhile: React keeps the nodes it wrote
+  await term.evaluate((node) => {
+    (node.firstElementChild as HTMLElement).style.display = 'none';
+    const quantity = document.createElement('span');
+    quantity.textContent = '3 grandes pincées généreuses';
+    node.append(quantity);
+  });
+  for (const width of [320, PHONE.width]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await expectFitsScreen(page);
+    const lines = await countLines(term.locator('span').last());
+    expect(lines, `lines of a custom quantity at ${width} px`).toBe(1);
+  }
+  await term.evaluate((node) => {
+    node.lastElementChild!.remove();
+    (node.firstElementChild as HTMLElement).style.display = '';
+  });
+}
+
+/**
+ * With a word too long for the window, the list ends exactly at the edge of the page, also when a
+ * scrollbar takes some of it. A headless browser hides its own: a margin of the body stands for it,
+ * which 100vw does not see either.
+ */
+async function expectListReachesPageEdge(page: Page) {
+  for (const scrollbar of [0, 34]) {
+    await page.evaluate((width) => (document.body.style.marginRight = `${width}px`), scrollbar);
+    await expectFitsScreen(page);
+    const list = await page.locator('#recipe-card dl').boundingBox();
+    const edge = page.viewportSize()!.width - scrollbar;
+    expect(list!.x + list!.width, `end of the list, scrollbar of ${scrollbar} px`).toBeCloseTo(
+      edge,
+      0,
+    );
+  }
+  await page.evaluate(() => (document.body.style.marginRight = ''));
+}
+
+/**
+ * At the normal size, a word that fits in the window beside its quantity stays whole, even past the
+ * recipe, and one that cannot fit breaks within the screen. A short name leaves its quantity on one
+ * line.
+ */
+async function expectLongWordsFit(page: Page) {
+  const quantity = page.getByRole('term').getByRole('button').locator('span').first();
+  const name = page.getByRole('definition');
+  const quantityBefore = await writeText(quantity, '2½ cuillères à soupe');
+  const nameBefore = await writeText(name, 'Passionsfruchtsirup');
+  await expectFitsScreen(page);
+  await expectWholeName(name, 'Passionsfruchtsirup');
+  expect(await countLines(name), 'lines of a word that fits').toBe(1);
+  expect(await countLines(quantity), 'lines of the quantity beside it').toBe(1);
+
+  const tooWide = 'Passionsfruchtsirup'.padEnd(63, 'e');
+  await writeText(name, tooWide);
+  await expectFitsScreen(page);
+  await expectWholeName(name, tooWide);
+  expect(await countLines(name), 'lines of a word that cannot fit').toBeGreaterThan(1);
+  await expectArrowAfterLastWord(page.getByRole('term').getByRole('button'));
+
+  await page.setViewportSize({ width: 816, height: 900 });
+  await expectListReachesPageEdge(page);
+  expect(await countLines(name), 'lines of the same word at 816 px').toBeGreaterThan(1);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expectFitsScreen(page);
+  await expectWholeName(name, tooWide);
+  expect(await countLines(name), 'lines of the same word in a wide window').toBe(1);
+
+  await page.setViewportSize({ width: 320, height: PHONE.height });
+  await writeText(quantity, '10 cuillères à soupe');
+  await writeText(name, 'Gin');
+  await expectFitsScreen(page);
+  expect(await countLines(quantity), 'lines of a quantity beside a short name').toBe(1);
+  await expectCustomQuantityFits(page);
+
+  await writeText(quantity, quantityBefore);
+  await writeText(name, nameBefore);
+  await page.setViewportSize(PHONE);
+}
+
 async function createMenuWith(
   request: APIRequestContext,
   cocktailName: string,
   menuName = uniqueName('Layout'),
+  sectionName = 'Classics',
 ) {
   const api = new AdminApi(request);
   const cocktail = await api.createCocktail(cocktailName, 'trait');
-  return api.createPublicMenu(menuName, [cocktail.id], 'Classics');
+  return api.createPublicMenu(menuName, [cocktail.id], sectionName);
 }
 
 test.describe('on a 375 px phone', () => {
@@ -57,7 +265,7 @@ test.describe('on a 375 px phone', () => {
   }) => {
     const cocktailName = uniqueName('Le Grand Voyageur du Bout du Monde');
     const menuName = unbrokenName();
-    const menu = await createMenuWith(request, cocktailName, menuName);
+    const menu = await createMenuWith(request, cocktailName, menuName, UNBROKEN_SECTION);
     const menuCard = page.getByRole('heading', { level: 2, name: menuName });
     const menuTitle = page.getByRole('heading', { level: 1, name: menuName });
 
@@ -119,10 +327,16 @@ test.describe('on a 375 px phone', () => {
     const title = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
     const count = await printedCount.boundingBox();
     expect(count!.y).toBeLessThan(title!.y + title!.height);
+    await expectPrintedCountInCard(page, printedCount);
 
     await page.emulateMedia({ media: 'screen' });
     await original.click();
     await expect(original).toBeVisible();
+    await expectLargeTextFits(page, cocktailName);
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    await expectLargeBrowserTextFits(page, cocktailName);
+    await expectNarrowPhoneFits(page);
+    await expectLongWordsFit(page);
 
     // The same name on the way back, in French, then with the text twice as large
     await page.getByRole('button', { name: /Change language/ }).click();
@@ -130,12 +344,12 @@ test.describe('on a 375 px phone', () => {
     const back = page.getByRole('link', { name: `Retour à la carte, ${menuName}` });
     await expectWholeName(back, menuName);
     await expectFitsScreen(page);
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-    // The link alone: other parts of the recipe can be wider than the screen at this size
+    await expectLargeTextFits(page, cocktailName);
     await expectWholeName(back, menuName);
 
     await back.click();
     await expectWholeName(menuTitle, menuName);
+    await expectWholeName(page.getByRole('heading', { name: UNBROKEN_SECTION }), UNBROKEN_SECTION);
     await expectFitsScreen(page);
 
     await page.getByRole('banner').getByRole('link').click();

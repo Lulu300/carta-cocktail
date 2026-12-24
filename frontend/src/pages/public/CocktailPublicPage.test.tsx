@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
@@ -87,6 +89,28 @@ const negroni = buildPublicCocktail({
   instructions: [{ id: 1, stepNumber: 1, text: 'Stir with ice.' }],
 });
 
+/** index.css without its comments. */
+const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8').replaceAll(
+  /\/\*[\s\S]*?\*\//g,
+  '',
+);
+
+/** The rules of index.css for paper. */
+function printRules(): string {
+  return stylesheet.slice(stylesheet.lastIndexOf('@media print'));
+}
+
+/** What index.css says of the names of quantity-list on a screen from 20rem. */
+function nameRule(): string[] {
+  const list = stylesheet.slice(stylesheet.indexOf('@utility quantity-list'));
+  const wide = list.slice(list.indexOf('@media screen and (min-width: 20rem)'));
+  const rule = /& > dd \{([^}]*)\}/.exec(wide)?.[1] ?? '';
+  return rule
+    .split(';')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 describe('CocktailPublicPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -127,10 +151,29 @@ describe('CocktailPublicPage', () => {
       const quantity = await screen.findByRole('button', { name: '30 ml' });
       const term = quantity.closest('dt');
       expect(term).toHaveClass('font-semibold', 'tabular-nums');
-      expect(term?.parentElement).toHaveClass('grid', 'grid-cols-[max-content_1fr]');
+      expect(term?.parentElement).toHaveClass('quantity-list');
       expect(term?.nextElementSibling).toHaveTextContent('Vermouth');
       // The quantity stays in the text color: only the chevron says it converts
       expect(quantity.className).not.toMatch(/accent/);
+    });
+
+    // quantity-list (index.css) keeps the arrow after the last word with "dt > div > button"
+    it('lets the list style the arrow of a quantity, not the units it opens', async () => {
+      render(<CocktailPublicPage />);
+      const quantity = await screen.findByRole('button', { name: '30 ml' });
+
+      await userEvent.click(quantity);
+
+      const list = quantity.closest('.quantity-list')!;
+      expect(within(list as HTMLElement).getAllByRole('button').length).toBeGreaterThan(1);
+      expect([...list.querySelectorAll(':scope > dt > div > button')]).toEqual([quantity]);
+      expect([...quantity.children].map(({ tagName }) => tagName)).toEqual(['SPAN', 'svg']);
+    });
+
+    // jsdom has no layout, and the layout tests of the E2E suite only run in Chromium, which sizes
+    // the column alike with "width: min-content". WebKit does not: it counts the whole name.
+    it('sizes the column of the names by their longest word in every browser', () => {
+      expect(nameRule()).toEqual(['min-width: 100%', 'max-width: min-content']);
     });
 
     it('numbers the steps in brass figures of the title font, without a pill', async () => {
@@ -218,7 +261,7 @@ describe('CocktailPublicPage', () => {
         'lg:sticky',
         'photo-frame',
       );
-      expect(card?.parentElement).toHaveClass('max-w-[72rem]');
+      expect(card?.parentElement).toHaveClass('recipe-page', '[--recipe-width:72rem]');
     });
 
     it('keeps a recipe without a photo in one column of readable width', async () => {
@@ -230,7 +273,7 @@ describe('CocktailPublicPage', () => {
       const card = container.querySelector('#recipe-card');
       expect(screen.queryByRole('img')).not.toBeInTheDocument();
       expect(card).not.toHaveClass('lg:grid');
-      expect(card?.parentElement).toHaveClass('max-w-2xl');
+      expect(card?.parentElement).toHaveClass('recipe-page', '[--recipe-width:42rem]');
     });
   });
 
@@ -298,6 +341,81 @@ describe('CocktailPublicPage', () => {
 
     expect(screen.queryByText('Use the large mixing glass.')).not.toBeInTheDocument();
     expect(screen.queryByText('Cocchi Vermouth di Torino')).not.toBeInTheDocument();
+  });
+
+  // jsdom applies no print stylesheet: these are the elements its selectors must reach
+  it('gives the print rules one element each, in the recipe card only', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+    renderWithFeedback(<CocktailPublicPage />);
+    const card = (await screen.findByText('Bitter and bright')).closest('#recipe-card')!;
+    const reached = (selector: string) => [...card.querySelectorAll(selector)];
+
+    // The only text that keeps its size when the others grow
+    expect(reached('.italic')).toEqual([screen.getByText('Bitter and bright')]);
+    expect(reached('ol > li > span:first-child')).toEqual([
+      screen.getByText('1', { selector: 'li > span' }),
+    ]);
+    expect(reached('.leading-6')).toEqual([screen.getByText('Use the large mixing glass.')]);
+    // The only title beside the quantities: its longest word sets the width of the names
+    expect(reached('dd .eyebrow')).toEqual([screen.getByText('Preferred Bottles')]);
+    const titleRow = screen.getByRole('heading', { name: 'Ingredients' }).parentElement;
+    expect(reached('section > div')).toEqual([titleRow]);
+    expect(titleRow).toContainElement(screen.getByRole('spinbutton'));
+    expect(card.parentElement).toHaveClass('recipe-page');
+  });
+
+  it.each([
+    { count: 9, aligned: 0 },
+    { count: 10, aligned: 10 },
+    { count: 12, aligned: 12 },
+  ])('gives $aligned of $count printed steps a column for two figures', async (steps) => {
+    const { count, aligned } = steps;
+    const instructions = Array.from({ length: count }, (_, index) => ({
+      id: index + 1,
+      stepNumber: index + 1,
+      text: `Step ${index + 1}`,
+    }));
+    mockUseAuth.mockReturnValue({ user: null });
+    mockApiResponse('get', '/api/public/cocktails/:id', { ...negroni, instructions });
+    const { container } = render(<CocktailPublicPage />);
+    await screen.findByText('Step 1');
+    const selector = /#recipe-card ol > li:nth-last-child\([^{]*(?= \{)/.exec(printRules())![0];
+
+    expect(container.querySelectorAll('#recipe-card ol > li')).toHaveLength(count);
+    expect(container.querySelectorAll(selector)).toHaveLength(aligned);
+  });
+
+  // Without the font of the site, a clipped line cut the figures that go under it
+  it('prints the figures of the steps whole, whatever the font that draws them', () => {
+    const rules = [...printRules().matchAll(/^ {2}(#recipe-card ol[^{}]*) \{([^{}]*)\}/gm)].map(
+      ([, selector = '', body = '']) => ({ selector, body }),
+    );
+    const bodyOf = (selector: string) =>
+      rules
+        .filter((rule) => rule.selector === selector)
+        .map((rule) => rule.body)
+        .join('');
+
+    expect(rules.map((rule) => rule.body).join('')).not.toMatch(/overflow|clip/);
+    // What the letters take past their line adds no empty page
+    expect(bodyOf('#recipe-card ol > li')).toContain('contain: layout;');
+    expect(bodyOf('#recipe-card ol > li > span:first-child')).toContain(
+      "font-family: 'Cormorant Garamond Variable', 'Times New Roman', serif;",
+    );
+  });
+
+  // The shopping list and the menu print too. Firefox 104, still supported, ignores :has().
+  it('keeps the print rules of the recipe off the other pages', () => {
+    const paper = printRules();
+
+    const selectors = [...paper.matchAll(/^ {2}([^\s{}][^{}]*) \{/gm)].map(
+      ([, selector = '']) => selector,
+    );
+    const shared = selectors.filter((selector) =>
+      selector.split(/,\s*/).some((one) => !/^(#recipe-card|\.recipe-page)\b/.test(one)),
+    );
+    expect(shared).toEqual(['@page', 'body', 'header,\n  nav']);
+    expect(paper).not.toContain(':has(');
   });
 
   describe('back to the menu', () => {

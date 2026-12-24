@@ -1,8 +1,9 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../support/test';
 import { expectAccessible, seriousViolations } from '../support/a11y';
 import { AdminApi, uniqueName } from '../support/api';
 import { tabKey, tabTo } from '../support/keyboard';
-import { expectFitsScreen } from '../support/layout';
+import { countLines, expectFitsScreen, expectTextFontLoaded, writeText } from '../support/layout';
 import { TIMING } from '../support/summary';
 
 /** Always the same amount of data, so that the durations of two runs compare. */
@@ -16,7 +17,8 @@ test.beforeAll(async ({ request }) => {
   const api = new AdminApi(request);
   menuName = uniqueName('Carte');
   cocktailName = uniqueName('Le Grand Voyageur');
-  const { id } = await api.createCocktail(cocktailName);
+  // A unit that converts, so that the quantity has its arrow. The recipe page requests the units
+  const { id } = await api.createCocktail(cocktailName, 'cl');
   const ids = [id];
   while (ids.length < COCKTAILS) ids.push((await api.createCocktail(uniqueName('Spritz'))).id);
   const { slug } = await api.createPublicMenu(menuName, ids, uniqueName('Classiques'));
@@ -28,6 +30,40 @@ async function timed(name: string, step: () => Promise<void>) {
   await step();
   const description = `${name} ${Math.round(performance.now() - start)} ms`;
   test.info().annotations.push({ type: TIMING, description });
+}
+
+/**
+ * Beside a long quantity, the column of the names follows their longest word: the name wraps, the
+ * quantity does not. This covers the current layout in each engine. It does not catch the fault of
+ * E-91, seen in the system WebKit of macOS (22625.2.8.11.9): with the rule that caused it,
+ * Playwright's WebKit on macOS lays out the same columns.
+ */
+async function expectNameWrapsBeforeQuantity(page: Page) {
+  const list = page.locator('#recipe-card .quantity-list');
+  const button = list.getByRole('term').getByRole('button');
+  const quantity = button.locator('span').first();
+  const name = list.getByRole('definition');
+  // The button comes with the units, after the recipe. Its arrow takes a part of the row
+  await expect(button.locator('svg')).toBeVisible();
+  const recipe = await list.textContent();
+  const texts: [Locator, string, number][] = [
+    [quantity, '10 cuillères à soupe', 1],
+    [name, 'Jus de pamplemousse', 2],
+  ];
+  const before: [Locator, string][] = [];
+  try {
+    for (const [element, text] of texts) before.push([element, await writeText(element, text)]);
+    await expectTextFontLoaded(page);
+    for (const [element, text, lines] of texts) {
+      // The whole text, so that the lines counted are those of the words written above
+      await expect(element).toHaveText(text, { useInnerText: true });
+      expect(await countLines(element), `lines of "${text}"`).toBe(lines);
+    }
+    await expectFitsScreen(page);
+  } finally {
+    for (const [element, text] of before) await writeText(element, text);
+  }
+  expect(await list.textContent(), 'the recipe, as before').toBe(recipe);
 }
 
 test('a guest searches the French menu and comes back with the keyboard alone @matrix-only', async ({
@@ -92,6 +128,7 @@ test('the French pages stay readable and named in each of their themes @matrix-o
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expectAccessible(page);
+  await expectNameWrapsBeforeQuantity(page);
 
   // The sign-in page has a single theme: it stays dark for a guest who picked the light one
   await toggle.click();

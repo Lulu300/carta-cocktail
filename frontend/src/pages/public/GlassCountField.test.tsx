@@ -27,6 +27,7 @@ describe('GlassCountField', () => {
     const user = userEvent.setup();
     render(<Recipe />);
     expect(field()).toHaveValue(1);
+    expect(field()).not.toHaveAccessibleDescription();
 
     await user.click(field());
     await user.keyboard('4');
@@ -62,11 +63,16 @@ describe('GlassCountField', () => {
       expect(onChange).not.toHaveBeenCalled();
       expect(field()).toBeInvalid();
       expect(field()).toHaveAccessibleDescription('Whole number from 1 to 999');
+      const error = screen.getByText('Whole number from 1 to 999');
+      expect(error).not.toHaveClass('invisible');
 
       await user.tab();
       expect(field()).toHaveValue(4);
       expect(field()).toBeValid();
-      expect(screen.queryByText('Whole number from 1 to 999')).not.toBeInTheDocument();
+      expect(field()).not.toHaveAccessibleDescription();
+      // Hidden from everyone, but its place stays taken: the button pressed next does not move
+      expect(error).toBeInTheDocument();
+      expect(error).toHaveClass('invisible', 'print:hidden');
     },
   );
 

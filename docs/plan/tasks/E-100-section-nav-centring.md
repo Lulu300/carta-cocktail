@@ -1,0 +1,105 @@
+---
+id: E-100
+title: "Centrer la bande des catégories avec ses tailles finales"
+phase: E
+lane: frontend
+criticite: basse
+effort: S
+status: todo
+owner: agent
+depends_on: []
+touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Constat fait pendant [E-91](E-91-recipe-text-200-percent.md), qui ne modifie pas `SectionNav.tsx`. Le décalage existe aussi sans E-91.
+
+## Problème constaté
+
+À l'ouverture d'un menu, le lien actif de la bande des catégories peut rester 2 px à côté de son centre. Mesuré avec une catégorie sans espaces de 63 lettres, en français, à 320 px, texte à 100 %, vue en grille, Chromium 159.0.8154.6.
+
+### Observé dans la matrice d'E-91
+
+Dans un passage de `048f8366`, tous les liens de la bande sont 2 px plus à droite que dans les autres : le premier commence à -76 px au lieu de -78, à tailles égales. Rien d'autre ne change. `scrollLeft` n'était pas relevé : les valeurs de 92 et 94 px étaient calculées depuis la place du lien. Les deux passages suivants ne montrent pas le décalage.
+
+### Relevé par le diagnostic
+
+160 visites de cette page, nombre fixé d'avance, `scrollLeft` lu directement :
+
+| | `scrollLeft` 94 | `scrollLeft` 92 |
+|---|---|---|
+| Base `cf84aac3` | 77 | 3 |
+| Tête d'E-91 `048f8366` | 78 | 2 |
+
+Les tailles finales sont les mêmes partout (bande de 320 px, lien de 476, placé à 16) et donnent 94. Les cinq décalages font partie des 25 premières visites lancées.
+
+La moitié des visites enregistrait aussi l'état des polices, par simple écoute :
+
+| Inter à l'insertion de la bande | Visites | Décalées |
+|---|---|---|
+| chargée | 78 | 0 |
+| en chargement | 2 | 2 |
+
+Dans ces deux visites, Inter était chargée quand le défilement a été vu, 5 à 7 ms plus tard.
+
+### Autres relevés, sans l’avoir provoqué
+
+| Moteur | Page | Version | Décalage |
+|---|---|---|---|
+| Firefox sur Linux | menu `unbroken` (catégorie sans espaces), français, 375 px, 200 % | têtes d’E-91 `6d474114` et `2b14a6ae`, un passage chacune | 19 px entre la base et la tête, toutes deux dans Firefox |
+| Chromium | bouteilles, français, 375 px, 100 % | base `953adf7d`, sans E-91, un passage sur deux | 2 px (-56 au lieu de -58) |
+| Chromium | grille, anglais, 320 px, 100 % | tête d’E-91 `84384ac3`, un passage sur deux | 2 px (-76 au lieu de -78) |
+
+- **Firefox contre Chromium**, même page et même tête : 19,5 et 19,64 px selon le lien. C’est une autre comparaison que les 19 px du tableau.
+- Dans Firefox, la base en français n’a jamais montré ce décalage dans les passages mesurés, et la page en anglais non plus.
+- Dans ces trois relevés, l’état d’Inter n’était pas noté. Rien ne prouve donc que la police y arrivait en retard.
+
+## Cause mesurée, sous conditions
+
+48 visites de la même page (menu avec une catégorie de 63 lettres, 375 px, texte à 100 %, vue en liste), sur la base `953adf7d` et la tête d’E-91 `84384ac3`, en français et en anglais. L’arrivée d’Inter était **provoquée**, après ou avant le montage de la bande. Chaque ligne vaut pour 12 visites, toutes identiques, sans différence entre les deux versions.
+
+| Moteur | Inter | Largeur du lien, au montage puis à la fin | `scrollLeft` final | Centre attendu à la fin |
+|---|---|---|---|---|
+| Chromium | après | 472, puis 476 px | 65 | 66,5 |
+| Chromium | avant | 476, puis 476 px | 67 | 66,5 |
+| Firefox | après | 438, puis 476 px | 47,5 | 66,5 |
+| Firefox | avant | 476, puis 476 px | 66,5 | 66,5 |
+
+- `SectionNav.tsx` centre le lien au montage, puis quand la section active change. Dans ces visites, il écrit `scrollLeft` une seule fois, au montage, avec la largeur du moment.
+- Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours. Quand elle arrive, le lien s’élargit et rien ne recentre la bande.
+- L’écart entre les deux conditions est de 2 px dans Chromium et de 19 px dans Firefox. Chromium arrondit au pixel : 66,5 se lit 67.
+- Cette mesure est à 100 %, celle de Firefox plus haut à 200 %. Les tailles se ressemblent, ce qui rend la même cause plausible, sans la prouver pour ces visites.
+
+**Pas connu** : la fréquence de ce retard chez un visiteur. Pas essayés sous conditions : 320 px, la vue des bouteilles, le texte à 200 % et WebKit.
+
+## Ce qu'il faut faire
+
+Recentrer le lien actif quand sa taille ou celle de la bande change après le montage, sans déplacer une bande que l'utilisateur a fait défiler. La cause est mesurée ci-dessus : partir d’une police volontairement lente pour voir le défaut, puis sa correction.
+
+## Critères d'acceptation
+
+- [ ] Avec une police qui arrive après le montage, le lien actif finit centré selon ses tailles finales.
+- [ ] Une bande déplacée à la main n'est pas recentrée par un changement de taille.
+- [ ] Le suivi de la section active pendant le défilement ne change pas.
+
+## Tests à ajouter ou adapter
+
+`SectionNav.test.tsx` : changer la largeur du lien après le montage et contrôler `scrollLeft`, avec et sans défilement par l'utilisateur.
+
+## Points d'attention
+
+- Le premier chargement public n’a plus que 14 octets de marge (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`). Remesurer avant tout ajout de JavaScript aux pages publiques.
+- Effet mesuré sur un nom de 63 lettres : 2 px dans Chromium, 19 px dans Firefox. L'effet sur des noms ordinaires n'est pas mesuré.
+- Les 160 visites sont dans Chromium seul. Les 48 visites sous conditions couvrent Chromium et Firefox sur Linux, pas WebKit.
+- La comparaison complète d’E-91 dans Chromium (`carta.NmOMDP`) charge Inter avant le menu, des deux côtés, pour que ce hasard ne la fausse pas. Elle ne montre donc pas ce défaut et ne dit rien de sa correction.
+
+## Journal
+
+- 2026-12-23 — Constat pendant la mesure d'E-91, puis diagnostic de 160 visites sur les deux builds. Identifiant réservé par le coordinateur.
+- 2026-12-24 — Relevé unique de 19 px dans Firefox ajouté, pendant E-91. Cause et lien non prouvés, à revoir au début de cette tâche.
+- 2026-12-24 — **Observations complétées pendant E-91, sans code.** Le décalage de 19 px dans Firefox a été vu une seconde fois, et 2 px aussi sur la base dans Chromium. La cause est mesurée sous conditions sur 48 visites. La correction reste à faire et la tâche reste ouverte.
+- 2026-12-24 — **Relevé de Firefox précisé.** Page `unbroken` en français à 200 % : 19 px entre la base et la tête, 19,5 et 19,64 px par rapport à Chromium. La cause n’est mesurée qu’à 100 %, sous conditions. L’état de la police n’est pas connu pour les visites antérieures du tableau.

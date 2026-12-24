@@ -121,18 +121,23 @@
   color: var(--color-fg-muted);
 }
 
-/* A title between two short brass rules, like a printed menu. */
+/*
+ * A title between two short brass rules, like a printed menu. The rules and their gaps stop
+ * growing with the text on a phone, which leaves the width to the title; a word that is still
+ * too long breaks.
+ */
 @utility rules-around {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.75rem;
+  gap: min(0.75rem, 3.75vw);
+  overflow-wrap: anywhere;
 
   &::before,
   &::after {
     content: '';
     flex-shrink: 0;
-    width: 1.5rem;
+    width: min(1.5rem, 7.5vw);
     height: 1px;
     background: var(--color-accent);
     opacity: 0.6;
@@ -144,6 +149,113 @@
     &::before,
     &::after {
       width: 2rem;
+    }
+  }
+}
+
+/*
+ * Quantities in an aligned column, the names beside them. With a larger text on a phone, each name
+ * goes under its quantity. The query follows the text size of the browser; when only the text of
+ * the page grows, the two columns stay and wrap within the screen. No container query: it can keep
+ * the open list of units (UnitConverter) out of the scrolling area in browsers before Chrome 129,
+ * Firefox 133 and Safari 18.4.
+ */
+@utility quantity-list {
+  --names-gap: min(1.5rem, 8vw);
+  /* The names keep this much on paper, and on a screen when only the text of the page is larger */
+  --names-min: min(7.25rem, 36.5vw);
+
+  display: grid;
+  grid-template-columns: max-content minmax(var(--names-min), 1fr);
+  gap: 0.75rem var(--names-gap);
+
+  @media screen {
+    margin-inline-end: max(var(--page-gutter), 100% - var(--recipe-column));
+  }
+
+  & > dt {
+    /* What a phone leaves to a quantity, between the gutter (1rem) and the names */
+    max-width: calc(100vw - 1rem - var(--names-gap) - var(--names-min));
+    overflow-wrap: anywhere;
+  }
+
+  /* The trigger of UnitConverter alone: the buttons of its open list are deeper */
+  & > dt > div > button {
+    /* A quantity on two lines starts at the edge, as its name does once under it */
+    text-align: start;
+
+    /*
+     * The arrow follows the last word, whatever the number of lines. The text keeps its place
+     * (0.75rem, and a gap of 0.25rem) and the arrow goes back over it: it cannot wrap alone.
+     */
+    @media screen {
+      display: inline-block;
+
+      & > span {
+        padding-inline-end: 1rem;
+      }
+
+      & > svg {
+        display: inline-block;
+        margin-block-start: 0.375rem; /* the middle of a line of 1.5rem */
+        margin-inline-start: -0.75rem;
+        vertical-align: top;
+      }
+    }
+  }
+
+  /* When only the text of the page is twice as large, room for "teaspoon" and its arrow at 375 px */
+  @media screen and (max-width: 23.5rem) {
+    --names-min: min(7.25rem, 36.25vw);
+  }
+
+  /*
+   * What fits in the window stays whole, a quantity on one line as well as a long word: the list
+   * may go past the recipe, up to the edge of the window (recipe-page). Only when both cannot fit
+   * do the columns grow together. The names then get more, so that a quantity, which has spaces,
+   * wraps before a word breaks: the gap counts in the column of the quantities, and the names start
+   * from 1rem, less than any name takes. When only the text of the page is larger, the quantities
+   * start ahead instead, which leaves --names-min to the names.
+   */
+  @media screen and (min-width: 20rem) {
+    --quantity-start: clamp(
+      0px,
+      20rem - 100vw,
+      100vw - var(--page-gutter) + 1rem - 2 * var(--names-min)
+    );
+
+    width: max-content;
+    min-width: min(100% - var(--page-gutter), var(--recipe-column));
+    max-width: 100%;
+    margin-inline-end: 0;
+    grid-template-columns: minmax(var(--quantity-start), max-content) minmax(1rem, auto);
+    column-gap: 0;
+
+    & > dt {
+      max-width: none;
+      padding-inline-end: var(--names-gap);
+    }
+
+    /*
+     * The column follows the longest word, not the longest name; the name then fills it, as a
+     * minimum wins over a maximum. Not "width: min-content": WebKit ignores it to size the column.
+     */
+    & > dd {
+      min-width: 100%;
+      max-width: min-content;
+    }
+  }
+
+  /* Under the 320 px of the narrowest phone at the normal size. On paper, two columns. */
+  @media screen and (max-width: 19.98rem) {
+    display: block;
+
+    & > dt {
+      max-width: none;
+    }
+
+    & > dt:not(:first-child) {
+      margin-top: 0.75rem;
     }
   }
 }
@@ -196,6 +308,55 @@
   }
 }
 
+/*
+ * On a screen, the page of a recipe runs to the right edge of the window, without the scrollbar,
+ * which 100vw would count: the list of ingredients (quantity-list) can use that room. Everything
+ * else keeps the place it has in a centered container, by a margin of its own. Outside any layer,
+ * to come before the classes of the container (publicLayout.ts), which still apply on paper.
+ */
+@media screen {
+  .recipe-page {
+    --recipe-inner: calc(var(--recipe-width) - 2 * var(--page-gutter));
+    --recipe-column: var(--recipe-inner);
+
+    max-width: none;
+    padding-inline: max(var(--page-gutter), 50% - var(--recipe-inner) / 2) 0;
+
+    & > :not(#recipe-card),
+    & .photo-frame,
+    & article > :not(section),
+    & article > section > :not(dl) {
+      margin-inline-end: max(var(--page-gutter), 100% - var(--recipe-column));
+    }
+
+    /* The margin, then the padding of the container: the centered buttons keep their exact place */
+    & > #recipe-card + div {
+      margin-inline-end: max(0px, 100% + var(--page-gutter) - var(--recipe-width));
+      padding-inline-end: var(--page-gutter);
+    }
+
+    /* From lg, the same two columns and gap, then what is left up to the edge, for the recipe */
+    @media (min-width: 64rem) {
+      & > #recipe-card {
+        grid-template-columns:
+          5fr 3.5rem 7fr
+          max(var(--page-gutter), 100% - var(--recipe-inner));
+        column-gap: 0;
+      }
+
+      & .photo-frame {
+        margin-inline-end: 0;
+      }
+
+      & .photo-frame + article {
+        --recipe-column: calc((var(--recipe-inner) - 3.5rem) * 7 / 12);
+
+        grid-column: 3 / -1;
+      }
+    }
+  }
+}
+
 /* Print styles for recipe card (bristol format ~10x15cm) */
 @media print {
   @page {
@@ -243,5 +404,103 @@
   #recipe-card h2 {
     color: #333 !important;
     font-size: 11pt;
+  }
+
+  /*
+   * With a larger text, the gaps keep their size, which leaves the small page to the words. They
+   * follow --spacing, set here and not on :root: other pages print too. Nothing under the card:
+   * its white alone could take one more page.
+   */
+  .recipe-page {
+    --spacing: 3pt;
+
+    padding-block-end: 0;
+  }
+
+  /* The only line height that follows --spacing (the notes): it grows with its text */
+  #recipe-card .leading-6 {
+    line-height: 1.5rem;
+  }
+
+  /*
+   * Of all the texts, only the description keeps its normal size when the others are larger. The
+   * query is in px, which a larger text does not change.
+   */
+  #recipe-card .italic {
+    font-size: min(1.25rem, 15pt);
+
+    @media (min-width: 640px) {
+      font-size: min(1.5rem, 18pt);
+    }
+  }
+
+  /*
+   * A media query reads the sheet, not the page of 15 cm: on a wide one (A3, A4 landscape), lg
+   * applies and the photo stays beside the recipe. Its column is then as wide as the photo, 4 cm
+   * high in 4:5, and the rest goes to the text. Without a photo or under lg, there is no grid.
+   */
+  #recipe-card {
+    grid-template-columns: 3.2cm minmax(0, 1fr);
+    column-gap: 18pt;
+  }
+
+  /* The number of glasses goes under the title when its larger text has no room beside */
+  #recipe-card section > div {
+    flex-wrap: wrap;
+  }
+
+  /*
+   * The names keep 87pt, and more when the title of the preferred bottles, which grows, needs it for
+   * its longest word: the quantity then wraps. Any other word breaks, as it cannot widen the column.
+   */
+  #recipe-card .quantity-list {
+    --names-gap: 18pt;
+    --names-min: 87pt;
+
+    grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+    row-gap: 9pt;
+  }
+
+  #recipe-card dd {
+    min-width: var(--names-min);
+    overflow-wrap: anywhere;
+  }
+
+  /* Its letters grow, not the space between them (0.14em at the normal size) */
+  #recipe-card dd .eyebrow {
+    letter-spacing: 1.26pt;
+    overflow-wrap: break-word;
+  }
+
+  /*
+   * The figure of a step grows, in a line that leaves it some white at the top of a page. What the
+   * line gains is taken from the gap: a page holds as many steps.
+   */
+  #recipe-card ol {
+    --figure-line: max(24pt, 1.125rem);
+
+    row-gap: calc(34.5pt - var(--figure-line));
+  }
+
+  /*
+   * The box of a figure is taller than its line: at the end of a page, it would add an empty one.
+   * Contained rather than clipped: another font than ours may draw its figures past the line.
+   */
+  #recipe-card ol > li {
+    contain: layout;
+    grid-template-columns: minmax(21pt, max-content) minmax(0, 1fr);
+  }
+
+  /* From ten steps on, a column for two larger figures: all the texts start at the same place */
+  #recipe-card ol > li:nth-last-child(n + 10),
+  #recipe-card ol > li:nth-last-child(n + 10) ~ li {
+    grid-template-columns: minmax(calc(9pt + 1rem), max-content) minmax(0, 1fr);
+    column-gap: calc(15pt - 0.5rem);
+  }
+
+  /* Without our font, figures that all stand on the line: some of Georgia's go down, some higher */
+  #recipe-card ol > li > span:first-child {
+    font-family: 'Cormorant Garamond Variable', 'Times New Roman', serif;
+    line-height: var(--figure-line);
   }
 }
