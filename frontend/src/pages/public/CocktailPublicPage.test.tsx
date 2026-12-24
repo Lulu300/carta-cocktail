@@ -89,10 +89,26 @@ const negroni = buildPublicCocktail({
   instructions: [{ id: 1, stepNumber: 1, text: 'Stir with ice.' }],
 });
 
-/** The rules of index.css for paper, without their comments. */
+/** index.css without its comments. */
+const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8').replaceAll(
+  /\/\*[\s\S]*?\*\//g,
+  '',
+);
+
+/** The rules of index.css for paper. */
 function printRules(): string {
-  const css = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
-  return css.slice(css.lastIndexOf('@media print')).replaceAll(/\/\*[\s\S]*?\*\//g, '');
+  return stylesheet.slice(stylesheet.lastIndexOf('@media print'));
+}
+
+/** What index.css says of the names of quantity-list on a screen from 20rem. */
+function nameRule(): string[] {
+  const list = stylesheet.slice(stylesheet.indexOf('@utility quantity-list'));
+  const wide = list.slice(list.indexOf('@media screen and (min-width: 20rem)'));
+  const rule = /& > dd \{([^}]*)\}/.exec(wide)?.[1] ?? '';
+  return rule
+    .split(';')
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 describe('CocktailPublicPage', () => {
@@ -152,6 +168,12 @@ describe('CocktailPublicPage', () => {
       expect(within(list as HTMLElement).getAllByRole('button').length).toBeGreaterThan(1);
       expect([...list.querySelectorAll(':scope > dt > div > button')]).toEqual([quantity]);
       expect([...quantity.children].map(({ tagName }) => tagName)).toEqual(['SPAN', 'svg']);
+    });
+
+    // jsdom has no layout, and the layout tests of the E2E suite only run in Chromium, which sizes
+    // the column alike with "width: min-content". WebKit does not: it counts the whole name.
+    it('sizes the column of the names by their longest word in every browser', () => {
+      expect(nameRule()).toEqual(['min-width: 100%', 'max-width: min-content']);
     });
 
     it('numbers the steps in brass figures of the title font, without a pill', async () => {

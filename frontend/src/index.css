@@ -236,11 +236,13 @@
       padding-inline-end: var(--names-gap);
     }
 
-    /* The column follows the longest word, not the longest name; the name then fills it */
+    /*
+     * The column follows the longest word, not the longest name; the name then fills it, as a
+     * minimum wins over a maximum. Not "width: min-content": WebKit ignores it to size the column.
+     */
     & > dd {
-      width: min-content;
       min-width: 100%;
-      max-width: 100%;
+      max-width: min-content;
     }
   }
 
