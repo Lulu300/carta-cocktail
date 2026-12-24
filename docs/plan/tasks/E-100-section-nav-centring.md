@@ -46,6 +46,10 @@ La moitié des visites enregistrait aussi l'état des polices, par simple écout
 
 Dans ces deux visites, Inter était chargée quand le défilement a été vu, 5 à 7 ms plus tard.
 
+### Un relevé dans Firefox
+
+Vu une seule fois, sur la tête d’E-91 `6d474114`, Firefox sur Linux, en français, à 375 px, texte à 200 % : les deux liens de la bande sont 19 px plus à droite que dans Chromium. La bande défile dans ce cas. La même page en anglais n’a pas cet écart, la base en français non plus. Un seul passage, `scrollLeft` non relevé : ni la cause ni le lien avec cette tâche ne sont prouvés.
+
 ## Cause probable
 
 `SectionNav.tsx` centre le lien dans un effet, au montage et quand la section active change. Rien ne recentre quand une taille change ensuite. Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours.
@@ -74,8 +78,9 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 ## Points d'attention
 
 - Effet mesuré : 2 px sur un nom de 63 lettres. L'effet sur des noms ordinaires, ou avec une police lente, n'est pas mesuré.
-- Chromium seul.
+- Les 160 visites sont dans Chromium seul. Firefox n’a qu’un relevé, sans diagnostic.
 
 ## Journal
 
 - 2026-12-23 — Constat pendant la mesure d'E-91, puis diagnostic de 160 visites sur les deux builds. Identifiant réservé par le coordinateur.
+- 2026-12-24 — Relevé unique de 19 px dans Firefox ajouté, pendant E-91. Cause et lien non prouvés, à revoir au début de cette tâche.
