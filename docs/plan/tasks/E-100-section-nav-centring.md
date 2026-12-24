@@ -46,24 +46,36 @@ La moitié des visites enregistrait aussi l'état des polices, par simple écout
 
 Dans ces deux visites, Inter était chargée quand le défilement a été vu, 5 à 7 ms plus tard.
 
-### Un relevé dans Firefox
+### Autres relevés, sans l’avoir provoqué
 
-Vu une seule fois, sur la tête d’E-91 `6d474114`, Firefox sur Linux, en français, à 375 px, texte à 200 % : les deux liens de la bande sont 19 px plus à droite que dans Chromium. La bande défile dans ce cas. La même page en anglais n’a pas cet écart, la base en français non plus. Un seul passage, `scrollLeft` non relevé : ni la cause ni le lien avec cette tâche ne sont prouvés.
+| Moteur | Page | Version | Décalage |
+|---|---|---|---|
+| Firefox sur Linux | français, 375 px, texte à 200 % | têtes d’E-91 `6d474114` et `2b14a6ae`, un passage chacune | 19,5 et 19,64 px selon le lien |
+| Chromium | bouteilles, français, 375 px, 100 % | base `953adf7d`, sans E-91, un passage sur deux | 2 px (-56 au lieu de -58) |
+| Chromium | grille, anglais, 320 px, 100 % | tête d’E-91 `84384ac3`, un passage sur deux | 2 px (-76 au lieu de -78) |
 
-## Cause probable
+Dans Firefox, la base en français n’a jamais montré ce décalage dans les passages mesurés, et la page en anglais non plus. Dans ces trois relevés, l’état d’Inter n’était pas noté : le lien avec la cause ci-dessous est très probable, pas prouvé visite par visite.
 
-`SectionNav.tsx` centre le lien dans un effet, au montage et quand la section active change. Rien ne recentre quand une taille change ensuite. Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours.
+## Cause mesurée, sous conditions
 
-Le relevé va dans ce sens, sans le prouver :
+48 visites de la même page (menu avec une catégorie de 63 lettres, 375 px, texte à 100 %, vue en liste), sur la base `953adf7d` et la tête d’E-91 `84384ac3`, en français et en anglais. L’arrivée d’Inter était **provoquée**, après ou avant le montage de la bande. Chaque ligne vaut pour 12 visites, toutes identiques, sans différence entre les deux versions.
 
-- la largeur du lien au moment du centrage n'a pas été vue. Les relevés commencent à l'affichage suivant, déjà avec la largeur finale ;
-- deux visites seulement sont dans ce cas.
+| Moteur | Inter | Largeur du lien, au montage puis à la fin | `scrollLeft` final | Centre attendu à la fin |
+|---|---|---|---|---|
+| Chromium | après | 472, puis 476 px | 65 | 66,5 |
+| Chromium | avant | 476, puis 476 px | 67 | 66,5 |
+| Firefox | après | 438, puis 476 px | 47,5 | 66,5 |
+| Firefox | avant | 476, puis 476 px | 66,5 | 66,5 |
 
-La bande avait 320 px à chaque relevé, ce qui rend peu probable une autre largeur de bande.
+- `SectionNav.tsx` centre le lien au montage, puis quand la section active change. Dans ces visites, il écrit `scrollLeft` une seule fois, au montage, avec la largeur du moment.
+- Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours. Quand elle arrive, le lien s’élargit et rien ne recentre la bande.
+- L’écart entre les deux conditions est de 2 px dans Chromium et de 19 px dans Firefox, la taille des décalages relevés plus haut. Chromium arrondit au pixel : 66,5 se lit 67.
+
+**Pas connu** : la fréquence de ce retard chez un visiteur. Pas essayés sous conditions : 320 px, la vue des bouteilles, le texte à 200 % et WebKit.
 
 ## Ce qu'il faut faire
 
-Recentrer le lien actif quand sa taille ou celle de la bande change après le montage, sans déplacer une bande que l'utilisateur a fait défiler. Vérifier d'abord la cause avec une police volontairement lente.
+Recentrer le lien actif quand sa taille ou celle de la bande change après le montage, sans déplacer une bande que l'utilisateur a fait défiler. La cause est mesurée ci-dessus : partir d’une police volontairement lente pour voir le défaut, puis sa correction.
 
 ## Critères d'acceptation
 
@@ -77,10 +89,12 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 
 ## Points d'attention
 
-- Effet mesuré : 2 px sur un nom de 63 lettres. L'effet sur des noms ordinaires, ou avec une police lente, n'est pas mesuré.
-- Les 160 visites sont dans Chromium seul. Firefox n’a qu’un relevé, sans diagnostic.
+- Effet mesuré sur un nom de 63 lettres : 2 px dans Chromium, 19 px dans Firefox. L'effet sur des noms ordinaires n'est pas mesuré.
+- Les 160 visites sont dans Chromium seul. Les 48 visites sous conditions couvrent Chromium et Firefox sur Linux, pas WebKit.
+- La comparaison complète d’E-91 dans Chromium (`carta.NmOMDP`) charge Inter avant le menu, des deux côtés, pour que ce hasard ne la fausse pas. Elle ne montre donc pas ce défaut et ne dit rien de sa correction.
 
 ## Journal
 
 - 2026-12-23 — Constat pendant la mesure d'E-91, puis diagnostic de 160 visites sur les deux builds. Identifiant réservé par le coordinateur.
 - 2026-12-24 — Relevé unique de 19 px dans Firefox ajouté, pendant E-91. Cause et lien non prouvés, à revoir au début de cette tâche.
+- 2026-12-24 — **Observations complétées pendant E-91, sans code.** Le décalage de 19 px dans Firefox a été vu une seconde fois, et 2 px aussi sur la base dans Chromium. La cause est mesurée sous conditions sur 48 visites. La correction reste à faire et la tâche reste ouverte.
