@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { AdminApi, uniqueName } from '../support/api';
-import { expectFitsScreen } from '../support/layout';
+import { countLines, expectFitsScreen, writeText } from '../support/layout';
 
 /** The narrowest phone the menu is designed for. */
 const PHONE = { width: 375, height: 812 };
@@ -142,25 +142,6 @@ async function expectNarrowPhoneFits(page: Page) {
   await expectFitsScreen(page);
   expect(await isNameUnderQuantity(page), 'name under its quantity at 320 px').toBe(false);
   await page.setViewportSize(PHONE);
-}
-
-/** Writes a text of the recipe in the page, without a request, and returns the one it replaces. */
-function writeText(element: Locator, text: string) {
-  return element.evaluate((node, value) => {
-    // The text node React wrote, changed in place: a new node would be lost at the next render
-    const written = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode() as Text;
-    const before = written.data;
-    written.data = value;
-    return before;
-  }, text);
-}
-
-function countLines(element: Locator) {
-  return element.evaluate((node) => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return new Set([...range.getClientRects()].map(({ top }) => top)).size;
-  });
 }
 
 /** A quantity in a unit of the user, without conversion or arrow, stays on one line beside "Gin". */

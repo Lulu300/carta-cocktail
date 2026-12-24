@@ -23,3 +23,33 @@ export function isFocusRingCovered(control: Locator): Promise<boolean> {
     return !painted?.contains(element);
   });
 }
+
+/** Writes a text in the page, without a request, and returns the one it replaces. */
+export function writeText(element: Locator, text: string) {
+  return element.evaluate((node, value) => {
+    // The text node React wrote, changed in place: a new node would be lost at the next render
+    const written = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode() as Text;
+    const before = written.data;
+    written.data = value;
+    return before;
+  }, text);
+}
+
+/** The lines the text of the element takes. */
+export function countLines(element: Locator) {
+  return element.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+  });
+}
+
+/** The font of the texts is there: a fallback has other widths, so the lines would tell nothing. */
+export async function expectTextFontLoaded(page: Page): Promise<void> {
+  const inter = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const faces = [...document.fonts].filter(({ family }) => family.includes('Inter Variable'));
+    return faces.map(({ status }) => status);
+  });
+  expect(inter, 'Inter, the font of the texts').toContain('loaded');
+}
