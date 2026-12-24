@@ -65,7 +65,7 @@ Un nom de 63 lettres sans espace est coupé par la carte de sa catégorie, à 37
 
 ## Points d'attention
 
-- Le budget du chargement public n’a que 0,17 ko de marge.
+- Le premier chargement public n’a plus que 14 octets de marge (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`). Remesurer avant tout ajout de JavaScript aux pages publiques.
 - Le badge de stock vu par l’administrateur (`ServingsBadge`) partage cette place. Il n’a pas été mesuré.
 - Mesures faites dans Chromium seul, avec une API simulée et le texte agrandi par la racine.
 

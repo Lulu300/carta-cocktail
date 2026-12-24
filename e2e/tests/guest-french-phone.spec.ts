@@ -34,7 +34,9 @@ async function timed(name: string, step: () => Promise<void>) {
 
 /**
  * Beside a long quantity, the column of the names follows their longest word: the name wraps, the
- * quantity does not. WebKit sizes this grid its own way, so the check runs in each engine (E-91).
+ * quantity does not. This covers the current layout in each engine. It does not catch the fault of
+ * E-91, seen in the system WebKit of macOS (22625.2.8.11.9): with the rule that caused it,
+ * Playwright's WebKit on macOS lays out the same columns.
  */
 async function expectNameWrapsBeforeQuantity(page: Page) {
   const list = page.locator('#recipe-card .quantity-list');

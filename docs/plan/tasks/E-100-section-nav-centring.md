@@ -92,6 +92,7 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 
 ## Points d'attention
 
+- Le premier chargement public n’a plus que 14 octets de marge (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`). Remesurer avant tout ajout de JavaScript aux pages publiques.
 - Effet mesuré sur un nom de 63 lettres : 2 px dans Chromium, 19 px dans Firefox. L'effet sur des noms ordinaires n'est pas mesuré.
 - Les 160 visites sont dans Chromium seul. Les 48 visites sous conditions couvrent Chromium et Firefox sur Linux, pas WebKit.
 - La comparaison complète d’E-91 dans Chromium (`carta.NmOMDP`) charge Inter avant le menu, des deux côtés, pour que ce hasard ne la fausse pas. Elle ne montre donc pas ce défaut et ne dit rien de sa correction.

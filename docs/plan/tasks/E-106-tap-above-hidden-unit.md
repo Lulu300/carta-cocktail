@@ -65,6 +65,7 @@ Chromium viserait le bouton le plus proche du doigt. Ce bouton étant hors de l�
 
 ## Points d’attention
 
+- Le premier chargement public n’a plus que 14 octets de marge (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`). Remesurer avant tout ajout de JavaScript aux pages publiques.
 - Ne rien corriger sur la seule foi du simulateur. L’essai sur de vrais téléphones demande une personne.
 - [E-97](E-97-unit-list-200-percent.md) change le même composant : ne pas mener les deux en parallèle.
 - `useDisclosure` est le seul à appeler `useClickOutside` directement. Cinq composants passent par lui : la liste des unités (`UnitConverter`), `LanguageSelector`, `MultiSelectDropdown`, `ExportMenu` et `AdminLayout`. Une correction dans l’un des deux crochets touche les cinq. Pour préserver les quatre autres, elle peut passer par `useDisclosure.ts`, d’où sa présence dans `touches`. Son test n’existe pas encore.

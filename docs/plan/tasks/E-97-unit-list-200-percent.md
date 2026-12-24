@@ -45,6 +45,7 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 
 ## Points d'attention
 
+- Le premier chargement public n’a plus que 14 octets de marge (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`). Remesurer avant tout ajout de JavaScript aux pages publiques.
 - Seule la largeur est en cause ici. La hauteur de la liste (619 px à 200 %) n’a pas été étudiée.
 - Mesures faites dans Chromium seul, toucher émulé, API simulée, texte agrandi par la racine.
 - Ne pas placer la liste dans un conteneur (`container-type`). Il isole aussi sa mise en page dans Chrome et Edge avant 129, Firefox avant 133 et Safari avant 18.4 : la fin de la liste pourrait sortir de la zone de défilement, même à taille normale. E-91 l’a écarté pour cette raison.

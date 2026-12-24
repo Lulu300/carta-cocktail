@@ -54,7 +54,7 @@ Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px e
 ## Points d'attention
 
 - Non mesuré : une recherche avec des résultats, le texte à 150 %, 320 px à 200 %, et l’état sans recherche. Les relever avant de corriger.
-- Le compte n’utilise pas `LiveResultCount`, à cause du budget du chargement public, dont la marge n’est que de 0,17 ko.
+- Le compte n’utilise pas `LiveResultCount`, à cause du budget du chargement public. Il n’y reste que 14 octets (139 986 octets sur 140 000, mesurés sur l’arbre frontend `2d6124f1`), à remesurer avant tout ajout.
 - Mesures faites dans Chromium seul, avec une API simulée et le texte agrandi par la racine.
 
 ## Journal
