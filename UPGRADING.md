@@ -26,7 +26,7 @@ The commands below assume the default `docker-compose.prod.yml`, run from its fo
 
 Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 section](#v1120) (and the sections before it), check that it works, then apply this one.
 
-**Testing a pre-release**: use `:1.24.0-rc.1` instead of `:1.24.0` for both images, and expect that version in `/api/health`. Follow [this section](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/UPGRADING.md#v1240) and [`docs/operations.md`](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/docs/operations.md) on the `v1.24.0-rc.1` tag: until the final release, the `main` branch still has the old export script and the old cold copy commands. `:1.24` and `:latest` do not point to a pre-release.
+**Testing a pre-release**: use `:1.24.0-rc.1` instead of `:1.24.0` for both images, and expect that version in `/api/health`. Follow [this section](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/UPGRADING.md#v1240) and [`docs/operations.md`](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/docs/operations.md) on the `v1.24.0-rc.1` tag: until the final release, the `main` branch still has the old export script and the old cold copy commands. In the restore test script, set `VERSION=1.24.0-rc.1`. `:1.24` and `:latest` do not point to a pre-release.
 
 ### Before upgrading
 
@@ -65,7 +65,12 @@ docker compose -f docker-compose.prod.yml up -d --wait
    curl -fsS http://localhost:80/api/health
    ```
 
-2. **Export a new backup and restore it on an isolated installation** of the same version: another folder, its own volumes, another port and a new `JWT_SECRET`. Never test a restore on the instance in service: it replaces all its data. If you schedule exports, make that backup by running the new script by hand, with `CARTA_BACKUP_DIR` set to an empty folder. Then check the recipes and their photos. If the export is refused:
+2. **Export a new backup and restore it on a separate test installation** of the same version. If you schedule exports, make that backup by running the new script by hand, with `CARTA_BACKUP_DIR` set to an empty folder.
+
+   Create the test installation with the script of [`docs/operations.md` › "Tester une restauration"](docs/operations.md#tester-une-restauration), not by copying your folder. **With the same Compose project name, even `up --no-start` takes over the containers and volumes in service.** The script uses a new project name, new volumes, a new secret and a local port, and checks that nothing is shared with the installation in service. Keep `-p` and that project name in every command of the test.
+
+   Check the port in the address bar before you restore: a restore replaces all the data of the instance it runs on. Don't write to the test from another tab, a script or an MCP client meanwhile. Then check the recipes and their photos. If the export is refused:
+
    - **missing photos**: follow [`docs/operations.md` › "Photos principales manquantes"](docs/operations.md#photos-principales-manquantes);
    - **limit exceeded**: follow [`docs/operations.md` › "Limites et récupération"](docs/operations.md#limites-et-récupération), and keep making cold copies of both volumes;
    - **photos being changed**: wait until the changes are finished, then export again.

@@ -20,7 +20,7 @@ export default {
     {
       step: 'After 2',
       action: 'manual',
-      note: 'export a backup and restore it on an isolated installation: not run by the bench, to do by hand before the final release',
+      note: 'export a backup and restore it on a separate Compose project: not run by the bench, to do by hand before the final release',
     },
     { step: 'After 3', action: 'manual', note: 'enable the scheduled export again once the restore has worked: the bench schedules none' },
   ],

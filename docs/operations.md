@@ -164,7 +164,7 @@ sh carta-cold-backup.sh
 ```
 
 1. **Avant de répondre `y`**, vérifiez que le conteneur, le dossier et les deux sources affichés sont ceux de l'installation à sauvegarder. Si vous lancez Compose avec `-p`, donnez le même nom au script, par exemple `COMPOSE_PROJECT_NAME=monbar sh carta-cold-backup.sh`.
-2. **Attendez la ligne `Copy checked`.** Sans elle, la copie n'est pas utilisable. `0` fichier de photo est normal seulement si aucun cocktail n'a de photo.
+2. **Attendez la ligne `Copy checked`.** Sans elle, la copie n'est pas utilisable. Elle montre que les deux archives se lisent et que la base est présente, pas que son contenu est intact : pour le savoir, [testez la restauration](#tester-une-restauration). `0` fichier de photo est normal seulement si aucun cocktail n'a de photo.
 3. **Copiez le dossier `carta-cold-…` hors de la machine.** Il contient `db.tgz` et `uploads.tgz`. Chaque lancement crée un nouveau dossier et ne remplace aucune copie précédente.
 4. **Redémarrez le backend** avec la commande `docker start` affichée à la fin, ou continuez la mise à jour.
 
@@ -172,7 +172,8 @@ sh carta-cold-backup.sh
 
 > **Attention : destructif.** Ces commandes effacent tout le contenu des deux volumes ou dossiers (base, copies `backups/`, photos) avant d'y extraire les archives. Ce qui a été saisi depuis la sauvegarde est perdu.
 
-Lancez-les depuis le dossier de l'installation à restaurer. Si elle est neuve, créez d'abord ses conteneurs et ses volumes avec `docker compose -f docker-compose.prod.yml up --no-start`.
+- **Pour un essai**, commencez par [Tester une restauration](#tester-une-restauration), qui crée une installation séparée et dit quand revenir ici.
+- **Pour restaurer vraiment une instance**, lancez les commandes depuis son dossier, avec son nom de projet habituel. Si ses conteneurs n'existent plus, ou sur une nouvelle machine, créez-les d'abord avec `docker compose -f docker-compose.prod.yml up --no-start`. N'utilisez jamais cette commande pour préparer un essai.
 
 1. Indiquer le dossier de la copie, puis afficher ce qui est monté dans le backend. Continuer seulement si `/app/data` et `/app/uploads` montrent les volumes ou les dossiers à remplacer :
 
@@ -185,7 +186,7 @@ Lancez-les depuis le dossier de l'installation à restaurer. Si elle est neuve, 
 2. Arrêter le backend et remettre les deux archives :
 
    ```bash
-   docker stop "$BACKEND"
+   docker stop "$BACKEND" &&
    docker run --rm --volumes-from "$BACKEND" -v "$BACKUP":/backup:ro alpine sh -ec '
      [ -d /app/data ]
      [ -d /app/uploads ]
@@ -198,13 +199,118 @@ Lancez-les depuis le dossier de l'installation à restaurer. Si elle est neuve, 
      echo "Restore complete"'
    ```
 
-   Les contrôles passent avant l'effacement : si un montage ou une archive manque, ou si une archive est abîmée, la commande s'arrête sans rien effacer. Attendez `Restore complete` avant de continuer.
+   Si le backend ne s'arrête pas, rien d'autre n'est lancé. Les contrôles passent avant l'effacement : si un montage ou une archive manque, ou si une archive est abîmée, la commande s'arrête sans rien effacer. Attendez `Restore complete` avant de continuer.
 
 Pour des archives `db-….tgz` et `uploads-….tgz` faites avec une version précédente de ce guide, copiez-les d'abord dans un dossier vide sous les noms `db.tgz` et `uploads.tgz`.
 
 La base revient avec le mot de passe admin et les sessions de la sauvegarde, y compris les sessions révoquées depuis : changez `JWT_SECRET` (voir [Rotation de `JWT_SECRET`](#rotation-de-jwt_secret)) avant de redémarrer avec `docker compose -f docker-compose.prod.yml up -d --wait`.
 
 L'archive restaure les fichiers avec leur propriétaire d'origine (uid 1000). Une sauvegarde faite avant v1.12.0 contient des fichiers de root : donnez-les à l'uid 1000 avant de démarrer, comme dans la [section v1.12.0 d'`UPGRADING.md`](../UPGRADING.md#v1120).
+
+### Tester une restauration
+
+Cet essai vaut pour un ZIP comme pour une copie à froid. Il se fait sur une installation séparée, avec des volumes jetables, et ne remplace rien sur l'instance en service. Une archive qui se lit jusqu'au bout peut contenir une base abîmée ou des photos illisibles : seul un essai le montre.
+
+Ne préparez pas cette installation à la main. Compose reconnaît une installation à son nom de projet, souvent tiré du nom du dossier. Avec le même nom, `up` ou `up --no-start` reprend les conteneurs et les volumes de la production, même depuis un autre dossier. Le script ci-dessous crée un projet au nom unique, à partir du fichier compose publié et non du vôtre. Il ne reprend ni votre `.env`, ni vos noms de conteneurs, ni vos chemins.
+
+1. Sur la machine de production, enregistrez le script sous le nom `carta-restore-test.sh` dans le dossier du fichier compose en service :
+
+   ```sh
+   #!/bin/sh
+   # Creates a separate and empty installation to test a restore.
+   # It starts nothing, copies no data and only reads the installation in service.
+   set -eu
+   umask 077
+   VERSION=1.24.0                         # version in service, 1.24.0-rc.1 for example
+   PORT=8081                              # free port, published on this machine only
+   PROD_COMPOSE=docker-compose.prod.yml   # empty on a machine without Carta Cocktail
+
+   SERVICE=carta-cocktail-backend
+   TEST="carta-restore-test-$(date +%Y%m%d-%H%M%S)"
+
+   fail() { echo "ERROR: $*" >&2; exit 1; }
+   source_of() { # container, folder in the container
+     docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$2\"}}{{.Source}}{{end}}{{end}}" "$1"
+   }
+
+   PROD_DATA=none
+   PROD_PHOTOS=none
+   if [ -n "$PROD_COMPOSE" ]; then
+     PROD=$(docker compose -f "$PROD_COMPOSE" ps -a -q "$SERVICE")
+     case "$PROD" in '' | *[!0-9a-f]*) fail "expected one backend in service" ;; esac
+     PROD_DATA=$(source_of "$PROD" /app/data)
+     PROD_PHOTOS=$(source_of "$PROD" /app/uploads)
+     [ -n "$PROD_DATA" ] || fail "nothing is mounted on /app/data in service"
+     [ -n "$PROD_PHOTOS" ] || fail "nothing is mounted on /app/uploads in service"
+   fi
+
+   USED=$(docker ps -a -q --filter "name=$TEST" &&
+     docker volume ls -q --filter "name=$TEST" &&
+     docker network ls -q --filter "name=$TEST")
+   [ -z "$USED" ] || fail "the project $TEST already exists"
+   CODE=0
+   curl -s -o /dev/null --noproxy '*' --max-time 5 "http://127.0.0.1:$PORT/" || CODE=$?
+   [ "$CODE" -eq 7 ] || fail "port $PORT is not free"   # 7: connection refused
+
+   mkdir "$HOME/$TEST"
+   cd "$HOME/$TEST"
+   curl -fsSLo published.yml "https://raw.githubusercontent.com/Lulu300/carta-cocktail/v$VERSION/docker-compose.prod.yml"
+   sed -e "s|\(carta-cocktail/[a-z]*\):latest|\1:$VERSION|" \
+     -e "s|\"80:8080\"|\"127.0.0.1:$PORT:8080\"|" published.yml > docker-compose.prod.yml
+   for LINE in "carta-cocktail/backend:$VERSION" "carta-cocktail/frontend:$VERSION" "\"127.0.0.1:$PORT:8080\""; do
+     grep -qF "$LINE" docker-compose.prod.yml || fail "unexpected compose file: $LINE is missing"
+   done
+   SECRET=$(openssl rand -hex 32)
+   PASSWORD=$(openssl rand -hex 12)
+   printf 'JWT_SECRET=%s\nADMIN_EMAIL=test@example.test\nADMIN_PASSWORD=%s\n' "$SECRET" "$PASSWORD" > .env
+
+   docker compose -p "$TEST" -f docker-compose.prod.yml up --no-start
+   BACKEND=$(docker compose -p "$TEST" -f docker-compose.prod.yml ps -a -q "$SERVICE")
+   MOUNTS=$(docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{println}}{{end}}' "$BACKEND")
+   for MOUNT in "volume ${TEST}_db-data /app/data" "volume ${TEST}_uploads /app/uploads"; do
+     echo "$MOUNTS" | grep -qxF "$MOUNT" || fail "do not use $TEST: expected $MOUNT"
+   done
+   TEST_DATA=$(source_of "$BACKEND" /app/data)
+   TEST_PHOTOS=$(source_of "$BACKEND" /app/uploads)
+   for SOURCE in "$TEST_DATA" "$TEST_PHOTOS"; do
+     if [ "$SOURCE" = "$PROD_DATA" ] || [ "$SOURCE" = "$PROD_PHOTOS" ]; then
+       fail "do not use $TEST: it shares $SOURCE with the installation in service"
+     fi
+   done
+
+   cat <<END
+   In service, /app/data:    $PROD_DATA
+   In service, /app/uploads: $PROD_PHOTOS
+   Test, /app/data:          $TEST_DATA
+   Test, /app/uploads:       $TEST_PHOTOS
+
+   Test installation ready, not started. Run its commands from its folder, always with -p:
+     cd "$HOME/$TEST"
+     docker compose -p $TEST -f docker-compose.prod.yml up -d --wait
+   Address: http://localhost:$PORT/login (email and password in its .env)
+   For a cold copy, before the start: BACKEND=$BACKEND
+   To delete the test and its volumes:
+     docker compose -p $TEST -f docker-compose.prod.yml down -v
+   END
+   ```
+
+2. Réglez `VERSION` et `PORT` en tête du script, puis lancez-le. Si vous lancez la production avec `-p`, donnez son nom comme pour la copie à froid (`COMPOSE_PROJECT_NAME=monbar sh carta-restore-test.sh`).
+
+   ```bash
+   sh carta-restore-test.sh
+   ```
+
+   Continuez seulement s'il affiche `Test installation ready`, et si les deux sources du test diffèrent de celles de la production. En cas d'erreur, ne restaurez rien.
+
+3. Restaurez la sauvegarde **dans l'installation d'essai**, avec les commandes affichées, sans jamais retirer `-p` :
+
+   - **ZIP** : lancez la commande `up`, ouvrez l'adresse affichée et connectez-vous avec l'email et le mot de passe du `.env` de l'essai. Fermez les onglets de l'admin en service. Vérifiez le port dans la barre d'adresse, puis restaurez le ZIP dans Paramètres > Sauvegarde & Restauration.
+   - **Copie à froid** : avant la commande `up`, suivez les deux étapes de la [restauration à froid](#restauration-à-froid-des-volumes). Donnez à `BACKUP` le chemin complet de la copie, et remplacez la ligne `BACKEND=` par celle que le script a affichée. Le nom du conteneur et ceux des volumes doivent commencer par `carta-restore-test-`. Si la production utilise `CARTA_UID` et `CARTA_GID`, ajoutez les mêmes valeurs au `.env` de l'essai. Lancez ensuite la commande `up`.
+
+   Le port n'est ouvert que sur la machine elle-même. Depuis un autre poste, passez par un tunnel, par exemple `ssh -L 8081:127.0.0.1:8081 utilisateur@serveur`.
+
+4. Connectez-vous avec le compte de la sauvegarde, puis vérifiez les recettes, les cartes et les photos.
+5. Supprimez l'essai avec la commande `down -v` affichée. C'est la seule installation où `-v` est permis : vérifiez que la commande contient `-p carta-restore-test-…`. Supprimez ensuite son dossier, qui contient des secrets.
 
 ## Sauvegarde et restauration depuis l'admin
 
@@ -215,6 +321,8 @@ Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 
 > **Attention : destructif.** La restauration remplace **toutes** les données actuelles. Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`, mais pas des photos : exportez d'abord une sauvegarde.
 
+- Pour vérifier une sauvegarde sans toucher à l'instance en service, [testez la restauration](#tester-une-restauration) sur une installation séparée.
+- Pendant une restauration, n'écrivez rien depuis un autre onglet, un script ou un client MCP : suspendez-les avant de commencer.
 - Une restauration termine toutes les sessions, y compris celle qui l'a lancée : reconnectez-vous avec l'email et le mot de passe enregistrés dans la sauvegarde.
 - Une sauvegarde ne contient aucun [jeton d'API](#jetons-dapi-scripts-et-clients-mcp), et une restauration les supprime tous : recréez ensuite ceux de vos scripts.
 - Une sauvegarde dont la base vient d'une version plus récente (migration inconnue de la version installée) est refusée : mettez d'abord l'application à jour. Une sauvegarde d'une version plus ancienne peut demander un redémarrage du backend (quand son schéma est plus ancien ; l'interface l'indique) : voir [UPGRADING › "Restoring a backup from an older version"](../UPGRADING.md#restoring-a-backup-from-an-older-version).
@@ -236,7 +344,7 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
    sqlite3 -readonly database.db 'SELECT DISTINCT imagePath FROM Cocktail WHERE length(imagePath) > 0 ORDER BY imagePath'
    ```
 
-3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. Testez sa restauration sur une installation isolée et vierge, puis vérifiez les recettes et les images.
+3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
 ### Limites et récupération
@@ -256,8 +364,8 @@ Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. P
 En cas de dépassement, l'application indique le plafond atteint (HTTP 400 pour les entrées ou la taille extraite, 413 pour la taille du ZIP). Aucun ZIP n'est livré et aucune donnée n'est remplacée. Augmenter la limite de nginx ne change pas les plafonds de restauration.
 
 1. Conservez la dernière sauvegarde saine. Tant que l'instance fonctionne, faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes) et attendez la ligne `Copy checked`. Stockez les deux archives ensemble, hors de l'hôte. Une copie de la base seule ne protège pas les photos.
-2. Pour récupérer une instance au-dessus des plafonds, essayez la [restauration à froid](#restauration-à-froid-des-volumes) sur deux volumes neufs d'une installation isolée de la même version. Utilisez un nouveau `JWT_SECRET`, révoquez les jetons d'API restaurés et vérifiez les recettes et leurs photos avant de remettre cette copie en service. Les volumes ne passent pas par l'import ZIP.
-3. Si vous n'avez plus que le ZIP trop grand d'une ancienne version, gardez l'original intact. Pour un ZIP **de provenance sûre uniquement**, testez une copie avec `unzip -t`, puis extrayez-la hors ligne dans un dossier vide avec assez d'espace. Sur une installation isolée de la version d'origine, backend arrêté, placez `database.db` sous le nom `carta_cocktail.db` dans le volume de base vide et le **contenu** de `uploads/` dans le volume de photos vide. Vérifiez le propriétaire des fichiers (uid 1000 par défaut) et appliquez les mêmes précautions de sécurité et vérifications qu'à l'étape 2. Cette procédure contourne les contrôles d'import. Ne décompressez jamais un ZIP directement dans les volumes actifs.
+2. Pour récupérer une instance au-dessus des plafonds, [testez la restauration](#tester-une-restauration) de la copie à froid sur une installation séparée de la même version. Révoquez les jetons d'API restaurés et vérifiez les recettes et leurs photos avant de remettre cette copie en service. Les volumes ne passent pas par l'import ZIP.
+3. Si vous n'avez plus que le ZIP trop grand d'une ancienne version, gardez l'original intact. Pour un ZIP **de provenance sûre uniquement**, testez une copie avec `unzip -t`, puis extrayez-la hors ligne dans un dossier vide avec assez d'espace. Sur une [installation d'essai](#tester-une-restauration) de la version d'origine, backend arrêté, placez `database.db` sous le nom `carta_cocktail.db` dans le volume de base vide et le **contenu** de `uploads/` dans le volume de photos vide. Vérifiez le propriétaire des fichiers (uid 1000 par défaut) et appliquez les mêmes précautions de sécurité et vérifications qu'à l'étape 2. Cette procédure contourne les contrôles d'import. Ne décompressez jamais un ZIP directement dans les volumes actifs.
 
 ### Export automatique par cron
 
@@ -345,7 +453,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
    docker compose -f docker-compose.prod.yml up -d --wait
    ```
 
-5. Vérifier la version : `curl -s http://localhost/api/health`. Puis faire les actions « After upgrading » d'`UPGRADING.md`. Tester le script dans un dossier vide et vérifier la restauration du ZIP sur une instance isolée avant de réactiver le cron.
+5. Vérifier la version : `curl -s http://localhost/api/health`. Puis faire les actions « After upgrading » d'`UPGRADING.md`. Tester le script dans un dossier vide et [vérifier la restauration du ZIP](#tester-une-restauration) sur une installation séparée avant de réactiver le cron.
 
 **Rappel dans l'administration.** Après une mise à jour, le backend écrit dans son journal les actions obligatoires des versions sautées, lues dans les notes de version embarquées dans l'image (une ligne par action, avec sa version et « before » ou « after »). L'administration les affiche dans un bandeau, sur toutes les pages, jusqu'au clic sur « J'ai fait ces actions ». Les actions « before » s'y trouvent aussi, à vérifier après coup : elles devaient être faites avant de lancer la nouvelle version. `UPGRADING.md` reste la référence. Le bandeau n'apparaît qu'à partir de la mise à jour qui suit la première version qui l'embarque : avant, la version précédente n'était pas enregistrée. Une version de développement (`dev`) n'enregistre rien et n'affiche rien.
 
