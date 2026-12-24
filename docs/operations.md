@@ -1,6 +1,8 @@
 # Guide d'exploitation
 
-Ce guide décrit l'exploitation de Carta Cocktail v1.23 avec les images publiées (`docker-compose.prod.yml`) : installation, sauvegardes, mises à jour, retour arrière, secrets et HTTPS. Les commandes se lancent depuis le dossier qui contient `docker-compose.prod.yml` et `.env`.
+Ce guide décrit l'exploitation de Carta Cocktail v1.24 avec les images publiées (`docker-compose.prod.yml`) : installation, sauvegardes, mises à jour, retour arrière, secrets et HTTPS. Les commandes se lancent depuis le dossier qui contient `docker-compose.prod.yml` et `.env`.
+
+> **Tester une pré-version.** Lisez ce guide et `UPGRADING.md` sur le tag de la pré-version, par exemple [ce guide](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/docs/operations.md) et [`UPGRADING.md`](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/UPGRADING.md#v1240) pour `v1.24.0-rc.1`. Jusqu'à la version finale, la branche `main` garde les consignes et les scripts de la version précédente. Dans les commandes, remplacez `v1.24.0`, `:1.24.0` et `:1.24` par `v1.24.0-rc.1` et `:1.24.0-rc.1`.
 
 Références :
 
@@ -22,14 +24,14 @@ Références :
 
    ```bash
    mkdir carta-cocktail && cd carta-cocktail
-   curl -fsSLO https://raw.githubusercontent.com/Lulu300/carta-cocktail/v1.23.0/docker-compose.prod.yml
+   curl -fsSLO https://raw.githubusercontent.com/Lulu300/carta-cocktail/v1.24.0/docker-compose.prod.yml
    ```
 
-2. Épingler la version : dans `docker-compose.prod.yml`, remplacer `:latest` par `:1.23` sur les deux lignes `image:`. `:1.23` suit les correctifs 1.23.x ; `:1.23.0` ne bouge jamais. Avec `:latest`, un `pull` peut installer une version dont vous n'avez pas lu les actions obligatoires.
+2. Épingler la version : dans `docker-compose.prod.yml`, remplacer `:latest` par `:1.24` sur les deux lignes `image:`. `:1.24` suit les correctifs 1.24.x ; `:1.24.0` ne bouge jamais. Avec `:latest`, un `pull` peut installer une version dont vous n'avez pas lu les actions obligatoires.
 
    ```yaml
-   image: ghcr.io/lulu300/carta-cocktail/backend:1.23
-   image: ghcr.io/lulu300/carta-cocktail/frontend:1.23
+   image: ghcr.io/lulu300/carta-cocktail/backend:1.24
+   image: ghcr.io/lulu300/carta-cocktail/frontend:1.24
    ```
 
 3. Créer `.env` à côté du fichier compose. `JWT_SECRET` (32 caractères au moins) et `ADMIN_PASSWORD` (12 caractères au moins) sont obligatoires : `docker compose` refuse de démarrer sans `JWT_SECRET`, et le backend refuse un secret trop court ou connu.
@@ -58,7 +60,7 @@ Références :
    curl -s http://localhost/api/health
    ```
 
-   Réponse attendue : `{"status":"ok","version":"1.23.0"}`. Le site répond sur le port 80 de l'hôte. Pour un autre port, changer `"80:8080"` en `"<port>:8080"` dans le service `carta-cocktail-frontend` : nginx écoute sur 8080 dans le conteneur.
+   Réponse attendue : `{"status":"ok","version":"1.24.0"}`. Le site répond sur le port 80 de l'hôte. Pour un autre port, changer `"80:8080"` en `"<port>:8080"` dans le service `carta-cocktail-frontend` : nginx écoute sur 8080 dans le conteneur.
 
 Le backend tourne sous l'uid 1000, le frontend (nginx) sous l'uid 101. Les volumes nommés n'ont besoin de rien. Pour des dossiers de l'hôte ou un partage réseau (SMB/NFS) à la place des volumes, voir [README › "Data folders and the node user"](../README.md#data-folders-and-the-node-user) et `SQLITE_WAL=false` dans [README › "Database files and network shares"](../README.md#database-files-and-network-shares).
 
@@ -79,34 +81,126 @@ curl -s http://localhost/api/health
 | `<projet>_db-data` | `/app/data` | Base SQLite `carta_cocktail.db` (avec `-wal` et `-shm` pendant que le backend tourne), copies `backups/pre-migrate-<date>.db` et `backups/pre-restore-<date>.db` |
 | `<projet>_uploads` | `/app/uploads` | Photos des cocktails |
 
-`<projet>` est le nom du projet compose : par défaut, le nom du dossier qui contient le fichier compose. `docker volume ls | grep -E 'db-data|uploads'` affiche les noms exacts.
+`<projet>` est le nom du projet compose : par défaut, le nom du dossier qui contient le fichier compose. `-p`, `COMPOSE_PROJECT_NAME` ou `name:` peuvent le changer, et votre fichier compose peut monter des dossiers de l'hôte à la place. Le script de [sauvegarde à froid](#sauvegarde-à-froid-des-volumes) affiche ce que le backend utilise réellement.
 
 Ne copiez jamais `carta_cocktail.db` seul pendant que le backend tourne : les dernières écritures peuvent être dans le fichier `-wal`. Arrêtez le backend, ou utilisez l'export de l'admin.
 
 ### Sauvegarde à froid des volumes
 
-Copie complète des deux volumes, backend arrêté (le site est indisponible pendant la copie) :
+Copie complète de la base et des photos, backend arrêté. Le site est indisponible pendant la copie.
 
-```bash
-docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
-docker run --rm -v <projet>_db-data:/data -v "$PWD":/backup alpine tar czf /backup/db-$(date +%F).tgz -C /data .
-docker run --rm -v <projet>_uploads:/data -v "$PWD":/backup alpine tar czf /backup/uploads-$(date +%F).tgz -C /data .
-docker compose -f docker-compose.prod.yml up -d --wait
+Ne devinez pas les noms des volumes : avec un nom erroné, `docker run -v` crée un volume vide et le copie sans erreur. Le script ci-dessous part du conteneur de cette installation et copie ce qui y est réellement monté, que ce soit un volume Docker (`volume`) ou un dossier de l'hôte (`bind`). Enregistrez-le sur la machine qui exécute Docker, sous le nom `carta-cold-backup.sh`, dans le dossier du fichier compose :
+
+```sh
+#!/bin/sh
+# Cold copy of the database and the photos of one Carta Cocktail installation.
+set -eu
+umask 077
+COMPOSE=docker-compose.prod.yml   # your compose file
+DB_FILE=carta_cocktail.db         # the file named by DATABASE_URL
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+# "volume <name>" or "bind <host folder>" mounted on $1. Shows no environment variable.
+source_of() {
+  docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$1\"}}{{.Type}} {{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}" "$BACKEND"
+}
+
+check_source() {
+  case "$2" in
+    "volume "?*) docker volume inspect "${2#volume }" >/dev/null || fail "volume not found for $1" ;;
+    "bind "?*) [ -d "${2#bind }" ] || fail "host folder not found for $1: ${2#bind }" ;;
+    *) fail "no volume or host folder is mounted on $1" ;;
+  esac
+}
+
+IDS=$(docker compose -f "$COMPOSE" ps -a -q carta-cocktail-backend)
+# shellcheck disable=SC2086 # one container ID per word
+set -- $IDS
+[ $# -eq 1 ] || fail "expected one backend container, found $#"
+BACKEND=$1
+DATA=$(source_of /app/data)
+PHOTOS=$(source_of /app/uploads)
+check_source /app/data "$DATA"
+check_source /app/uploads "$PHOTOS"
+
+docker inspect -f 'Container: {{.Name}}
+Folder:    {{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$BACKEND"
+echo "Database:  $DATA"
+echo "Photos:    $PHOTOS"
+printf 'Copy this installation? Its backend will stop. [y/N] '
+read -r ANSWER || true
+[ "$ANSWER" = y ] || fail "nothing was stopped or copied"
+
+DEST="$PWD/carta-cold-$(date +%Y%m%d-%H%M%S)"
+mkdir "$DEST"   # stops here rather than overwrite an earlier copy
+finish() {
+  STATUS=$?
+  [ "$STATUS" -eq 0 ] || echo "FAILED: do not rely on $DEST" >&2
+  echo "If the backend is stopped, start it again with: docker start $BACKEND"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+
+docker stop "$BACKEND" >/dev/null
+# Takes the mounts of the container itself, read-only: no name to type
+docker run --rm --volumes-from "$BACKEND:ro" -v "$DEST":/backup alpine sh -ec '
+  tar czf /backup/db.tgz -C /app/data .
+  tar czf /backup/uploads.tgz -C /app/uploads .'
+
+# Reads both archives to the end, then looks for the database itself
+tar tzf "$DEST/db.tgz" >/dev/null
+tar tzf "$DEST/uploads.tgz" >/dev/null
+HEADER=$(tar xzOf "$DEST/db.tgz" "./$DB_FILE" | head -c 15)
+[ "$HEADER" = "SQLite format 3" ] || fail "$DB_FILE is missing or is not a SQLite database"
+COUNT=$(tar tzf "$DEST/uploads.tgz" | grep -c '[^/]$' || true)
+echo "Copy checked: $DEST (database found, files in the photo folder: $COUNT)"
 ```
 
-Les archives `db-<date>.tgz` et `uploads-<date>.tgz` sont écrites dans le dossier courant, par root. Copiez-les hors de la machine.
+Puis lancez-le depuis ce dossier :
+
+```bash
+sh carta-cold-backup.sh
+```
+
+1. **Avant de répondre `y`**, vérifiez que le conteneur, le dossier et les deux sources affichés sont ceux de l'installation à sauvegarder. Si vous lancez Compose avec `-p`, donnez le même nom au script, par exemple `COMPOSE_PROJECT_NAME=monbar sh carta-cold-backup.sh`.
+2. **Attendez la ligne `Copy checked`.** Sans elle, la copie n'est pas utilisable. `0` fichier de photo est normal seulement si aucun cocktail n'a de photo.
+3. **Copiez le dossier `carta-cold-…` hors de la machine.** Il contient `db.tgz` et `uploads.tgz`. Chaque lancement crée un nouveau dossier et ne remplace aucune copie précédente.
+4. **Redémarrez le backend** avec la commande `docker start` affichée à la fin, ou continuez la mise à jour.
 
 ### Restauration à froid des volumes
 
-> **Attention : destructif.** Ces commandes effacent tout le contenu des deux volumes (base, copies `backups/`, photos) avant d'y extraire les archives. Ce qui a été saisi depuis la sauvegarde est perdu.
+> **Attention : destructif.** Ces commandes effacent tout le contenu des deux volumes ou dossiers (base, copies `backups/`, photos) avant d'y extraire les archives. Ce qui a été saisi depuis la sauvegarde est perdu.
 
-```bash
-docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
-docker run --rm -v <projet>_db-data:/data -v "$PWD":/backup alpine sh -c 'tar tzf /backup/db-<date>.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/db-<date>.tgz -C /data'
-docker run --rm -v <projet>_uploads:/data -v "$PWD":/backup alpine sh -c 'tar tzf /backup/uploads-<date>.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/uploads-<date>.tgz -C /data'
-```
+Lancez-les depuis le dossier de l'installation à restaurer. Si elle est neuve, créez d'abord ses conteneurs et ses volumes avec `docker compose -f docker-compose.prod.yml up --no-start`.
 
-Chaque commande lit d'abord toute l'archive (`tar tzf`) : si le nom est mal tapé ou l'archive abîmée, elle s'arrête sans rien effacer.
+1. Indiquer le dossier de la copie, puis afficher ce qui est monté dans le backend. Continuer seulement si `/app/data` et `/app/uploads` montrent les volumes ou les dossiers à remplacer :
+
+   ```bash
+   BACKUP="$PWD/carta-cold-20261224-150000"
+   BACKEND=$(docker compose -f docker-compose.prod.yml ps -a -q carta-cocktail-backend)
+   docker inspect -f '{{.Name}}{{range .Mounts}}{{println}}{{.Destination}}: {{.Type}} {{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}' "$BACKEND"
+   ```
+
+2. Arrêter le backend et remettre les deux archives :
+
+   ```bash
+   docker stop "$BACKEND"
+   docker run --rm --volumes-from "$BACKEND" -v "$BACKUP":/backup:ro alpine sh -ec '
+     [ -d /app/data ]
+     [ -d /app/uploads ]
+     tar tzf /backup/db.tgz | grep -x ./carta_cocktail.db
+     tar tzf /backup/db.tgz >/dev/null
+     tar tzf /backup/uploads.tgz >/dev/null
+     find /app/data /app/uploads -mindepth 1 -delete
+     tar xzf /backup/db.tgz -C /app/data
+     tar xzf /backup/uploads.tgz -C /app/uploads
+     echo "Restore complete"'
+   ```
+
+   Les contrôles passent avant l'effacement : si un montage ou une archive manque, ou si une archive est abîmée, la commande s'arrête sans rien effacer. Attendez `Restore complete` avant de continuer.
+
+Pour des archives `db-….tgz` et `uploads-….tgz` faites avec une version précédente de ce guide, copiez-les d'abord dans un dossier vide sous les noms `db.tgz` et `uploads.tgz`.
 
 La base revient avec le mot de passe admin et les sessions de la sauvegarde, y compris les sessions révoquées depuis : changez `JWT_SECRET` (voir [Rotation de `JWT_SECRET`](#rotation-de-jwt_secret)) avant de redémarrer avec `docker compose -f docker-compose.prod.yml up -d --wait`.
 
@@ -161,7 +255,7 @@ Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. P
 
 En cas de dépassement, l'application indique le plafond atteint (HTTP 400 pour les entrées ou la taille extraite, 413 pour la taille du ZIP). Aucun ZIP n'est livré et aucune donnée n'est remplacée. Augmenter la limite de nginx ne change pas les plafonds de restauration.
 
-1. Conservez la dernière sauvegarde saine. Tant que l'instance fonctionne, faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes) dans un dossier vide réservé à cette copie. Arrêtez le backend pendant la copie, validez les deux archives avec `tar tzf` et stockez la paire hors de l'hôte. Une copie de la base seule ne protège pas les photos.
+1. Conservez la dernière sauvegarde saine. Tant que l'instance fonctionne, faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes) et attendez la ligne `Copy checked`. Stockez les deux archives ensemble, hors de l'hôte. Une copie de la base seule ne protège pas les photos.
 2. Pour récupérer une instance au-dessus des plafonds, essayez la [restauration à froid](#restauration-à-froid-des-volumes) sur deux volumes neufs d'une installation isolée de la même version. Utilisez un nouveau `JWT_SECRET`, révoquez les jetons d'API restaurés et vérifiez les recettes et leurs photos avant de remettre cette copie en service. Les volumes ne passent pas par l'import ZIP.
 3. Si vous n'avez plus que le ZIP trop grand d'une ancienne version, gardez l'original intact. Pour un ZIP **de provenance sûre uniquement**, testez une copie avec `unzip -t`, puis extrayez-la hors ligne dans un dossier vide avec assez d'espace. Sur une installation isolée de la version d'origine, backend arrêté, placez `database.db` sous le nom `carta_cocktail.db` dans le volume de base vide et le **contenu** de `uploads/` dans le volume de photos vide. Vérifiez le propriétaire des fichiers (uid 1000 par défaut) et appliquez les mêmes précautions de sécurité et vérifications qu'à l'étape 2. Cette procédure contourne les contrôles d'import. Ne décompressez jamais un ZIP directement dans les volumes actifs.
 
@@ -243,7 +337,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 
 1. Lire les sections d'[`UPGRADING.md`](../UPGRADING.md) de toutes les versions entre la vôtre et la nouvelle, et faire leurs actions « Before upgrading ». Ce guide ne les recopie pas.
 2. Suspendre [le cron de sauvegarde](#export-automatique-par-cron), conserver le dernier ZIP dont la restauration a été vérifiée et faire une [sauvegarde à froid](#sauvegarde-à-froid-des-volumes).
-3. Changer le tag des deux lignes `image:` de `docker-compose.prod.yml` (par exemple `:1.22` → `:1.23`). Avec un tag `:X.Y`, les correctifs de la même mineure arrivent par un simple `pull`. Si la version demande un nouveau fichier compose, téléchargez celui de son tag et remettez-y vos modifications (port, volumes). Les variables facultatives (`SQLITE_WAL`, `TRUST_PROXY`, limites de débit…) restent dans `.env` : si vous les aviez ajoutées à la liste `environment` d'un fichier compose de la v1.15.0 ou plus ancien, mettez-les dans `.env` au lieu de les remettre dans le nouveau fichier.
+3. Changer le tag des deux lignes `image:` de `docker-compose.prod.yml` (par exemple `:1.23` → `:1.24`). Avec un tag `:X.Y`, les correctifs de la même mineure arrivent par un simple `pull`. Si la version demande un nouveau fichier compose, téléchargez celui de son tag et remettez-y vos modifications (port, volumes). Les variables facultatives (`SQLITE_WAL`, `TRUST_PROXY`, limites de débit…) restent dans `.env` : si vous les aviez ajoutées à la liste `environment` d'un fichier compose de la v1.15.0 ou plus ancien, mettez-les dans `.env` au lieu de les remettre dans le nouveau fichier.
 4. Télécharger et redémarrer :
 
    ```bash

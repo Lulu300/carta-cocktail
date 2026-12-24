@@ -26,23 +26,22 @@ The commands below assume the default `docker-compose.prod.yml`, run from its fo
 
 Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 section](#v1120) (and the sections before it), check that it works, then apply this one.
 
-**Testing a pre-release**: use `:1.24.0-rc.1` instead of `:1.24.0` for both images, and expect that version in `/api/health`. Read this file and [`docs/operations.md`](docs/operations.md) on the `v1.24.0-rc.1` tag: until the final release, the `main` branch still has the old export script. `:1.24` and `:latest` do not point to a pre-release.
+**Testing a pre-release**: use `:1.24.0-rc.1` instead of `:1.24.0` for both images, and expect that version in `/api/health`. Follow [this section](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/UPGRADING.md#v1240) and [`docs/operations.md`](https://github.com/Lulu300/carta-cocktail/blob/v1.24.0-rc.1/docs/operations.md) on the `v1.24.0-rc.1` tag: until the final release, the `main` branch still has the old export script and the old cold copy commands. `:1.24` and `:latest` do not point to a pre-release.
 
 ### Before upgrading
 
 If you don't schedule exports, skip steps 1 and 3.
 
 1. **Suspend the scheduled export** (cron job or script that calls `GET /api/backup/export`), and keep the last ZIP that you have restored successfully. An older backend can answer 200 with a ZIP that cannot be restored.
-2. **Make a cold copy of both volumes.** The site is unavailable during the copy. `<project>` is the folder of the compose file (`docker volume ls | grep -E 'db-data|uploads'` shows the names). With host folders, replace `<project>_db-data` and `<project>_uploads` with their absolute paths.
+2. **Make a cold copy of the database and the photos** with the script of [`docs/operations.md`](docs/operations.md#sauvegarde-à-froid-des-volumes) ("Sauvegarde à froid des volumes"). Save it as `carta-cold-backup.sh` in the folder of the compose file, then run it there. The site is unavailable during the copy.
 
    ```bash
-   docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
-   docker run --rm -v <project>_db-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/db-before-1.24.0.tgz -C /data .
-   docker run --rm -v <project>_uploads:/data:ro -v "$PWD":/backup alpine tar czf /backup/uploads-before-1.24.0.tgz -C /data .
-   tar tzf db-before-1.24.0.tgz >/dev/null && tar tzf uploads-before-1.24.0.tgz >/dev/null && echo "Both archives can be read"
+   sh carta-cold-backup.sh
    ```
 
-   Store both archives on another machine. If you don't upgrade right away, start the backend again with `docker compose -f docker-compose.prod.yml up -d --wait`.
+   - **Before you answer `y`**, check that the container, its folder and the two sources it shows belong to this installation. A source is a Docker volume (`volume`) or a folder of the host (`bind`). Don't type volume names by hand: the Compose project is not always named after the folder, and `docker run -v` creates an empty volume when the name is wrong.
+   - **Wait for `Copy checked`.** The script has then read both archives and found the SQLite database in the first one. An empty photo folder is accepted, and is normal only if no cocktail has a photo.
+   - **Store the new `carta-cold-…` folder on another machine.** The script never overwrites an earlier copy. It leaves the backend stopped, so that nothing is entered between the copy and the upgrade. If you don't upgrade right away, start it again with the command it prints.
 3. **Replace the export script** with the one of [`docs/operations.md`](docs/operations.md#export-automatique-par-cron) ("Export automatique par cron"), and leave the job disabled. It needs `curl`, `jq`, `mktemp` and `unzip` on the host. The backend now prepares the ZIP in its temporary folder: allow disk space for a copy of the database and a ZIP of up to 200 MiB per simultaneous export.
 4. **Pin both images** to `:1.24.0`, or to `:1.24` to follow the 1.24.x patch releases (`:1.23` does not move to 1.24.0):
 
@@ -60,7 +59,12 @@ docker compose -f docker-compose.prod.yml up -d --wait
 
 ### After upgrading
 
-1. **Check the version**: `curl -s http://<host>:<frontend port>/api/health` answers `{"status":"ok","version":"1.24.0"}`.
+1. **Check the version.** The answer is `{"status":"ok","version":"1.24.0"}`. Replace `80` if your compose file publishes the frontend on another port:
+
+   ```bash
+   curl -fsS http://localhost:80/api/health
+   ```
+
 2. **Export a new backup and restore it on an isolated installation** of the same version: another folder, its own volumes, another port and a new `JWT_SECRET`. Never test a restore on the instance in service: it replaces all its data. If you schedule exports, make that backup by running the new script by hand, with `CARTA_BACKUP_DIR` set to an empty folder. Then check the recipes and their photos. If the export is refused:
    - **missing photos**: follow [`docs/operations.md` › "Photos principales manquantes"](docs/operations.md#photos-principales-manquantes);
    - **limit exceeded**: follow [`docs/operations.md` › "Limites et récupération"](docs/operations.md#limites-et-récupération), and keep making cold copies of both volumes;
