@@ -111,6 +111,14 @@ test('v1.12.0 knows the cannot write refusal of the non-root image, so naive mod
   assert.deepEqual(Object.keys(notes.naiveMayFail).sort(), ['backup', 'startup']);
 });
 
+test('v1.24.0 inherits the behaviour of the version before it, and nothing breaks without its actions', async () => {
+  const hookFiles = await loadHookFiles();
+  assert.deepEqual(profileOf(hookFiles, '1.24.0-rc.1'), profileOf(hookFiles, '1.23.0'));
+  const crossed = hooksForJump(hookFiles, '1.23.0', '1.24.0-rc.1');
+  assert.deepEqual(crossed.map((hooks) => hooks.version), ['1.24.0']);
+  assert.deepEqual(crossed[0].naiveMayFail, {});
+});
+
 test('latestHookVersion picks the newest hook file', () => {
   assert.equal(latestHookVersion(HOOKS), '1.6.0');
 });

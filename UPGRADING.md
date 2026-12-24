@@ -14,11 +14,69 @@ This guide lists the actions required to upgrade an existing instance, version b
 
 Pre-releases (`vX.Y.Z-rc.N`) are not listed: they use the section of their target version `vX.Y.Z`. The detailed changes of each version are in its [GitHub Release](https://github.com/Lulu300/carta-cocktail/releases) and in [`docs/releases/`](docs/releases/).
 
-We recommend pinning the images to a version (`:1.23.0`, or `:1.23` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
+We recommend pinning the images to a version (`:1.24.0`, or `:1.24` to follow its patch releases; these `:X.Y` tags exist from v1.12.0 on) instead of `:latest`, so that an upgrade only happens when you have read this guide.
 
 To restore a backup made by an older version, see [Restoring a backup from an older version](#restoring-a-backup-from-an-older-version), at the end of this guide.
 
 The commands below assume the default `docker-compose.prod.yml`, run from its folder. Adapt the file name and the service name `carta-cocktail-backend` if yours differ.
+
+## v1.24.0
+
+**Breaking for backups:** the backend starts without any action, but the backup export and restore now refuse a backup with missing photos, and the export refuses a ZIP above the restore limits (5,000 entries, 200 MiB, 500 MiB once extracted). A scheduled export needs the new script. There is no migration since v1.23.0, and `docker-compose.prod.yml` has not changed since v1.19.0. Release notes: [`docs/releases/v1.24.0.md`](docs/releases/v1.24.0.md).
+
+Instances older than v1.12.0: upgrade to v1.12.0 first, following the [v1.12.0 section](#v1120) (and the sections before it), check that it works, then apply this one.
+
+**Testing a pre-release**: use `:1.24.0-rc.1` instead of `:1.24.0` for both images, and expect that version in `/api/health`. Read this file and [`docs/operations.md`](docs/operations.md) on the `v1.24.0-rc.1` tag: until the final release, the `main` branch still has the old export script. `:1.24` and `:latest` do not point to a pre-release.
+
+### Before upgrading
+
+If you don't schedule exports, skip steps 1 and 3.
+
+1. **Suspend the scheduled export** (cron job or script that calls `GET /api/backup/export`), and keep the last ZIP that you have restored successfully. An older backend can answer 200 with a ZIP that cannot be restored.
+2. **Make a cold copy of both volumes.** The site is unavailable during the copy. `<project>` is the folder of the compose file (`docker volume ls | grep -E 'db-data|uploads'` shows the names). With host folders, replace `<project>_db-data` and `<project>_uploads` with their absolute paths.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
+   docker run --rm -v <project>_db-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/db-before-1.24.0.tgz -C /data .
+   docker run --rm -v <project>_uploads:/data:ro -v "$PWD":/backup alpine tar czf /backup/uploads-before-1.24.0.tgz -C /data .
+   tar tzf db-before-1.24.0.tgz >/dev/null && tar tzf uploads-before-1.24.0.tgz >/dev/null && echo "Both archives can be read"
+   ```
+
+   Store both archives on another machine. If you don't upgrade right away, start the backend again with `docker compose -f docker-compose.prod.yml up -d --wait`.
+3. **Replace the export script** with the one of [`docs/operations.md`](docs/operations.md#export-automatique-par-cron) ("Export automatique par cron"), and leave the job disabled. It needs `curl`, `jq`, `mktemp` and `unzip` on the host. The backend now prepares the ZIP in its temporary folder: allow disk space for a copy of the database and a ZIP of up to 200 MiB per simultaneous export.
+4. **Pin both images** to `:1.24.0`, or to `:1.24` to follow the 1.24.x patch releases (`:1.23` does not move to 1.24.0):
+
+   ```yaml
+   image: ghcr.io/lulu300/carta-cocktail/backend:1.24.0
+   image: ghcr.io/lulu300/carta-cocktail/frontend:1.24.0
+   ```
+
+Then pull and start:
+
+```bash
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d --wait
+```
+
+### After upgrading
+
+1. **Check the version**: `curl -s http://<host>:<frontend port>/api/health` answers `{"status":"ok","version":"1.24.0"}`.
+2. **Export a new backup and restore it on an isolated installation** of the same version: another folder, its own volumes, another port and a new `JWT_SECRET`. Never test a restore on the instance in service: it replaces all its data. If you schedule exports, make that backup by running the new script by hand, with `CARTA_BACKUP_DIR` set to an empty folder. Then check the recipes and their photos. If the export is refused:
+   - **missing photos**: follow [`docs/operations.md` › "Photos principales manquantes"](docs/operations.md#photos-principales-manquantes);
+   - **limit exceeded**: follow [`docs/operations.md` › "Limites et récupération"](docs/operations.md#limites-et-récupération), and keep making cold copies of both volumes;
+   - **photos being changed**: wait until the changes are finished, then export again.
+3. **Re-enable the scheduled export** only once that restore has worked, then watch its exit code. The download starts later than before. If a large export times out, in nginx (60 s without an answer) or in your own reverse proxy, use cold copies.
+
+Worth checking after the upgrade:
+
+- **Cocktails that became unavailable.** A recipe that asks for a given bottle and also for its category now needs enough stock for both. No setting restores the old count.
+- **"No preferred bottle available"** may appear on a recipe whose preferred bottle has moved to another category. Untick that bottle in the recipe, or move it back.
+- **Scripts and MCP clients** that import, export or write recipes: some requests that used to succeed now answer 400 or 409, see [the "API and MCP" section of the notes](docs/releases/v1.24.0.md#api-and-mcp). If an MCP tool fails, refresh the tool list or reconnect the client.
+
+### Rolling back
+
+- **To v1.23.x**: suspend the scheduled export first, then pin the images back to `:1.23`. The database needs no restore and keeps what was entered since the upgrade. Leave the export suspended: v1.23.x does not check its ZIPs. Make cold copies instead.
+- **To a version older than v1.23.0**, if you came straight from it: the upgrade also applied the migrations in between. Restore the `pre-migrate` copy as in [`docs/operations.md`](docs/operations.md#retour-arrière) ("Retour arrière") or [README › "Restoring a pre-migration backup"](README.md#restoring-a-pre-migration-backup). What was entered since the upgrade is lost, and the copy brings back its sessions: set a new `JWT_SECRET` afterwards, as in [Signing in after a restore](#signing-in-after-a-restore).
 
 ## v1.23.0
 
