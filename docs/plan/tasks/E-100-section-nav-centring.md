@@ -50,11 +50,13 @@ Dans ces deux visites, Inter était chargée quand le défilement a été vu, 5 
 
 | Moteur | Page | Version | Décalage |
 |---|---|---|---|
-| Firefox sur Linux | français, 375 px, texte à 200 % | têtes d’E-91 `6d474114` et `2b14a6ae`, un passage chacune | 19,5 et 19,64 px selon le lien |
+| Firefox sur Linux | menu `unbroken` (catégorie sans espaces), français, 375 px, 200 % | têtes d’E-91 `6d474114` et `2b14a6ae`, un passage chacune | 19 px entre la base et la tête, toutes deux dans Firefox |
 | Chromium | bouteilles, français, 375 px, 100 % | base `953adf7d`, sans E-91, un passage sur deux | 2 px (-56 au lieu de -58) |
 | Chromium | grille, anglais, 320 px, 100 % | tête d’E-91 `84384ac3`, un passage sur deux | 2 px (-76 au lieu de -78) |
 
-Dans Firefox, la base en français n’a jamais montré ce décalage dans les passages mesurés, et la page en anglais non plus. Dans ces trois relevés, l’état d’Inter n’était pas noté : le lien avec la cause ci-dessous est très probable, pas prouvé visite par visite.
+- **Firefox contre Chromium**, même page et même tête : 19,5 et 19,64 px selon le lien. C’est une autre comparaison que les 19 px du tableau.
+- Dans Firefox, la base en français n’a jamais montré ce décalage dans les passages mesurés, et la page en anglais non plus.
+- Dans ces trois relevés, l’état d’Inter n’était pas noté. Rien ne prouve donc que la police y arrivait en retard.
 
 ## Cause mesurée, sous conditions
 
@@ -69,7 +71,8 @@ Dans Firefox, la base en français n’a jamais montré ce décalage dans les pa
 
 - `SectionNav.tsx` centre le lien au montage, puis quand la section active change. Dans ces visites, il écrit `scrollLeft` une seule fois, au montage, avec la largeur du moment.
 - Inter est déclarée avec `font-display: swap` : avant son arrivée, le texte se mesure dans une police de secours. Quand elle arrive, le lien s’élargit et rien ne recentre la bande.
-- L’écart entre les deux conditions est de 2 px dans Chromium et de 19 px dans Firefox, la taille des décalages relevés plus haut. Chromium arrondit au pixel : 66,5 se lit 67.
+- L’écart entre les deux conditions est de 2 px dans Chromium et de 19 px dans Firefox. Chromium arrondit au pixel : 66,5 se lit 67.
+- Cette mesure est à 100 %, celle de Firefox plus haut à 200 %. Les tailles se ressemblent, ce qui rend la même cause plausible, sans la prouver pour ces visites.
 
 **Pas connu** : la fréquence de ce retard chez un visiteur. Pas essayés sous conditions : 320 px, la vue des bouteilles, le texte à 200 % et WebKit.
 
@@ -98,3 +101,4 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 - 2026-12-23 — Constat pendant la mesure d'E-91, puis diagnostic de 160 visites sur les deux builds. Identifiant réservé par le coordinateur.
 - 2026-12-24 — Relevé unique de 19 px dans Firefox ajouté, pendant E-91. Cause et lien non prouvés, à revoir au début de cette tâche.
 - 2026-12-24 — **Observations complétées pendant E-91, sans code.** Le décalage de 19 px dans Firefox a été vu une seconde fois, et 2 px aussi sur la base dans Chromium. La cause est mesurée sous conditions sur 48 visites. La correction reste à faire et la tâche reste ouverte.
+- 2026-12-24 — **Relevé de Firefox précisé.** Page `unbroken` en français à 200 % : 19 px entre la base et la tête, 19,5 et 19,64 px par rapport à Chromium. La cause n’est mesurée qu’à 100 %, sous conditions. L’état de la police n’est pas connu pour les visites antérieures du tableau.

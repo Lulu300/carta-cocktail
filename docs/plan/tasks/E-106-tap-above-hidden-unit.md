@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: mixed
 depends_on: []
-touches: [frontend/src/hooks/useClickOutside.ts, frontend/src/hooks/useClickOutside.test.tsx, frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx]
+touches: [frontend/src/hooks/useClickOutside.ts, frontend/src/hooks/useClickOutside.test.tsx, frontend/src/components/ui/useDisclosure.ts, frontend/src/components/ui/useDisclosure.test.tsx, frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx]
 sources: []
 branch:
 pr:
@@ -57,7 +57,7 @@ Chromium viserait le bouton le plus proche du doigt. Ce bouton étant hors de l�
 - [ ] Le comportement sur `develop` et sur les téléphones essayés figure au Journal, avec les modèles et les versions.
 - [ ] S’il est confirmé, un appui dans le cadre de la liste ne la ferme plus, même au bord de l’écran.
 - [ ] Un appui hors de la liste la ferme toujours, à la souris et au toucher.
-- [ ] Les autres panneaux qui utilisent `useClickOutside` ne changent pas.
+- [ ] Les quatre autres panneaux qui passent par `useDisclosure` ne changent pas.
 
 ## Tests à ajouter ou adapter
 
@@ -67,8 +67,8 @@ Chromium viserait le bouton le plus proche du doigt. Ce bouton étant hors de l�
 
 - Ne rien corriger sur la seule foi du simulateur. L’essai sur de vrais téléphones demande une personne.
 - [E-97](E-97-unit-list-200-percent.md) change le même composant : ne pas mener les deux en parallèle.
-- `useDisclosure` et d’autres panneaux partagent ce crochet.
+- `useDisclosure` est le seul à appeler `useClickOutside` directement. Cinq composants passent par lui : la liste des unités (`UnitConverter`), `LanguageSelector`, `MultiSelectDropdown`, `ExportMenu` et `AdminLayout`. Une correction dans l’un des deux crochets touche les cinq. Pour préserver les quatre autres, elle peut passer par `useDisclosure.ts`, d’où sa présence dans `touches`. Son test n’existe pas encore.
 
 ## Journal
 
-- 2026-12-24 — Créée pendant E-91, comme suivi seul, à la demande du coordinateur. Aucun code. Identifiant libre dans les branches connues localement, à confirmer par le coordinateur.
+- 2026-12-24 — Créée pendant E-91, comme suivi seul, à la demande du coordinateur. Aucun code. Identifiant libre, confirmé par le coordinateur.
