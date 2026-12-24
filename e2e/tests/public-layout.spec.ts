@@ -53,24 +53,41 @@ async function isNameUnderQuantity(page: Page) {
 
 /** The arrow of a quantity on several lines stays beside its last word, at its size. */
 async function expectArrowAfterLastWord(quantity: Locator) {
-  const { lines, ...arrow } = await quantity.evaluate((button) => {
+  const { lines, pose, ...arrow } = await quantity.evaluate(async (button) => {
+    // Closing the list turns the arrow, and its box is wider halfway: read it at rest. As in
+    // expectAccessible, neither a cancelled transition nor an endless animation decides the result.
+    // Asked again after each wait: a transition that replaces a cancelled one counts too.
+    const moving = () =>
+      button
+        .getAnimations({ subtree: true })
+        .filter(
+          ({ playState, effect }) =>
+            playState === 'running' && effect?.getComputedTiming().endTime !== Infinity,
+        );
+    for (let left = moving(); left.length > 0; left = moving()) {
+      await Promise.allSettled(left.map(({ finished }) => finished));
+    }
+
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const range = document.createRange();
     range.selectNodeContents(button.querySelector('span')!);
     const words = [...range.getClientRects()];
     const last = words.at(-1)!;
-    const { left, top, width, height } = button.querySelector('svg')!.getBoundingClientRect();
+    const svg = button.querySelector('svg')!;
+    const { left, top, width, height } = svg.getBoundingClientRect();
+    const { rotate, transform } = getComputedStyle(svg);
     return {
       lines: new Set(words.map(({ top }) => top)).size,
       gap: (left - last.right) / rem,
       offCentre: (top + height / 2 - (last.top + last.height / 2)) / rem,
       width: width / rem,
+      pose: `box of ${width} x ${height} px, rotate ${rotate}, transform ${transform}`,
     };
   });
   expect(lines, 'lines of the quantity').toBeGreaterThan(1);
-  expect(arrow.gap, 'gap before the arrow, in rem').toBeCloseTo(0.25, 1);
-  expect(arrow.offCentre, 'arrow on the line of the last word, in rem').toBeCloseTo(0, 1);
-  expect(arrow.width, 'width of the arrow, in rem').toBeCloseTo(0.75, 1);
+  expect(arrow.gap, `gap before the arrow, in rem (${pose})`).toBeCloseTo(0.25, 1);
+  expect(arrow.offCentre, `arrow on the line of the last word, in rem (${pose})`).toBeCloseTo(0, 1);
+  expect(arrow.width, `width of the arrow, in rem (${pose})`).toBeCloseTo(0.75, 1);
 }
 
 /** On paper with the text twice as large, the number of glasses grows inside the card, by the title. */
