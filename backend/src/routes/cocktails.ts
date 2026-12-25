@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { beforeUpload } from '../middleware/maintenance';
 import { BadRequestError, NotFoundError } from '../errors';
 import { parseNameTranslations } from '../utils/translations';
 import { valid, validate } from '../validation/validate';
@@ -273,6 +274,7 @@ router.post(
     },
   }),
   validate(idRequest),
+  beforeUpload,
   imageUpload.single(IMAGE_FIELD),
   async (req: AuthRequest, res: Response) => {
     if (!req.file) throw new BadRequestError();

@@ -333,6 +333,20 @@ describe('the OpenAPI documents', () => {
     expect(publicMenus.security).toEqual([{}, { bearerAuth: [] }]);
   });
 
+  it('describes the temporary restore refusal separately from health and backup conflicts', () => {
+    for (const { path, operation } of operationsOf(documentOf('full'))) {
+      const { responses } = operation as Operation & { responses: Record<string, unknown> };
+      if (path === '/api/health') {
+        expect(responses[503]).toHaveProperty('content');
+      } else if (path.startsWith('/api/backup/')) {
+        expect(responses[409]).toBeDefined();
+        expect(responses[503]).toBeUndefined();
+      } else {
+        expect(responses[503], path).toEqual({ $ref: '#/components/responses/RestoreMaintenance' });
+      }
+    }
+  });
+
   it('should describe the error body once and refer to it from every client error response', () => {
     const document = documentOf('full');
     const errorResponses = operationsOf(document).flatMap(({ operation }) =>

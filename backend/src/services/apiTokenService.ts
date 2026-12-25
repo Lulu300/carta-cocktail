@@ -4,6 +4,7 @@ import type { ApiToken as ApiTokenRow, PrismaClient } from '../generated/prisma/
 import { prisma } from '../lib/prisma';
 import { ConflictError, NotFoundError } from '../errors';
 import type { ApiTokenCreate } from '../validation/apiTokens';
+import { tryWrite } from './maintenance';
 
 /**
  * API tokens of scripts and MCP clients (F-16). A token is `carta_` followed by 32 random
@@ -128,7 +129,7 @@ export async function verifyApiToken(
 ): Promise<Principal | null> {
   const row = await prisma.apiToken.findUnique({ where: { tokenHash: hashApiToken(token) } });
   if (!row || row.expiresAt <= now) return null;
-  await recordUse(row, now);
+  await tryWrite(() => recordUse(row, now));
   // Any other stored value reads only: the least the token can do
   return { userId: row.userId, canWrite: row.scope === 'READ_WRITE' };
 }

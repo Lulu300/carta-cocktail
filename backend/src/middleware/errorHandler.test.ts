@@ -240,19 +240,22 @@ describe('errorHandler', () => {
     expect(res.json).toHaveBeenCalledWith({ error: 'errors.serverError' });
   });
 
-  it('does not log client errors', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const req = { method: 'GET', t: (key: string) => key };
+  it.each([new NotFoundError(), new HttpError(503, 'errors.restoreMaintenance')])(
+    'does not log expected refusals (%s)',
+    (error) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const req = { method: 'GET', t: (key: string) => key };
 
-    errorHandler(
-      new NotFoundError(),
-      req as unknown as Request,
-      mockResponse() as unknown as Response,
-      vi.fn(),
-    );
+      errorHandler(
+        error,
+        req as unknown as Request,
+        mockResponse() as unknown as Response,
+        vi.fn(),
+      );
 
-    expect(consoleError).not.toHaveBeenCalled();
-  });
+      expect(consoleError).not.toHaveBeenCalled();
+    },
+  );
 
   it('hands the error to Express when the response has already started', () => {
     const req = { method: 'GET', t: (key: string) => key };

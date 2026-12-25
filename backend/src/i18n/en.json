@@ -26,6 +26,7 @@
     "backupUploadsChanged": "A file disappeared from the photos folder during export. Wait until photo changes finish and export again.",
     "backupPhotoNameCollision": "Two photo names refer to the same file on this volume. No data was replaced. Restore on a volume that distinguishes both names. See docs/operations.md for recovery.",
     "backupSchemaTooNew": "This backup comes from a newer version of Carta Cocktail: update the application before restoring it",
+    "restoreMaintenance": "A backup is being restored. This operation is temporarily unavailable. Try again after the restore.",
     "restoreInProgress": "A backup restore is already in progress: wait for it to finish, then reload the page and sign in again (the restore ends every session)",
     "exportInProgress": "A backup is being exported: wait for its download to finish, then start the restore again",
     "tooManyAttempts": "Too many failed login attempts: try again in a few minutes",

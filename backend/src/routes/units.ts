@@ -1,3 +1,4 @@
+import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -39,7 +40,7 @@ router.get(
     responses: { 200: z.array(UnitListItem) },
   }),
   async (_req: AuthRequest, res: Response) => {
-    const [units, cocktailsByUnit] = await Promise.all([
+    const [units, cocktailsByUnit] = await parallelReads([
       prisma.unit.findMany({ orderBy: { name: 'asc' } }),
       cocktailsUsing('unitId'),
     ]);
