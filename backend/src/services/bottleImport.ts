@@ -32,7 +32,8 @@ export function bottleDuplicateKey(
   category: string | number,
 ) {
   const categoryKey = typeof category === 'string' ? caseInsensitiveKey(category) : category;
-  return `${caseInsensitiveKey(name)}|${capacityMl}|${categoryKey}`;
+  // Both names can contain separators, so preserve the field boundaries.
+  return JSON.stringify([caseInsensitiveKey(name), capacityMl, categoryKey]);
 }
 
 /** Keep all translations under the wizard's lowercased file key, even for a renamed category. */

@@ -1330,6 +1330,36 @@ describe('POST /api/bottles/import/preview', () => {
 });
 
 describe('bottle import duplicate warnings', () => {
+  it.each([false, true])(
+    'keeps pipes inside bottle and category names distinct (real duplicate in stock: %s)',
+    async (hasDuplicate) => {
+      const source = await seedCategory({ name: 'Y' });
+      const target = await seedCategory({ name: 'X|500|Y' });
+      await seedBottle({ name: 'Crème|700|X', capacityMl: 500, categoryId: source.id });
+      const duplicate = hasDuplicate
+        ? await seedBottle({ name: 'Crème', capacityMl: 700, categoryId: target.id })
+        : null;
+      const name = 'CRE\u0300ME';
+      const bottles = [importRow({ name, capacityMl: 700, categoryName: target.name })];
+      const preview = await previewFile(Buffer.from(JSON.stringify({ version: 1, bottles })));
+      const res = await request
+        .post('/api/bottles/import/confirm')
+        .set(authHeader())
+        .send({ payload: preview.payload });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
+        created: { bottles: 1 },
+        duplicatesCreated: hasDuplicate ? 1 : 0,
+        skippedNoCategory: 0,
+      });
+      expect(await prisma.bottle.count({ where: { name, categoryId: target.id } })).toBe(1);
+      expect(preview.bottles[0].potentialDuplicates).toEqual(
+        duplicate ? [expect.objectContaining({ id: duplicate.id, name: duplicate.name })] : [],
+      );
+    },
+  );
+
   it.each(['json', 'zip'])('counts copies of stock, not repeats in the %s file', async (format) => {
     const rum = await seedCategory({ name: 'Rhum' });
     const stock = await seedBottle({ name: 'HAVANA', categoryId: rum.id });
