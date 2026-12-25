@@ -22,12 +22,12 @@ export default defineConfig({
       reporter: ['text', 'json-summary', 'json'],
       // List every source file, even those no test imports, so untested code
       // counts as 0% instead of disappearing from the report.
-      // Keep `exclude` in sync with the delta coverage `--ignore` flags in ci.yml.
+      // Keep `exclude` in sync with the delta coverage rules in ../scripts/workflow/delta.mjs.
       include: ['src/**/*.{ts,tsx}'],
       thresholds: {
-        lines: 60,
+        lines: 90,
         functions: 60,
-        branches: 60,
+        branches: 85,
         statements: 60,
       },
       exclude: [

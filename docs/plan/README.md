@@ -116,7 +116,7 @@ Le propriétaire décide de la publication et autorise chaque tag, y compris un 
 
 ## Décisions validées
 
-Les [17 accords du 25 décembre 2026](../review/2026-12-24/14-audit.md#accords-du-propriétaire) complètent l’historique ci-dessous. Les planchers de 90 % des lignes et 85 % des branches prendront effet avec D-75. Jusque-là, les minima restent de 60 % par mesure globale et 80 % des lignes modifiées par paquet. D-74 observe vingt PR avant les décisions humaines de D-63. Aucun accord ne modifie les protections.
+Les [17 accords du 25 décembre 2026](../review/2026-12-24/14-audit.md#accords-du-propriétaire) complètent l’historique ci-dessous. D-74 observe vingt PR avant les décisions humaines de D-63. Aucun accord ne modifie les protections.
 
 Décisions prises par l'humain le 2026-10-08, complétées le 2026-10-09 et le 2026-10-10 (lignes datées). Chaque tâche concernée les reprend en tête, dans une section « Décisions validées ». Un agent ne les remet pas en cause sans le signaler dans sa PR.
 
@@ -126,7 +126,8 @@ Décisions prises par l'humain le 2026-10-08, complétées le 2026-10-09 et le 2
 | Secrets obligatoires | `JWT_SECRET` et `ADMIN_PASSWORD` contrôlés partout, développement compris | A-04 |
 | Photos déjà en production | L'humain les récupère avec `docker cp` avant de déployer le correctif | A-01 |
 | Passage aux migrations | Bascule automatique avec garde-fous (sauvegarde, baseline `0_init` si la base correspond, refus sinon) ; vérification humaine sur une copie avant le premier déploiement | C-01 |
-| Seuil de couverture | Cliquet : seuil fixé au chiffre mesuré s'il est sous 60 %, jamais abaissé ensuite, remonté jusqu'à 60 % | B-02, B-10 |
+| Couverture (historique) | Le cliquet de B-02 a relevé les seuils initialement inférieurs à 60 % jusqu’à 60 %. B-10 a clos ce rattrapage le 2026-10-12. | B-02, B-10 |
+| Couverture (depuis le 2026-12-25) | Chaque paquet doit couvrir au moins 90 % des lignes, 85 % des branches, 60 % des fonctions, 60 % des instructions et 80 % des [lignes modifiées](../../scripts/workflow/delta.mjs). Ces planchers sont fixes. | D-75 |
 | Navigateurs supportés (révisée le 2026-11-05) | Cibles de v1.11 : Safari et iOS ≥ 16.0, Chrome et Edge ≥ 107, Firefox ≥ 104 (`build.target`). Remplace la cible par défaut de Vite 8 (Safari 16.4) retenue par B-06 | B-06, E-36 |
 | TypeScript | Étape TypeScript 6.0 après Prisma 7 ; TypeScript 7 quand typescript-eslint le supportera | F-07 |
 | Conventions Git | Conventional Commits pour les commits, titres de PR `ID: titre`, `.mailmap` vers `Ludwig SIMON <ludwig@simonl.fr>` | D-07 |
