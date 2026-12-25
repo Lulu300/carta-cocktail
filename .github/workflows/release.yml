@@ -19,7 +19,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Hold one lock across version creation, promotion and announcement, including
+  # retries. Different Git tags can write the same aliases and Latest badge.
+  group: release-publication
   cancel-in-progress: false
 
 env:
@@ -29,9 +31,11 @@ jobs:
   # Everything that can refuse a tag runs here, before any image is pushed.
   verify:
     name: Verify tag and release notes
+    if: github.event.deleted == false
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      revision: ${{ steps.branch.outputs.commit }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
       notes: ${{ steps.notes.outputs.path }}
       prev_tag: ${{ steps.prev.outputs.tag }}
@@ -44,6 +48,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Parse the tag
         id: tag
@@ -64,11 +73,13 @@ jobs:
           echo "$GITHUB_REF_NAME: version $VERSION, pre-release: $PRERELEASE"
 
       - name: A final tag must be reachable from main, a pre-release from develop
+        id: branch
         env:
           PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
           # Peel the tag: for an annotated tag the ref points to a tag object, not a commit
           COMMIT=$(git rev-parse "${GITHUB_REF}^{commit}")
+          test "$COMMIT" = "$(git rev-parse HEAD)"
           if [ "$PRERELEASE" = true ]; then
             BRANCH=develop
           else
@@ -78,6 +89,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME ($COMMIT) is not reachable from origin/$BRANCH. Push the branch before the tag, and tag pre-releases on develop and final releases on main."
             exit 1
           fi
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "$GITHUB_REF_NAME ($COMMIT) is reachable from origin/$BRANCH"
 
       # The pull requests that change release notes check the same rules (ci.yml)
@@ -108,6 +120,7 @@ jobs:
       # :X or another minor's :X.Y backwards. Decided here, before any push.
       - name: Moving tags
         id: moving
+        shell: bash
         run: |
           git tag --list 'v*' | node .github/scripts/release-tags.mjs "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
 
@@ -203,9 +216,28 @@ jobs:
     strategy:
       matrix:
         service: [backend, frontend]
+    # Each matrix leg writes only its own output key.
+    outputs:
+      backend: ${{ steps.version.outputs.backend }}
+      frontend: ${{ steps.version.outputs.frontend }}
+    env:
+      SERVICE: ${{ matrix.service }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Look for an existing version
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-images.mjs lookup
 
       # arm64 is built under emulation. The Dockerfiles compile on the runner's
       # own platform, so QEMU only runs the arm64 runtime stages (backend
@@ -231,25 +263,21 @@ jobs:
         id: repo
         run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
-      # X.Y.Z for every tag. X.Y, X and latest follow the verify job: a final
-      # release moves each one only when it is the highest version of that
-      # minor, major or overall (a pre-release moves none).
-      - name: Image tags and labels
+      - name: Image labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}/${{ matrix.service }}
-          flavor: |
-            latest=${{ needs.verify.outputs.latest }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.verify.outputs.minor }}
-            type=semver,pattern={{major}},enable=${{ needs.verify.outputs.major }}
+          flavor: latest=false
+          tags: type=raw,value=${{ needs.verify.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ needs.verify.outputs.revision }}
 
       # The cache is read from the scope written by the CI pushes (amd64 only,
       # rewritten at each push) and from the release scope, which keeps the
       # arm64 layers from one release to the next.
-      - name: Build and push
+      - name: Push by digest only
+        id: build
+        if: steps.existing.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ matrix.service }}
@@ -257,7 +285,7 @@ jobs:
           build-contexts: ${{ matrix.service == 'backend' && 'releases=./docs/releases' || '' }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}/${{ matrix.service }},push-by-digest=true,name-canonical=true,oci-mediatypes=true
           labels: ${{ steps.meta.outputs.labels }}
           # Version of the running application (APP_VERSION in the backend,
           # VITE_APP_VERSION in the frontend build)
@@ -269,15 +297,58 @@ jobs:
             type=gha,scope=${{ matrix.service }}-release
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}-release
 
-  github-release:
-    name: Create GitHub Release
+      - name: Create or reuse the immutable version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXISTING: ${{ steps.existing.outputs.digest }}
+          BUILT: ${{ steps.build.outputs.digest }}
+        run: node .github/scripts/release-images.mjs publish
+
+  promote:
+    name: Validate both images and promote eligible aliases
     needs: [verify, images]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
+      packages: write
+    outputs:
+      latest: ${{ steps.pair.outputs.latest }}
+      major: ${{ steps.pair.outputs.major }}
+      minor: ${{ steps.pair.outputs.minor }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Verify the pair before any alias write and check the result
+        id: pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+          LIMITS: ${{ toJSON(needs.verify.outputs) }}
+        run: node .github/scripts/release-images.mjs promote
+
+  github-release:
+    name: Create GitHub Release
+    needs: [verify, images, promote]
+    runs-on: ubuntu-latest
+    permissions:
       contents: write
+      packages: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Build the release body
         env:
@@ -313,9 +384,48 @@ jobs:
           } > "$RUNNER_TEMP/release-body.md"
           cat "$RUNNER_TEMP/release-body.md"
 
+      # Re-run failed jobs may resume here after a newer publication.
+      - name: Recheck both versions, eligible aliases and Latest
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+          LIMITS: ${{ toJSON(needs.promote.outputs) }}
+        run: node .github/scripts/release-images.mjs check
+
+      - name: Remember Latest before publishing an older final release
+        id: previous
+        if: steps.check.outputs.latest == 'false' && needs.verify.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BADGE=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "tag=$BADGE" >> "$GITHUB_OUTPUT"
+
       - name: Create release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           body_path: ${{ runner.temp }}/release-body.md
           prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
-          make_latest: ${{ needs.verify.outputs.latest }}
+          make_latest: ${{ steps.check.outputs.latest }}
+
+      - name: Check the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          PREVIOUS: ${{ steps.previous.outputs.tag }}
+        run: |
+          RELEASES="repos/$GITHUB_REPOSITORY/releases"
+          ACTUAL=$(gh api "$RELEASES/tags/$GITHUB_REF_NAME" --jq '[.tag_name, .draft, .prerelease] | @tsv')
+          test "$ACTUAL" = "$(printf '%s\tfalse\t%s' "$GITHUB_REF_NAME" "$PRERELEASE")"
+          if [ "$PRERELEASE" = false ]; then
+            BADGE=$(gh api "$RELEASES/latest" --jq .tag_name)
+            if [ "$LATEST" = true ]; then
+              test "$BADGE" = "$GITHUB_REF_NAME"
+            else
+              test "$BADGE" = "$PREVIOUS"
+            fi
+          fi

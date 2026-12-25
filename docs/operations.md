@@ -443,6 +443,8 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 
 ## Mise à jour
 
+**Si la publication est en cours ou en échec**, suspendez les téléchargements automatiques. Les alias `:X.Y`, `:X` et `:latest` du backend et du frontend changent séparément. Une panne entre les deux écritures peut prolonger le décalage. Gardez les conteneurs en service et épinglez les deux lignes `image:` sur la même version complète déjà annoncée et vérifiée. Après la [reprise de la publication](../README.md#recovering-a-release), vérifiez pour chaque service que l’empreinte de l’alias correspond à celle de sa propre image versionnée avant de reprendre les mises à jour. Si une migration a déjà eu lieu, consultez le [retour arrière](#retour-arrière) avant de changer de version.
+
 1. Lire les sections d'[`UPGRADING.md`](../UPGRADING.md) de toutes les versions entre la vôtre et la nouvelle, et faire leurs actions « Before upgrading ». Ce guide ne les recopie pas.
 2. Suspendre [le cron de sauvegarde](#export-automatique-par-cron), conserver le dernier ZIP dont la restauration a été vérifiée et faire une [sauvegarde à froid](#sauvegarde-à-froid-des-volumes).
 3. Changer le tag des deux lignes `image:` de `docker-compose.prod.yml` (par exemple `:1.23` → `:1.24`). Avec un tag `:X.Y`, les correctifs de la même mineure arrivent par un simple `pull`. Si la version demande un nouveau fichier compose, téléchargez celui de son tag et remettez-y vos modifications (port, volumes). Les variables facultatives (`SQLITE_WAL`, `TRUST_PROXY`, limites de débit…) restent dans `.env` : si vous les aviez ajoutées à la liste `environment` d'un fichier compose de la v1.15.0 ou plus ancien, mettez-les dans `.env` au lieu de les remettre dans le nouveau fichier.

@@ -454,12 +454,20 @@ Before pushing any image, the workflow runs the whole CI (`ci.yml`) and the comp
 2. **Pre-release.** Push `develop`, then tag it: `git tag vX.Y.Z-rc.N origin/develop && git push origin vX.Y.Z-rc.N`.
 3. **Final release.** Merge `develop` into `main` (pull request), then tag `main`: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 
-A fix of an older line does not move the tags of a newer one. After `v1.16.0`, tagging `v1.15.1` publishes `:1.15.1` and `:1.15`, but neither `:1` nor `latest`, and its GitHub Release is not marked "Latest". The `verify` job decides this with `.github/scripts/release-tags.mjs`, from the existing final tags, before any image is pushed. Re-running the highest tag keeps all its tags.
+A fix of an older line does not move the tags of a newer one. After `v1.16.0`, tagging `v1.15.1` publishes `:1.15.1` and `:1.15`, but neither `:1` nor `latest`, and its GitHub Release is not marked "Latest". The `verify` job sets the upper limit from final Git tags before any push. The workflow serializes releases across tags and checks remote tags again before promotion and announcement. A retry can lose eligibility for an alias or the badge if a newer tag appeared.
 
 **Push the branch before the tag.** The workflow checks that a final tag is reachable from `origin/main` and a pre-release from `origin/develop`. A tag on another commit, or a tag without its notes file, fails before any image is pushed.
 
-- A tag refused by the `verify` job, or whose `ci` or `smoke` job failed, published nothing: delete it (locally and on GitHub), fix the problem, then push it again. When the `ci` or `smoke` job failed on a flaky step, "Re-run failed jobs" in the Release run is enough.
-- A tag that published an image is never moved or pushed again. If the release fails after an image push, fix the problem and tag the next pre-release (`-rc.N+1`) for a pre-release, or the next version (for example `v1.5.1`) for a final release.
+Buildx pushes each image by digest. The matrix creates only missing version tags. Once both jobs succeed, `promote` hashes both versioned indexes and checks each Linux platform's manifest, configuration, version, commit, SPDX SBOM and provenance against the expected digests and subjects. It copies those exact index bytes to each eligible alias and reads both sides back before proceeding. The announcement job checks both versions and the still eligible aliases again, then verifies the published release and any requested Latest badge.
+
+#### Recovering a release
+
+GHCR updates one repository at a time. Between the two writes, or until recovery if the second fails, an alias can point to different versions. Pause automated pulls and pin both services to the same previously announced full version. Keep this workflow as the only writer. Its lock cannot serialize manual pushes or runs of older workflow revisions. Avoid queuing multiple releases, as a newer pending run can replace an earlier pending run.
+
+1. Check all attempts of the run. For a transient failure before any push, use **Re-run failed jobs**. Only if nothing was ever published may the owner authorize removing and replacing the Git tag. Each new or replacement tag needs explicit owner approval.
+2. After any push, keep the Git tag and all versioned images intact. For **each** service, compare the top-level `Digest` from `docker buildx imagetools inspect ghcr.io/lulu300/carta-cocktail/<service>:<version>` with that service's Buildx digest in the original run. Repeat for each affected alias. The two services have separate digests. Record which aliases advanced and check for a newer release before resuming.
+3. If both versions match and promotion failed, use **Re-run failed jobs** on that run. It validates the pair again and copies only eligible aliases. If only the announcement failed, the retry rechecks the pair before publishing. If an alias needs repair, rerun from `promote`. Never rerun an old workflow that pushed aliases directly. If a version is missing after a partial publication, its digest is wrong or unverifiable, or the code needs a fix, stop and prepare the next approved `-rc.N+1` or patch release.
+4. Repeat the digest checks for both versions and each eligible alias. Check the GitHub Release tag, pre-release flag and Latest badge before resuming pulls. If a newer release superseded an alias, verify it against that release's pair and never roll it back.
 
 The GitHub Release contains the notes file (without its front matter), the list of merged pull requests since the previous tag (previous final release for a final tag, previous tag of any kind for a pre-release) and the `docker pull` commands.
 
