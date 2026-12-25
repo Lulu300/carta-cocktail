@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: L
-status: todo
+status: done
 owner: agent
 depends_on: [C-70, C-71]
 touches: [backend/src/routes/menus.ts, backend/src/validation/menus.ts, frontend/src/components/admin/menus/, frontend/src/services/api.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/prisma/schema.prisma, backend/prisma/migrations/, backend/src/routes/menuSections.ts, backend/src/routes/menuBottles.ts, backend/src/services/menuSyncService.ts, e2e/tests/menu-conflict.spec.ts, backend/src/services/menuComposition.ts, backend/src/routes/public.ts, backend/src/services/compositionVersion.ts, backend/src/validation/menuComposition.ts, backend/src/validation/menuSections.ts, backend/src/validation/menuBottles.ts, backend/src/services/deletionService.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/openapi/jsonSchemas.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, docs/operations.md, docs/agents/backend.md, scripts/smoke/smoke.sh, e2e/support/api.ts, e2e/support/labels.ts, e2e/playwright.config.ts, e2e/support/stack.test.mjs, scripts/test-stack/stack.mjs, scripts/test-stack/run.mjs, scripts/test-stack/README.md, scripts/test-stack/test/run.test.mjs]
 sources: ["11-fiabilite.md §Q7", "14-audit.md §BE-06", "14-audit.md §BE-10", "14-audit.md §BE-13", "14-audit.md §S5"]
-branch:
-pr:
+branch: feature/C-76-menu-composition-conflict
+pr: 436
 ---
 
 ## Contexte
@@ -47,16 +47,16 @@ Regrouper les écritures concernées dans un service de composition réutilisabl
 
 ## Critères d'acceptation
 
-- [ ] Dans le scénario du problème constaté, la seconde écriture est refusée et Y reste sur la carte.
-- [ ] Un remplacement de composition sans version est refusé sans écriture, par l’API comme par MCP.
-- [ ] Un tri complet des bouteilles ou des sections sans version, ou avec une version périmée, est refusé sans écriture, même avec les mêmes identifiants. La règle vaut pour l’API, et pour MCP là où ces tris sont accessibles.
-- [ ] De deux tris concurrents fondés sur la même version, un seul réussit et son ordre reste enregistré.
-- [ ] Un tri réussi change la version. Un remplacement de composition fondé sur la version précédente est alors refusé, et un tri périmé l’est aussi après un remplacement.
-- [ ] Aucune ligne masquée ne redevient visible par écrasement. Une mise à jour de section invalide aussi la lecture périmée.
-- [ ] Deux remplacements simultanés fondés sur la même version ne réussissent pas tous les deux.
-- [ ] Après un conflit, l’éditeur montre le dernier état et propose de rejouer le geste, y compris un tri. Avec l’accord de l’administrateur, le geste rejoué part de ce dernier état. Il conserve les modifications enregistrées entre-temps.
-- [ ] La PR décrit la rupture de contrat et les actions avant et après la mise à jour. Le Journal contient la ligne « Notes de version » correspondante.
-- [ ] À positions égales, éditeur et carte publique gardent le même ordre relatif des éléments visibles, y compris après relecture.
+- [x] Dans le scénario du problème constaté, la seconde écriture est refusée et Y reste sur la carte.
+- [x] Un remplacement de composition sans version est refusé sans écriture, par l’API comme par MCP.
+- [x] Un tri complet des bouteilles ou des sections sans version, ou avec une version périmée, est refusé sans écriture, même avec les mêmes identifiants. La règle vaut pour l’API, et pour MCP là où ces tris sont accessibles.
+- [x] De deux tris concurrents fondés sur la même version, un seul réussit et son ordre reste enregistré.
+- [x] Un tri réussi change la version. Un remplacement de composition fondé sur la version précédente est alors refusé, et un tri périmé l’est aussi après un remplacement.
+- [x] Aucune ligne masquée ne redevient visible par écrasement. Une mise à jour de section invalide aussi la lecture périmée.
+- [x] Deux remplacements simultanés fondés sur la même version ne réussissent pas tous les deux.
+- [x] Après un conflit, l’éditeur montre le dernier état et propose de rejouer le geste, y compris un tri. Avec l’accord de l’administrateur, le geste rejoué part de ce dernier état. Il conserve les modifications enregistrées entre-temps.
+- [x] La PR décrit la rupture de contrat et les actions avant et après la mise à jour. Le Journal contient la ligne « Notes de version » correspondante.
+- [x] À positions égales, éditeur et carte publique gardent le même ordre relatif des éléments visibles, y compris après relecture.
 
 ## Tests à ajouter ou adapter
 
@@ -119,6 +119,7 @@ Vérifier la file de sauvegarde rapide, le tri, la suppression d’une section e
   Aucun 429, aucune relance pour gagner de la marge, aucun seuil modifié.
 - **Réel ou simulé.** Le parcours à deux onglets n’intercepte plus rien : 27 requêtes, toutes vers la vraie API. Il vérifie en trois moteurs, en français à 375 px, l’alerte entière à l’écran, les contrastes par axe et le retour du focus. Une capture à 375 px a aussi été relue sur une carte de 12 cocktails. L’admin n’a que le thème sombre. Les pannes (429, 500, relecture en échec, ancien backend) sont simulées dans les tests de composants.
 - **Vérifications de phase 2.** Avant la fusion de la base : backend, 2 740 tests, 99,63 % de lignes, 96,41 % de branches, 99,49 % de fonctions, 99,09 % d’instructions. Frontend, 2 509 tests, 99,68 %, 95,95 %, 98,73 % et 99,15 %. Lignes modifiées couvertes en entier, hors outils de test et types générés. Lint, format, types, compilation, `db:check` et contrats régénérés sans différence. Premier chargement invité, 138,05 ko sur 140. Suites Node du lanceur (68) et de Playwright (12) réussies sous la garde du moteur dédié.
+- **Contrôle ciblé sous garde.** `verify --targeted --json` réussi sur `9c4bda58`, base `7bf5f788` : 2 754 tests backend, 2 509 frontend, toutes les suites Node, Smoke et les quatre profils. Requêtes de ce lancement, sans réponse comprises : 320, 186, 241 et 243, soit au moins 280 libres partout. Le commit de clôture ne change que cette fiche. `--full` et la relecture finale restent à faire sur la base du lot. PR #436.
 - **Limites.** Les écritures en transaction interactive abandonnent toujours après 2 s derrière une longue écriture et répondent 500 sans rien enregistrer. Le défaut existait (BE-12, fiche C-101), mais quelques écritures de sections et de bouteilles y sont maintenant exposées. L’annonce vocale n’a pas été écoutée avec un lecteur d’écran.
 - **Tailles et complexité** maximale ESLint (lignes / score, avant → après). Aucun score au-dessus de 10. Les fichiers au-delà de 200 lignes l’étaient déjà, sauf `deletionService.ts`, qui gagne la version des suppressions en cascade, et `compositionGestures.ts`, qui garde ensemble le nom, l’effet et l’envoi de chaque geste. Les longs fichiers de tests gardent leurs préparations avec leurs scénarios, et le faux serveur versionné des deux suites de l’alerte est partagé dans `test/menuConflict.tsx`.
 
