@@ -82,10 +82,25 @@ export async function recordCompositionChange(db: Db, menuId: number): Promise<C
   return { previousVersion, version };
 }
 
-/** What a request that had nothing to write answers: the version stays. */
-export async function unchangedComposition(db: Db, menuId: number): Promise<CompositionChange> {
+/**
+ * What a write of some sections or items answers. One that left the menu as it was keeps the
+ * version: it must not refuse the list another tab is about to send.
+ */
+export async function compositionAfter(
+  db: Db,
+  menuId: number,
+  isChanged: boolean,
+): Promise<CompositionChange> {
+  if (isChanged) return recordCompositionChange(db, menuId);
   const version = await readVersion(db, menuId);
   return { previousVersion: version, version };
+}
+
+/** Whether writing these fields changes the row. Prisma leaves an undefined one untouched. */
+export function changesRow<Row extends object>(row: Row, fields: Partial<Row>): boolean {
+  return (Object.keys(fields) as (keyof Row)[]).some(
+    (field) => fields[field] !== undefined && fields[field] !== row[field],
+  );
 }
 
 /**

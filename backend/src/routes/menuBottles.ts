@@ -20,7 +20,12 @@ import {
   MenuSyncResponse,
 } from '../validation/menuBottles';
 import { apiDocs } from '../openapi/routeDoc';
-import { recordCompositionChange, requireCompositionVersion } from '../services/compositionVersion';
+import {
+  changesRow,
+  compositionAfter,
+  recordCompositionChange,
+  requireCompositionVersion,
+} from '../services/compositionVersion';
 import { MENU_ORDER, reorderComposition } from '../services/menuComposition';
 import { assertSectionInMenu, nextPosition } from '../services/positions';
 import {
@@ -129,7 +134,7 @@ router.put(
       body: { position, isHidden, menuSectionId },
     } = valid<typeof updateSchemas>(res);
     const menuBottle = await prisma.$transaction(async (tx) => {
-      const entry = await tx.menuBottle.findUnique({ where: { id }, select: { menuId: true } });
+      const entry = await tx.menuBottle.findUnique({ where: { id } });
       if (!entry) throw new NotFoundError();
       await assertSectionInMenu(tx, menuSectionId, entry.menuId);
       // Absent fields are undefined, which Prisma leaves untouched
@@ -138,7 +143,8 @@ router.put(
         data: { position, isHidden, menuSectionId },
         include: BOTTLE_WITH_CATEGORY,
       });
-      return { ...updated, composition: await recordCompositionChange(tx, entry.menuId) };
+      const isChanged = changesRow(entry, { position, isHidden, menuSectionId });
+      return { ...updated, composition: await compositionAfter(tx, entry.menuId, isChanged) };
     });
     res.json(parseNameTranslations(menuBottle));
   },
@@ -167,15 +173,16 @@ router.put(
     const entryIds = [...new Set(ids)];
     const composition = await prisma.$transaction(async (tx) => {
       // As for one entry: an id that is not an entry of this menu is not found
-      const ownedCount = await tx.menuBottle.count({ where: { menuId, id: { in: entryIds } } });
-      if (ownedCount !== entryIds.length) throw new NotFoundError();
+      const entries = await tx.menuBottle.findMany({ where: { menuId, id: { in: entryIds } } });
+      if (entries.length !== entryIds.length) throw new NotFoundError();
       await assertSectionInMenu(tx, menuSectionId, menuId);
       // Absent fields are undefined, which Prisma leaves untouched
       await tx.menuBottle.updateMany({
         where: { id: { in: entryIds } },
         data: { isHidden, menuSectionId },
       });
-      return recordCompositionChange(tx, menuId);
+      const isChanged = entries.some((entry) => changesRow(entry, { isHidden, menuSectionId }));
+      return compositionAfter(tx, menuId, isChanged);
     });
     res.json({ message: req.t('menuBottles.updated'), composition });
   },

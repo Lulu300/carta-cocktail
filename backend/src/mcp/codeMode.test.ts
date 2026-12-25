@@ -265,11 +265,13 @@ describe('execute', () => {
       const body = { sectionIds, compositionVersion };
       const sort = () => codemode.request({ method: 'POST', path: '/api/menu-sections/menu/${menu.id}/sections/reorder', body });
       const { composition } = (await sort()).body;
+      const published = (await codemode.request({ method: 'PUT', path: '/api/menus/${menu.id}', body: { isPublic: true } })).body;
       const after = await read();
       const outdated = await sort().catch((error) => ({ status: error.status, reason: error.body.details.reason }));
       return {
         isSorted: after.sections.every((section, index) => section.id === sectionIds[index]),
         isFollowed: composition.previousVersion === compositionVersion && composition.version === after.compositionVersion,
+        isPublishedWithoutVersion: published.isPublic && !JSON.stringify(published).includes(composition.version),
         outdated,
       };
     }`;
@@ -277,6 +279,7 @@ describe('execute', () => {
     expect(await valueOf(await readWrite(), 'execute', code)).toEqual({
       isSorted: true,
       isFollowed: true,
+      isPublishedWithoutVersion: true,
       outdated: { status: 409, reason: 'compositionVersionStale' },
     });
   });

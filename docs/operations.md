@@ -498,8 +498,9 @@ jq '{compositionVersion, cocktails: [.cocktails[] | {cocktailId, menuSectionId, 
 - **`400`, `details.reason` vaut `compositionVersionMissing`** : la requête n'a pas de version. Rien n'est enregistré.
 - **`409`, `details.reason` vaut `compositionVersionStale`** : la carte a changé depuis la lecture. Rien n'est enregistré, même si la liste ou l'ordre envoyés sont identiques. Relisez la carte, puis refaites votre changement sur la liste qu'elle contient maintenant. N'envoyez jamais l'ancienne liste avec la nouvelle version : elle effacerait ce qui a changé.
 - La version est un texte à renvoyer tel quel. Elle change à chaque modification des sections ou des éléments de la carte : ajout, retrait, ordre, section, visibilité, synchronisation, suppression d'un cocktail ou d'une bouteille.
-- Les autres champs de `PUT /api/menus/{id}` (nom, publication…) et les requêtes qui visent une section ou des bouteilles précises n'ont pas besoin de version.
-- Une écriture de la composition répond `composition: { previousVersion, version }`, et `PUT /api/menus/{id}` la nouvelle `compositionVersion`. Pour enchaîner sans relire, vérifiez que `previousVersion` est la version que vous aviez : votre version devient alors `version`. Sinon, la carte a changé ailleurs : relisez-la.
+- Une modification qui ne change rien (même nom de section, élément déjà masqué) garde la version. Un tri accepté la change toujours, même s'il envoie l'ordre actuel.
+- Les autres champs de `PUT /api/menus/{id}` (nom, publication…) et les requêtes qui visent une section ou des bouteilles précises n'ont pas besoin de version. Sans liste, `PUT /api/menus/{id}` n'en vérifie aucune et n'en répond aucune : la carte a pu changer depuis votre lecture. Relisez-la avant d'envoyer une liste ou un ordre.
+- Une écriture de la composition répond `composition: { previousVersion, version }`. Pour enchaîner sans relire, vérifiez que `previousVersion` est la version que vous aviez : votre version devient alors `version`. Sinon, la carte a changé ailleurs : relisez-la.
 
 ## Mise à jour
 

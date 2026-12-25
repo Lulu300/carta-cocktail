@@ -7,7 +7,7 @@ import type { RowMove } from './MenuItemRow';
 interface MenuCompositionProps<T> {
   groups: SectionGroup<T>[];
   getKey: (item: T) => string;
-  onMove: (item: T, move: Move) => void;
+  onMove: (item: T, neighbour: T, move: Move) => void;
   renderItem: (item: T, move: RowMove) => ReactNode;
 }
 
@@ -24,7 +24,7 @@ export default function MenuComposition<T>({
     const goPast = (neighbour: T | undefined, direction: Move['direction']) => () => {
       const item = items[index];
       if (item === undefined || neighbour === undefined) return;
-      onMove(item, { key: getKey(item), neighbour: getKey(neighbour), direction });
+      onMove(item, neighbour, { key: getKey(item), neighbour: getKey(neighbour), direction });
     };
     return {
       onUp: goPast(items[index - 1], 'up'),

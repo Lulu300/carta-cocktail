@@ -34,7 +34,7 @@ export default function MenuSectionsManager({
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
   const mutations = useMenuSections(menuId);
-  const save = useCompositionGesture(menuId);
+  const { save } = useCompositionGesture(menuId);
   const [isCreating, setIsCreating] = useState(false);
 
   const move = (
@@ -44,7 +44,7 @@ export default function MenuSectionsManager({
   ) => {
     if (!neighbour) return;
     const past = { key: String(section.id), neighbour: String(neighbour.id), direction };
-    save.mutate(moveSection(past, section.name));
+    save(moveSection(past, { name: section.name, neighbour: neighbour.name }));
   };
 
   const remove = async (section: MenuSection) => {

@@ -16,7 +16,7 @@ import {
   UpdatedMenu,
 } from '../validation/menus';
 import { apiDocs } from '../openapi/routeDoc';
-import { MENU_ORDER, replaceComposition } from '../services/menuComposition';
+import { MENU_ORDER, readMenuDetail, replaceComposition } from '../services/menuComposition';
 import { isSystemMenu } from '../services/menuSyncService';
 import { VISIBLE_ITEMS_COUNT } from '../services/menuVisibility';
 import { parseNameTranslations } from '../utils/translations';
@@ -83,33 +83,7 @@ router.get(
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
     const { id } = valid<typeof idRequest>(res).params;
-    // One transaction, as Prisma reads each relation with its own query: the version must be the
-    // one of the very sections and items sent with it.
-    const menu = await prisma.$transaction((tx) =>
-      tx.menu.findUnique({
-        where: { id },
-        include: {
-          sections: { orderBy: MENU_ORDER },
-          cocktails: {
-            include: {
-              cocktail: {
-                include: {
-                  ingredients: {
-                    include: { unit: true, bottle: true, category: true, ingredient: true },
-                    orderBy: { position: 'asc' },
-                  },
-                },
-              },
-            },
-            orderBy: MENU_ORDER,
-          },
-          bottles: {
-            include: { bottle: { include: { category: true } } },
-            orderBy: MENU_ORDER,
-          },
-        },
-      }),
-    );
+    const menu = await readMenuDetail(id);
     if (!menu) throw new NotFoundError();
     res.json(parseNameTranslations(menu));
   },
@@ -149,7 +123,7 @@ router.put(
     operationId: 'updateMenu',
     summary: 'Update a menu',
     description:
-      'Only the fields present in the body change. A list of cocktails or bottles replaces the whole list of the menu, and then requires `compositionVersion`, read with the menu (`getMenu`). Without a list, that version is neither needed nor checked. A refused request changes nothing, the other fields included.',
+      'Only the fields present in the body change. A list of cocktails or bottles replaces the whole list of the menu, and then requires `compositionVersion`, read with the menu (`getMenu`). The answer then carries `composition`, as every write of the composition does. Without a list, no version is needed, checked or answered: the composition may have changed since you read it. A refused request changes nothing, the other fields included.',
     responses: { 200: UpdatedMenu },
     errors: {
       400: 'Invalid request, a list without `compositionVersion` (`details.reason` is `compositionVersionMissing`), an item the menu type does not allow, a section of another menu, a new type, or bottles sent to a system menu.',
@@ -183,8 +157,9 @@ router.put(
     // One transaction: a failure at any step (outdated version, foreign section, duplicate slug...)
     // must leave the existing associations untouched.
     const menu = await prisma.$transaction(async (tx) => {
-      await replaceComposition(tx, existing, { cocktails, bottles }, compositionVersion);
-      return tx.menu.update({
+      const items = { cocktails, bottles };
+      const composition = await replaceComposition(tx, existing, items, compositionVersion);
+      const updated = await tx.menu.update({
         where: { id: menuId },
         // Absent fields are undefined, which Prisma leaves untouched
         data: {
@@ -204,7 +179,9 @@ router.put(
             orderBy: MENU_ORDER,
           },
         },
+        omit: { compositionVersion: true },
       });
+      return { ...updated, composition };
     });
     res.json(parseNameTranslations(menu));
   },

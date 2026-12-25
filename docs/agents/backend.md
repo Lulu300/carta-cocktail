@@ -52,7 +52,9 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 The composition of a menu is its sections, cocktails and bottles, with their order, section and visibility. `Menu.compositionVersion` changes with each of them (C-76):
 
 - A request that sends a whole list, or a complete order, requires the version its client read. Write it in `services/menuComposition.ts`, on top of `claimComposition()`, which checks and replaces the version in one statement. Call it first in the transaction
-- Any other write calls `recordCompositionChange()` in its transaction, once per menu it changes, even through a cascade or from another resource, and answers `composition`. A write that changes nothing in the menu leaves the version
+- Any other write calls `recordCompositionChange()` in its transaction, once per menu it changes, even through a cascade or from another resource, and answers `composition`. A write that changes nothing in the menu leaves the version: `compositionAfter()` decides which. An accepted sort always changes it, even to the same order
+- `PUT /menus/:id` without a list checks and answers no version: its client may not have read the current composition. Never add `compositionVersion` to that answer
+- Read a menu with its version through `readMenuDetail()`, outside a transaction: Prisma reads the row of the menu before its relations, so the version is never newer than the items
 - Never read `updatedAt` for this: it moves the public list of menus, and a section does not touch it. Guests never receive the version
 - Read sections and items with `MENU_ORDER`, for the admin and guests alike: two of them can share a position
 

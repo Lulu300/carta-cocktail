@@ -12,7 +12,12 @@ import {
   MenuSectionUpdate,
   MenuSectionWrite,
 } from '../validation/menuSections';
-import { recordCompositionChange, requireCompositionVersion } from '../services/compositionVersion';
+import {
+  changesRow,
+  compositionAfter,
+  recordCompositionChange,
+  requireCompositionVersion,
+} from '../services/compositionVersion';
 import { MENU_ORDER, reorderComposition } from '../services/menuComposition';
 import { nextPosition } from '../services/positions';
 import { apiDocs } from '../openapi/routeDoc';
@@ -90,9 +95,11 @@ router.put(
       body: { name, position },
     } = valid<typeof updateSchemas>(res);
     const section = await prisma.$transaction(async (tx) => {
+      const before = await tx.menuSection.findUniqueOrThrow({ where: { id } });
       // Absent fields are undefined, which Prisma leaves untouched
       const updated = await tx.menuSection.update({ where: { id }, data: { name, position } });
-      return { ...updated, composition: await recordCompositionChange(tx, updated.menuId) };
+      const isChanged = changesRow(before, { name, position });
+      return { ...updated, composition: await compositionAfter(tx, updated.menuId, isChanged) };
     });
     res.json(section);
   },

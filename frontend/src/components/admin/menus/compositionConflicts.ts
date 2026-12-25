@@ -1,12 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { CompositionGesture } from './compositionGestures';
 
-/** The gestures the server refused because the menu changed elsewhere, in click order. */
-export interface CompositionConflict {
-  gestures: readonly CompositionGesture[];
-  /** The outdated version they were sent with: the page is up to date once it shows another one. */
-  refusedVersion: string;
+export interface KeptGesture {
+  gesture: CompositionGesture;
+  /** The server did not answer whether it saved it: only the menu read since tells. */
+  isUnconfirmed: boolean;
 }
+
+/** The gestures not saved because the menu changed elsewhere, in click order. A new array each time. */
+export type CompositionConflict = readonly KeptGesture[];
 
 interface MenuConflicts {
   conflicts: Map<number, CompositionConflict>;
@@ -25,8 +27,11 @@ function storeOf(queryClient: QueryClient): MenuConflicts {
   return store;
 }
 
-function notify(store: MenuConflicts, menuId: number) {
-  store.listeners.get(menuId)?.forEach((listener) => listener());
+function write(queryClient: QueryClient, menuId: number, conflict: CompositionConflict) {
+  const { conflicts, listeners } = storeOf(queryClient);
+  if (conflict.length > 0) conflicts.set(menuId, conflict);
+  else conflicts.delete(menuId);
+  listeners.get(menuId)?.forEach((listener) => listener());
 }
 
 /** Conflicts of the menus, by menu id. Every method takes the query client whose cache shows them. */
@@ -34,25 +39,26 @@ export const compositionConflicts = {
   get: (queryClient: QueryClient, menuId: number): CompositionConflict | undefined =>
     storeOf(queryClient).conflicts.get(menuId),
 
-  /** Keeps a refused gesture after the earlier ones. False when no page shows this conflict now. */
-  add(
-    queryClient: QueryClient,
-    menuId: number,
-    gesture: CompositionGesture,
-    refusedVersion: string,
-  ): boolean {
-    const store = storeOf(queryClient);
-    const gestures = [...(store.conflicts.get(menuId)?.gestures ?? []), gesture];
-    store.conflicts.set(menuId, { gestures, refusedVersion });
-    notify(store, menuId);
-    return (store.listeners.get(menuId)?.size ?? 0) > 0;
+  /**
+   * Keeps a gesture after the earlier ones, in the place of the one it goes back on: hiding then
+   * showing the same cocktail is one choice. False when no page shows this conflict now.
+   */
+  add(queryClient: QueryClient, menuId: number, kept: KeptGesture): boolean {
+    compositionConflicts.supersede(queryClient, menuId, kept.gesture.subject);
+    const { conflicts, listeners } = storeOf(queryClient);
+    write(queryClient, menuId, [...(conflicts.get(menuId) ?? []), kept]);
+    return (listeners.get(menuId)?.size ?? 0) > 0;
   },
 
-  clear(queryClient: QueryClient, menuId: number) {
-    const store = storeOf(queryClient);
-    store.conflicts.delete(menuId);
-    notify(store, menuId);
+  /** Forgets the gesture kept on this subject: the admin has just decided on it again. */
+  supersede(queryClient: QueryClient, menuId: number, subject: string) {
+    const conflict = compositionConflicts.get(queryClient, menuId);
+    if (!conflict?.some(({ gesture }) => gesture.subject === subject)) return;
+    const others = conflict.filter(({ gesture }) => gesture.subject !== subject);
+    write(queryClient, menuId, others);
   },
+
+  clear: (queryClient: QueryClient, menuId: number) => write(queryClient, menuId, []),
 
   subscribe(queryClient: QueryClient, menuId: number, listener: () => void): () => void {
     const { listeners } = storeOf(queryClient);

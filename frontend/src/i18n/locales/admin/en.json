@@ -567,17 +567,23 @@
     "cocktailFallback": "Cocktail #{{id}}",
     "conflict": {
       "title": "This menu was changed elsewhere",
-      "refused_one": "Your last change was not saved: {{actions}}.",
-      "refused_other": "Your last {{count}} changes were not saved: {{actions}}.",
+      "refused_one": "This change was not saved: {{actions}}.",
+      "refused_other": "These {{count}} changes were not saved: {{actions}}.",
+      "unconfirmed": "The server did not confirm: {{actions}}. Check the menu before making it again.",
       "current": "The page now shows its current state.",
       "outdated": "The page does not show its current state yet.",
-      "obsolete": "Already done, or no longer possible: {{actions}}.",
+      "done": "Already done: {{actions}}.",
+      "impossible": "No longer possible: {{actions}}.",
       "apply_one": "Make this change again",
       "apply_other": "Make these changes again",
       "keep": "Keep the current state",
+      "leftRefused": "This change to the menu “{{menu}}” was not saved: {{action}}. Open the menu to make it again.",
+      "leftUnconfirmed": "The server did not confirm this change to the menu “{{menu}}”: {{action}}. Open the menu to check it.",
       "actions": {
         "add": "Add {{name}}",
-        "section": "Move {{name}} to “{{section}}”"
+        "section": "Move {{name}} to “{{section}}”",
+        "above": "Move {{name}} above {{neighbour}}",
+        "below": "Move {{name}} below {{neighbour}}"
       }
     },
     "sections": {

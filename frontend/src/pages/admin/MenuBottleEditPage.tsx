@@ -119,7 +119,7 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const mutations = useMenuBottles(menu.id);
-  const saveGesture = useCompositionGesture(menu.id);
+  const { save } = useCompositionGesture(menu.id);
   // Queued with the other changes of the menu. The menu read after the sync becomes the
   // confirmed state, so a change sent next already counts the bottles it added.
   const sync = useMenuMutation<void, SyncedMenu>({
@@ -193,7 +193,9 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
           <MenuComposition
             groups={groupBySection(groups, sections)}
             getKey={(group) => group.key}
-            onMove={(group, move) => saveGesture.mutate(moveBottles(move, group.bottle.name))}
+            onMove={({ bottle }, neighbour, move) =>
+              save(moveBottles(move, { name: bottle.name, neighbour: neighbour.bottle.name }))
+            }
             renderItem={(group, move) => (
               <MenuItemRow
                 label={group.bottle.name}

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { Menu, Prisma } from '../generated/prisma/client';
 import { BadRequestError } from '../errors';
+import { prisma } from '../lib/prisma';
 import type { MenuUpdate } from '../validation/menus';
 import { claimComposition, type CompositionChange } from './compositionVersion';
 import { assertBottlesAllowed, assertCocktailsAllowed } from './menuSyncService';
@@ -26,6 +27,37 @@ export const MENU_ORDER = [
 ] satisfies Prisma.MenuSectionOrderByWithRelationInput[] &
   Prisma.MenuCocktailOrderByWithRelationInput[] &
   Prisma.MenuBottleOrderByWithRelationInput[];
+
+const MENU_DETAIL = {
+  sections: { orderBy: MENU_ORDER },
+  cocktails: {
+    include: {
+      cocktail: {
+        include: {
+          ingredients: {
+            include: { unit: true, bottle: true, category: true, ingredient: true },
+            orderBy: { position: 'asc' },
+          },
+        },
+      },
+    },
+    orderBy: MENU_ORDER,
+  },
+  bottles: { include: { bottle: { include: { category: true } } }, orderBy: MENU_ORDER },
+} satisfies Prisma.MenuInclude;
+
+/**
+ * A menu with its whole composition, hidden items included, and its version; null for an unknown
+ * menu.
+ *
+ * Prisma reads each relation with a query of its own, after the row of the menu. A write that
+ * lands in between gives newer items with the older version, never the opposite: a list made from
+ * them is refused, and nothing is lost. A transaction would avoid that rare extra refusal, but
+ * Prisma gives up after 2 s on one that waits for a long write: the read would fail.
+ */
+export function readMenuDetail(id: number) {
+  return prisma.menu.findUnique({ where: { id }, include: MENU_DETAIL });
+}
 
 /** Whether the request replaces a list, an empty one included: it then needs the version. */
 function replacesComposition({ cocktails, bottles }: MenuItems): boolean {
@@ -63,17 +95,18 @@ function itemRow(
 
 /**
  * Replaces the lists given, `compositionVersion` being the version the client read. Without a
- * list there is nothing to replace, and no version is asked for.
+ * list there is nothing to replace: no version is asked for, and none is answered. The client
+ * may not have read the current composition, and would send an outdated list with it.
  */
 export async function replaceComposition(
   tx: Tx,
   menu: Pick<Menu, 'id' | 'type'>,
   items: MenuItems,
   compositionVersion: string | undefined,
-): Promise<void> {
-  if (!replacesComposition(items)) return;
+): Promise<CompositionChange | undefined> {
+  if (!replacesComposition(items)) return undefined;
   const { cocktails, bottles } = items;
-  await claimComposition(tx, menu.id, compositionVersion);
+  const change = await claimComposition(tx, menu.id, compositionVersion);
   await assertSectionsBelongToMenu(tx, menu.id, items);
 
   if (cocktails) {
@@ -100,6 +133,7 @@ export async function replaceComposition(
       })),
     });
   }
+  return change;
 }
 
 /** Sorts every section or every bottle of the menu, `compositionVersion` being the version read. */

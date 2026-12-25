@@ -227,6 +227,8 @@ export class AdminApi {
       compositionVersion = section.composition.version;
       for (const id of ids) sectionOf.set(id, section.id);
     }
+    // A new menu is already empty, and every request counts toward the API quota
+    if (!cocktailIds.length) return { ...menu, slug };
     await this.send('put', `/api/menus/${menu.id}`, {
       compositionVersion,
       cocktails: cocktailIds.map((cocktailId) => ({

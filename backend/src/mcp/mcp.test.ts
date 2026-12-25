@@ -421,6 +421,31 @@ describe('tool errors', () => {
     expect(await prisma.menuCocktail.count({ where: { menuId: menu.id } })).toBe(1);
   });
 
+  it('should not give an outdated agent a version when it publishes the menu', async () => {
+    const cocktail = await seedFullCocktail();
+    const menu = await seedMenu();
+    const client = await connect(await readWriteHeader());
+    const update = (args: Record<string, unknown>) =>
+      client.callTool({ name: 'update_menu', arguments: { id: menu.id, ...args } });
+    const read = await client.callTool({ name: 'get_menu', arguments: { id: menu.id } });
+    const { compositionVersion } = read.structuredContent as { compositionVersion: string };
+    const cocktails = [{ cocktailId: cocktail.id }];
+    const replaced = await update({ cocktails, compositionVersion });
+
+    const published = await update({ isPublic: true });
+    const sentAgain = await update({ cocktails: [], compositionVersion });
+
+    const { composition } = replaced.structuredContent as { composition: { version: string } };
+    expect(composition.version).toBeTruthy();
+    expect(published.isError).toBeFalsy();
+    expect(JSON.stringify(published)).not.toContain(composition.version);
+    expect(errorOf(sentAgain)).toMatchObject({
+      status: 409,
+      details: { reason: 'compositionVersionStale' },
+    });
+    expect(await prisma.menuCocktail.count({ where: { menuId: menu.id } })).toBe(1);
+  });
+
   it('should answer the validation details of the API, in the language of the request', async () => {
     const bottle = await seedBottle();
     const client = await connect({ ...(await readWriteHeader()), 'Accept-Language': 'fr' });

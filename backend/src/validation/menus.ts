@@ -102,9 +102,14 @@ export const MenuDetail = MenuRow.extend({
   bottles: z.array(MenuBottle),
 });
 
-/** Answer of PUT /menus/:id: the menu and its items, the cocktails without their recipe. */
+/**
+ * Answer of PUT /menus/:id: the menu and its items, the cocktails without their recipe. Without
+ * a list there is no version: a client could send the outdated list it read before with it.
+ */
 export const UpdatedMenu = MenuRow.extend({
-  compositionVersion: CompositionVersion,
+  composition: CompositionChange.optional().describe(
+    'Only when the request replaced a list. To replace or sort one after any other update, read the menu (`getMenu`).',
+  ),
   cocktails: z.array(MenuItemRow.extend({ cocktailId: Id, cocktail: CocktailRow })),
   bottles: z.array(MenuBottle),
 });

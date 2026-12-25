@@ -335,6 +335,7 @@ test('AdminApi helpers', async ({ request }) => {
   await expect(first.createBottles('short-reply', 7, 2)).rejects.toThrow();
 
   const cocktail = await first.createCocktail('Spritz', 'cl');
+  await first.createPublicMenu('Empty', []);
   await first.createPublicMenu('No Sections', [cocktail.id]);
   await first.createPublicMenu('With Section', [cocktail.id], 'Classics');
   await second.createCocktail('Negroni', 'cl');
@@ -357,7 +358,7 @@ test('AdminApi helpers', async ({ request }) => {
   const sectionCalls = calls.filter(({ url: path }) => path.startsWith('/api/menu-sections/'));
   assert.equal(sectionCalls.length, 1);
   assert.deepEqual(sectionCalls[0].body, { name: 'Classics' });
-  // The list is sent with the version of the new menu, or of its last section
+  // The list is sent with the version of the new menu, or of its last section, unless empty
   const versions = calls
     .filter(({ method, url: path }) => method === 'PUT' && path.startsWith('/api/menus/'))
     .map(({ body }) => body.compositionVersion);

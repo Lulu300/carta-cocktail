@@ -22,6 +22,8 @@ async function expectConflict(page: Page, labels: Labels, action: string): Promi
   const conflict = page.getByRole('group', { name: labels.menuChangedElsewhere });
   await expect(conflict).toContainText(labels.changeNotSaved(action));
   await expect(conflict).toContainText(labels.currentStateShown);
+  // Seen at once, wherever the click was made in the list
+  await expect(conflict).toBeInViewport({ ratio: 1 });
 }
 
 test('two tabs change the same menu: no change is lost, and a refused one is made again @matrix', async ({
@@ -37,10 +39,6 @@ test('two tabs change the same menu: no change is lost, and a refused one is mad
   const ids = [];
   for (const name of [negroni, spritz]) ids.push((await api.createUnavailableCocktail(name)).id);
   const menu = await api.createPublicMenu(uniqueName('Shared'), ids);
-  // Read by every admin page, and not checked here: two tabs would count them twice in the quota
-  await context.route('**/api/shortages', (route) => route.fulfill({ json: [] }));
-  await context.route('**/api/availability/cocktails', (route) => route.fulfill({ json: {} }));
-  await context.route('**/api/system/upgrade-notice', (route) => route.fulfill({ json: null }));
   const second = await context.newPage();
   for (const tab of [first, second]) {
     await tab.goto(`/admin/menus/${menu.id}`);
@@ -60,10 +58,12 @@ test('two tabs change the same menu: no change is lost, and a refused one is mad
   expect((await clickAndRead(second, makeAgain)).status()).toBe(200);
   await expect(button(second, labels.showMenuItem(negroni))).toBeVisible();
   await expect(button(second, makeAgain)).toHaveCount(0);
+  // The button is gone: the keyboard goes on from the title of the page
+  await expect(second.getByRole('heading', { level: 1 }).locator('..')).toBeFocused();
 
   // The other way round: a sort from a page that still shows this cocktail to guests
   expect((await clickAndRead(first, labels.moveDown(spritz))).status()).toBe(409);
-  await expectConflict(first, labels, labels.moveDown(spritz));
+  await expectConflict(first, labels, labels.moveBelowAction(spritz, negroni));
   await expect(button(first, labels.showMenuItem(negroni))).toBeVisible();
   const saved = await clickAndRead(first, makeAgain);
   expect(saved.status()).toBe(200);

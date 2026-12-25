@@ -111,7 +111,7 @@ describe('two replacements read from the same composition', () => {
     expect(hidden.status).toBe(409);
     expect(hidden.body).toEqual(STALE);
     const current = await readMenu(menu.id);
-    expect(current.compositionVersion).toBe(added.body.compositionVersion);
+    expect(current.compositionVersion).toBe(added.body.composition.version);
     expect(
       current.cocktails.map((item: { cocktailId: number; isHidden: boolean }) => [
         item.cocktailId,
@@ -349,7 +349,62 @@ describe('the version a request must send', () => {
     });
 
     expect([plain.status, outdated.status]).toEqual([200, 200]);
-    expect(outdated.body).toMatchObject({ name: 'Renamed', compositionVersion: version });
+    expect(outdated.body).toMatchObject({ name: 'Renamed', isPublic: false });
+    expect(await compositionVersion(menu.id)).toBe(version);
+  });
+
+  it('should not be answered by a publication, which would let an outdated list through', async () => {
+    const { menu, americano, bramble } = await seedCocktailMenu();
+    const outdated = await readMenu(menu.id);
+    const list = (isHidden: boolean) => [
+      { cocktailId: americano.id, isHidden },
+      { cocktailId: bramble.id },
+    ];
+    const { compositionVersion: read } = outdated;
+    const hidden = await send('put', `/api/menus/${menu.id}`, {
+      compositionVersion: read,
+      cocktails: list(true),
+    });
+
+    const published = await send('put', `/api/menus/${menu.id}`, { isPublic: true });
+    const sentAgain = await send('put', `/api/menus/${menu.id}`, {
+      compositionVersion: read,
+      cocktails: list(false),
+    });
+
+    expect(hidden.body.composition).toEqual({
+      previousVersion: read,
+      version: await compositionVersion(menu.id),
+    });
+    expect(published.status).toBe(200);
+    expect(JSON.stringify(published.body)).not.toContain(await compositionVersion(menu.id));
+    expect(published.body).not.toHaveProperty('composition');
+    expect([sentAgain.status, sentAgain.body]).toEqual([409, STALE]);
+    expect((await readMenu(menu.id)).cocktails[0]).toMatchObject({ isHidden: true });
+  });
+
+  it('should still refuse outdated sorts after a publication', async () => {
+    const { menu, sectionIds, ids } = await seedBottleMenu();
+    const { compositionVersion: read } = await readMenu(menu.id);
+    await send('put', `/api/menu-sections/sections/${sectionIds[0]}`, { name: 'Renamed' });
+
+    await send('put', `/api/menus/${menu.id}`, { isPublic: false });
+    const sorts = [
+      await send('post', `/api/menu-sections/menu/${menu.id}/sections/reorder`, {
+        compositionVersion: read,
+        sectionIds: [...sectionIds].reverse(),
+      }),
+      await send('post', `/api/menu-bottles/menu/${menu.id}/reorder`, {
+        compositionVersion: read,
+        ids: [...ids].reverse(),
+      }),
+    ];
+
+    expect(sorts.map(({ status, body }) => [status, body])).toEqual([
+      [409, STALE],
+      [409, STALE],
+    ]);
+    expect(await sortedIds(menu.id)).toEqual({ sectionIds, ids });
   });
 
   it('should answer 404 for an unknown menu, whatever the version', async () => {
@@ -396,7 +451,10 @@ describe('the version a request must send', () => {
     });
 
     expect([created.status, res.status]).toEqual([201, 200]);
-    expect(res.body.compositionVersion).not.toBe(created.body.compositionVersion);
+    expect(res.body.composition).toEqual({
+      previousVersion: created.body.compositionVersion,
+      version: await compositionVersion(created.body.id),
+    });
   });
 });
 
@@ -407,6 +465,7 @@ async function seedForWrites() {
   const listed = await seedBottle({ ...aperitif, name: 'Aperol' });
   const other = await seedBottle({ ...aperitif, name: 'Campari' });
   const excluded = await seedBottle({ ...aperitif, name: 'Suze' });
+  const unchecked = await seedBottle({ categoryId: category.id, name: 'Fernet' });
   const personal = await seedMenu({ type: 'APEROS' });
   const system = await findSystemMenu('aperitifs');
   const cocktails = await seedMenu();
@@ -417,8 +476,21 @@ async function seedForWrites() {
   await addBottleToMenu(system.id, listed.id);
   await addBottleToMenu(system.id, other.id);
   await excludeBottleFromMenu(system.id, excluded.id);
+  await excludeBottleFromMenu(system.id, unchecked.id);
   return {
-    ...{ category, listed, other, excluded, personal, system, cocktails, section, cocktail, entry },
+    ...{
+      category,
+      listed,
+      other,
+      excluded,
+      unchecked,
+      personal,
+      system,
+      cocktails,
+      section,
+      cocktail,
+      entry,
+    },
   };
 }
 
@@ -591,6 +663,39 @@ const NEUTRAL_WRITES: Write[] = [
     'post',
     exclusionsUrl,
     ({ excluded }) => ({ bottleIds: [excluded.id] }),
+  ],
+  [
+    'the same name for a section',
+    [],
+    'put',
+    ({ section }) => `/api/menu-sections/sections/${section.id}`,
+    ({ section }) => ({ name: section.name, position: section.position }),
+  ],
+  [
+    'no change to a section',
+    [],
+    'put',
+    ({ section }) => `/api/menu-sections/sections/${section.id}`,
+  ],
+  [
+    'the same state for a bottle',
+    [],
+    'put',
+    ({ entry }) => `/api/menu-bottles/${entry.id}`,
+    ({ entry }) => ({ position: entry.position, isHidden: false, menuSectionId: null }),
+  ],
+  [
+    'the same state for several bottles',
+    [],
+    'put',
+    entriesUrl,
+    ({ entry }) => ({ ids: [entry.id], isHidden: false }),
+  ],
+  [
+    'the return of an excluded bottle no longer checked for the menu',
+    [],
+    'delete',
+    (seeded) => `${exclusionsUrl(seeded)}/${seeded.unchecked.id}`,
   ],
   [
     'a synchronization with nothing to do',

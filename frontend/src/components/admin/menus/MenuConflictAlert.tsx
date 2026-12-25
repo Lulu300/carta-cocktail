@@ -2,24 +2,32 @@ import { useCallback, useId, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MenuDetail } from '../../../types';
-import { listNames } from '../../../queries/deletionImpact';
 import Alert from '../../ui/Alert';
 import Button from '../../ui/Button';
-import { compositionConflicts } from './compositionConflicts';
+import { compositionConflicts, type CompositionConflict } from './compositionConflicts';
 import type { CompositionGesture } from './compositionGestures';
+import type { NothingToDo } from './groupBySection';
 import { useCompositionGesture } from './useCompositionGesture';
+import { useIsMenuCurrent } from './useIsMenuCurrent';
 
-/** The gestures still to make on this menu, each one after the others, and the ones without effect. */
-function splitGestures(menu: MenuDetail, gestures: readonly CompositionGesture[]) {
-  const applicable: CompositionGesture[] = [];
-  const obsolete: CompositionGesture[] = [];
+/** What each gesture would do on this menu, each one made after the others. */
+function sortGestures(menu: MenuDetail, conflict: CompositionConflict) {
+  const sorted: Record<'applicable' | NothingToDo, CompositionGesture[]> = {
+    applicable: [],
+    done: [],
+    impossible: [],
+  };
   let current = menu;
-  for (const gesture of gestures) {
+  for (const { gesture } of conflict) {
     const changed = gesture.apply(current);
-    (changed ? applicable : obsolete).push(gesture);
-    current = changed ?? current;
+    if (typeof changed === 'string') {
+      sorted[changed].push(gesture);
+    } else {
+      sorted.applicable.push(gesture);
+      current = changed;
+    }
   }
-  return { applicable, obsolete };
+  return sorted;
 }
 
 interface MenuConflictAlertProps {
@@ -29,14 +37,15 @@ interface MenuConflictAlertProps {
 }
 
 /**
- * Tells that the menu changed elsewhere (task C-76), names the gestures the server refused, and
- * offers to make them again on the state now shown. It stays in view until the admin chooses.
+ * Tells that the menu changed elsewhere (task C-76), names the gestures not saved, and offers to
+ * make them again on the state now shown. It stays in view until the admin chooses.
  */
 export default function MenuConflictAlert({ menu, onAnswered }: MenuConflictAlertProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const queryClient = useQueryClient();
-  const save = useCompositionGesture(menu.id);
+  const { replay } = useCompositionGesture(menu.id);
+  const isCurrent = useIsMenuCurrent(menu.id);
   const conflict = useSyncExternalStore(
     useCallback(
       (listener) => compositionConflicts.subscribe(queryClient, menu.id, listener),
@@ -46,34 +55,40 @@ export default function MenuConflictAlert({ menu, onAnswered }: MenuConflictAler
   );
   if (!conflict) return null;
 
-  const { gestures, refusedVersion } = conflict;
-  const isCurrent = menu.compositionVersion !== refusedVersion;
-  const { applicable, obsolete } = splitGestures(menu, gestures);
-  const nameAll = (named: readonly CompositionGesture[]) =>
-    listNames(
-      t,
-      named.map(({ label }) => t(label.key, label.values)),
-    );
+  const { applicable, done, impossible } = sortGestures(menu, conflict);
+  const gesturesWhere = (isUnconfirmed: boolean) =>
+    conflict.filter((kept) => kept.isUnconfirmed === isUnconfirmed).map(({ gesture }) => gesture);
+  /** A line naming every one of the gestures: the admin agrees to all of them at once. */
+  const line = (key: string, gestures: CompositionGesture[]) => {
+    if (gestures.length === 0) return null;
+    const names = gestures.map((gesture) => gesture.label(menu));
+    const actions = names.map((label) => t(label.key, label.values)).join(', ');
+    return <p>{t(key, { count: gestures.length, actions })}</p>;
+  };
 
-  const answer = (replayed: CompositionGesture[]) => {
+  const answer = (gestures: CompositionGesture[]) => {
+    // Each answer is about the gestures it names: a second click finds them already answered
+    if (compositionConflicts.get(queryClient, menu.id) !== conflict) return;
     compositionConflicts.clear(queryClient, menu.id);
-    // Queued like new clicks: one refused again comes back here, after the ones still refused
-    for (const gesture of replayed) save.mutate(gesture);
+    replay(gestures);
     onAnswered();
   };
 
   return (
     // Opaque and above the list: the last click may be far from the top of the page
-    <div className="sticky bottom-4 z-10 mt-6 rounded-control bg-surface shadow-lg">
+    <div className="sticky bottom-4 z-10 mt-6 max-h-[60vh] overflow-y-auto rounded-control bg-surface shadow-lg">
       <Alert tone="warning" size="md" role="group" aria-labelledby={titleId}>
         <p id={titleId} role="alert" className="font-semibold">
           {t('menus.conflict.title')}
         </p>
-        <p>{t('menus.conflict.refused', { count: gestures.length, actions: nameAll(gestures) })}</p>
-        <p>{t(isCurrent ? 'menus.conflict.current' : 'menus.conflict.outdated')}</p>
-        {isCurrent && obsolete.length > 0 && (
-          <p>{t('menus.conflict.obsolete', { actions: nameAll(obsolete) })}</p>
-        )}
+        {/* Read again as a whole when it changes: a gesture more, or the current state now shown */}
+        <div aria-live="polite" aria-atomic="true" className="space-y-1">
+          {line('menus.conflict.refused', gesturesWhere(false))}
+          {line('menus.conflict.unconfirmed', gesturesWhere(true))}
+          <p>{t(isCurrent ? 'menus.conflict.current' : 'menus.conflict.outdated')}</p>
+          {isCurrent && line('menus.conflict.done', done)}
+          {isCurrent && line('menus.conflict.impossible', impossible)}
+        </div>
         <div className="flex flex-wrap gap-2">
           {applicable.length > 0 && (
             <Button size="sm" disabled={!isCurrent} onClick={() => answer(applicable)}>

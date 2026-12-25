@@ -9,7 +9,7 @@ import type { MenuBottleExclusion, MenuDetail } from '../../../types';
 import { qk } from '../../../queries/keys';
 import { describeMutationError } from '../../../queries/deletionImpact';
 import { toast } from '../../ui/ToastStore';
-import { followVersion, isStaleComposition } from './compositionVersion';
+import { followVersion } from './compositionVersion';
 
 /** The cached data of a menu editor; a part never loaded stays undefined. */
 export interface MenuState {
@@ -25,11 +25,8 @@ interface MenuMutationOptions<Variables, Data> {
   applyOptimistic?: (state: MenuState, variables: Variables) => MenuState;
   /** What the server holds after a success; the optimistic change by default. */
   applyConfirmed?: (state: MenuState, variables: Variables, data: Data) => MenuState;
-  /**
-   * Keeps a change refused because the menu changed elsewhere, sent with `refusedVersion`.
-   * Returns whether the page shows it; the error is toasted otherwise.
-   */
-  onStale?: (variables: Variables, refusedVersion: string) => boolean;
+  /** Handles a change that failed on `confirmed`. Returns what to toast, undefined for nothing. */
+  onFailure?: (error: Error, variables: Variables, confirmed: MenuState) => unknown;
   /** i18n key of a success toast. */
   successMessage?: string;
   errorFeedback?: 'toast' | 'dialog';
@@ -108,7 +105,7 @@ export function useMenuMutation<Variables, Data = unknown>({
   mutationFn,
   applyOptimistic,
   applyConfirmed = applyOptimistic,
-  onStale,
+  onFailure,
   successMessage,
   errorFeedback,
 }: MenuMutationOptions<Variables, Data>): MenuMutation<Variables, Data> {
@@ -150,9 +147,10 @@ export function useMenuMutation<Variables, Data = unknown>({
       if (successMessage) toast.success(t(successMessage));
     },
     onError: (error, variables) => {
-      const version = queueOf().confirmed.menu?.compositionVersion;
-      if (version && isStaleComposition(error) && onStale?.(variables, version)) return;
-      if (errorFeedback !== 'dialog') toast.error(describeMutationError(error, t));
+      const message = onFailure
+        ? onFailure(error, variables, queueOf().confirmed)
+        : describeMutationError(error, t);
+      if (message !== undefined && errorFeedback !== 'dialog') toast.error(message);
     },
     onSettled: async (_data, _error, _variables, change) => {
       const queue = queueOf();

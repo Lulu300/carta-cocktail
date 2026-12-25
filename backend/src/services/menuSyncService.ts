@@ -2,8 +2,8 @@ import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { BadRequestError, NotFoundError } from '../errors';
 import {
   type CompositionChange,
+  compositionAfter,
   recordCompositionChange,
-  unchangedComposition,
 } from './compositionVersion';
 import { nextPosition } from './positions';
 
@@ -168,10 +168,7 @@ export async function syncMenu(
     await db.menuBottle.deleteMany({ where: { id: { in: toRemove.map((entry) => entry.id) } } });
   }
   const isChanged = toAdd.length > 0 || toRemove.length > 0;
-  const composition = await (isChanged ? recordCompositionChange : unchangedComposition)(
-    db,
-    menuId,
-  );
+  const composition = await compositionAfter(db, menuId, isChanged);
   return { added: toAdd.length, removed: toRemove.length, composition };
 }
 
@@ -279,7 +276,7 @@ export async function excludeBottles(
     where: { menuId, bottleId: { in: bottleIds } },
     select: { id: true, bottleId: true },
   });
-  if (entries.length === 0) return unchangedComposition(db, menuId);
+  if (entries.length === 0) return compositionAfter(db, menuId, false);
 
   await db.menuBottle.deleteMany({ where: { id: { in: entries.map((entry) => entry.id) } } });
   await db.menuBottleExclusion.createMany({
@@ -298,6 +295,7 @@ export async function restoreBottles(
   menuId: number,
   bottleIds: number[],
 ): Promise<CompositionChange> {
+  let isChanged = false;
   for (const bottleId of new Set(bottleIds)) {
     const exclusion = await db.menuBottleExclusion.delete({
       where: { menuId_bottleId: { menuId, bottleId } },
@@ -306,7 +304,8 @@ export async function restoreBottles(
     const { type } = exclusion.menu;
     if (isBottleMenuType(type) && isAvailableFor(exclusion.bottle, type)) {
       await appendBottle(db, menuId, bottleId);
+      isChanged = true;
     }
   }
-  return recordCompositionChange(db, menuId);
+  return compositionAfter(db, menuId, isChanged);
 }

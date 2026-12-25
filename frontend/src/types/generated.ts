@@ -546,7 +546,6 @@ export type UpdatedMenu = {
   isPublic: boolean;
   createdAt: string;
   updatedAt: string;
-  compositionVersion: string;
   cocktails: {
     id: number;
     menuId: number;
@@ -557,6 +556,7 @@ export type UpdatedMenu = {
     cocktail: CocktailRow;
   }[];
   bottles: MenuBottle[];
+  composition?: CompositionChange;
 };
 
 export type MenuBottleExclusion = {
