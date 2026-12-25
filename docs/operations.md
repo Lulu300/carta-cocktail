@@ -457,9 +457,15 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 
 **Rappel dans l'administration.** Après une mise à jour, le backend écrit dans son journal les actions obligatoires des versions sautées, lues dans les notes de version embarquées dans l'image (une ligne par action, avec sa version et « before » ou « after »). L'administration les affiche dans un bandeau, sur toutes les pages, jusqu'au clic sur « J'ai fait ces actions ». Les actions « before » s'y trouvent aussi, à vérifier après coup : elles devaient être faites avant de lancer la nouvelle version. `UPGRADING.md` reste la référence. Le bandeau n'apparaît qu'à partir de la mise à jour qui suit la première version qui l'embarque : avant, la version précédente n'était pas enregistrée. Une version de développement (`dev`) n'enregistre rien et n'affiche rien.
 
-**Copie avant migration.** Au démarrage, quand la nouvelle image apporte une migration de la base, le backend copie d'abord la base dans `/app/data/backups/pre-migrate-<date>.db` (le journal affiche `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'a pas changé depuis la copie précédente, qui sert alors), puis applique la migration (`Applying migration …`). Il garde les 10 copies les plus récentes. Cette copie ne contient pas les photos : elle sert au [retour arrière](#retour-arrière). Si une migration échoue, le backend refuse de démarrer et nomme la copie à restaurer : suivez [README › "Recovering from a failed migration"](../README.md#recovering-from-a-failed-migration).
+**Copie avant migration.** Au démarrage, quand la nouvelle image apporte une migration de la base, le backend copie d'abord la base dans `/app/data/backups/pre-migrate-<date>.db` (le journal affiche `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'a pas changé depuis la copie précédente, qui sert alors), puis applique la migration (`Applying migration …`). Cette copie ne contient pas les photos : elle sert au [retour arrière](#retour-arrière). Si une migration échoue, le backend refuse de démarrer et indique le nom de la copie la plus récente, si elle existe : suivez [README › "Recovering from a failed migration"](../README.md#recovering-from-a-failed-migration).
 
-Pour lister les copies (la plus récente en dernier ; le dossier n'existe pas tant qu'aucune copie n'a été faite) :
+Le backend réserve la date dans un répertoire caché `.pre-migrate-<date>` du même volume. Après avoir copié tous les fichiers, il renomme les éventuels `-wal` et `-shm`, puis le `.db` en dernier. En cas d’échec, il s’arrête avant la rotation et la migration. Après un arrêt brutal, le répertoire caché ou des annexes sans `.db` peuvent subsister et occuper de la place. Le backend les ignore pour la sélection et la rotation, et évite de réutiliser leurs noms. Ne les rattachez jamais à une autre copie.
+
+Après une publication normale, le backend garde les 10 copies les plus récentes. Si le démarrage s’interrompt après le dernier renommage ou si celui-ci prend effet malgré une erreur, il peut rester plus de 10 copies complètes. Un redémarrage sans changement de la base ni du WAL ne lance pas la rotation. La prochaine publication normale rétablit la limite.
+
+**Avant toute restauration**, vérifiez un duplicata de la base avec son propre `-wal` s’il existe, sur une instance isolée. Contrôlez la présence des données attendues. Une ancienne image a pu laisser un fichier tronqué sous son nom définitif. Même en cas de refus `P3009`, le journal peut désigner ce fichier car il se fie au nom. Conservez les originaux et ne supprimez rien sur le seul critère du nom.
+
+Pour repérer les copies les plus récentes, comparez les horodatages dans les noms `pre-migrate-<date>.db`. Les dates de modification affichées par `ls -l` sont celles des fichiers d’origine, conservées par `cp -p`. Le dossier n’existe pas avant la première tentative de copie.
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint ls carta-cocktail-backend -l /app/data/backups/
@@ -476,11 +482,11 @@ Suspendre [le cron de sauvegarde](#export-automatique-par-cron) avant de changer
    ```
 
    - Aucune ligne (le journal affiche `No pending migrations to apply.`) : la base n'a pas changé, passer à l'étape 3.
-   - `Applying migration …` : une migration a tourné. La copie à restaurer est celle que nomme `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'avait pas changé depuis la copie précédente. La liste des copies (commande de [Mise à jour](#mise-à-jour)) permet de vérifier son nom.
+   - `Applying migration …` : une migration a tourné. Repérez la copie que nomme `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'avait pas changé depuis la copie précédente. La liste des copies (commande de [Mise à jour](#mise-à-jour)) permet de vérifier son nom.
 
    Le journal ne couvre que le conteneur actuel : si le backend a été recréé depuis la mise à jour (changement de `.env`, par exemple), il ne le dit plus. Comparez alors le dossier `backend/prisma/migrations/` des deux versions sur GitHub (`https://github.com/Lulu300/carta-cocktail/tree/v<version>/backend/prisma/migrations`) : un dossier présent seulement dans la nouvelle version est une migration qui a tourné.
 
-2. Si une migration a tourné, restaurer la copie avec la nouvelle image encore en place.
+2. Si une migration a tourné, restaurer la copie vérifiée avec la nouvelle image encore en place.
 
    > **Attention : destructif.** La copie remplace la base actuelle : tout ce qui a été saisi depuis la mise à jour est perdu.
 
