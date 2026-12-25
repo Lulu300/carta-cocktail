@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: []
-touches: [frontend/src/components/admin/menus/MenuEditorLayout.tsx, frontend/src/components/admin/menus/MenuInfoForm.tsx, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/queries/menus.ts, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, frontend/src/pages/admin/MenuEditPage.test.tsx, frontend/src/pages/admin/MenuBottleEditPage.test.tsx, frontend/src/i18n/locales/admin/, e2e/tests/publish-menu.spec.ts]
+touches: [frontend/src/components/admin/menus/MenuEditorLayout.tsx, frontend/src/components/admin/menus/MenuEditorLayout.test.tsx, frontend/src/components/admin/menus/MenuInfoForm.tsx, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/queries/menus.ts, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, frontend/src/pages/admin/MenuEditPage.test.tsx, frontend/src/pages/admin/MenuBottleEditPage.test.tsx, frontend/src/i18n/locales/admin/, e2e/tests/publish-menu.spec.ts]
 sources: ["14-audit.md §V4", "14-audit.md §S2"]
 branch:
 pr:
@@ -43,3 +43,22 @@ Conserver les protections de la file de mutations. C-76 traite le conflit entre 
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (V4, S2).
+- 2026-12-25 — Extension de `touches` au test adjacent `MenuEditorLayout.test.tsx` pour rejouer une seule série de pannes dans les deux pages avec la politique de réessai de l’application et MSW. Sur `2cd042ea`, dans les deux éditeurs, le 429, les trois 500 et les trois coupures démontent le champ après le retrait. Réessayer remplace « Draft » par « Saved » dans les six cas. Le premier 500 récupéré et la pause hors ligne conservent le texte. Le 404 affiche la même erreur qu’une panne.
+- 2026-12-25 — Phase 1 locale sur la même base. Dans les six cas, le champ reste monté et contient « Draft » pendant la panne et après la reprise. Un seul PUT de composition pour le cocktail ou POST de retrait pour la bouteille, sans champ d’informations. Réessayer ne fait que relire. Le changement de carte, même déjà en cache, change le formulaire. Sans données, la panne initiale propose une nouvelle lecture. Un 404 remplace la carte en cache par une absence confirmée pour qu’une panne ultérieure ne rouvre pas l’éditeur. Aucun changement de contrat HTTP.
+- 2026-12-25 — Sur la carte système, après exclusion et 429, une relecture retardée ne rétablit pas les bouteilles et ne coupe pas la file. Le masquage de la bouteille restante précède l’enregistrement explicite des informations, sans envoi du slug verrouillé. Dans le dialogue de section, un 409 suivi d’un 429 conserve le nom saisi et le focus sur le bouton d’acquittement. Le refus reste unique et l’alerte de relecture en français est disponible après fermeture. Les conflits entre clients et la sortie volontaire restent hors périmètre.
+- 2026-12-25 — Node 26.15.0, trois processus Vitest au maximum. 153 tests ciblés dans 7 fichiers et 2 437 tests frontend dans 163 fichiers réussis. Couverture de 99,64 % des lignes, 96,01 % des branches, 98,69 % des fonctions et 99,18 % des instructions. Estimation sur le diff local avec `delta-coverage-lib.mjs`, 9/9 lignes modifiées couvertes. Le calcul officiel attend le commit final. Les 126 tests Node sélectionnés hors Docker, le plan, le lint frontend, le typage et le formatage frontend et E2E, l’audit de production frontend, le build et les contrôles CSS et JS passent. Le chargement invité passe de 137 806 à 137 813 octets gzip pour 8 fichiers JS, marge de 2 187 octets. Le précache garde 22 entrées sans code d’administration.
+- 2026-12-25 — Mesures avant et après selon la règle TypeScript de `scripts/quality/inspect.mjs`. Aucun nouveau score supérieur à 10. Les tests de page réutilisent leurs serveurs simulés pour les cas propres à la file et au dialogue. Le test adjacent regroupe les 16 cas communs pour éviter leur duplication.
+
+| Fichier | Lignes avant → après | Complexité maximale avant → après |
+| --- | ---: | ---: |
+| `MenuEditorLayout.tsx` | 116 → 130 | 4 → 7 |
+| `menus.ts` | 12 → 24 | 1 → 3 |
+| `useMenuMutation.ts` | 164 → 164 | 3 → 3 |
+| `en.json` et `fr.json` chacun | 998 → 1 000 | — |
+| `MenuEditorLayout.test.tsx` | 0 → 194 | — → 3 |
+| `MenuEditPage.test.tsx` | 475 → 509 | 3 → 3 |
+| `MenuBottleEditPage.test.tsx` | 1 042 → 1 084 | 4 → 4 |
+| `publish-menu.spec.ts` | 58 → 107 | 2 → 3 |
+
+- 2026-12-25 — L’aperçu `verify.mjs E-110 --targeted --dry-run --frontend-workers 3` ne signale aucun chemin hors périmètre. Aucun moteur Docker ni navigateur utilisé. Parcours Chromium anglais préparé à 375 × 667 avec trois 500 simulés sur les seules relectures automatiques. La dernière mesure de E-109 sur le profil principal laissait 207 requêtes sur 600. Mesurer le nouveau coût sur une pile isolée en gardant au moins 100 requêtes libres. Restent les parcours natifs, le contrôle ciblé effectif et la vérification complète du commit final.
+- 2026-12-25 — Comparaison sur les trois fichiers de tests d’éditeur. Une sonde Vitest charge les cinq fichiers applicatifs et de traduction depuis `2cd042ea` puis depuis l’arbre corrigé. Les assertions sur le champ et l’alerte laissent la sonde aller jusqu’à la reprise. Les premières mesures, perturbées par la réutilisation des modules transformés et par des assertions non bloquantes dans les attentes, sont écartées. Cache de transformation désactivé et attentes d’origine conservées, 59/71 sur le témoin et 71/71 après correction. Les douze échecs du témoin concernent les six pertes, les quatre cas de 404, la relecture tardive et le refus dans le dialogue de section. Les tests de changement d’identifiant, de reprise automatique et de pause hors ligne passent dans les deux versions.

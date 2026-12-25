@@ -65,7 +65,7 @@ function queuesOf(queryClient: QueryClient): Map<number, ChangeQueue> {
 
 function readState(queryClient: QueryClient, menuId: number): MenuState {
   return {
-    menu: queryClient.getQueryData<MenuDetail>(qk.menu(menuId)),
+    menu: queryClient.getQueryData<MenuDetail | null>(qk.menu(menuId)) ?? undefined,
     exclusions: queryClient.getQueryData<MenuBottleExclusion[]>(qk.menuExclusions(menuId)),
   };
 }

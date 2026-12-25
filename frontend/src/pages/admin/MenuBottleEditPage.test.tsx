@@ -775,6 +775,46 @@ describe('MenuBottleEditPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps new changes queued when a manual refresh answers late', async () => {
+    const user = userEvent.setup();
+    const answers = holdEntryUpdates();
+    renderPage();
+    const field = await screen.findByRole('textbox', { name: 'Description' });
+    await user.clear(field);
+    await user.type(field, 'After dinner');
+    answer.menuRead = async () => errorResponse(429, 'Busy');
+    await removeGroup(user, 'Hendricks');
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(received.excludes).toEqual([[1, 2]]);
+    expect(received.menuUpdates).toEqual([]);
+    const stale = stored.menu;
+    let release: () => void = () => {};
+    answer.menuRead = () =>
+      new Promise((resolve) => {
+        release = () => resolve(HttpResponse.json(stale));
+      });
+    await user.click(retry);
+    await waitFor(() => expect(received.menuReads).toHaveLength(3));
+    expect(retry).toBeDisabled();
+    answer.menuRead = async () => HttpResponse.json(stored.menu);
+    await user.click(screen.getByRole('button', { name: 'Visible, Hide Lillet' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(received.entryUpdates).toHaveLength(1));
+    release();
+    expect(received.menuUpdates).toEqual([]);
+    expect(received.menuReads).toHaveLength(3);
+    answers[0]!();
+    await waitFor(() => expect(received.menuReads).toHaveLength(4));
+    expect(received.menuUpdates).toEqual([
+      { name: 'Apéritifs', description: 'After dinner', isPublic: true },
+    ]);
+    expect(received.entryUpdates).toEqual([{ ids: [12], changes: { isHidden: true } }]);
+    expect(received.excludes).toEqual([[1, 2]]);
+    expect(compositionNames()).toEqual(['Lillet']);
+    expect(screen.getByRole('button', { name: 'Hidden, Show Lillet' })).toBeInTheDocument();
+    expect(field).toHaveValue('After dinner');
+  });
+
   it('shows the bottles a sync added', async () => {
     const user = userEvent.setup();
     answer.sync = async () => {
@@ -1037,6 +1077,8 @@ describe('MenuBottleEditPage', () => {
     answer.menuRead = async () => errorResponse(404, 'Resource not found');
     renderPage();
 
-    expect(await screen.findByText('This menu could not be loaded.')).toBeInTheDocument();
+    expect(await screen.findByText('This menu does not exist.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(received.menuReads).toEqual([5]);
   });
 });
