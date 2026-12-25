@@ -5,16 +5,11 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query';
-import { ApiError } from '../../../services/api';
-import {
-  COMPOSITION_REFUSALS,
-  type CompositionChange,
-  type MenuBottleExclusion,
-  type MenuDetail,
-} from '../../../types';
+import type { MenuBottleExclusion, MenuDetail } from '../../../types';
 import { qk } from '../../../queries/keys';
 import { describeMutationError } from '../../../queries/deletionImpact';
 import { toast } from '../../ui/ToastStore';
+import { followVersion, isStaleComposition } from './compositionVersion';
 
 /** The cached data of a menu editor; a part never loaded stays undefined. */
 export interface MenuState {
@@ -103,31 +98,6 @@ export function updateExclusions(
   return state.exclusions ? { ...state, exclusions: update(state.exclusions) } : state;
 }
 
-function compositionChangeOf(data: unknown): CompositionChange | undefined {
-  if (typeof data !== 'object' || data === null || !('composition' in data)) return undefined;
-  return data.composition as CompositionChange;
-}
-
-/**
- * Follows the version of the composition through the change the server just saved. When it saved
- * it on a version this page did not know, the menu also changed elsewhere: the page keeps its
- * outdated version, so the server refuses the next list made from what is on screen.
- */
-function followVersion(state: MenuState, change: CompositionChange | undefined): MenuState {
-  if (!change) return state;
-  return updateMenu(state, (menu) =>
-    menu.compositionVersion === change.previousVersion
-      ? { ...menu, compositionVersion: change.version }
-      : menu,
-  );
-}
-
-function isStaleComposition(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status !== 409) return false;
-  const body = error.body as { details?: { reason?: unknown } } | undefined;
-  return body?.details?.reason === COMPOSITION_REFUSALS.stale;
-}
-
 /**
  * A change to a menu, saved at once: the screen shows it before the server
  * answers. The changes of one menu reach the server one at a time, in click
@@ -176,7 +146,7 @@ export function useMenuMutation<Variables, Data = unknown>({
     onSuccess: (data, variables) => {
       const queue = queueOf();
       if (applyConfirmed) queue.confirmed = applyConfirmed(queue.confirmed, variables, data);
-      queue.confirmed = followVersion(queue.confirmed, compositionChangeOf(data));
+      queue.confirmed = updateMenu(queue.confirmed, (menu) => followVersion(menu, data));
       if (successMessage) toast.success(t(successMessage));
     },
     onError: (error, variables) => {
