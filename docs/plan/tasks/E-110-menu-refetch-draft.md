@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: haute
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/admin/menus/MenuEditorLayout.tsx, frontend/src/components/admin/menus/MenuEditorLayout.test.tsx, frontend/src/components/admin/menus/MenuInfoForm.tsx, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/queries/menus.ts, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, frontend/src/pages/admin/MenuEditPage.test.tsx, frontend/src/pages/admin/MenuBottleEditPage.test.tsx, frontend/src/i18n/locales/admin/, e2e/tests/publish-menu.spec.ts]
 sources: ["14-audit.md §V4", "14-audit.md §S2"]
-branch:
-pr:
+branch: feature/E-110-menu-refetch-draft
+pr: 431
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Distinguer erreur initiale et échec de rafraîchissement comme dans `CocktailFo
 
 ## Critères d'acceptation
 
-- [ ] Le texte non enregistré survit à la panne puis à la reprise dans les deux éditeurs, sans envoi implicite.
-- [ ] Aucune seconde suppression ni remise à zéro de la file. Un nouvel identifiant ne récupère pas le brouillon précédent.
-- [ ] Sans données, une erreur récupérable permet une nouvelle lecture. Une carte absente est signalée clairement.
+- [x] Le texte non enregistré survit à la panne puis à la reprise dans les deux éditeurs, sans envoi implicite.
+- [x] Aucune seconde suppression ni remise à zéro de la file. Un nouvel identifiant ne récupère pas le brouillon précédent.
+- [x] Sans données, une erreur récupérable permet une nouvelle lecture. Une carte absente est signalée clairement.
 
 ## Tests à ajouter ou adapter
 
@@ -62,3 +62,5 @@ Conserver les protections de la file de mutations. C-76 traite le conflit entre 
 
 - 2026-12-25 — L’aperçu `verify.mjs E-110 --targeted --dry-run --frontend-workers 3` ne signale aucun chemin hors périmètre. Aucun moteur Docker ni navigateur utilisé. Parcours Chromium anglais préparé à 375 × 667 avec trois 500 simulés sur les seules relectures automatiques. La dernière mesure de E-109 sur le profil principal laissait 207 requêtes sur 600. Mesurer le nouveau coût sur une pile isolée en gardant au moins 100 requêtes libres. Restent les parcours natifs, le contrôle ciblé effectif et la vérification complète du commit final.
 - 2026-12-25 — Comparaison sur les trois fichiers de tests d’éditeur. Une sonde Vitest charge les cinq fichiers applicatifs et de traduction depuis `2cd042ea` puis depuis l’arbre corrigé. Les assertions sur le champ et l’alerte laissent la sonde aller jusqu’à la reprise. Les premières mesures, perturbées par la réutilisation des modules transformés et par des assertions non bloquantes dans les attentes, sont écartées. Cache de transformation désactivé et attentes d’origine conservées, 59/71 sur le témoin et 71/71 après correction. Les douze échecs du témoin concernent les six pertes, les quatre cas de 404, la relecture tardive et le refus dans le dialogue de section. Les tests de changement d’identifiant, de reprise automatique et de pause hors ligne passent dans les deux versions.
+- 2026-12-25 — Sur `5e01f323`, base `2cd042ea`, profil Chromium principal seul 26/26. À 375 × 667, la pile isolée crée puis sert la carte. Le navigateur envoie un seul PUT de retrait avec `{"cocktails":[]}` et reçoit 200. Playwright simule les trois 500 des GET suivants pour cette carte uniquement. Le texte reste dans le champ et le cocktail reste retiré. Réessayer obtient un GET 200 de la pile, composition vide et description nulle. Le brouillon reste présent sans enregistrement du formulaire. Largeur et axe passent. Le parcours coûte 13 requêtes au serveur dont 4 de préparation et 9 du navigateur, toutes avec réponse. La pile totalise 404 requêtes dont 2 sans réponse sur d’autres parcours, soit 196 libres sur 600. Le 429 est simulé uniquement dans les tests de composants. Le parcours matriciel existant est inchangé.
+- 2026-12-25 — Vérification ciblée de `5e01f323` réussie sur arbre propre, 23 commandes, aucun chemin hors périmètre, 496 tests Node et 2 437 tests frontend, Smoke avec les deux UID. Les trois piles Chromium principal, public et mobile passent 26/26, 14/14 et 14/14. Respectivement 403, 201 et 201 requêtes, 197, 399 et 399 libres, aucune sans réponse. Même coût de 13 pour le nouveau parcours. Aucun 429 sur les quatre piles Playwright. Les mesures séparées de couverture, budget, précache et complexité confirment celles de la phase 1, avec 9/9 au contrôle différentiel sur commit. PR #431 ouverte vers `develop` avec le label `fix`. Vérification complète et relecture indépendante à reporter dans la PR après actualisation de la base.
