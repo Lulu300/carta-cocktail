@@ -535,6 +535,55 @@ describe('shared backup limits', () => {
     }
   });
 
+  it.each(['legacy', 'modern'])(
+    'keeps shared copies with the %s original referenced first',
+    async (first) => {
+      const modern = await storeUploadedImage(await testImage());
+      const legacy = modern.replace('.webp', '.jpg');
+      await writeStoredPhoto(legacy, Buffer.from('damaged JPEG'));
+      // Regeneration from the only decodable source would replace the shared pixels.
+      await writeStoredPhoto(modern, await testImage({ format: 'webp', width: 128 }));
+      const originals = first === 'legacy' ? [legacy, modern] : [modern, legacy];
+      for (const imagePath of originals) await seedCocktail({ imagePath });
+      const files = [...originals, ...derivedVariantNames(legacy)];
+      const expected = files.map((name) => fs.readFileSync(uploadedFile(name)));
+      BACKUP_LIMITS.entries = files.length + 2;
+      const archive = await exportBackup();
+      expect(uploadEntries(archive)).toEqual(files.map((name) => 'uploads/' + name).sort());
+      BACKUP_LIMITS.entries--;
+      const refused = await requestExport();
+      expect(refused.status).toBe(400);
+      expect(JSON.parse(String(refused.body)).error).toMatch(/ZIP entries/);
+      BACKUP_LIMITS.entries++;
+
+      emptyUploadDir();
+      await prisma.cocktail.deleteMany();
+      expect((await importBackup(archive)).status).toBe(200);
+      expect(await backfillImageVariants(prisma)).toEqual({ created: 0, failed: 0 });
+      const restored = await prisma.cocktail.findMany({
+        select: { imagePath: true },
+        orderBy: { id: 'asc' },
+      });
+      expect(restored.map((row) => row.imagePath)).toEqual(originals);
+      expect(uploadDirContent()).toEqual(files.slice().sort());
+      for (const [index, name] of files.entries()) {
+        expect(fs.readFileSync(uploadedFile(name))).toEqual(expected[index]);
+      }
+    },
+  );
+
+  it('still restores literal names that are ambiguous in an upload URL', async () => {
+    const imagePath = `${crypto.randomUUID()}.webp#old.jpg`;
+    const jpeg = await writeStoredPhoto(imagePath, await testImage());
+    await seedCocktail({ imagePath });
+    const archive = await exportBackup();
+    emptyUploadDir();
+    expect((await importBackup(archive)).status).toBe(200);
+    await backfillImageVariants(prisma);
+    expect(fs.readFileSync(uploadedFile(imagePath))).toEqual(jpeg);
+    expect(await prisma.cocktail.count({ where: { imagePath } })).toBe(1);
+  });
+
   it('restores every usable copy when the WebP header is valid but its pixels are corrupt', async () => {
     const source = await storeUploadedImage(await testImage({ width: 1600, height: 1200 }));
     const copies = derivedVariantNames(source);

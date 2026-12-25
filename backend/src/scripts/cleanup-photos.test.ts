@@ -219,3 +219,33 @@ it.each(['.restore-work', '.pre-restore-work', 'link'])(
     expect(files()).toContain(name);
   },
 );
+
+it.each(['#old.jpg', '?v=1.jpg', '%23old.jpg', ' 1x,other.jpg', '\tother.jpg', '\nold.jpg'])(
+  'refuses a URL-ambiguous reference ending in %j before cleanup',
+  async (suffix) => {
+    const name = await upload();
+    const { selection } = (await previewCleanup()).candidates.find((file) => file.name === name)!;
+    const imagePath = name + suffix;
+    await writeStoredPhoto(imagePath, await testImage());
+    await seedCocktail({ imagePath });
+    const before = files();
+    expect(await confirm(selection)).toBe(2);
+    expect(files()).toEqual(before);
+  },
+);
+
+it.each(['.webp#old.jpg', '.webp?v=1.jpg', '%2Ewebp'])(
+  'stops when a reference ending in %s appears after the final preview',
+  async (suffix) => {
+    const name = await upload();
+    const preview = await previewCleanup();
+    const selected = preview.candidates.find((file) => file.name === name)!;
+    await seedCocktail({ imagePath: name.replace('.webp', suffix) });
+    const removed: string[] = [];
+    await expect(removeSelectedPhotos(preview, [selected.selection], removed)).rejects.toThrow(
+      'Cannot verify photo references',
+    );
+    expect(removed).toEqual([]);
+    expect(files()).toContain(name);
+  },
+);

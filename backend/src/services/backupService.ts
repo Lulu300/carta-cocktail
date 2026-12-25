@@ -379,7 +379,7 @@ async function writeEntries(
   signal: AbortSignal,
 ): Promise<void> {
   const archived = new Set<string>();
-  const { copies, sources } = photoReferences(originals);
+  const { exclusiveCopies, sources } = photoReferences(originals);
   const decodable = new Set<string>();
 
   // Only capture the actual bytes sent to the archive, one source at a time.
@@ -419,7 +419,7 @@ async function writeEntries(
   const deferred = new Map<string, string>();
   async function addUpload(file: string, name: string, rootName?: string) {
     if (!rootName) return addFile(file, name);
-    const original = copies.get(rootName);
+    const original = exclusiveCopies.get(rootName);
     if (original) {
       deferred.set(rootName, original);
       return;

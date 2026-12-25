@@ -272,6 +272,31 @@ describe('reportUploadsCheck', () => {
     expect(logged).not.toContain('Secret Cocktail');
   });
 
+  it.each([true, false])(
+    'keeps the mount diagnosis when readdir fails (mounted: %s)',
+    async (mounted) => {
+      const logger = { warn: vi.fn() };
+      markAsContainer();
+      writeMountInfo(mounted ? uploadDir : '/uploads');
+      await seedCocktailWithPhoto('Unverified', 'missing.jpg');
+      const read = vi.spyOn(fs, 'readdirSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      });
+      try {
+        expect(await reportUploadsCheck(prisma, options(), logger)).toBeNull();
+        const warnings = logger.warn.mock.calls.flat();
+        expect(warnings).toHaveLength(mounted ? 1 : 2);
+        expect(warnings.filter((line) => line.includes('not a mounted volume'))).toHaveLength(
+          mounted ? 0 : 1,
+        );
+        expect(warnings).toContainEqual(expect.stringContaining('skipped: Error EACCES'));
+        expect(warnings.join(' ')).not.toMatch(/missing from|possible orphan/);
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
+
   it('logs a warning instead of throwing when the check fails', async () => {
     const logger = { warn: vi.fn() };
     const failingDb = {

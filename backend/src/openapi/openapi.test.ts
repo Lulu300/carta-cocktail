@@ -333,6 +333,15 @@ describe('the OpenAPI documents', () => {
     expect(publicMenus.security).toEqual([{}, { bearerAuth: [] }]);
   });
 
+  it('documents all backup export conflicts, including special files', () => {
+    const operation = documentOf('full').paths['/api/backup/export'].get;
+    expect(operation).toMatchObject({
+      responses: {
+        409: { description: expect.stringMatching(/restore.*disappeared.*special file/i) },
+      },
+    });
+  });
+
   it('describes the temporary restore refusal separately from health and backup conflicts', () => {
     for (const { path, operation } of operationsOf(documentOf('full'))) {
       const { responses } = operation as Operation & { responses: Record<string, unknown> };

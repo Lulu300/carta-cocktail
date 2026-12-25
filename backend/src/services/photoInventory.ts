@@ -43,19 +43,25 @@ function modernOriginal(name: string): boolean {
   return name.endsWith('.webp') && uuid.safeParse(name.slice(0, -5)).success;
 }
 
-/** Keep all references for cleanup, including copies of old and missing photos.
- * Export can omit only unreferenced copies of decodable modern originals. */
+/** On a case-insensitive volume a second spelling can claim the same file.
+ * Only defer a copy for export if exactly one modern original owns it. */
 export function photoReferences(originals: ReadonlySet<string>) {
-  const protectedNames = new Set(originals);
-  const copies = new Map<string, string>();
+  const used = new Set([...originals].map((name) => name.toLowerCase()));
+  const owners = new Map<string, [copy: string, original: string]>();
   for (const original of originals) {
     const modern = modernOriginal(original);
     for (const name of derivedVariantNames(original)) {
-      protectedNames.add(name);
-      if (modern && !originals.has(name)) copies.set(name, original);
+      const key = name.toLowerCase();
+      // Different extensions share a stem. Once claimed, never allow a later
+      // source to make the copy eligible again, regardless of SQLite row order.
+      if (used.has(key)) owners.delete(key);
+      else if (modern) owners.set(key, [name, original]);
+      used.add(key);
     }
   }
-  return { protectedNames, copies, sources: new Set(copies.values()) };
+  // Match exact archive names only. A case-sensitive host may hold both spellings.
+  const exclusiveCopies = new Map(owners.values());
+  return { used, exclusiveCopies, sources: new Set(exclusiveCopies.values()) };
 }
 
 /** A naming match only. The offline command must also inspect the contents. */
@@ -72,14 +78,11 @@ function inspectCandidate(dir: string, name: string) {
   if (stat.isFile() && stat.nlink === 1) return { name, original, size: stat.size };
 }
 
+/** The frontend interpolates imagePath into both src and srcset. URL parsing,
+ * decoding and srcset separators can turn a literal name into another request.
+ * Refuse cleanup only, leaving legacy names intact on backup and restore. */
 function ambiguousReference(name: string) {
-  return (
-    name.includes('/') ||
-    name.includes('\\') ||
-    name.includes('\0') ||
-    name === '.' ||
-    name === '..'
-  );
+  return name === '.' || name === '..' || /[/\\#?%,\s\p{Cc}]/u.test(name);
 }
 
 function rootEntries(dir: string) {
@@ -90,9 +93,7 @@ function rootEntries(dir: string) {
 
 export async function scanPhotos(db: UploadsCheckDb, dir: string) {
   const references = await referencedPhotos(db);
-  const { protectedNames } = photoReferences(new Set(references));
-  // A case-sensitive comparison could delete a live file on a case-insensitive volume.
-  const used = new Set([...protectedNames].map((name) => name.toLowerCase()));
+  const { used } = photoReferences(new Set(references));
   const present = new Set<string>();
   const candidates = [];
   let unknown = 0;

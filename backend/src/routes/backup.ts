@@ -44,7 +44,7 @@ router.get(
     },
     errors: {
       400: 'A main photo is missing or the backup exceeds 5,000 entries or 500 MiB extracted.',
-      409: 'A restore is running or an upload disappeared during export.',
+      409: 'A restore is running, an upload disappeared during export, or the photos folder contains a special file such as a named pipe.',
       413: 'The ZIP exceeds 200 MiB.',
     },
   }),

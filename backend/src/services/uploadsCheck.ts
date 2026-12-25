@@ -20,7 +20,7 @@ export interface UploadsCheckOptions {
   containerMarkers?: string[];
 }
 
-export interface UploadsCheckResult {
+interface UploadMount {
   uploadDir: string;
   inContainer: boolean;
   /**
@@ -29,6 +29,9 @@ export interface UploadsCheckResult {
    * Null when the mount table cannot be read (not Linux).
    */
   onMount: boolean | null;
+}
+
+export interface UploadsCheckResult extends UploadMount {
   /** Cocktails that reference a photo. */
   referencedPhotos: number;
   /** Referenced photos whose file is not in the folder. */
@@ -90,14 +93,7 @@ function readMountPoints(mountInfoPath: string): string[] | null {
   }
 }
 
-/**
- * Checks where the photos are stored and whether the referenced ones exist.
- * Read-only, and returns counts only: callers never get file or cocktail names.
- */
-export async function checkUploads(
-  db: UploadsCheckDb,
-  options: UploadsCheckOptions,
-): Promise<UploadsCheckResult> {
+function checkMount(options: UploadsCheckOptions): UploadMount {
   const {
     uploadDir,
     mountInfoPath = DEFAULT_MOUNT_INFO_PATH,
@@ -106,11 +102,17 @@ export async function checkUploads(
   const inContainer = containerMarkers.some((marker) => fs.existsSync(marker));
   const mountPoints = readMountPoints(mountInfoPath);
   const onMount = mountPoints === null ? null : isOnMount(realPathOrSelf(uploadDir), mountPoints);
-  const { references, missingPhotos, candidates } = await scanPhotos(db, uploadDir);
+  return { uploadDir, inContainer, onMount };
+}
+
+/** Read-only. Callers never get file or cocktail names. */
+async function withPhotoCounts(
+  db: UploadsCheckDb,
+  mount: UploadMount,
+): Promise<UploadsCheckResult> {
+  const { references, missingPhotos, candidates } = await scanPhotos(db, mount.uploadDir);
   return {
-    uploadDir,
-    inContainer,
-    onMount,
+    ...mount,
     referencedPhotos: references.length,
     missingPhotos,
     possibleOrphans: candidates.length,
@@ -118,11 +120,11 @@ export async function checkUploads(
   };
 }
 
-/**
- * Warnings for the server log, in English. Empty when everything is fine.
- * Outside a container (local development) the folder is not expected to be a mount.
- */
-export function formatUploadsWarnings(result: UploadsCheckResult): string[] {
+export function checkUploads(db: UploadsCheckDb, options: UploadsCheckOptions) {
+  return withPhotoCounts(db, checkMount(options));
+}
+
+function mountWarnings(result: UploadMount): string[] {
   const warnings: string[] = [];
   if (result.inContainer && result.onMount === false) {
     warnings.push(
@@ -133,6 +135,15 @@ export function formatUploadsWarnings(result: UploadsCheckResult): string[] {
         `see ${RESCUE_PHOTOS_GUIDE} ("Check that the photos are on a mount", then "After upgrading").`,
     );
   }
+  return warnings;
+}
+
+/**
+ * Warnings for the server log, in English. Empty when everything is fine.
+ * Outside a container (local development) the folder is not expected to be a mount.
+ */
+export function formatUploadsWarnings(result: UploadsCheckResult): string[] {
+  const warnings = mountWarnings(result);
   if (result.missingPhotos > 0) {
     warnings.push(
       `[uploads] WARNING: ${result.missingPhotos} of ${result.referencedPhotos} cocktail photos are missing from ${result.uploadDir}. ` +
@@ -157,11 +168,16 @@ export async function reportUploadsCheck(
   options: UploadsCheckOptions,
   logger: Pick<Console, 'warn'> = console,
 ): Promise<UploadsCheckResult | null> {
+  // A failed directory read must not suppress the warning about losing uploads
+  // on the next container recreation. Do not invent counts for a failed scan.
+  let mount: UploadMount | undefined;
   try {
-    const result = await checkUploads(db, options);
+    mount = checkMount(options);
+    const result = await withPhotoCounts(db, mount);
     formatUploadsWarnings(result).forEach((warning) => logger.warn(warning));
     return result;
   } catch (error) {
+    if (mount) mountWarnings(mount).forEach((warning) => logger.warn(warning));
     logger.warn(`[uploads] Startup check of ${options.uploadDir} skipped: ${describeError(error)}`);
     return null;
   }
