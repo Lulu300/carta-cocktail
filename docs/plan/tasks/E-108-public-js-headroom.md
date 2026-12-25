@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: haute
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/services/api.ts, frontend/src/services/http.ts, frontend/src/services/importErrors.ts, frontend/src/App.tsx, frontend/src/main.tsx, frontend/src/contexts/AuthContext.tsx, frontend/src/contexts/ConfirmContext.tsx, frontend/src/contexts/SiteSettingsContext.tsx, frontend/src/queries/availability.ts, frontend/src/queries/cocktails.ts, frontend/src/queries/public.ts, frontend/src/queries/queryClient.ts, frontend/src/utils/validationMessage.ts, frontend/src/utils/refusalDetails.ts, frontend/src/hooks/useExportFailure.tsx, frontend/src/components/admin/AdminFeedback.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/ui/ExportCocktailButton.tsx, frontend/src/i18n/locales/public/en.json, frontend/src/i18n/locales/public/fr.json, frontend/src/i18n/locales/admin/en.json, frontend/src/i18n/locales/admin/fr.json, frontend/src/test/feedback.tsx, frontend/vite.config.ts, .github/scripts/bundle-budget.mjs, .github/scripts/bundle-budget.test.mjs]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
-pr:
+branch: feature/E-108-public-js-headroom
+pr: "#421"
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Depuis `frontend`, mesurer avant et après avec `npm run build -- --sourcemap hi
 
 ## Critères d'acceptation
 
-- [ ] La PR donne les deux poids gzip, le gain et la marge reproductible, supérieure aux variations entre builds. Viser 2 000 octets de marge comme objectif de travail, sans nouveau seuil.
-- [ ] Le contrôle refuse un module d’import réintroduit. Les polices et ressources publiques nécessaires restent précachées.
-- [ ] L’accueil, la carte, la recette hors ligne, l’authentification et l’export administrateur fonctionnent toujours.
+- [x] La PR donne les deux poids gzip, le gain et la marge reproductible, supérieure aux variations entre builds. Viser 2 000 octets de marge comme objectif de travail, sans nouveau seuil.
+- [x] Le contrôle refuse un module d’import réintroduit. Les polices et ressources publiques nécessaires restent précachées.
+- [x] L’accueil, la carte, la recette hors ligne, l’authentification et l’export administrateur fonctionnent toujours.
 
 ## Tests à ajouter ou adapter
 
@@ -43,4 +43,4 @@ Garder 140 000 octets, les protections du précache et la mesure actuelles. Ne p
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (S1, Accords).
-- 2026-12-25 — Phase 1 hors Docker sur la base `eca687d5` (après E-107). Le socle HTTP et les lectures publiques/session sont regroupés dans `frontend/src/services/http.ts` (sans `publicApi.ts` séparé pour éviter un 9e chunk préchargé) ; les lecteurs d’erreurs d’import/export migrent vers `frontend/src/services/importErrors.ts`. Ce premier découpage ramène le chargement initial de 139 994 à 138 368 octets gzip (1 632 octets de marge, sous l’objectif de travail de 2 000 octets). Périmètre étendu à `main.tsx`, `ConfirmContext.tsx`, `AdminFeedback.tsx`, `AdminLayout.tsx`, `ExportCocktailButton.tsx`, aux quatre fichiers de traduction (`common.cancel`, `common.confirm`, `common.error`), à `queries/availability.ts`, `queries/cocktails.ts` et `test/feedback.tsx` pour sortir les dialogues de confirmation et toasts du chargement invité tout en les conservant sur `/admin/*` et sur l’export recette depuis une page publique. Résultat reproduit deux fois à l’octet près : 136 647 octets gzip (gain de 3 347 octets, marge de 3 353 octets, 8 requêtes JS initiales, 22 entrées en précache pour 614,17 KiB). `.github/scripts/bundle-budget.mjs` et ses tests bloquent la réintroduction des modules sortis dans l’entrée et le précache. Reste en phase 2 : `verify.mjs E-108 --targeted`, parcours isolés avec moteur privé, commit final, PR et `verify.mjs E-108 --full --json`.
+- 2026-12-25 — Phase 2 : ajout des tests de non-régression pour les routes invitées (aucun chargement dynamique admin), `common.error` en français sur `/login`, l’export admin direct sur une page recette publique (EN/FR, dialogue de réparation, toast et expiration de session) et l’annulation sur déconnexion dans `AdminLayout`. Vérification ciblée passée sur piles isolées : 162 fichiers / 2 377 tests Vitest, Smoke vert, 31/31 parcours Playwright bureau (500/600 requêtes, 100 libres au pire) et 14/14 mobile (199/600 requêtes, 401 libres au pire). PR `#421` ouverte vers `develop` ; `verify.mjs E-108 --full --json` réservé au signal suivant après avancée de `develop`.
