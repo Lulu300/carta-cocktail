@@ -1,3 +1,4 @@
+import { parallelReads } from './parallelReads';
 import { PrismaClient } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import { NotFoundError } from '../errors';
@@ -485,7 +486,7 @@ export async function loadStock(
   db: AvailabilityDb = prisma,
   cocktailIds?: number[],
 ): Promise<AvailabilityData> {
-  const [bottles, categories, ingredients, cocktails] = await Promise.all([
+  const [bottles, categories, ingredients, cocktails] = await parallelReads([
     db.bottle.findMany({
       select: { id: true, name: true, categoryId: true, capacityMl: true, remainingPercent: true },
     }),

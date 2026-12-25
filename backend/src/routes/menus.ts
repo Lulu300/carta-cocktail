@@ -1,3 +1,4 @@
+import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { Menu, Prisma } from '../generated/prisma/client';
@@ -74,7 +75,7 @@ router.get(
   }),
   async (_req: AuthRequest, res: Response) => {
     // Two counts of the same relations cannot share one `_count`: the visible ones come from a second query.
-    const [menus, visibleCounts] = await Promise.all([
+    const [menus, visibleCounts] = await parallelReads([
       prisma.menu.findMany({
         include: { _count: { select: { cocktails: true, bottles: true } } },
         orderBy: { createdAt: 'desc' },

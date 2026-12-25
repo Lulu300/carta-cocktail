@@ -1,0 +1,63 @@
+import { ConflictError, HttpError } from '../errors';
+
+// One backend process owns the SQLite file and uploads. Close admission before
+// taking each snapshot of the work to drain, so new arrivals cannot starve it.
+type Phase = 'open' | 'preparing' | 'switching';
+let recoveryRequired = false;
+let phase: Phase = 'open';
+const writes = new Set<Promise<void>>();
+const reads = new Set<Promise<void>>();
+
+function enter(active: Set<Promise<void>>): () => void {
+  let finish!: () => void;
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  active.add(done);
+  return () => {
+    active.delete(done);
+    finish();
+  };
+}
+
+export function writesPaused(): boolean {
+  return phase !== 'open';
+}
+
+export async function withRestore<T>(restore: () => Promise<T>): Promise<T> {
+  if (writesPaused()) throw new ConflictError('errors.restoreInProgress');
+  phase = 'preparing';
+  try {
+    await Promise.all(writes);
+    return await restore();
+  } finally {
+    if (!recoveryRequired) phase = 'open';
+  }
+}
+
+export async function beginSwitch(): Promise<void> {
+  phase = 'switching';
+  await Promise.all(reads);
+}
+
+// If recovery itself failed, only an operator can check the files and restart.
+export function requireRecovery(): void {
+  recoveryRequired = true;
+}
+
+/** Includes queued jobs and incidental writes on reads, such as token usage. */
+export function tryWrite<T>(work: () => Promise<T>): Promise<T> | undefined {
+  const finish = beginAccess('write');
+  if (finish) return Promise.resolve().then(work).finally(finish);
+}
+
+export function beginAccess(mode: 'read' | 'write'): (() => void) | undefined {
+  if (mode === 'read') return phase === 'switching' ? undefined : enter(reads);
+  return writesPaused() ? undefined : enter(writes);
+}
+
+export function requireAccess(mode: 'read' | 'write'): () => void {
+  const finish = beginAccess(mode);
+  if (!finish) throw new HttpError(503, 'errors.restoreMaintenance');
+  return finish;
+}

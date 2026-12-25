@@ -12,6 +12,7 @@ import { appVersion, config } from '../config';
 import { PRISMA_DIR, resolveDatabasePath } from '../lib/databasePath';
 import { checkpointWal, configureSqlite, createPrismaClient, prisma } from '../lib/prisma';
 import { BadRequestError, ConflictError } from '../errors';
+import { beginSwitch, requireRecovery, withRestore, writesPaused } from './maintenance';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
 import { countMissingPhotos, referencedPhotos } from './uploadsCheck';
@@ -405,6 +406,10 @@ async function writeEntries(
     signal.throwIfAborted();
     budget.addEntry();
     const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    if (signal.aborted) {
+      await handle.close();
+      signal.throwIfAborted();
+    }
     const input = handle.createReadStream();
     let chunks: Buffer[] | undefined = source ? [] : undefined;
     let size = 0;
@@ -416,7 +421,14 @@ async function writeEntries(
     });
     const appended = once(archive, 'entry', { signal });
     archive.append(counted, { name });
-    await Promise.all([pipeline(input, counted, { signal }), appended]);
+    const reading = pipeline(input, counted, { signal });
+    try {
+      await Promise.all([reading, appended]);
+    } catch (error) {
+      input.destroy();
+      await reading.catch(() => {});
+      throw error;
+    }
     if (source && chunks && (await canDecodeStoredPhoto(Buffer.concat(chunks)))) {
       decodable.add(source);
     }
@@ -477,7 +489,6 @@ async function writeEntries(
       throw new ConflictError('errors.backupUploadsChanged');
     throw error;
   }
-  await archive.finalize();
 }
 
 /** Finish a bounded, private ZIP before sending any success headers. */
@@ -503,15 +514,15 @@ export async function withBackupArchive(
       fs.createWriteStream(zipPath),
       { signal: writing },
     );
+    const entries = writeEntries(archive, snapshotPath, metadata, originals, budget, writing);
     try {
-      await Promise.all([
-        writeEntries(archive, snapshotPath, metadata, originals, budget, writing),
-        output,
-      ]);
+      await Promise.all([entries.then(() => archive.finalize()), output]);
     } catch (error) {
       stop.abort();
       archive.abort();
-      await output.catch(() => {});
+      // Output cancellation does not stop a pending open or directory read.
+      // Drain live reads, but never wait for an aborted ZIP to finalize.
+      await Promise.allSettled([entries, output]);
       throw error;
     }
     fs.rmSync(snapshotPath);
@@ -587,18 +598,61 @@ function removePreviousUploads(asideDir: string): void {
 
 /** Reopens the shared client on the database file currently in place. */
 async function reconnect(): Promise<void> {
-  // A request may have reopened a connection on the old file since the first
-  // disconnect: close it again before opening the new file.
-  await prisma.$disconnect();
   await prisma.$connect();
   await configureSqlite();
 }
 
-async function putBackPreviousDatabase(preRestorePath: string, dbPath: string): Promise<void> {
-  await prisma.$disconnect();
-  removeSqliteSideFiles(dbPath);
-  fs.copyFileSync(preRestorePath, dbPath);
-  await reconnect();
+interface RestoreFiles {
+  dbPath: string;
+  restoredDbPath: string;
+  preRestorePath: string;
+  uploadsSwap: UploadsSwap;
+}
+
+async function rollback({ dbPath, preRestorePath, uploadsSwap }: RestoreFiles): Promise<void> {
+  try {
+    undoUploadsSwap(uploadsSwap);
+  } finally {
+    await prisma.$disconnect();
+    removeSqliteSideFiles(dbPath);
+    fs.copyFileSync(preRestorePath, dbPath);
+    await reconnect();
+  }
+}
+
+/** No live data access is admitted from the checkpoint through recovery. */
+async function installBackup(files: RestoreFiles, sessionFloor: number | null): Promise<void> {
+  const { dbPath, restoredDbPath, preRestorePath, uploadsSwap } = files;
+  await beginSwitch();
+  // Flush and close before copying: an old WAL must never reach the new file.
+  await checkpointWal();
+  let databaseReplaced = false;
+  try {
+    await prisma.$disconnect();
+    // Keep the floor even after rollback: one extra sign-out is safer than
+    // reviving sessions on a database without a token version column.
+    if (sessionFloor !== null) writeSessionFloor(dbPath, sessionFloor);
+    fs.mkdirSync(path.dirname(preRestorePath), { recursive: true });
+    fs.copyFileSync(dbPath, preRestorePath);
+    removeSqliteSideFiles(dbPath);
+    fs.renameSync(restoredDbPath, dbPath);
+    databaseReplaced = true;
+
+    swapUploads(uploadsSwap);
+    await reconnect();
+  } catch (error) {
+    try {
+      if (databaseReplaced) await rollback(files);
+      else await reconnect();
+    } catch (recoveryError) {
+      requireRecovery();
+      console.error(
+        'Restore recovery failed. Check the database and photos before restarting.',
+        recoveryError,
+      );
+    }
+    throw error;
+  }
 }
 
 /** `20261011-153700123`: sortable, and readable in the backups folder. */
@@ -638,7 +692,6 @@ async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
     movedIn: [],
   };
 
-  let databaseReplaced = false;
   let result: RestoreResult;
   try {
     fs.writeFileSync(restoredDbPath, readEntry(databaseEntry));
@@ -647,41 +700,17 @@ async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
     fs.mkdirSync(uploadsSwap.stagingDir, { recursive: true });
     const skippedFiles = extractUploads(zip, uploadsSwap.stagingDir, originals);
 
-    // Open connections would keep reading the old WAL and later checkpoint its
-    // pages over the restored file: flush it and close them all first.
-    await checkpointWal();
-    // Read last, right before closing: a token issued earlier carries this version at most
+    // Writes have drained. The live state is stable, so keep serving reads
+    // while preparing sessions and instance settings in the staged database.
     const live = await readLiveState();
-    await prisma.$disconnect();
-    if (!(await prepareRestoredDatabase(restoredDbPath, live))) {
-      // Kept even if the restore fails below: a floor applied over the previous
-      // database only signs the admin out once more, while removing it could
-      // leave a restored file without the column live and its sessions open.
-      writeSessionFloor(dbPath, live.tokenVersion);
-    }
-    fs.mkdirSync(path.dirname(preRestorePath), { recursive: true });
-    fs.copyFileSync(dbPath, preRestorePath);
-    removeSqliteSideFiles(dbPath);
-    fs.renameSync(restoredDbPath, dbPath);
-    databaseReplaced = true;
-
-    swapUploads(uploadsSwap);
-    await reconnect();
-
+    const hasVersion = await prepareRestoredDatabase(restoredDbPath, live);
     const appSchemaVersion = latestAppMigration();
+    await installBackup(
+      { dbPath, restoredDbPath, preRestorePath, uploadsSwap },
+      hasVersion ? null : live.tokenVersion,
+    );
     const restartRecommended = appSchemaVersion !== null && schemaVersion !== appSchemaVersion;
     result = { skippedFiles, restartRecommended };
-  } catch (err) {
-    // Before the rename the live files are untouched: Prisma reconnects to the
-    // database on the next query. After it, put the previous state back.
-    if (databaseReplaced) {
-      try {
-        undoUploadsSwap(uploadsSwap);
-      } finally {
-        await putBackPreviousDatabase(preRestorePath, dbPath);
-      }
-    }
-    throw err;
   } finally {
     fs.rmSync(restoredDbPath, { force: true });
     removeSqliteSideFiles(restoredDbPath);
@@ -704,7 +733,6 @@ async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
  * A restore that never settles (a hung Prisma call) keeps its flag until the
  * backend restarts: every later restore and export gets the 409 until then.
  */
-let restoreInProgress = false;
 let exportsInProgress = 0;
 
 /**
@@ -712,7 +740,7 @@ let exportsInProgress = 0;
  * Release the lock after preparation and download, even if the client leaves.
  */
 export function beginExport(): () => void {
-  if (restoreInProgress) throw new ConflictError('errors.restoreInProgress');
+  if (writesPaused()) throw new ConflictError('errors.restoreInProgress');
   exportsInProgress++;
   let ended = false;
   return () => {
@@ -728,16 +756,8 @@ export function beginExport(): () => void {
  * another restore or an export is running, before touching any file.
  */
 export async function restoreBackup(zipPath: string): Promise<RestoreResult> {
-  // Checked and set before the first await: two calls cannot both get past it
-  if (restoreInProgress) throw new ConflictError('errors.restoreInProgress');
   if (exportsInProgress > 0) throw new ConflictError('errors.exportInProgress');
-  restoreInProgress = true;
-  let result: RestoreResult;
-  try {
-    result = await replaceLiveData(zipPath);
-  } finally {
-    restoreInProgress = false;
-  }
+  const result = await withRestore(() => replaceLiveData(zipPath));
   // An older backup brings photos without their smaller copies. In the background:
   // the pages show the photo itself meanwhile. Never rejects.
   void backfillImageVariants(prisma);
