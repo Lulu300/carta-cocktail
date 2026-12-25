@@ -24,6 +24,7 @@ export default function MenuEditPage() {
 
   return (
     <MenuEditorLayout
+      key={menuId}
       menuId={menuId}
       itemLabel="cocktails"
       title={() => t('menus.edit')}

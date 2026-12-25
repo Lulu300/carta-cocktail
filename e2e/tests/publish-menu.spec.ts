@@ -1,5 +1,6 @@
 import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, toSlug, uniqueName } from '../support/api';
+import { expectAccessible } from '../support/a11y';
 import { expectFitsScreen } from '../support/layout';
 
 test.use({ storageState: ADMIN_STATE_FILE });
@@ -55,4 +56,52 @@ test('the admin builds a menu with a section, publishes it, and a guest reads it
   await expect(guestPage.getByText(cocktailName)).toBeVisible();
   await expectFitsScreen(guestPage);
   await guest.close();
+});
+
+test('retrying a menu read keeps the draft and removes the cocktail only once', async ({
+  page,
+  request,
+}) => {
+  const api = new AdminApi(request);
+  const name = uniqueName('Spritz');
+  const cocktail = await api.createCocktail(name);
+  const menu = await api.createPublicMenu(uniqueName('Evening'), [cocktail.id]);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(`/admin/menus/${menu.id}`);
+  const description = page.getByRole('textbox', { name: 'Description' });
+  const remove = page.getByRole('button', { name: `Remove ${name} from the menu` });
+  await description.fill('Evening draft');
+
+  // Only the refresh fails. Both the removal and the manual retry reach the real API.
+  const path = `/api/menus/${menu.id}`;
+  const writes: unknown[] = [];
+  let reads = 0;
+  await page.route(path, async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      reads++;
+      if (reads <= 3) return route.fulfill({ status: 500, json: { error: 'Unavailable' } });
+    } else {
+      writes.push(request.postDataJSON());
+    }
+    await route.continue();
+  });
+  await remove.click();
+  const alert = page.getByRole('main').getByRole('alert');
+  await expect(alert).toContainText('This menu could not be refreshed.', { timeout: 10_000 });
+  await expect(description).toHaveValue('Evening draft');
+  await expect(remove).toHaveCount(0);
+  await expectFitsScreen(page);
+  await expectAccessible(page);
+
+  const retry = page.waitForResponse(path);
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  const response = await retry;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ cocktails: [], description: null });
+  await expect(alert).toHaveCount(0);
+  await expect(description).toHaveValue('Evening draft');
+  await expect(remove).toHaveCount(0);
+  expect(reads).toBe(4);
+  expect(writes).toEqual([{ cocktails: [] }]);
 });

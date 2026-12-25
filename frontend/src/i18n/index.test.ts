@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { i18n as I18n } from 'i18next';
 import {
   LANGUAGE_STORAGE_KEY,
@@ -30,7 +30,7 @@ async function loadI18n(): Promise<I18n> {
 describe('i18n language detection', () => {
   let i18n: I18n;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     // Same starting point as index.html: the browser locale must win over it.
     document.documentElement.lang = 'en';
     clearCachedLanguage();
@@ -143,6 +143,18 @@ describe('i18n language detection', () => {
 });
 
 describe('i18n language at page load', () => {
+  it('uses the browser language when storage allows writes but refuses reads', async () => {
+    stubBrowserLanguage('fr-FR');
+    vi.mocked(window.localStorage.getItem).mockImplementation(() => {
+      throw new DOMException('Storage denied', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Session storage denied', 'SecurityError');
+    });
+    const detected = await loadI18n();
+    expect(detected.language).toBe('fr');
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
