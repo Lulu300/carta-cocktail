@@ -45,9 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    clearSessionToken();
+    clearSessionToken(token);
     resetSession();
-  }, [resetSession]);
+  }, [resetSession, token]);
 
   // Any API call rejected with a 401 ends the session, so ProtectedRoute redirects to /login.
   useEffect(() => {
@@ -84,10 +84,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     validateStoredToken();
   }, [logout, validateStoredToken]);
 
-  const storeToken = useCallback((newToken: string) => {
-    storeSessionToken(newToken);
-    setToken(newToken);
-  }, []);
+  const storeToken = useCallback(
+    (newToken: string) => {
+      storeSessionToken(newToken, token);
+      setToken(newToken);
+    },
+    [token],
+  );
 
   const login = useCallback(
     async (email: string, password: string) => {

@@ -681,6 +681,13 @@ describe('SettingsPage', () => {
   it.each(['storage', 'memory'])(
     'rejects a response if the session changed in %s while settings were loading',
     async (source) => {
+      if (source === 'memory') {
+        localStorage.removeItem('token');
+        vi.mocked(window.localStorage.setItem).mockImplementation(() => {
+          throw new DOMException('Storage full', 'QuotaExceededError');
+        });
+        storeSessionToken('initial');
+      }
       const release = holdApiResponse(
         'get',
         '/api/settings',
@@ -691,10 +698,9 @@ describe('SettingsPage', () => {
       await read.body;
       if (source === 'storage') localStorage.setItem('token', 'replacement');
       else {
-        vi.mocked(window.localStorage.setItem).mockImplementation(() => {
-          throw new DOMException('Storage full', 'QuotaExceededError');
-        });
+        expect(localStorage.getItem('token') === null).toBe(true);
         storeSessionToken('replacement');
+        expect(localStorage.getItem('token') === null).toBe(true);
       }
       release();
       const retry = await screen.findByRole('button', { name: 'Retry' });

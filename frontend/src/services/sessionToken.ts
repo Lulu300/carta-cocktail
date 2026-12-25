@@ -14,26 +14,30 @@ export function readSessionToken(): string | null {
   return token;
 }
 
-export function storeSessionToken(value: string): void {
+export function storeSessionToken(value: string, previous = token): void {
   if (!memoryOnly) {
     try {
       window.localStorage.setItem('token', value);
     } catch {
       memoryOnly = true;
       // A full store can still allow removal of a superseded session.
-      if (token) eraseStoredToken();
+      if (previous) eraseStoredToken(previous);
     }
   }
   token = value;
 }
 
-function eraseStoredToken(): boolean {
+function eraseStoredToken(expected: string | null): boolean {
   try {
     const storage = window.localStorage;
+    // This document may be using memory while another tab has signed in.
+    // Web Storage has no atomic compare-and-remove. Check before each mutation.
+    if (storage.getItem('token') !== expected) return false;
+    if (expected === null) return true;
     try {
       storage.removeItem('token');
     } catch {
-      // Removal can fail independently of writes. Only empty the same key.
+      if (storage.getItem('token') !== expected) return false;
       storage.setItem('token', '');
     }
     return !storage.getItem('token');
@@ -42,8 +46,8 @@ function eraseStoredToken(): boolean {
   }
 }
 
-export function clearSessionToken(): void {
+export function clearSessionToken(expected: string | null): void {
   token = null;
-  // Read-only storage can still expose the old value. Mask it for this document.
-  memoryOnly = !eraseStoredToken();
+  // Neither a stale value nor another tab's session belongs in guest requests.
+  memoryOnly = !eraseStoredToken(expected);
 }

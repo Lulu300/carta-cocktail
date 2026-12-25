@@ -145,3 +145,36 @@ it('keeps a replacement in memory through a late 401, then expires it on its own
   expect(localStorage.getItem('token') === null).toBe(true);
   await expectMenuRequest(null);
 });
+
+it.each(['401', 'logout'])('preserves another tab after %s in a memory session', async (end) => {
+  vi.mocked(localStorage.getItem).mockImplementationOnce(denied);
+  const { result } = renderHook(useAuth, { wrapper: AuthProvider });
+  await act(() => result.current.login(ADMIN_USER.email, 'password'));
+  const release = holdApiResponse('get', '/api/auth/me', { error: 'Expired' }, 401);
+  const sent = captureRequest('get', '/api/auth/me');
+  const pending = authSession.me();
+  await sent.body;
+  localStorage.setItem('token', 'other');
+  if (end === 'logout') act(() => result.current.logout());
+  await act(async () => {
+    release();
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+  });
+  expect(result.current.user).toBeNull();
+  expect(localStorage.getItem('token') === 'other').toBe(true);
+  await expectMenuRequest(null);
+});
+
+it('preserves another tab when a renewed session cannot be stored', async () => {
+  localStorage.setItem('token', 'first');
+  const { result } = renderHook(useAuth, { wrapper: AuthProvider });
+  await waitFor(() => expect(result.current.user).toEqual(ADMIN_USER));
+  localStorage.setItem('token', 'other');
+  vi.mocked(localStorage.setItem).mockImplementationOnce(denied);
+  act(() => result.current.updateSession(ADMIN_USER, 'renewed'));
+  expect(localStorage.getItem('token') === 'other').toBe(true);
+  await expectMenuRequest('renewed');
+  act(() => result.current.logout());
+  expect(localStorage.getItem('token') === 'other').toBe(true);
+  await expectMenuRequest(null);
+});

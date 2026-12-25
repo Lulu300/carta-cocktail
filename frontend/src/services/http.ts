@@ -64,7 +64,7 @@ function handleUnauthorized(url: string, requestToken: string | null): void {
   if (requestToken === null || url === LOGIN_URL) return;
   // A late 401 for a request sent with an older token must not end the newer session.
   if (readSessionToken() !== requestToken) return;
-  clearSessionToken();
+  clearSessionToken(requestToken);
   unauthorizedHandler?.();
 }
 

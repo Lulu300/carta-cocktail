@@ -49,6 +49,50 @@ test('a session with writes denied can load settings until reload', async ({ pag
   await expectGuestRequest(page);
 });
 
+test('a late 401 in a memory session leaves a second tab signed in', async ({
+  page,
+  context,
+  labels,
+}) => {
+  await page.addInitScript((expired) => {
+    localStorage.setItem('token', expired);
+    // Let the provider find the session, then lose read access once before validation.
+    const get = Storage.prototype.getItem;
+    let reads = 0;
+    Storage.prototype.getItem = function (key) {
+      if (this === localStorage && key === 'token' && ++reads === 2) {
+        throw new DOMException('Storage denied', 'SecurityError');
+      }
+      return get.call(this, key);
+    };
+  }, REJECTED_TOKEN);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/auth/me', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const check = page.waitForRequest('/api/auth/me');
+  await page.goto('/admin/categories');
+  await check;
+
+  const other = await context.newPage();
+  await other.goto('/admin/categories');
+  await other.getByLabel(labels.email).fill(ADMIN_EMAIL);
+  await other.getByLabel(labels.password).fill(process.env.ADMIN_PASSWORD ?? '');
+  await other.getByRole('button', { name: labels.signIn }).click();
+  await expect(other.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible();
+  const rejection = page.waitForResponse('/api/auth/me');
+  release();
+  expect((await rejection).status()).toBe(401);
+  await expect(page).toHaveURL(/\/login$/);
+  await expectGuestRequest(page);
+  await other.reload();
+  await expect(other.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible();
+});
+
 test.describe('a session that ends while the admin works', () => {
   test.use({ storageState: ADMIN_STATE_FILE });
 

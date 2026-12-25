@@ -95,14 +95,13 @@ afterEach(async () => {
   server.resetHandlers();
   resetCreatedIds();
   resetFactories();
-  // Restore writes and removals before signing out so the next test can read storage again.
+  // Start the next test with working, empty storage and no memory-only session.
   localStorageMock.getItem.mockReset();
   localStorageMock.setItem.mockReset();
   localStorageMock.removeItem.mockReset();
-  clearSessionToken();
-  localStorageMock.getItem.mockClear();
-  localStorageMock.removeItem.mockClear();
   localStorageMock.clear();
+  clearSessionToken(null);
+  localStorageMock.getItem.mockClear();
   localStorageMock.clear.mockClear();
   localStorageMock.key.mockClear();
   const absentKeys = takeMissingKeys();
