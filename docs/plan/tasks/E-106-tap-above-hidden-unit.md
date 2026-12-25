@@ -5,11 +5,11 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: blocked
 owner: mixed
-depends_on: []
+depends_on: [E-108]
 touches: [frontend/src/hooks/useClickOutside.ts, frontend/src/hooks/useClickOutside.test.tsx, frontend/src/components/ui/useDisclosure.ts, frontend/src/components/ui/useDisclosure.test.tsx, frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx]
-sources: []
+sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch:
 pr:
 ---
@@ -73,3 +73,4 @@ Chromium viserait le bouton le plus proche du doigt. Ce bouton étant hors de l�
 ## Journal
 
 - 2026-12-24 — Créée pendant E-91, comme suivi seul, à la demande du coordinateur. Aucun code. Identifiant libre, confirmé par le coordinateur.
+- 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets. La fermeture se produit-elle sur Android ou iPhone réels ? Reprendre après E-108 et les essais humains sur ces deux appareils.
