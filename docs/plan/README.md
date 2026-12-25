@@ -1,6 +1,8 @@
 # Plan d'action Carta Cocktail
 
-Le plan réunit les revues du 8 octobre et du 13 décembre 2026. La [feuille de route de décembre](../review/2026-12-13/09-feuille-de-route.md) commence par la modernisation du workflow avec D-50, D-51 et D-52, puis D-53 et D-54. Les fiches actives restent dans Git pendant la préparation du pilote GitHub.
+Le plan réunit les revues du 8 octobre, du 13 décembre et du 24 décembre 2026. La [feuille de route du 13 décembre](../review/2026-12-13/09-feuille-de-route.md) retrace la modernisation du workflow. L’[audit du 24 décembre](../review/2026-12-24/14-audit.md) relie les 43 constats aux fiches et distingue les scénarios reproduits des risques à vérifier.
+
+Commencer par [E-107](./tasks/E-107-settings-load-failure.md) et [C-95](./tasks/C-95-atomic-pre-migrate-copy.md), puis [E-109](./tasks/E-109-modal-save-errors.md) et [E-110](./tasks/E-110-menu-refetch-draft.md). [E-108](./tasks/E-108-public-js-headroom.md) précède tout ajout de JavaScript public. Les fiches actives restent dans Git en attendant les accords de visibilité et de contenu du pilote D-56.
 
 ```
 docs/
@@ -66,6 +68,8 @@ Le corps suit toujours les mêmes sections : **Contexte**, **Problème constaté
 8. Sur ce commit propre, exécuter `node scripts/workflow/verify.mjs ID --full --json`. Reporter le [bilan](../../scripts/workflow/README.md), les risques, un exemple avant et après, les tests et les exceptions motivées dans la PR. S’arrêter à la PR, sans fusion ni tag. Après correction, actualiser les preuves et demander une nouvelle relecture.
 9. Pour tout changement cassant ou nécessitant une intervention, conserver « Required actions » en anglais avec les étapes avant et après mise à niveau, `breaking: true` le cas échéant et l’épinglage recommandé. Ajouter une ligne « Notes de version » au Journal. Seules les tâches de release modifient `docs/releases/` et `UPGRADING.md`.
 
+En relecture, justifier dans la PR les dépassements des références historiques de 150 ou 200 lignes des fiches concernées et tout nouveau score de complexité supérieur à 10. Ces repères restent indicatifs. Motiver une extraction par un risque concret, en priorité dans les imports, et en tester le comportement.
+
 ## Relecture et fusion
 
 **Relecteur indépendant.** Le coordinateur confie chaque PR à un sous-agent distinct de l’auteur. Partir du SHA de tête de la PR et de sa base, comparer le diff aux critères et au bilan de ce commit. Vérifier le comportement avant et après, les risques, les tests, les éventuels doublons, les conventions et les actions de mise à niveau. Signaler tout écart à l’auteur. Consigner en anglais le verdict explicite (`approved` ou `changes requested`), le SHA complet relu, la base et les constats dans un commentaire distinct ou un paragraphe daté de la description de la PR. Le coordinateur peut y transcrire l’avis du sous-agent. Conserver les avis antérieurs comme historique en signalant ceux devenus caducs. Un agent utilisant le compte de l’auteur ne compte pas comme un second compte GitHub.
@@ -111,6 +115,8 @@ Le propriétaire décide de la publication et autorise chaque tag, y compris un 
 - Chaque tag demande l'accord de l'humain. Première release avec ce modèle : D-12 (`v1.5.0-rc.1` puis `v1.5.0`).
 
 ## Décisions validées
+
+Les [17 accords du 25 décembre 2026](../review/2026-12-24/14-audit.md#accords-du-propriétaire) complètent l’historique ci-dessous. Les planchers de 90 % des lignes et 85 % des branches prendront effet avec D-75. Jusque-là, les minima restent de 60 % par mesure globale et 80 % des lignes modifiées par paquet. D-74 observe vingt PR avant les décisions humaines de D-63. Aucun accord ne modifie les protections.
 
 Décisions prises par l'humain le 2026-10-08, complétées le 2026-10-09 et le 2026-10-10 (lignes datées). Chaque tâche concernée les reprend en tête, dans une section « Décisions validées ». Un agent ne les remet pas en cause sans le signaler dans sa PR.
 

@@ -7,9 +7,9 @@ criticite: basse
 effort: S
 status: todo
 owner: agent
-depends_on: [E-91]
+depends_on: [E-91, E-108]
 touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx, e2e/tests/public-layout.spec.ts]
-sources: []
+sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch:
 pr:
 ---
@@ -54,3 +54,4 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
 - 2026-12-23 — **Mesuré pendant E-91** (Chromium, 375 px, texte à 200 % par la racine, recette complète en français, 999 verres, souris) : liste fermée, la page fait 375 px ; liste ouverte, 416 px, avant comme avec les règles finales d’E-91, alors ajoutées à la page. La liste ouverte est donc la cause restante dans ce cas. E-91 ne modifie ni `UnitConverter.tsx` ni la liste. Le bouton de la quantité reçoit son style de `quantity-list` (`index.css`) par `dt > div > button` : garder cette structure, ou changer les deux ensemble.
+- 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.

@@ -9,7 +9,7 @@ status: blocked
 owner: mixed
 depends_on: [C-84]
 touches: [backend/src/services/cocktail/cocktailExport.ts, backend/src/validation/cocktailImport.ts, backend/src/utils/translations.ts, backend/src/i18n/, backend/src/routes/cocktails.ts, backend/src/routes/public.ts, frontend/src/utils/validationMessage.ts, frontend/src/i18n/locales/admin/]
-sources: []
+sources: ["14-audit.md §BE-08"]
 branch:
 pr:
 ---
@@ -69,6 +69,8 @@ Reprise après la réponse, avec `status: todo` et `owner: agent`.
 
 ## Tests à ajouter ou adapter
 
+Pour le convertisseur commun, vérifier le contrat de réponse avec relations imbriquées et deux lectures successives d’une même valeur illisible. Le diagnostic doit éviter de recopier la valeur brute et de se répéter à chaque lecture.
+
 Reprendre les cas du tableau pour une unité, une catégorie et un ingrédient. Vérifier le message dans l’assistant en français et en anglais.
 
 ## Points d'attention
@@ -80,3 +82,4 @@ Reprendre les cas du tableau pour une unité, une catégorie et un ingrédient. 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-84 à partir d’une sonde par les routes. Question au propriétaire : quand une traduction illisible serait omise ou refusée à l’import, l’export doit-il rester tel quel (A), avertir (B) ou refuser (C) ? Condition de reprise : réponse consignée ici.
+- 2026-12-25 — BE-08 complète la vérification des traductions à la reprise de cette fiche. L’arbitrage sur l’export reste ouvert, sans modification de sa condition de reprise.

@@ -9,7 +9,7 @@ status: blocked
 owner: mixed
 depends_on: [C-89]
 touches: [backend/src/utils/bottlesExport.ts, backend/src/routes/bottles.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/components/admin/, frontend/src/pages/admin/, frontend/src/i18n/locales/admin/, docs/agents/backend.md]
-sources: []
+sources: ["14-audit.md §BE-08"]
 branch:
 pr:
 ---
@@ -68,6 +68,8 @@ Appliquer l’option retenue à l’export JSON. Réduire `touches` à cette opt
 
 ## Tests à ajouter ou adapter
 
+Vérifier le contrat JSON des traductions imbriquées. Réutiliser les contrôles du convertisseur commun de C-91 s’ils sont déjà en place.
+
 Reprendre les trois cas du tableau, avec l’aperçu du fichier obtenu. Ajouter deux catégories, dont une seule illisible. Tester les messages en français et en anglais si l’option en ajoute.
 
 ## Points d'attention
@@ -79,3 +81,4 @@ Reprendre les trois cas du tableau, avec l’aperçu du fichier obtenu. Ajouter 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-89, identifiant réservé par le coordinateur. Question au propriétaire : garder l’export actuel (A), avertir (B) ou refuser (C), et même réponse ou non que C-91. Condition de reprise : réponse consignée ici.
+- 2026-12-25 — BE-08 complète les contrôles de contrat à la reprise de cette fiche. Les décisions sur l’export et les conditions de reprise ne changent pas.

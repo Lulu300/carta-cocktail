@@ -9,7 +9,7 @@ status: todo
 owner: agent
 depends_on: [C-86]
 touches: [frontend/src/components/import/MatchStatus.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/entitySelection.ts]
-sources: []
+sources: ["14-audit.md §Mesures"]
 branch:
 pr:
 ---
@@ -38,6 +38,8 @@ Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-prefere
 2. Proposer au coordinateur l’apparence d’une ligne résolue à la main avant de coder. Aucune règle n’est décidée. Dire en quoi elle se distingue d’une correspondance trouvée d’office, si elle doit s’en distinguer.
 3. Appliquer la règle retenue à la pastille et à l’étiquette ensemble.
 
+Distinguer le statut reçu de l’état du choix dans une seule fonction de présentation partagée par la pastille et l’étiquette. Comparer la complexité d’`ImportEntityRow` avant et après et justifier les branches maintenues.
+
 ## Critères d'acceptation
 
 - [ ] La règle retenue et la personne qui l’a validée figurent au Journal.
@@ -47,6 +49,8 @@ Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-prefere
 - [ ] Les choix, le bouton Suivant et le contenu envoyé sont inchangés.
 
 ## Tests à ajouter ou adapter
+
+Couvrir le croisement entre ambiguïté et préférence en conflit, sans modifier la résolution envoyée.
 
 `ImportEntityRow.test.tsx` : couleur et texte avant le choix, après un remplacement, après un retrait et après l’annulation du choix. Vérifier le résultat dans un navigateur, à 375 et 1280 px.
 
@@ -60,3 +64,4 @@ Constat fait sur les captures des essais navigateur de [C-86](C-86-moved-prefere
 
 - 2026-12-23 — Créée pendant C-86 (PR #412), identifiant réservé par le coordinateur. Constat repris des captures de C-86, gardées hors dépôt. Aucune sonde propre à cette fiche.
 - 2026-12-23 — Précision après la relecture des essais : le code est antérieur, mais C-86 expose plus souvent ce statut.
+- 2026-12-25 — Le score d’`ImportEntityRow` est passé de 14 à 21 depuis C-83. L’audit du 24 décembre cible la présentation du choix. Aucune apparence supplémentaire validée.

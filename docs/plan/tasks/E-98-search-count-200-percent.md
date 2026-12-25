@@ -7,9 +7,9 @@ criticite: basse
 effort: S
 status: todo
 owner: agent
-depends_on: []
+depends_on: [E-108]
 touches: [frontend/src/pages/public/MenuSearchBar.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, e2e/tests/public-layout.spec.ts]
-sources: []
+sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch:
 pr:
 ---
@@ -60,3 +60,4 @@ Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px e
 ## Journal
 
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
+- 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.

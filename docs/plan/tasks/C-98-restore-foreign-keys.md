@@ -1,0 +1,47 @@
+---
+id: C-98
+title: "Refuser les relations cassées avant de remplacer la base"
+phase: C
+lane: backend
+criticite: moyenne
+effort: S
+status: todo
+owner: agent
+depends_on: []
+touches: [backend/src/services/backupService.ts, backend/src/services/integrityService.ts, backend/src/routes/backup.ts, backend/src/routes/backup.test.ts, backend/src/i18n/, docs/operations.md, frontend/src/pages/admin/SettingsPage.test.tsx]
+sources: ["14-audit.md §BE-09", "14-audit.md §Accords"]
+branch:
+pr:
+---
+
+## Contexte
+
+La restauration valide la base temporaire avant de toucher aux fichiers en service.
+
+## Problème constaté
+
+`integrity_check` ne suffit pas à valider les clés étrangères. Le diagnostic manuel interroge déjà `foreign_key_check`.
+
+## Ce qu'il faut faire
+
+Contrôler les relations sur la base extraite, avec les contraintes de son schéma. Réutiliser la vérification d’intégrité compatible. Refuser toute violation avant remplacement et fournir un diagnostic exploitable en français et anglais. Documenter le refus et la vérification sur copie.
+
+Réutiliser le retour d’erreur de la page Paramètres et vérifier sa restitution sans révéler le contenu des lignes.
+
+## Critères d'acceptation
+
+- [ ] Une archive physiquement valide dont une clé étrangère est cassée est refusée avant la bascule. Base, sessions et photos en service restent inchangées.
+- [ ] La réponse indique la nature et le nombre des incohérences sans contenu sensible. Le nettoyage libère les fichiers temporaires et le verrou.
+- [ ] Les archives cohérentes, y compris anciennes et compatibles, restent utilisables.
+
+## Tests à ajouter ou adapter
+
+Fabriquer une archive SQLite synthétique avec plusieurs références absentes malgré un contrôle physique réussi. Vérifier le refus par la route, le message dans les deux langues puis une restauration saine. Couvrir un ancien schéma et une relation optionnelle légitimement nulle.
+
+## Points d'attention
+
+Une valeur métier atypique ou un champ facultatif vide ne suffit pas à prouver une rupture de relation. Ne jamais réparer silencieusement l’archive.
+
+## Journal
+
+- 2026-12-25 — Fiche issue de l’audit du 24 décembre (BE-09, Accords).

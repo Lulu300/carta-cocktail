@@ -7,9 +7,9 @@ criticite: basse
 effort: S
 status: todo
 owner: agent
-depends_on: []
+depends_on: [E-108]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx]
-sources: []
+sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch:
 pr:
 ---
@@ -103,3 +103,4 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 - 2026-12-24 — Relevé unique de 19 px dans Firefox ajouté, pendant E-91. Cause et lien non prouvés, à revoir au début de cette tâche.
 - 2026-12-24 — **Observations complétées pendant E-91, sans code.** Le décalage de 19 px dans Firefox a été vu une seconde fois, et 2 px aussi sur la base dans Chromium. La cause est mesurée sous conditions sur 48 visites. La correction reste à faire et la tâche reste ouverte.
 - 2026-12-24 — **Relevé de Firefox précisé.** Page `unbroken` en français à 200 % : 19 px entre la base et la tête, 19,5 et 19,64 px par rapport à Chromium. La cause n’est mesurée qu’à 100 %, sous conditions. L’état de la police n’est pas connu pour les visites antérieures du tableau.
+- 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.

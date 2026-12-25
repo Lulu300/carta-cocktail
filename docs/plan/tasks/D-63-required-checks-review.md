@@ -7,9 +7,9 @@ criticite: basse
 effort: S
 status: blocked
 owner: mixed
-depends_on: [D-60, D-62]
+depends_on: [D-60, D-62, D-74]
 touches: [docs/agents/quality.md, docs/plan/README.md]
-sources: ["10-workflow.md §Parcours"]
+sources: ["10-workflow.md §Parcours", "14-audit.md §Observation", "14-audit.md §Accords"]
 branch:
 pr:
 ---
@@ -24,7 +24,7 @@ Un contrôle absent sur une branche ou trop instable peut bloquer toutes les fus
 
 ## Ce qu'il faut faire
 
-1. Examiner les vingt prochaines PR au dernier commit sur chaque PR. Distinguer annulations, erreurs d’infrastructure, défauts réels et échecs intermittents. Relever médiane et 95e percentile.
+1. Lire le bilan autonome des vingt PR de D-74 et vérifier que les révisions et déclencheurs observés restent pertinents.
 2. Présenter séparément les décisions sur Chromium, les dépendances arm64 et l’analyse CodeQL plus tôt sur `develop`. Vérifier le déclencheur et le nom de chaque contrôle sur toutes les cibles envisagées.
 3. Consigner le choix du propriétaire, la procédure de retour arrière et les contrôles effectivement appliqués.
 
@@ -44,3 +44,4 @@ Le propriétaire seul change les règles. Aucun contournement administrateur par
 ## Journal
 
 - 2026-12-13 · Bloquée jusqu’au bilan du pilote de contrôles et à la décision du propriétaire.
+- 2026-12-25 — Le propriétaire demande vingt PR avant tout arbitrage. Collecte confiée à D-74. Faut-il exiger Chromium, exiger les dépendances arm64 et avancer CodeQL sur `develop` ? Reprendre après D-74 et trois décisions humaines distinctes, y compris les reports éventuels. Aucune protection modifiée.

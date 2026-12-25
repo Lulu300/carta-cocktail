@@ -7,9 +7,9 @@ criticite: moyenne
 effort: M
 status: blocked
 owner: mixed
-depends_on: [C-89]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/routes/bottles.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md]
-sources: []
+depends_on: [C-89, C-103]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/routes/bottles.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/bottleImport.ts]
+sources: ["14-audit.md §BE-06", "14-audit.md §BE-14"]
 branch:
 pr:
 ---
@@ -99,3 +99,4 @@ Reprendre les cas du tableau dans les deux ordres, avec contrôle des valeurs, d
 
 - 2026-12-23 — Créée pendant C-89, identifiant réservé par le coordinateur. Questions au propriétaire : préserver, avertir ou refuser, et règle quand la base contient déjà les deux catégories. Condition de reprise : les deux réponses consignées ici.
 - 2026-12-23 — Compléments demandés par la relecture de C-89. Deux questions de plus au propriétaire : règle pour deux noms qui ne diffèrent que par la forme Unicode, et confirmation directe par l’API sans aperçu. La fusion des formes Unicode est déduite du code de `2e5c3626e323170b8d9ec8e45132a071a0bc3656`, aucune sonde ne l’a reproduite. Aucune règle n’est choisie. Condition de reprise : les quatre réponses consignées ici.
+- 2026-12-25 — Utiliser le service de confirmation extrait par C-103, ajouté au périmètre. La détection des doublons de bouteilles ne répond à aucune des quatre questions sur les catégories. Reprise après C-103 et les quatre réponses du propriétaire.

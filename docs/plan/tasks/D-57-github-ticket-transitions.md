@@ -9,14 +9,14 @@ status: blocked
 owner: mixed
 depends_on: [D-56]
 touches: [scripts/workflow/, docs/plan/github/, .github/workflows/tickets.yml, .github/pull_request_template.md, .github/workflows/ci.yml]
-sources: ["10-workflow.md §Tickets"]
+sources: ["10-workflow.md §Tickets", "14-audit.md §Q11", "14-audit.md §Accords"]
 branch:
 pr:
 ---
 
 ## Contexte
 
-Le pilote a permis de comparer le suivi natif et la coordination locale. Utiliser uniquement les transitions approuvées.
+Après le pilote réversible de D-56, comparer le suivi natif et la coordination locale. Aucun choix d’automatisation n’est validé.
 
 ## Problème constaté
 
@@ -46,3 +46,4 @@ Une automatisation native peut suffire. Sans adoption du pilote, abandonner expl
 ## Journal
 
 - 2026-12-13 · Bloquée en attente de la décision d’adoption après cinq PR et de la définition des droits du coordinateur.
+- 2026-12-25 — Le principe du pilote ne vaut pas accord pour D-57. Après le bilan de D-56, le propriétaire souhaite-t-il généraliser et autorise-t-il des transitions, des droits et des automatismes précis ? Reprendre uniquement après décisions explicites et D-56 terminée.

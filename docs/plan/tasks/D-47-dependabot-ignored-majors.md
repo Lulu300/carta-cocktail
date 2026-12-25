@@ -9,7 +9,7 @@ status: blocked
 owner: mixed
 depends_on: [C-15, D-21]
 touches: [AGENTS.md, README.md, docs/plan/README.md, backend/package.json, backend/package-lock.json, frontend/package.json, frontend/package-lock.json, .github/dependabot.yml, .nvmrc, backend/Dockerfile, frontend/Dockerfile]
-sources: []
+sources: ["14-audit.md §Q8"]
 branch: chore/D-47-node-26
 pr: 296
 ---
@@ -69,6 +69,8 @@ Après chaque modification de `.github/dependabot.yml` : `check-jsonschema --bui
 
 ## Tests à ajouter ou adapter
 
+Lors du volet 2, vérifier la disponibilité du binaire `better-sqlite3` sur chaque architecture et le diagnostic d’un téléchargement interrompu. Distinguer incident réseau et incompatibilité de version.
+
 La suite existante (backend : adapter, transactions sérialisées, migrations) ; des tests seulement si Prisma 8 ou Node 26 changent un comportement utilisé.
 
 ## Points d'attention
@@ -85,3 +87,4 @@ La suite existante (backend : adapter, transactions sérialisées, migrations) ;
 - 2026-11-27 : Notes de version : l'image tourne désormais sous Node 26 (LTS), sans action requise ; le développement hors Docker demande Node 26 ou plus (`engines`). `breaking: false`.
 - 2026-11-27 : la release `v1.20.0-rc.1` échoue sur l'image backend arm64 (run 45998038764, deux fois) : `prisma generate` du `postinstall`, dans l'étage `prod-deps` construit sous QEMU, renvoie `Unable to parse JSON` (`getDmmf`). Cause : V8 14 (Node 26) compile le `memory.copy` WebAssembly en instructions FEAT_MOPS quand le CPU les annonce ; le CPU `max` que QEMU émule par défaut (QEMU 9.2.2 et 10.2.3, celui de `tonistiigi/binfmt:latest`) les annonce, et le module de schéma de Prisma rend alors un JSON corrompu. Reproduit hors buildx (QEMU en mode utilisateur sur une machine amd64) : passe en natif arm64, avec Node 24 (V8 13.6, sans MOPS), avec QEMU 8.1.5, avec `--liftoff-only`, avec tout modèle nommé (`cortex-a53` à `neoverse-n2`) et en masquant seulement le bit MOPS de `AT_HWCAP2` ; `allowScripts` et npm hors de cause. Pas vérifié sur du matériel MOPS réel (le Mac M5 n'a pas MOPS). Correctif (PR #304) : `ENV QEMU_CPU=cortex-a53` dans l'étage `prod-deps`, et job CI `Docker build (backend arm64 dependencies)` qui construit cet étage en arm64 sous QEMU à chaque push (il échouait sans le correctif). Aucune note de version : rien ne change pour l'utilisateur.
 - 2026-12-13 · Les volets 1 et 3 sont déjà réalisés. Veille bloquée sur le volet 2, la plus haute version stable de `prisma` sur npm est 7.10.1. Reprendre après vérification d’une version 8 stable commune à la CLI, au client et à l’adaptateur, de la compatibilité de `better-sqlite3` et de la décision humaine.
+- 2026-12-25 — Q8 de l’audit du 24 décembre rejoint le volet 2. Un incident réseau isolé ne justifie pas une nouvelle chaîne de compilation. Conditions de reprise inchangées.
