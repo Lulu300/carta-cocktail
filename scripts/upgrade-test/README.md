@@ -10,7 +10,9 @@ node scripts/upgrade-test/run.mjs --clean-all      # remove what a --keep or kil
 node --test scripts/upgrade-test/test/*.test.mjs  # unit tests of the bench
 ```
 
-Needs Node 20 or newer and Docker with Compose v2. No npm dependency. The published images are `linux/amd64` only: on Apple Silicon they run under emulation, so a full path takes several minutes.
+Needs Node 20 or newer and Docker with Compose v2. No npm dependency.
+
+Current releases publish both `linux/amd64` and `linux/arm64` images. The bench selects `linux/amd64` for every published version on the upgrade path, including on Apple Silicon where emulation can take several minutes. A `local` step uses the Docker server's platform.
 
 ## Fixture
 

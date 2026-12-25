@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [D-68]
 touches: [e2e/support/, e2e/tests/, e2e/playwright.config.ts, scripts/test-stack/stack.mjs, scripts/test-stack/run.mjs, scripts/test-stack/test/, scripts/test-stack/README.md]
 sources: []
-branch:
-pr:
+branch: chore/D-83-e2e-api-headroom
+pr: 425
 ---
 
 ## Contexte
@@ -37,9 +37,9 @@ Il manque trois requêtes de réserve sur ordinateur. La requête sans réponse 
 
 ## Critères d'acceptation
 
-- [ ] Chaque profil de la suite principale conserve au moins 100 requêtes libres sur 600 pour le lancement entier, requêtes sans réponse comprises.
-- [ ] Tous les parcours et toutes les assertions sont conservés avec leurs navigateurs et appareils respectifs. Aucun HTTP 429 ni incohérence de mesure.
-- [ ] Les mesures avant et après distinguent préparations et navigateur, expliquent les économies et justifient toute nouvelle répartition.
+- [x] Chaque profil de la suite principale conserve au moins 100 requêtes libres sur 600 pour le lancement entier, requêtes sans réponse comprises.
+- [x] Tous les parcours et toutes les assertions sont conservés avec leurs navigateurs et appareils respectifs. Aucun HTTP 429 ni incohérence de mesure.
+- [x] Les mesures avant et après distinguent préparations et navigateur, expliquent les économies et justifient toute nouvelle répartition.
 
 ## Tests à ajouter ou adapter
 
@@ -52,3 +52,6 @@ Ne modifier ni l’application, ni les limites, ni le service worker, ni le comp
 ## Journal
 
 - 2026-12-25 — Constat du ciblé C-103 sur `5e788961549288718e00895f70a70752e9a43453`, base `44351d42e957eb4a051468701be35aa418d66f92`. Les 503 requêtes Chromium couvrent 44,7 s et les 200 requêtes Pixel 7 couvrent 14,0 s. Suivi demandé par le coordinateur, sans modification de la suite dans C-103.
+- 2026-12-25 — Phase 1 hors Docker sur base `fdcc9735755aacd79528c993164f4178d1cc8689`. Audit des 140 requêtes client API sur les relevés de référence (500 et 503 requêtes sur Chromium, 202 sur Pixel 7 ; 504 relevées sur D-75). Deux simplifications prouvées sans perte de couverture ni d’isolation : retrait de la section par défaut inutilisée dans les deux tests de grille de `e2e/tests/public-layout.spec.ts` (−2 appels `POST /api/menu-sections/menu/:id/sections`) et regroupement des deux bouteilles homonymes identiques en un appel `POST /api/bottles` avec `quantity: 2` via `AdminApi.createBottles` dans `e2e/tests/recipe-import.spec.ts` (−1 appel). L’ingrédient de `e2e/tests/backup.spec.ts` reste en place pour couvrir la restauration des liens relationnels. Ce gain de 3 requêtes ramènerait le total estimé à 497–501 requêtes, insuffisant pour une réserve durable de 100 requêtes face aux variations et aux futurs parcours admin.
+- 2026-12-25 — Phase 2 et mesures réelles sur piles isolées (`lima-lot`, base `fdcc9735755aacd79528c993164f4178d1cc8689`, [PR #425](https://github.com/Lulu300/carta-cocktail/pull/425)). Scission desktop en trois profils séquentiels (`chromium-main`, `chromium-public`, `mobile`) ; `E2E_PROFILE=chromium` se développe dans `scripts/test-stack/run.mjs` en `chromium-main` puis `chromium-public` sur deux piles successives afin de conserver tous les parcours ordinateur en lancement manuel, avec refus avant Docker des profils ou moteurs inconnus et de toute combinaison `E2E_BROWSER` + `E2E_PROFILE`. Comparaison indépendante des inventaires avant/après contre `fdcc9735755aacd79528c993164f4178d1cc8689` : 0 écart sur la suite principale (44 entrées), `E2E_PROFILE=chromium` (31), `E2E_PROFILE=mobile` (14) et la matrice 3 moteurs (9 chacun, appareils et `setup` vérifiés). Mesures réelles (1 fenêtre par profil, 0 HTTP 429, 0 requête sans réponse, inventaire Docker vide après démontage) : `chromium-main` 298 requêtes (59 client API, 239 navigateur, réserve 302, pic 298, 33,0 s, 18/18) ; `chromium-public` 201 requêtes (80 client API, 121 navigateur, réserve 399, pic 201, 18,4 s, 14/14) ; `mobile` 199 requêtes (80 client API, 119 navigateur, réserve 401, pic 199, 16,8 s, 14/14). Bilan client API desktop : 140 avant − 3 appels supprimés + 2 appels de la nouvelle pile (1 connexion, 1 lecture `/api/units`) = 139 (59 + 80), pour un surcoût d’un cycle Compose en cache (~2 s d’export d’image + démarrage/arrêt). Validation `--full` réservée au signal coordinateur sur la base `develop` à jour.
+- 2026-12-25 — Fusion de `origin/develop` (`ac171bc1004cd7102d0a37771ab70bf73f22b442`, après #423 et #424) et suite de la relecture intermédiaire sur `134d8f1c` : garde `Object.hasOwn(PROFILE_GROUPS, profile)` ajoutée dans `e2e/playwright.config.ts` pour refuser proprement les clés héritées (`toString`, `constructor`, `__proto__`) dans les deux points d’entrée (`stack.test.mjs` 12/12, `scripts/test-stack/test/*.test.mjs` 67/67). Ciblé renouvelé sur `8902bad0` (`chromium-main` 298, `chromium-public` 201, `mobile` 201, 0 HTTP 429). Validation complète `--full --json --frontend-workers 4` lancée sur le commit final propre.
