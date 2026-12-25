@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { skipWithout } from './repository-fixture.mjs';
 import { release } from './release-images.mjs';
+import { chooseTags } from './release-tags.mjs';
 
 const revision = 'a'.repeat(40);
 const services = ['backend', 'frontend'];
@@ -14,7 +15,7 @@ const limits = (flags) => JSON.stringify(flags, (_, v) => (typeof v === 'boolean
 
 // Generate distinct, content-addressed trees. Faults in a child normally
 // propagate to the root, so a valid index hash alone cannot pass these tests.
-function build(files, service, version, fault) {
+function build(files, service, version, fault, sha = revision) {
   function store(data, kind = 'manifests') {
     const bytes = JSON.stringify(data, null, 2) + '\n';
     const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
@@ -50,7 +51,7 @@ function build(files, service, version, fault) {
     const Labels = {
       'org.opencontainers.image.title': service,
       'org.opencontainers.image.version': broken('version') ? '1.0.0' : version,
-      'org.opencontainers.image.revision': broken('revision') ? 'b'.repeat(40) : revision,
+      'org.opencontainers.image.revision': broken('revision') ? 'b'.repeat(40) : sha,
     };
     const config = store({ ...platform, config: { Labels } }, 'blobs');
     const image = store({ ...manifest, config, layers: broken('empty') ? [] : [config] });
@@ -66,23 +67,29 @@ function build(files, service, version, fault) {
   }).digest;
 }
 
-function registry(version = '1.15.1', fault, shared) {
+function registry(version = '1.15.1', fault, shared, sha = revision) {
   const files = shared?.files ?? new Map();
   const writes = [];
-  const tags = shared?.tags ?? [];
+  const tags = shared?.tags ?? new Map();
   const tag = 'v' + version;
-  tags.push(tag);
+  tags.set(tag, sha);
   const env = {
     GITHUB_REPOSITORY: 'Test/App',
     GITHUB_REF_NAME: tag,
-    REVISION: revision,
+    REVISION: sha,
     GITHUB_ACTOR: 'actor',
     GH_TOKEN: 'fake',
     LIMITS: limits(all),
   };
   const state = { files, writes, tags, env };
   for (const service of services) {
-    env[service.toUpperCase()] = build(files, service, version, service === 'frontend' && fault);
+    env[service.toUpperCase()] = build(
+      files,
+      service,
+      version,
+      service === 'frontend' && fault,
+      sha,
+    );
   }
 
   async function request(url, options) {
@@ -111,7 +118,7 @@ function registry(version = '1.15.1', fault, shared) {
     return Response.json({ errors: [{ code }] }, { status: 404 });
   }
 
-  const remote = () => tags.map((tag) => revision + '\trefs/tags/' + tag).join('\n');
+  const remote = () => [...tags].map(([ref, commit]) => commit + '\trefs/tags/' + ref).join('\n');
   state.run = (command, extra) => release(command, { ...env, ...extra }, request, remote);
   state.publish = async (order = services) => {
     for (const SERVICE of order) {
@@ -128,7 +135,10 @@ for (const order of [services, services.toReversed()]) {
   test('promotes both exact indexes when ' + order[0] + ' finishes first', async () => {
     const r = registry();
     await r.publish(order);
-    assert.deepEqual(r.writes, order.map((name) => name + '/manifests/1.15.1'));
+    assert.deepEqual(
+      r.writes,
+      order.map((name) => name + '/manifests/1.15.1'),
+    );
     const allowed = await r.run('promote');
     assert.deepEqual(allowed, all);
     assert.equal(r.writes.length, 8);
@@ -166,7 +176,10 @@ for (const [fault, pattern] of [
 test('missing build, failed publication, missing version or wrong digest stop promotion', async () => {
   const r = registry();
   await r.publish(['backend']);
-  await assert.rejects(r.run('publish', { SERVICE: 'frontend', BUILT: '' }), /invalid image digest/);
+  await assert.rejects(
+    r.run('publish', { SERVICE: 'frontend', BUILT: '' }),
+    /invalid image digest/,
+  );
   r.fail = 'frontend/manifests/1.15.1';
   await assert.rejects(r.publish(['frontend']), /HTTP 500/);
   await assert.rejects(r.run('promote'), /HTTP 404/);
@@ -210,6 +223,8 @@ test('a retry cannot replace a version that changed or vanished after lookup', a
 
 test('validates pre-releases without moving any aliases or Latest', async () => {
   const r = registry('1.20.0-rc.3');
+  r.files.set('backend/manifests/latest', '{}');
+  r.files.set('frontend/manifests/1.20', '{}');
   await r.publish();
   assert.deepEqual(await r.run('promote'), none);
   assert.deepEqual(await r.run('check'), none);
@@ -249,6 +264,94 @@ test('a failed second write leaves a visible split and a retry repairs the pair'
   assert.equal(r.writes.filter((key) => key.endsWith('/1.15.1')).length, 2);
 });
 
+for (const command of ['promote', 'check']) {
+  for (const retry of ['failed jobs', 'full run']) {
+    test(`${command} blocks a split after a higher tag fails CI (${retry})`, async () => {
+      const r = registry();
+      await r.publish();
+      r.fail = 'frontend/manifests/1.15';
+      await assert.rejects(r.run('promote'), /HTTP 500/);
+      assert(r.files.has('backend/manifests/1.15'));
+      assert(!r.files.has(r.fail));
+      r.fail = null;
+      r.tags.set('v1.15.2', 'b'.repeat(40)); // CI fails before either version is published.
+      if (retry === 'full run') {
+        r.env.LIMITS = limits(chooseTags(r.env.GITHUB_REF_NAME, [...r.tags.keys()]));
+        assert.equal(r.env.LIMITS, limits(none));
+        await r.publish();
+      }
+      await assert.rejects(r.run(command), /Split alias :1\.15/);
+      assert.equal(r.writes.length, 4);
+    });
+  }
+}
+
+test('a higher Git tag alone allows two absent aliases but never a split pair', async () => {
+  const r = registry();
+  await r.publish();
+  r.tags.set('v1.15.2', 'b'.repeat(40));
+  assert.deepEqual(await r.run('promote'), none);
+  assert.deepEqual(await r.run('check', { LIMITS: limits(none) }), none);
+  r.files.set('frontend/manifests/latest', r.files.get('frontend/manifests/1.15.1'));
+  await assert.rejects(r.run('check'), /Split alias :latest/);
+  assert.equal(r.writes.length, 2);
+});
+
+test('two different versions block a retry until the newer release repairs the pair', async () => {
+  const old = registry('1.15.0');
+  await old.publish();
+  await old.run('promote');
+  const r = registry('1.15.1', null, old);
+  await r.publish();
+  r.fail = 'frontend/manifests/1.15';
+  await assert.rejects(r.run('promote'), /HTTP 500/);
+  r.fail = null;
+  const next = registry('1.15.2', null, r, 'c'.repeat(40));
+  await assert.rejects(r.run('promote'), /Split alias :1\.15/);
+  await assert.rejects(r.run('check', { LIMITS: limits(none) }), /Split alias :1\.15/);
+  await next.publish();
+  await next.run('promote');
+  assert.deepEqual(await r.run('promote'), none);
+  assert.deepEqual(await r.run('check', { LIMITS: limits(none) }), none);
+  assert.equal(r.writes.length, 4);
+  assert.deepEqual(await next.run('check'), all);
+});
+
+test('a coherent pair from another minor cannot stand in for the affected minor', async () => {
+  const r = registry();
+  await r.publish();
+  r.tags.set('v1.15.2', 'b'.repeat(40));
+  const newer = registry('1.16.0', null, r);
+  await newer.publish();
+  await newer.run('promote');
+  for (const service of services) {
+    const prefix = service + '/manifests/';
+    r.files.set(prefix + '1.15', r.files.get(prefix + '1.16'));
+  }
+  await assert.rejects(r.run('check'), /Wrong version for :1\.15/);
+  assert.equal(r.writes.length, 2);
+});
+
+test('read-only aliases must match their own immutable index and the same commit', async () => {
+  const r = registry();
+  await r.publish();
+  const newer = registry('1.16.0', null, r);
+  await newer.publish();
+  await newer.run('promote');
+  const alias = 'frontend/manifests/1';
+  const version = 'frontend/manifests/1.16.0';
+  const bytes = r.files.get(version);
+  r.files.set(version, '{}');
+  await assert.rejects(r.run('promote'), /Digest mismatch/);
+  assert.equal(r.writes.length, 2); // No minor write before the read-only checks.
+  r.files.set(version, bytes);
+  const wrong = build(r.files, 'frontend', '1.16.0', null, 'b'.repeat(40));
+  r.files.set(alias, r.files.get('frontend/manifests/' + wrong));
+  r.files.set(version, r.files.get(alias));
+  await assert.rejects(r.run('check'), /Wrong revision for :1/);
+  assert.equal(r.writes.length, 2);
+});
+
 test('read-back catches a successful but incorrect write and drift before announcement', async () => {
   const r = registry();
   await r.publish();
@@ -259,7 +362,9 @@ test('read-back catches a successful but incorrect write and drift before announ
   await r.run('promote');
   r.files.set('backend/manifests/1', '{}');
   await assert.rejects(r.run('check'), /Digest mismatch/);
-  r.tags.push('v1.16.1');
+  r.tags.set('v1.16.1', 'b'.repeat(40));
+  await assert.rejects(r.run('check'), /Invalid image index/);
+  r.files.set('backend/manifests/1', r.files.get('backend/manifests/1.15.1'));
   assert.equal((await r.run('check')).latest, false);
   r.files.delete('frontend/manifests/1.15.1');
   await assert.rejects(r.run('check'), /HTTP 404/);
@@ -268,7 +373,9 @@ test('read-back catches a successful but incorrect write and drift before announ
 const skip = skipWithout('yq', process.env.GITHUB_ACTIONS === 'true');
 function workflow() {
   const path = new URL('../workflows/release.yml', import.meta.url);
-  return JSON.parse(execFileSync('yq', ['-o=json', '.', fileURLToPath(path)], { encoding: 'utf8' }));
+  return JSON.parse(
+    execFileSync('yq', ['-o=json', '.', fileURLToPath(path)], { encoding: 'utf8' }),
+  );
 }
 
 test('the workflow gates both aliases and announcement with least privilege', { skip }, () => {

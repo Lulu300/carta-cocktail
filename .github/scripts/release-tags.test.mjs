@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { chooseTags, refreshTags } from './release-tags.mjs';
+import { chooseTags, refreshTags, remoteCommits } from './release-tags.mjs';
 
 const cli = fileURLToPath(new URL('./release-tags.mjs', import.meta.url));
 const ALL = { latest: true, major: true, minor: true };
@@ -65,16 +65,19 @@ describe('refreshTags', () => {
   const sha = 'a'.repeat(40);
   const refs = (name) => sha + '\trefs/tags/' + name + '\n';
   const limits = { latest: 'true', major: 'true', minor: 'true' };
+  const refresh = (remote, previous = limits) =>
+    refreshTags(tag, sha, remoteCommits(remote), previous);
 
   it('narrows stale decisions even on a retry of an annotated tag', () => {
     const remote = refs(tag).replace(sha, 'b'.repeat(40)) + refs(tag + '^{}');
-    assert.deepEqual(refreshTags(tag, sha, remote, limits), ALL);
-    assert.deepEqual(refreshTags(tag, sha, remote + refs('v1.16.0'), limits), {
+    assert.deepEqual(refresh(remote), ALL);
+    assert.deepEqual(refresh(remote.trim().split('\n').reverse().join('\n')), ALL);
+    assert.deepEqual(refresh(remote + refs('v1.16.0')), {
       ...NONE,
       minor: true,
     });
-    assert.deepEqual(refreshTags(tag, sha, remote + refs('v1.15.2'), limits), NONE);
-    assert.deepEqual(refreshTags(tag, sha, remote, { ...limits, latest: 'false' }), {
+    assert.deepEqual(refresh(remote + refs('v1.15.2')), NONE);
+    assert.deepEqual(refresh(remote, { ...limits, latest: 'false' }), {
       ...ALL,
       latest: false,
     });
@@ -87,9 +90,9 @@ describe('refreshTags', () => {
       refs(tag + '^{}').replace(sha, 'b'.repeat(40)),
       refs(tag) + 'truncated',
     ]) {
-      assert.throws(() => refreshTags(tag, sha, remote, limits));
+      assert.throws(() => refresh(remote));
     }
-    assert.throws(() => refreshTags(tag, sha, refs(tag), {}));
+    assert.throws(() => refresh(refs(tag), {}));
   });
 
   it('preserves the ordering of large numeric components accepted by verify', () => {

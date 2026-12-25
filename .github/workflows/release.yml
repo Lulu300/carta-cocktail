@@ -385,7 +385,7 @@ jobs:
           cat "$RUNNER_TEMP/release-body.md"
 
       # Re-run failed jobs may resume here after a newer publication.
-      - name: Recheck both versions, eligible aliases and Latest
+      - name: Recheck both versions, all final alias pairs and Latest
         id: check
         env:
           GH_TOKEN: ${{ github.token }}

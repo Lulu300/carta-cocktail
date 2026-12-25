@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import { refreshTags } from './release-tags.mjs';
+import { aliasesFor, refreshTags, remoteCommits } from './release-tags.mjs';
 
 const INDEX = 'application/vnd.oci.image.index.v1+json';
 const MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
@@ -99,11 +99,14 @@ async function attestations(repo, descriptors, subject) {
   );
 }
 
-async function validate(repo, index, version, revision) {
+// Both platforms must identify the same release. For promotion, also verify
+// the candidate's attestations against the expected version and commit.
+async function validate(repo, index, expected) {
   const { mediaType, manifests } = index.data;
-  assert.equal(mediaType, INDEX);
+  assert.equal(mediaType, INDEX, 'Invalid image index');
   assert.equal(index.data.schemaVersion, 2);
   assert.equal(manifests.length, 4, 'Expected two platforms and their attestations');
+  let identity = expected;
   for (const arch of ['amd64', 'arm64']) {
     const image = manifests.find(
       ({ platform }) => platform.os === 'linux' && platform.architecture === arch,
@@ -113,10 +116,15 @@ async function validate(repo, index, version, revision) {
     const data = await repo.child(config, 'blobs');
     assert.equal(data.os, 'linux');
     assert.equal(data.architecture, arch);
-    assert.equal(data.config.Labels['org.opencontainers.image.version'], version);
-    assert.equal(data.config.Labels['org.opencontainers.image.revision'], revision);
-    await attestations(repo, manifests, image.digest);
+    const labels = data.config.Labels;
+    const version = labels['org.opencontainers.image.version'];
+    const revision = labels['org.opencontainers.image.revision'];
+    identity ??= { version, revision };
+    assert.equal(version, identity.version);
+    assert.equal(revision, identity.revision);
+    if (expected) await attestations(repo, manifests, image.digest);
   }
+  return identity;
 }
 
 // Buildx pushes by digest only. Even after a long build, check the version
@@ -133,13 +141,34 @@ async function publish(repo, version, env) {
   return { [env.SERVICE]: expected };
 }
 
-function aliases(version, allowed) {
-  const [major, minor] = version.split('.');
-  return [
-    allowed.minor && major + '.' + minor,
-    allowed.major && major,
-    allowed.latest && 'latest',
-  ].filter(Boolean);
+// A newer Git tag can remove write permission without ever publishing an
+// image. Check both sides even after a full retry has recomputed verify.
+async function checkReadOnly(pair, tag, commits) {
+  const identities = await Promise.all(
+    pair.map(async ({ repo }) => {
+      const index = await repo.read(tag, null, true);
+      if (!index) return null;
+      const identity = await validate(repo, index);
+      const { version, revision } = identity;
+      assert.match(revision, /^[a-f0-9]{40}$/, `Invalid revision for :${tag}`);
+      assert(Object.values(aliasesFor(version)).includes(tag), `Wrong version for :${tag}`);
+      assert.equal(commits.get('v' + version), revision, `Wrong revision for :${tag}`);
+      await repo.read(version, index.hash);
+      return identity;
+    }),
+  );
+  // Two absent aliases are fine. Never compare the digests of different services.
+  assert.deepEqual(identities[0], identities[1], `Split alias :${tag}`);
+}
+
+async function checkAliases(pair, version, commits, allowed, promote) {
+  const aliases = Object.entries(aliasesFor(version));
+  for (const [level, tag] of aliases) {
+    if (!allowed[level]) await checkReadOnly(pair, tag, commits);
+  }
+  for (const [level, tag] of aliases) {
+    if (allowed[level]) await checkPair(pair, tag, promote);
+  }
 }
 
 // Limit a partial promotion to one alias at a time. Stop on any read-back
@@ -170,19 +199,15 @@ export async function release(command, env, request, remoteTags) {
       const repo = await registry(env, service, access, request);
       const expected = digest(env[service.toUpperCase()]);
       const index = await repo.read(version, expected);
-      if (promote) await validate(repo, index, version, env.REVISION);
+      if (promote) await validate(repo, index, { version, revision: env.REVISION });
       console.log(`Verified ${service}:${version} at ${expected}`);
       return { repo, index };
     }),
   );
 
-  const allowed = refreshTags(
-    env.GITHUB_REF_NAME,
-    env.REVISION,
-    remoteTags(),
-    JSON.parse(env.LIMITS),
-  );
-  for (const tag of aliases(version, allowed)) await checkPair(pair, tag, promote);
+  const commits = remoteCommits(remoteTags());
+  const allowed = refreshTags(env.GITHUB_REF_NAME, env.REVISION, commits, JSON.parse(env.LIMITS));
+  await checkAliases(pair, version, commits, allowed, promote);
   return allowed;
 }
 

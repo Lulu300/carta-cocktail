@@ -50,16 +50,30 @@ export function chooseTags(currentTag, existingTags) {
   };
 }
 
-// A retry may reuse outputs from before another release completed. Read the
-// remote under the publication lock and only narrow the previous decision.
-export function refreshTags(tag, revision, remote, limits) {
+export function aliasesFor(version) {
+  assert.equal(typeof version, 'string', 'Missing image version');
+  const match = FINAL_TAG.exec('v' + version);
+  if (!match) return {};
+  const [, major, minor] = match;
+  return { minor: major + '.' + minor, major, latest: 'latest' };
+}
+
+// Keep the commit for annotated tags, regardless of ls-remote line order.
+export function remoteCommits(remote) {
   const refs = new Map();
   for (const line of remote.trim().split('\n')) {
     const match = /^([a-f0-9]{40})\trefs\/tags\/(v.+)$/.exec(line);
     assert(match, 'Invalid ls-remote response');
-    refs.set(match[2], match[1]);
+    const tag = match[2].replace(/\^\{\}$/, '');
+    if (!refs.has(tag) || tag !== match[2]) refs.set(tag, match[1]);
   }
-  assert.equal(refs.get(tag + '^{}') ?? refs.get(tag), revision, 'Missing or moved Git tag');
+  return refs;
+}
+
+// A retry may reuse outputs from before another release completed. Read the
+// remote under the publication lock and only narrow the previous decision.
+export function refreshTags(tag, revision, refs, limits) {
+  assert.equal(refs.get(tag), revision, 'Missing or moved Git tag');
   const allowed = chooseTags(tag, [...refs.keys()]);
   for (const key of Object.keys(allowed)) {
     assert(['true', 'false'].includes(limits[key]), `Missing decision for ${key}`);
