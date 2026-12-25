@@ -487,15 +487,23 @@ describe('bottle choices at confirmation', () => {
 
   it('can explicitly share a newly created bottle between lines and preferences on an empty stock', async () => {
     const repeated = recipe([
-      rumBottleLine,
-      rumBottleLine,
+      { ...rumBottleLine, position: 40 },
+      { ...rumBottleLine, position: 7 },
       {
         sourceType: 'CATEGORY',
         sourceName: 'Rum',
+        position: 20,
         quantity: 1,
         unit: CL,
         preferredBottles: [{ name: 'Havana' }, { name: 'Havana' }],
       },
+    ]);
+    const { bottles } = await previewImport(repeated);
+    expect(bottles.map(({ ref, status }) => [ref.key, status])).toEqual([
+      ['0', 'ambiguous'],
+      ['1', 'ambiguous'],
+      ['2/0', 'ambiguous'],
+      ['2/1', 'ambiguous'],
     ]);
     const create = { action: 'create', explicit: true, data: { capacityMl: 700 } };
     const reuse = { action: 'reuse_created', explicit: true, createdKey: '0' };
