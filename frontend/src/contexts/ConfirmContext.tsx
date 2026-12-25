@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import ConfirmDialog, { type ConfirmTone } from '../components/ui/ConfirmDialog';
 
 export interface ConfirmOptions {
@@ -28,6 +36,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [question, setQuestion] = useState<Question>({ id: 0, options: null });
   const resolveRef = useRef<((confirmed: boolean) => void) | null>(null);
   const lastIdRef = useRef(0);
+  const mountedRef = useRef(false);
 
   const settle = useCallback((confirmed: boolean) => {
     resolveRef.current?.(confirmed);
@@ -39,11 +48,27 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback<Confirm>((nextOptions) => {
     // A new question replaces a pending one, which counts as cancelled.
     resolveRef.current?.(false);
+    // A late refusal after unmount (for instance leaving a recipe while export is in flight)
+    // cannot show a dialog and must settle immediately without navigating.
+    if (!mountedRef.current) {
+      resolveRef.current = null;
+      return Promise.resolve(false);
+    }
     lastIdRef.current += 1;
     setQuestion({ id: lastIdRef.current, options: nextOptions });
     return new Promise<boolean>((resolve) => {
       resolveRef.current = resolve;
     });
+  }, []);
+
+  // Track mount state across StrictMode remounts and cancel any open question on real unmount.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      resolveRef.current?.(false);
+      resolveRef.current = null;
+    };
   }, []);
 
   const { options } = question;
@@ -67,6 +92,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       </CancelContext.Provider>
     </ConfirmContext.Provider>
   );
+}
+
+/** True when rendered inside a ConfirmProvider, used to avoid nesting a second feedback layer. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useHasConfirmProvider(): boolean {
+  return useContext(ConfirmContext) !== null;
 }
 
 /** Asks a question in a dialog; the promise resolves to true only on "Confirm". */

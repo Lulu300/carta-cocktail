@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useState } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { act, render, renderHook, screen, fireEvent } from '../test/test-utils';
 import { renderHook as renderPlainHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -161,6 +161,64 @@ describe('ConfirmProvider and useConfirm', () => {
     expect(screen.getByRole('alertdialog', { name: 'Second' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: acknowledgeLabel })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  });
+
+  it('cancels a pending question when the provider unmounts', async () => {
+    const { result, unmount } = renderPlainHook(() => useConfirm(), { wrapper: ConfirmProvider });
+
+    let pending: Promise<boolean> | undefined;
+    act(() => {
+      pending = result.current({ title: 'Leave page?' });
+    });
+
+    unmount();
+
+    await expect(pending).resolves.toBe(false);
+  });
+
+  it('opens and resolves a question normally under StrictMode', async () => {
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <ConfirmProvider>
+          <AskButton options={{ title: 'Confirm under StrictMode?' }} />
+        </ConfirmProvider>
+      </StrictMode>,
+    );
+
+    await user.click(screen.getByText('Ask'));
+    expect(
+      screen.getByRole('alertdialog', { name: 'Confirm under StrictMode?' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(answers()).toBe('true');
+  });
+
+  it('resolves a late confirm call to false after unmount, including under StrictMode', async () => {
+    function StrictConfirmWrapper({ children }: { children: ReactNode }) {
+      return (
+        <StrictMode>
+          <ConfirmProvider>{children}</ConfirmProvider>
+        </StrictMode>
+      );
+    }
+
+    const { result, unmount } = renderPlainHook(() => useConfirm(), {
+      wrapper: StrictConfirmWrapper,
+    });
+    const confirm = result.current;
+
+    unmount();
+
+    const settled = await Promise.race([
+      confirm({ title: 'Late 409 after unmount' }).then((answer) => ({ settled: true, answer })),
+      new Promise<{ settled: false }>((resolve) =>
+        setTimeout(() => resolve({ settled: false }), 50),
+      ),
+    ]);
+
+    expect(settled).toEqual({ settled: true, answer: false });
   });
 
   it('throws when used outside a ConfirmProvider', () => {

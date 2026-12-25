@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './contexts/AuthContext';
-import { ApiError } from './services/api';
+import { ApiError } from './services/http';
 import Button from './components/ui/Button';
 import EmptyState from './components/ui/EmptyState';
 import BackHomeLink from './components/layout/BackHomeLink';

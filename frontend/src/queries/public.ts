@@ -5,7 +5,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
-import { ApiError, publicApi } from '../services/api';
+import { ApiError, publicReadApi as publicApi } from '../services/http';
 import type { PublicCocktail, PublicMenu, MenuSummary, Unit } from '../types';
 import { qk, type PublicViewer } from './keys';
 
