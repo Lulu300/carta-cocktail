@@ -20,7 +20,7 @@ import {
 const BENCH_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(BENCH_DIR, '../..');
 const REGISTRY = 'ghcr.io/lulu300/carta-cocktail';
-// Published images are amd64 only; Docker emulates them on other hosts.
+// The bench selects amd64 across releases. Current releases also publish arm64 images.
 const PUBLISHED_PLATFORM = 'linux/amd64';
 const LOCAL_IMAGE = 'carta-upgrade-test';
 const MODES = ['naive', 'conformant'];
