@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [C-97]
 touches: [backend/src/services/photoInventory.ts, backend/src/utils/describeError.ts, backend/src/scripts/cleanup-photos.test.ts, backend/src/routes/backup.test.ts, scripts/quality/report.test.mjs, backend/src/services/uploadsCheck.ts, backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/services/orphanPhotos.ts, backend/src/scripts/cleanup-photos.ts, scripts/quality/inspect.mjs, docs/agents/quality.md, backend/src/i18n/, backend/src/services/uploadsCheck.test.ts, docs/operations.md]
 sources: ["14-audit.md §BE-03", "14-audit.md §Accords", "14-audit.md §Mesures"]
-branch:
-pr:
+branch: feature/C-100-orphan-photo-cleanup
+pr: 433
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Partager l’inventaire des originaux et variantes avec le contrôle des photos 
 
 ## Critères d'acceptation
 
-- [ ] Un original orphelin et ses variantes sont distingués des photos utilisées, des fichiers inconnus et des originaux manquants.
-- [ ] Un démarrage, un export, un aperçu ou une annulation ne suppriment rien. L’export ne masque aucun fichier en silence.
-- [ ] Seuls les candidats reconnus, confirmés et toujours orphelins sont retirés. Signaler toute impossibilité de contrôle ou suppression partielle.
+- [x] Un original orphelin et ses variantes sont distingués des photos utilisées, des fichiers inconnus et des originaux manquants.
+- [x] Un démarrage, un export, un aperçu ou une annulation ne suppriment rien. L’export ne masque aucun fichier en silence.
+- [x] Seuls les candidats reconnus, confirmés et toujours orphelins sont retirés. Signaler toute impossibilité de contrôle ou suppression partielle.
 
 ## Tests à ajouter ou adapter
 
@@ -62,4 +62,9 @@ Le nettoyage manuel proposé ne requiert aucun accès public ni nouveau droit MC
   | `uploadsCheck.test.ts` | 287 / 2 | 336 / 2 |
   | `routes/backup.test.ts` | 2 312 / 9 | 2 340 / 9 |
 
-- Vérifications de phase 1 hors Docker. Formatage backend et qualité, lint, contrôle de format, types, compilation et `db:check` backend réussis. 2 641 tests backend réussis sur 105 fichiers, seuls les trois scénarios de `scripts/performance on a tiny menu` écartés pour éviter le banc. Couverture de 99,62 % des lignes, 96,47 % des branches, 99,48 % des fonctions et 99,09 % des instructions. Estimation du diff local avec les nouveaux fichiers et `delta-coverage-lib.mjs`, 180 lignes exécutables couvertes sur 184 (97,8 %). Les 96 tests Node sélectionnés passent (rapport qualité, plan, guides, issues, dépendances et couverture différentielle). Plan valide, `git diff --check` et simulation ciblée sans chemin hors périmètre. Vérifications ciblée et complète, parcours isolés et PR réservés à la phase 2.
+- Vérifications de phase 1 hors Docker. Formatage backend et qualité, lint, contrôle de format, types, compilation et `db:check` backend réussis. 2 641 tests backend réussis sur 105 fichiers, seuls les trois scénarios de `scripts/performance on a tiny menu` écartés pour éviter le banc. Couverture de 99,62 % des lignes, 96,47 % des branches, 99,48 % des fonctions et 99,09 % des instructions. Estimation du diff local avec les nouveaux fichiers et `delta-coverage-lib.mjs`, 180 lignes exécutables couvertes sur 184 (97,8 %). Les 96 tests Node sélectionnés passent (rapport qualité, plan, guides, issues, dépendances et couverture différentielle). Plan valide, `git diff --check` et simulation ciblée sans chemin hors périmètre. Vérification ciblée, parcours isolés et PR réservés à la phase 2.
+- 2026-12-25 — Phase 2 ciblée sur le commit propre `1bb242b82cc27476d034ffed0de94a0554a3c899`, base `6701ecc449b503f07a3065be384fe65803b88b9f`. Avec la configuration Compose de production et l’image locale du commit, commande compilée lancée en français dans des conteneurs distincts, backend arrêté, deux volumes synthétiques vierges puis migrés, aucun montage hôte supplémentaire. Le contrôle de démarrage appelé dans l’image indique un original manquant et neuf fichiers possibles (23 748 octets). L’aperçu en reconnaît huit (23 743 octets) et exclut cinq entrées, dont un faux WebP de cinq octets.
+- Les inventaires récursifs avant et après (noms, inodes, propriétaires, modes, tailles, empreintes et cibles de liens) concordent pour l’aperçu, l’annulation sans confirmation, l’export et le refus après ajout d’une référence. Le changement de contenu d’une image invalide toute la sélection présentée. Le véritable service ZIP refuse un original manquant, puis garde les huit candidats dans les quatorze entrées attendues. Plafond injecté de quatorze entrées accepté, treize refusé. Les tests backend vérifient les bornes de production et les protections de bascule de C-97.
+- Échec partiel réel obtenu avec le bit collant du répertoire synthétique et deux UID. La commande retire le premier fichier, échoue sur le deuxième, signale 1 sur 3 et renvoie le code 2. Après un nouvel aperçu, quatre fichiers choisis sont retirés. Les seize entrées restantes incluent les sept candidats non choisis, dont la photo modifiée, les fichiers utiles, inconnus, lien et deux dossiers de restauration. Seconde demande refusée (1), base absente signalée (2). Les tests automatisés simulent aussi des erreurs de lecture et de suppression.
+- Les 2 644 tests backend passent sur 105 fichiers, y compris les trois scénarios du banc de performance synthétique. La mesure complémentaire sur ce commit donne 99,62 % de lignes, 96,47 % de branches, 99,48 % de fonctions et 99,09 % d’instructions. Le delta couvre 180 lignes sur 184 (97,8 %), dont 20 sur 20 dans le service de sauvegarde. Aucun ajout aux exclusions. Le rapport qualité sur les trois paquets passe de 91 à 90 constats de production, 21 dans les tests, aucun nouveau. Aucune action obligatoire de mise à niveau.
+- `verify.mjs C-100 --targeted --frontend-workers 3 --json` réussi, 24 commandes, `dirty: false`, `complete: false`, aucun chemin hors périmètre. Les 545 tests Node et les deux passages de Smoke réussissent, y compris avec l’UID 4321. Les 53 parcours Playwright passent, dont la restauration de la photo initiale. En comptant toute requête sans réponse, chromium-main laisse 208 requêtes sur 600 (392 utilisées), chromium-public 400 (200 utilisées) et mobile 399 (201 utilisées). Aucune réponse manquante, aucun HTTP 429. Projet manuel et piles du lanceur retirés, inventaire contrôlé. Vérification complète réservée au signal du coordinateur sur la base actualisée.
