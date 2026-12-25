@@ -524,7 +524,7 @@ Revenir à une version v1.11.x ou plus ancienne demande aussi son propre fichier
 ## Mot de passe admin perdu
 
 1. Dans `.env`, ajouter `ADMIN_RESET_PASSWORD=true` (exactement `true`) et mettre le nouveau mot de passe dans `ADMIN_PASSWORD` (12 caractères au moins). `ADMIN_EMAIL` devient l'email de connexion : vérifiez sa valeur, `admin@carta.local` par défaut.
-2. Redémarrer : `docker compose -f docker-compose.prod.yml up -d --wait`. Le journal du backend affiche `Admin credentials reset from environment (login email: …)` :
+2. Redémarrer avec `docker compose -f docker-compose.prod.yml up -d --wait`. Après validation de la transaction par SQLite, le journal du backend affiche `Admin credentials reset from environment (login email: …)`.
 
    ```bash
    docker compose -f docker-compose.prod.yml logs carta-cocktail-backend | grep 'Admin credentials reset'

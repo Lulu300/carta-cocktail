@@ -60,7 +60,7 @@ export async function seedDefaults(
 ): Promise<void> {
   // Commit the whole first start together. A failed seed must leave the database
   // empty so a retry can distinguish it from lists deliberately emptied later.
-  await prisma.$transaction(async (tx) => {
+  const admin = await prisma.$transaction(async (tx) => {
     if (await isNewDatabase(tx)) {
       await tx.categoryType.createMany({ data: DEFAULT_CATEGORY_TYPES });
       await tx.unit.createMany({ data: defaultUnitRows() });
@@ -70,6 +70,11 @@ export async function seedDefaults(
       await tx.menu.upsert({ where: { slug: menu.slug }, update: {}, create: menu });
     }
     await tx.siteSettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
-    await ensureAdmin(tx, env);
+    return ensureAdmin(tx, env);
   });
+
+  // A successful UPDATE can still be rolled back if SQLite rejects COMMIT.
+  if (admin.status === 'reset') {
+    console.log(`Admin credentials reset from environment (login email: ${admin.email})`);
+  }
 }

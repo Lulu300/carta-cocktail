@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { restoreBackup, withBackupArchive } from '../services/backupService';
 import {
@@ -24,6 +24,9 @@ beforeAll(setupTestDatabase);
 afterAll(teardownTestDatabase);
 // Start without seedRequiredData so the first run sees the migrated, empty schema.
 beforeEach(cleanDatabase);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function lists() {
   return {
@@ -90,15 +93,40 @@ describe('seedDefaults', () => {
     expect(await prisma.user.findMany()).toEqual([admin]);
   });
 
-  it('leaves both lists empty through an explicit password reset', async () => {
+  it('confirms a reset only after commit and keeps both lists empty on retry', async () => {
     await seedDefaults(prisma, env);
     await clearLists();
-    const password = 'replacement-test-password';
-    await seedDefaults(prisma, { ...env, ADMIN_PASSWORD: password, ADMIN_RESET_PASSWORD: 'true' });
+    const previous = await prisma.user.findFirstOrThrow();
+    const reset = {
+      ADMIN_EMAIL: 'replacement@bar.test',
+      ADMIN_PASSWORD: 'replacement-test-password',
+      ADMIN_RESET_PASSWORD: 'true',
+    };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    // Let the UPDATE succeed, then reject COMMIT through a deferred foreign key.
+    await prisma.$executeRawUnsafe(`CREATE TABLE reset_check (
+      user_id INTEGER REFERENCES "User"(id) DEFERRABLE INITIALLY DEFERRED)`);
+    try {
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER fail_reset_commit AFTER UPDATE ON "User"
+        BEGIN INSERT INTO reset_check VALUES (-1); END`);
+      await expect(seedDefaults(prisma, reset)).rejects.toThrow('ForeignKeyConstraintViolation');
+      expect(await prisma.user.findFirstOrThrow()).toEqual(previous);
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS fail_reset_commit');
+      await prisma.$executeRawUnsafe('DROP TABLE reset_check');
+    }
+
+    await seedDefaults(prisma, reset);
 
     expect(await lists()).toEqual({ units: [], types: [] });
     const admin = await prisma.user.findFirstOrThrow();
-    expect(await bcrypt.compare(password, admin.passwordHash)).toBe(true);
+    expect(admin.email).toBe(reset.ADMIN_EMAIL);
+    expect(await bcrypt.compare(reset.ADMIN_PASSWORD, admin.passwordHash)).toBe(true);
+    expect(log.mock.calls).toEqual([
+      ['Admin credentials reset from environment (login email: replacement@bar.test)'],
+    ]);
   });
 
   it('repairs missing system rows on a legacy install without repopulating lists', async () => {
