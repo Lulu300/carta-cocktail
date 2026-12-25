@@ -103,6 +103,11 @@ on both sides. Patterns outside `src/` that match no source files are immaterial
 The delta already excludes tests and declarations. The expected Vitest-only
 `backend/src/generated/**` excludes Prisma output that Git never sees.
 
+Both checks exclude the seed process entry point `backend/src/scripts/seed.ts`.
+It starts the seed, reports success or failure and disconnects the client.
+Keep database decisions in `backend/src/bootstrap/seedDefaults.ts`, which both
+checks measure along with `defaultUnits.ts` and `ensureAdmin.ts`.
+
 The Backend and Frontend jobs show the [changed-line report](../../.github/scripts/delta-coverage.mjs)
 after coverage. It prints each measured file, then excluded files with the matching
 glob or reason, even for an entirely excluded diff. A missing source file in the
