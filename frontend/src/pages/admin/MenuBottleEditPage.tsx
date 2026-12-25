@@ -88,6 +88,7 @@ export default function MenuBottleEditPage() {
   // A cocktail menu holds no bottle: a URL typed by hand opens its own editor, under the same title.
   return (
     <MenuEditorLayout
+      key={menuId}
       menuId={menuId}
       itemLabel="bottles"
       title={(menu) => t(isBottleMenu(menu) ? kindTexts(menu).title : 'menus.edit')}

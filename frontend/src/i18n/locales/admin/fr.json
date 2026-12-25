@@ -556,6 +556,8 @@
     "noCocktails": "Aucun cocktail dans cette carte",
     "backToList": "Retour à la liste",
     "loadError": "Impossible de charger cette carte.",
+    "notFound": "Cette carte n'existe pas.",
+    "refreshError": "Impossible d'actualiser cette carte. Votre saisie est conservée.",
     "slugLocked": "L'adresse d'une carte système ne peut pas changer.",
     "moveUp": "Monter {{name}}",
     "moveDown": "Descendre {{name}}",
