@@ -5,7 +5,7 @@ import { getLocalizedName, translationIn } from './localization';
  * Check if a unit can be converted based on its conversion factor
  */
 export function isConvertible(unit: Unit | undefined): boolean {
-  return unit?.conversionFactorToMl !== null && unit?.conversionFactorToMl !== undefined;
+  return (unit?.conversionFactorToMl ?? 0) > 0;
 }
 
 /**
@@ -42,22 +42,27 @@ export function convertUnit(quantity: number, fromUnit: Unit, toUnit: Unit): num
  * Round a converted quantity to the precision that suits its unit
  */
 export function roundQuantity(quantity: number, unit: Unit): number {
-  const factor = unit.conversionFactorToMl || 1;
-
-  // Very small units (dash, trait < 1ml) and ml: 1 decimal
-  if (factor <= 1) {
-    return Number(quantity.toFixed(1));
-  }
-
-  // cl, spoons, oz and larger: up to 2 decimals
-  return Number(quantity.toFixed(2));
+  const decimals = (unit.conversionFactorToMl ?? 1) <= 1 ? 1 : 2;
+  // Leave doses smaller than one rounding step to the localized formatter.
+  if (quantity < 10 ** -decimals) return quantity;
+  // Just above 0.01, two decimals would write 5 and 6 dashes as the same "0.01 cup".
+  return Number(quantity.toFixed(decimals === 2 && quantity < 0.02 ? 3 : decimals));
 }
 
 /**
  * Write a quantity with the number format of the interface language ("3,33" in French)
  */
 export function formatQuantity(quantity: number, language: string): string {
-  return new Intl.NumberFormat(language, { maximumFractionDigits: 3 }).format(quantity);
+  // Below 0.01, count significant digits so that a dash still reads as 0.0024 cup.
+  const precision: Intl.NumberFormatOptions =
+    quantity > 0 && quantity < 0.01
+      ? {
+          maximumSignificantDigits: 3,
+          // Avoid clipping the first nonzero digit of an exceptionally small custom dose.
+          notation: quantity < 1e-6 ? 'scientific' : 'standard',
+        }
+      : { maximumFractionDigits: 3 };
+  return new Intl.NumberFormat(language, precision).format(quantity);
 }
 
 // Fractions a recipe writes with a glyph: "½ citron vert" reads better than "0,5 citron vert".
@@ -139,7 +144,6 @@ export function getAllConversions(
 
   return allUnits
     .filter((unit) => isConvertible(unit) && unit.id !== fromUnit.id)
-    .map((unit) => {
-      return { unit, quantity: roundQuantity(fromMilliliters(ml, unit), unit) };
-    });
+    .map((unit) => ({ unit, quantity: fromMilliliters(ml, unit) }))
+    .filter(({ quantity }) => quantity > 0 && Number.isFinite(quantity));
 }

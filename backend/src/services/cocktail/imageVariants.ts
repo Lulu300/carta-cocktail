@@ -103,6 +103,16 @@ function decodeUpright(input: Buffer): Promise<DecodedImage> {
     .toBuffer({ resolveWithObject: true });
 }
 
+/** Use the backfill decoder before dropping copies. A readable header can hide corrupt pixels. */
+export async function canDecodeStoredPhoto(content: Buffer): Promise<boolean> {
+  try {
+    await decodeUpright(content);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Promise<Buffer> {
   const raw = { width: info.width, height: info.height, channels: info.channels as Channels };
   const resized = sharp(data, { raw }).resize({ width: variant.width, withoutEnlargement: true });

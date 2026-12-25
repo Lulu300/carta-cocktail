@@ -1,4 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { type ChildProcess, spawn } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { setTimeout } from 'timers/promises';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import {
   setupTestDatabase,
   teardownTestDatabase,
@@ -9,6 +14,7 @@ import {
   getAuthToken,
   prisma,
   seedCocktail,
+  seedCocktailUsing,
   seedCategory,
   seedBottle,
   seedUnit,
@@ -502,6 +508,92 @@ describe('GET /api/public/cocktails/:id/export', () => {
   });
 });
 
+describe('GET /api/public/cocktails/:id/export - line without source (C-73)', () => {
+  async function seedOrphanCocktail() {
+    const { cocktail } = await seedPrivateCocktail();
+    // As a category deleted before v1.8.0 left its line
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'CATEGORY' },
+      data: { categoryId: null },
+    });
+    return cocktail;
+  }
+
+  const exportPublic = (id: number) => request.get(`/api/public/cocktails/${id}/export`);
+
+  it('should refuse a guest without naming the recipe, its lines or its notes', async () => {
+    const cocktail = await seedOrphanCocktail();
+    await addCocktailToMenu(cocktail.id);
+
+    const english = await exportPublic(cocktail.id);
+    const french = await exportPublic(cocktail.id).set('Accept-Language', 'fr');
+
+    expect([english.status, french.status]).toEqual([409, 409]);
+    expect(english.body).toEqual({ error: 'This recipe cannot be exported at the moment.' });
+    expect(french.body).toEqual({
+      error: 'Cette recette ne peut pas être exportée pour le moment.',
+    });
+  });
+
+  it('should give a guest the same answer for a line of an unknown source type', async () => {
+    const cocktail = await seedOrphanCocktail();
+    await addCocktailToMenu(cocktail.id);
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'CATEGORY' },
+      data: { sourceType: 'GARNISH' },
+    });
+
+    const res = await exportPublic(cocktail.id);
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: 'This recipe cannot be exported at the moment.' });
+  });
+
+  it('should still answer 404 to a guest for a cocktail outside public menus', async () => {
+    const cocktail = await seedOrphanCocktail();
+    await addCocktailToMenu(cocktail.id, { isHidden: true });
+
+    expect((await exportPublic(cocktail.id)).status).toBe(404);
+  });
+
+  it('should name the line to the admin, without the private fields', async () => {
+    const cocktail = await seedOrphanCocktail();
+
+    const res = await exportPublic(cocktail.id).set(authHeader());
+
+    expect(res.status).toBe(409);
+    expect(res.body.details).toEqual({
+      cocktails: [
+        {
+          id: cocktail.id,
+          name: 'Secret Daiquiri',
+          lines: [{ line: 1, sourceType: 'CATEGORY', quantity: 1, unitAbbreviation: 'cl' }],
+        },
+      ],
+    });
+  });
+
+  it('should leave the private fields out of a guest export once repaired', async () => {
+    const cocktail = await seedOrphanCocktail();
+    await addCocktailToMenu(cocktail.id);
+    const rum = await prisma.category.findFirstOrThrow({ where: { name: 'Rum' } });
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'CATEGORY' },
+      data: { categoryId: rum.id },
+    });
+
+    const res = await exportPublic(cocktail.id);
+
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toMatch(/notes|preferredBottles|good rum/);
+    const preview = await request
+      .post('/api/cocktails/import/preview')
+      .set(authHeader())
+      .send(res.body);
+    expect(preview.status).toBe(200);
+  });
+});
+
 describe('GET /api/public/cocktails/:id/export - all 3 source types', () => {
   it('should map BOTTLE, CATEGORY, and INGREDIENT source types correctly for the admin', async () => {
     const unit = await seedUnit({ name: 'Centilitre', abbreviation: 'cl' });
@@ -867,4 +959,185 @@ describe('public availability (manual switch and stock)', () => {
       expect(served).toMatchObject({ isAvailable: true, available: false });
     }
   });
+
+  it('should add up what a recipe takes from a bottle and from its category (C-77)', async () => {
+    const unit = await seedUnit({ abbreviation: 'ml', conversionFactorToMl: 1 });
+    const rums = await seedCategory({ name: 'Rum' });
+    const bottle = await seedBottle({ categoryId: rums.id, capacityMl: 50 });
+    const cocktail = await seedCocktailUsing('Rum punch', unit.id, [
+      { sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 30 },
+      { sourceType: 'CATEGORY', categoryId: rums.id, quantity: 30 },
+    ]);
+    await addCocktailToMenu(cocktail.id);
+    const expectAvailable = async (available: boolean) => {
+      for (const served of await fetchPublicCocktail(cocktail.id)) {
+        expect(served).toMatchObject({ isAvailable: true, available });
+      }
+    };
+
+    await expectAvailable(false);
+    await prisma.bottle.update({ where: { id: bottle.id }, data: { capacityMl: 60 } });
+    await expectAvailable(true);
+  });
+
+  it('should serve the same bytes whatever the bottles outside the recipes (C-79)', async () => {
+    await seedMenuCocktail(true, 100);
+    const fetchMenu = async () => (await request.get('/api/public/menus/public-menu')).text;
+    const initial = await fetchMenu();
+    expect(JSON.parse(initial).cocktails[0].cocktail.available).toBe(true);
+
+    const other = await seedCategory({ name: 'Outside the recipes' });
+    for (const name of ['Other 1', 'Other 2']) await seedBottle({ name, categoryId: other.id });
+    expect(await fetchMenu()).toBe(initial);
+
+    await prisma.bottle.deleteMany({ where: { categoryId: other.id } });
+    expect(await fetchMenu()).toBe(initial);
+
+    // The comparison sees the useful stock
+    await prisma.bottle.updateMany({ data: { remainingPercent: 0 } });
+    expect(JSON.parse(await fetchMenu()).cocktails[0].cocktail.available).toBe(false);
+  });
+});
+
+// Runs the real tool: its own suite (scripts/performance/test) has no backend dependency
+describe('scripts/performance on a tiny menu (C-79)', () => {
+  const root = fs.realpathSync(path.resolve(__dirname, '../../..'));
+  const tool = path.join(root, 'scripts/performance/run.mjs');
+  // The tool gives its worker 10 s, then its children 10 s
+  const STOP_TIMEOUT_MS = 25_000;
+  const KILL_TIMEOUT_MS = 5_000;
+  const workFolders = path.join(root, 'build/performance');
+
+  interface ToolRun {
+    child: ChildProcess;
+    stdout: string;
+    stderr: string;
+    /** Exit code and signal, once stderr is closed: the worker and its children share it. */
+    closed: Promise<unknown[]>;
+  }
+
+  let runs: ToolRun[] = [];
+  /** Report and foreign TMPDIR of the test: no database goes there. */
+  let outside: string;
+
+  beforeEach(() => {
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'carta.'));
+  });
+
+  // Runs after a failure or a timeout too. The test may still be going on: what it uses is kept in
+  // constants before the first wait, so that a late cleanup never reaches the next test (D-58).
+  afterEach(
+    async () => {
+      const [ownRuns, ownFolder] = [runs, outside];
+      runs = [];
+      try {
+        await Promise.all(ownRuns.map(stopTool));
+        fs.rmSync(ownFolder, { recursive: true });
+      } catch (error) {
+        // A process may still use it: say where it is instead of removing it
+        if (error instanceof Error) error.message += `\nTest folder kept: ${ownFolder}`;
+        throw error;
+      }
+    },
+    STOP_TIMEOUT_MS + 2 * KILL_TIMEOUT_MS,
+  );
+
+  function startTool(cwd: string, ...args: string[]): ToolRun {
+    const child = spawn(process.execPath, [tool, ...args], {
+      cwd,
+      env: { ...process.env, TMPDIR: outside },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const closed = new Promise<unknown[]>((resolve) => {
+      child.once('close', (...result) => resolve(result));
+      child.once('error', (error) => resolve([error.message]));
+    });
+    const run: ToolRun = { child, stdout: '', stderr: '', closed };
+    child.stdout.on('data', (chunk) => (run.stdout += chunk));
+    child.stderr.on('data', (chunk) => (run.stderr += chunk));
+    runs.push(run);
+    return run;
+  }
+
+  const workerPid = (run: ToolRun) => Number(/^Worker process: (\d+)$/m.exec(run.stderr)?.[1]);
+  const workFolder = (run: ToolRun) => /^Working folder.*: (.+)\n/m.exec(run.stderr)?.[1] ?? '';
+
+  const closesWithin = (run: ToolRun, timeoutMs: number): Promise<boolean> =>
+    Promise.race([run.closed.then(() => true), setTimeout(timeoutMs, false, { ref: false })]);
+
+  /** Stops the tool, then its worker, and removes the folder they leave once both are gone. */
+  async function stopTool(run: ToolRun): Promise<void> {
+    run.child.kill('SIGTERM');
+    if (!(await closesWithin(run, STOP_TIMEOUT_MS))) {
+      // Its worker then stops by itself
+      run.child.kill('SIGKILL');
+      if (!(await closesWithin(run, KILL_TIMEOUT_MS))) {
+        throw new Error(`Still running, folder kept:\n${run.stderr}`);
+      }
+    }
+    const folder = workFolder(run);
+    if (!folder) return;
+    // Read from the output, whatever the test has checked: only a folder of the tool may go
+    const isOwn =
+      path.dirname(folder) === workFolders && /^carta\.\w{6}$/.test(path.basename(folder));
+    if (!isOwn || run.stderr.includes('Folder kept')) {
+      throw new Error(`Folder not removed:\n${run.stderr}`);
+    }
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+
+  /** A run long enough to be interrupted, short enough to end by itself, once it has a database. */
+  async function startLongRun(cwd: string): Promise<{ run: ToolRun; folder: string }> {
+    const run = startTool(cwd, '--recipes', '10', '--bottles', '0', '--samples', '5000');
+    const hasDatabase = () => fs.existsSync(path.join(workFolder(run), '0/performance.db'));
+    await expect.poll(hasDatabase, { timeout: 20_000 }).toBe(true);
+    const folder = workFolder(run);
+    expect(path.dirname(folder)).toBe(workFolders);
+    return { run, folder };
+  }
+
+  it('should report the same response at every step, then remove its files', async () => {
+    const json = path.join(outside, 'report.json');
+    const sizes = ['--recipes', '1,10', '--bottles', '0,5', '--warmup', '0', '--samples', '1'];
+    const run = startTool(root, ...sizes, '--json', json);
+
+    expect(await run.closed, run.stderr).toEqual([0, null]);
+    expect(run.stdout).toContain('| 10 | 0 (back) |');
+    const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
+    for (const { recipes, response, images, measures } of results) {
+      expect(response.recipes).toBe(recipes);
+      expect(images.photos).toBe(recipes);
+      const [initial, more, back] = measures;
+      // Only the bottles read change, and they come back to the first number
+      expect(more.reads.Bottle.rows).toBe(initial.reads.Bottle.rows + 5);
+      expect(more.reads).toEqual({ ...initial.reads, Bottle: more.reads.Bottle });
+      expect(back.reads).toEqual(initial.reads);
+    }
+    // Ten recipes meet every reason to be unavailable
+    expect(results[1].response.available).toBe(6);
+    expect(fs.existsSync(workFolder(run))).toBe(false);
+    expect(fs.readdirSync(outside)).toEqual(['report.json']);
+  }, 60_000);
+
+  it('should remove its files when interrupted', async () => {
+    const { run, folder } = await startLongRun(path.join(root, 'backend'));
+    run.child.kill('SIGINT');
+
+    expect(await run.closed, run.stderr).toEqual([130, null]);
+    expect(fs.existsSync(folder)).toBe(false);
+    expect(fs.readdirSync(outside)).toEqual([]);
+  }, 60_000);
+
+  it('should stop its worker when killed, and leave only its folder', async () => {
+    const { run, folder } = await startLongRun(root);
+    run.child.kill('SIGKILL');
+
+    expect(await run.closed, run.stderr).toEqual([null, 'SIGKILL']);
+    expect(run.stderr).toContain('Launcher gone: the worker stops');
+    // stderr can close a moment before the system reaps the worker
+    const workerIsGone = () => expect(() => process.kill(workerPid(run), 0)).toThrow('ESRCH');
+    await vi.waitFor(workerIsGone, { timeout: KILL_TIMEOUT_MS });
+    // The only case where the folder is removed by hand: afterEach does it here
+    expect(fs.existsSync(folder)).toBe(true);
+  }, 60_000);
 });

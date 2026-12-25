@@ -6,19 +6,21 @@ import CocktailsPage from './CocktailsPage';
 import i18n from '../../i18n';
 import { cocktailsWithAvailabilityPath } from '../../components/admin/cocktails/availabilityStatus';
 import { qk } from '../../queries/keys';
+import { ApiError } from '../../services/api';
 import {
   buildAvailability,
   buildCocktail,
   buildIngredientAvailability,
   buildLowStockResource,
 } from '../../test/factories';
+import { buildFormerAvailability, buildMeasuredLine } from '../../test/formerAvailabilities';
 import {
   captureRequest,
   holdApiResponse,
   mockApiResponse,
   mockNetworkError,
 } from '../../test/msw/utils';
-import type { Cocktail, IngredientAvailability } from '../../types';
+import type { Cocktail, CocktailAvailability, IngredientAvailability } from '../../types';
 
 // Builds a ZIP of every selected recipe: services/exportZip.test.ts covers it.
 vi.mock('../../services/exportZip', () => ({
@@ -393,6 +395,40 @@ describe('CocktailsPage', () => {
     expect(screen.getByRole('checkbox', { name: 'Mojito' })).toBeChecked();
   });
 
+  it('names every recipe to repair when lines without source block a batch export', async () => {
+    const user = userEvent.setup();
+    const line = { line: 0, sourceType: 'BOTTLE', quantity: 4, unitAbbreviation: 'cl' };
+    const details = {
+      cocktails: [
+        { id: 1, name: 'Mojito', lines: [line] },
+        { id: 2, name: 'Negroni', lines: [{ ...line, line: 2, sourceType: 'GARNISH' }] },
+      ],
+    };
+    vi.mocked(exportCocktailsAsZip).mockRejectedValue(
+      new ApiError(409, 'Not possible', { error: 'Not possible', details }),
+    );
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    await user.click(screen.getByText('Batch export'));
+    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Negroni' }));
+    await user.click(screen.getByText(/Export ZIP \(.+\)/));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleDescription(/To export the other recipes now, deselect these/);
+    expect(within(dialog).getByText('Row 1: bottle not found (4 cl)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Row 3: unknown source (4 cl)')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Negroni' })).toHaveAttribute(
+      'href',
+      '/admin/cocktails/2',
+    );
+
+    // Closed, the selection is still there to change
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('checkbox', { name: 'Mojito' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Export ZIP/ })).toBeEnabled();
+  });
+
   it('leaves the selection mode and clears the selection on cancel', async () => {
     const user = userEvent.setup();
     render(<CocktailsPage />);
@@ -575,6 +611,42 @@ describe('CocktailsPage', () => {
       await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'servings');
 
       expect(await shownNames()).toEqual(['Mojito', 'Spritz', 'Americano', 'Negroni', 'Daiquiri']);
+    });
+
+    it.each([
+      ['a response from before the flag', false],
+      ['the flag', true],
+    ])('sorts no stock limit first, then the measured servings, with %s (C-78)', async (...row) => {
+      const [, flagged] = row;
+      const availabilityOf = (
+        maxServings: number,
+        overrides: Partial<CocktailAvailability> = {},
+      ): CocktailAvailability =>
+        flagged
+          ? buildAvailability({ maxServings, ...overrides })
+          : buildFormerAvailability({ maxServings, ...overrides });
+      const unlimited = flagged ? { unlimitedServings: true } : {};
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: availabilityOf(999, { ingredients: [buildMeasuredLine(999)] }),
+        2: availabilityOf(999, unlimited),
+        3: availabilityOf(1166, { ingredients: [buildMeasuredLine(1166)] }),
+        4: availabilityOf(999, { ...unlimited, offered: false, availableToGuests: false }),
+        5: availabilityOf(999, unlimited),
+      });
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Sort' }), 'servings');
+
+      // The name decides between the two without limit; the withdrawn one is last all the same
+      await waitFor(async () =>
+        expect(await shownNames()).toEqual([
+          'Americano',
+          'Negroni',
+          'Spritz',
+          'Mojito',
+          'Daiquiri',
+        ]),
+      );
     });
   });
 

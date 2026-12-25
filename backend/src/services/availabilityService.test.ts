@@ -232,6 +232,22 @@ describe('computeAvailability', () => {
     expect(result.ingredients[0].preferredAvailable).toBe(true);
   });
 
+  it('ignores a preferred bottle that moved to another category, but keeps the warning', () => {
+    const moved = bottle(1, { categoryId: GIN.id });
+    const lineOfRum = categoryLine(RUM.id, 40, ML, [1]);
+
+    const alone = computeAvailability(1, [lineOfRum], stock([moved]));
+    expect(alone.ingredients[0]).toMatchObject({
+      isAvailable: false,
+      missingReason: 'noBottle',
+      preferredAvailable: false,
+    });
+
+    const withAnother = computeAvailability(1, [lineOfRum], stock([moved, bottle(2)]));
+    expect(withAnother.isAvailable).toBe(true);
+    expect(withAnother.ingredients[0].preferredAvailable).toBe(false);
+  });
+
   it('leaves preferredAvailable out of lines without preferred bottles', () => {
     const result = computeAvailability(1, [categoryLine(RUM.id, 40)], stock([bottle(1)]));
 
@@ -372,12 +388,38 @@ describe('computeAvailability', () => {
     expect(result.maxServings).toBe(3);
   });
 
-  it('shows 999 servings when nothing is measured, the real count when a bottle allows more', () => {
+  it('tells the 999 servings of an unmeasured recipe from as many measured ones (C-78)', () => {
     const lime = line({ sourceType: 'INGREDIENT', ingredientId: LIME.id });
-    expect(computeAvailability(1, [lime], stock([])).maxServings).toBe(UNLIMITED_SERVINGS);
-    expect(computeAvailability(1, [bottleLine(1, 1, DASH)], stock([bottle(1)])).maxServings).toBe(
-      1166,
+    const measured = (capacityMl: number, unit = ML) =>
+      computeAvailability(1, [lime, bottleLine(1, 1, unit)], stock([bottle(1, { capacityMl })]));
+
+    expect(computeAvailability(1, [lime], stock([]))).toMatchObject({
+      maxServings: UNLIMITED_SERVINGS,
+      unlimitedServings: true,
+    });
+    expect(measured(998)).toMatchObject({ maxServings: 998, unlimitedServings: false });
+    expect(measured(999)).toMatchObject({ maxServings: 999, unlimitedServings: false });
+    expect(measured(700, DASH)).toMatchObject({ maxServings: 1166, unlimitedServings: false });
+  });
+
+  it('never calls an unavailable cocktail unlimited, measured or not (C-78)', () => {
+    const emptyBottle = stock([bottle(1, { remainingPercent: 0 })]);
+    const unavailable = { isAvailable: false, maxServings: 0, unlimitedServings: false };
+
+    expect(computeAvailability(1, [bottleLine(1, 1, SLICE)], emptyBottle)).toMatchObject(
+      unavailable,
     );
+    expect(computeAvailability(1, [bottleLine(1, 1, DASH)], emptyBottle)).toMatchObject(
+      unavailable,
+    );
+    expect(computeAvailability(1, [], emptyBottle)).toMatchObject(unavailable);
+  });
+
+  it('keeps a recipe of orphan lines without stock limit (C-24)', () => {
+    expect(computeAvailability(1, [line({ sourceType: 'BOTTLE' })], stock([]))).toMatchObject({
+      maxServings: UNLIMITED_SERVINGS,
+      unlimitedServings: true,
+    });
   });
 
   it('makes an empty recipe unavailable, with no servings (U18)', () => {
@@ -470,6 +512,141 @@ describe('computeAvailability', () => {
         [1, null],
         [null, null],
       ]);
+    });
+  });
+
+  describe('a bottle named next to its category (C-77)', () => {
+    /** Millilitres left in bottles 1, 2, 3… of the rum category. */
+    const rums = (...volumesMl: number[]) =>
+      stock(
+        volumesMl.map((leftMl, index) =>
+          bottle(index + 1, leftMl > 0 ? { capacityMl: leftMl } : { remainingPercent: 0 }),
+        ),
+      );
+    const servingsOf = (lines: RecipeLine[], stockOf: StockSnapshot) =>
+      computeAvailability(1, lines, stockOf).maxServings;
+
+    it.each([
+      [0, 'the bottle alone, 50 ml', [50]],
+      [1, 'the bottle alone, 60 ml', [60]],
+      [1, 'the bottle alone, 119 ml', [119]],
+      [2, 'the bottle alone, 120 ml', [120]],
+      [1, '30 ml in it and 30 ml in another', [30, 30]],
+      [0, '20 ml in it, whatever the other holds', [20, 700]],
+      [1, '30 ml in it, whatever the other holds', [30, 700]],
+      [0, '700 ml in the other only', [0, 700]],
+    ])('makes %i servings of 30 ml + 30 ml with %s', (servings, _label, volumesMl) => {
+      const lines = [bottleLine(1, 30), categoryLine(RUM.id, 30)];
+
+      expect(servingsOf(lines, rums(...volumesMl))).toBe(servings);
+      expect(servingsOf([...lines].reverse(), rums(...volumesMl))).toBe(servings);
+    });
+
+    it('flags the category line when each line alone would fit but not both', () => {
+      const result = computeAvailability(
+        1,
+        [bottleLine(1, 30), categoryLine(RUM.id, 30)],
+        rums(50),
+      );
+
+      expect(result).toMatchObject({ isAvailable: false, maxServings: 0 });
+      expect(result.ingredients).toMatchObject([
+        { sourceId: 1, isAvailable: true, availableCount: 1, missingReason: null },
+        { sourceId: RUM.id, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+      ]);
+      // The bottle keeps its own count, next to the category that stops the cocktail
+      expect(result.lowStock).toMatchObject([{ sourceType: 'BOTTLE', sourceId: 1, servings: 1 }]);
+    });
+
+    it('flags both lines when the named bottle and the category are short', () => {
+      const result = computeAvailability(
+        1,
+        [bottleLine(1, 30), categoryLine(RUM.id, 30)],
+        rums(20, 35),
+      );
+
+      expect(result).toMatchObject({ isAvailable: false, maxServings: 0, lowStock: [] });
+      expect(result.ingredients).toMatchObject([
+        { sourceId: 1, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+        // (20 + 35) ml / (30 + 30) ml
+        { sourceId: RUM.id, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+      ]);
+    });
+
+    it('flags the bottle line when only the named bottle is short', () => {
+      const result = computeAvailability(
+        1,
+        [bottleLine(1, 30), categoryLine(RUM.id, 30)],
+        rums(20, 700),
+      );
+
+      expect(result).toMatchObject({ isAvailable: false, maxServings: 0 });
+      expect(result.ingredients).toMatchObject([
+        { sourceId: 1, isAvailable: false, availableCount: 0, missingReason: 'notEnough' },
+        // (20 + 700) ml / (30 + 30) ml
+        { sourceId: RUM.id, isAvailable: true, availableCount: 12, missingReason: null },
+      ]);
+    });
+
+    it('counts each volume once when the recipe names several bottles of the category', () => {
+      const lines = [bottleLine(1, 30), bottleLine(2, 30), categoryLine(RUM.id, 30)];
+
+      expect(servingsOf(lines, rums(30, 30))).toBe(0);
+      expect(servingsOf(lines, rums(50, 39))).toBe(0);
+      expect(servingsOf(lines, rums(50, 40))).toBe(1);
+      expect(servingsOf(lines, rums(30, 30, 30))).toBe(1);
+    });
+
+    it('adds up repeated lines of the bottle and of the category', () => {
+      const lines = [
+        bottleLine(1, 10),
+        categoryLine(RUM.id, 1, CL),
+        bottleLine(1, 2, CL),
+        categoryLine(RUM.id, 20),
+      ];
+
+      expect(servingsOf(lines, rums(59))).toBe(0);
+      expect(servingsOf(lines, rums(60))).toBe(1);
+    });
+
+    it('absorbs the float error of the sum: 0.1 ml + 0.2 ml on 0.6 ml make two servings', () => {
+      // 0.1 + 0.2 is 0.30000000000000004 in binary floating point
+      const lines = [bottleLine(1, 0.1), categoryLine(RUM.id, 0.2)];
+
+      expect(servingsOf(lines, rums(0.6))).toBe(2);
+    });
+
+    it('leaves out the lines whose unit is not measured', () => {
+      const pieceOfCategory = [bottleLine(1, 30), categoryLine(RUM.id, 1, SLICE)];
+      const pieceOfBottle = [bottleLine(1, 1, SLICE), categoryLine(RUM.id, 30)];
+
+      expect(servingsOf(pieceOfCategory, rums(50))).toBe(1);
+      expect(servingsOf(pieceOfBottle, rums(50))).toBe(1);
+      expect(servingsOf(pieceOfBottle, rums(0, 50))).toBe(0);
+    });
+
+    it('leaves out the bottles of another category and the lines without source', () => {
+      const lines = [
+        bottleLine(2, 30),
+        categoryLine(RUM.id, 30),
+        line({ sourceType: 'BOTTLE', quantity: 30 }),
+        line({ sourceType: 'CATEGORY', quantity: 30 }),
+      ];
+      const gin = bottle(2, { capacityMl: 30, categoryId: GIN.id });
+
+      expect(servingsOf(lines, stock([bottle(1, { capacityMl: 30 }), gin]))).toBe(1);
+    });
+
+    it.each([
+      ['the named bottle', 1, true],
+      ['another bottle', 2, true],
+      ['an empty bottle', 3, false],
+    ])('does not limit the servings to %s when preferred', (_label, preferredId, isLeft) => {
+      const lines = [bottleLine(1, 30), categoryLine(RUM.id, 30, ML, [preferredId])];
+      const result = computeAvailability(1, lines, rums(60, 60, 0));
+
+      expect(result.maxServings).toBe(2);
+      expect(result.ingredients[1].preferredAvailable).toBe(isLeft);
     });
   });
 
@@ -569,6 +746,30 @@ describe('loading the stock', () => {
     expect(forTwenty).toBeLessThanOrEqual(8);
   });
 
+  it('gives the same result in as many queries with bottles no recipe can use (C-79)', async () => {
+    await seedCocktails(3);
+    const calculate = async () => {
+      let result: Awaited<ReturnType<typeof calculateAllCocktailsAvailability>> = {};
+      const queries = await countQueries(async (db) => {
+        result = await calculateAllCocktailsAvailability(db);
+      });
+      return { result, queries };
+    };
+    const before = await calculate();
+    const other = await seedCategory({ name: 'Outside the recipes' });
+    await prisma.bottle.createMany({
+      data: Array.from({ length: 200 }, (_, index) => ({
+        name: `Other ${index}`,
+        categoryId: other.id,
+        capacityMl: 700,
+      })),
+    });
+
+    // 700 ml / (10 + 10) ml
+    expect(before.result[Number(Object.keys(before.result)[0])].maxServings).toBe(35);
+    expect(await calculate()).toEqual(before);
+  });
+
   it('sends no query for an empty list of cocktails', async () => {
     await seedCocktails(1);
     let result: Map<number, unknown> | undefined;
@@ -592,8 +793,8 @@ describe('loading the stock', () => {
       'INGREDIENT',
     ]);
     expect(result.ingredients[1].preferredAvailable).toBe(true);
-    // The rum bottle counts in its own resource and in its category's: 700 ml / 10 ml each
-    expect(result.maxServings).toBe(70);
+    // The rum bottle serves its own line and its category's: 700 ml / (10 + 10) ml
+    expect(result.maxServings).toBe(35);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   request,
   authHeader,
   seedCategory,
+  seedCocktail,
   seedUnit,
   seedApiToken,
 } from '../test/helpers';
@@ -50,8 +51,25 @@ const putEmbedOrigins = (embedOrigins: string[], language: Language) =>
     .set('Accept-Language', language)
     .send({ embedOrigins });
 
+function recipeOf(lines: { sourceName: string; unit: object }[]) {
+  const ingredients = lines.map((line) => ({ sourceType: 'INGREDIENT', quantity: 1, ...line }));
+  return { version: 1, cocktail: { name: 'Imported', ingredients } };
+}
+
+function importRecipe(step: 'preview' | 'confirm', body: object, language: Language) {
+  return request
+    .post(`/api/cocktails/import/${step}`)
+    .set(authHeader())
+    .set('Accept-Language', language)
+    .send(body);
+}
+
 /** Each case makes the real code throw the error of one message that has placeholders. */
 const CASES: Record<string, (language: Language) => Promise<Response>> = {
+  'errors.backupMissingPhotos': async (language) => {
+    await seedCocktail({ imagePath: 'missing.jpg' });
+    return request.get('/api/backup/export').set(authHeader()).set('Accept-Language', language);
+  },
   'errors.embedOrigin.notAnOrigin': (language) => putEmbedOrigins(['bar.example'], language),
   'errors.embedOrigin.wildcard': (language) => putEmbedOrigins(['https://*.example'], language),
   'errors.embedOrigin.insecure': (language) => putEmbedOrigins(['http://bar.example'], language),
@@ -127,6 +145,39 @@ const CASES: Record<string, (language: Language) => Promise<Response>> = {
         resolutions: { units: { cl: { action: 'create', data: unit } } },
       });
   },
+  'errors.importIngredientSpellings': (language) =>
+    importRecipe(
+      'confirm',
+      {
+        recipe: recipeOf([
+          { sourceName: 'Lime', unit: { abbreviation: 'cl' } },
+          { sourceName: 'lime', unit: { abbreviation: 'cl' } },
+        ]),
+        resolutions: { ingredients: { lime: { action: 'create', data: { name: 'lime' } } } },
+      },
+      language,
+    ),
+  'errors.importConflictingChoices': (language) =>
+    importRecipe(
+      'confirm',
+      {
+        recipe: recipeOf([
+          { sourceName: 'Lime', unit: { abbreviation: 'CL' } },
+          { sourceName: 'Mint', unit: { abbreviation: 'Cl' } },
+        ]),
+        resolutions: { units: { CL: { action: 'skip' }, Cl: { action: 'create', data: {} } } },
+      },
+      language,
+    ),
+  'errors.importUnitCollision': (language) =>
+    importRecipe(
+      'preview',
+      recipeOf([
+        { sourceName: 'Lime', unit: { abbreviation: 'CL', conversionFactorToMl: 10 } },
+        { sourceName: 'Mint', unit: { abbreviation: 'Cl', conversionFactorToMl: 100 } },
+      ]),
+      language,
+    ),
 };
 
 /** Every key of a message tree that holds a message with a placeholder. */

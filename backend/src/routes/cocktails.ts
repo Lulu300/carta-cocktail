@@ -42,8 +42,10 @@ const router = Router();
 const doc = apiDocs('Cocktails');
 
 const NOT_FOUND = 'No cocktail has this id.';
-const UNKNOWN_REFERENCE =
-  'Invalid request, or a recipe line names a bottle, category, ingredient or unit that does not exist.';
+const INVALID_REFERENCE =
+  'Invalid request, a recipe line names a bottle, category, ingredient or unit that does not exist, or a new preferred bottle is not in the category of its line.';
+const MISSING_SOURCE =
+  'A recipe line has no usable bottle, category or ingredient: `details` lists each line to repair.';
 const IMAGE_FIELD = 'image';
 
 router.get(
@@ -60,7 +62,7 @@ router.get(
         headers: { 'Content-Disposition': 'attachment; filename="<cocktail name>.json"' },
       },
     },
-    errors: { 404: NOT_FOUND },
+    errors: { 404: NOT_FOUND, 409: MISSING_SOURCE },
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
@@ -82,7 +84,7 @@ router.post(
     summary: 'Export several cocktails',
     description: 'One file per cocktail, as `GET /api/cocktails/{id}/export` gives it.',
     responses: { 200: z.array(CocktailExportFile) },
-    errors: { 404: 'One of the ids names no cocktail.' },
+    errors: { 404: 'One of the ids names no cocktail.', 409: MISSING_SOURCE },
   }),
   validate(exportBatchSchemas),
   async (_req: AuthRequest, res: Response) => {
@@ -103,8 +105,11 @@ router.post(
     operationId: 'previewCocktailImport',
     summary: 'Preview the import of a cocktail file',
     description:
-      'Tells, for each bottle, category, ingredient and unit the file names, whether it exists. Nothing is written.',
+      'Matches categories, ingredients, units and each bottle occurrence. Repeated references and several possible bottles require an explicit choice. So does a preferred bottle the file puts in another category than its line: its ref then has a conflictingCategoryName. Lines with a negative quantity are listed in negativeQuantities. Ingredients of the file that differ only by case stay apart: each ref then has a key, its exact name, to use in resolutions.ingredients. Units or categories that differ only by case share one ref. Its merged field gives the spellings, the fields whose other values are dropped (differingFields) and, for a unit, the conversion in the file and in stock when they differ (stockConversion). Nothing is written.',
     responses: { 200: ImportPreviewResponse },
+    errors: {
+      400: 'Invalid file, or units or categories that differ only by case but cannot share one row.',
+    },
   }),
   validate(importPreviewSchemas),
   async (_req: AuthRequest, res: Response) => {
@@ -121,10 +126,10 @@ router.post(
     operationId: 'confirmCocktailImport',
     summary: 'Import a cocktail file',
     description:
-      'Creates the cocktail, and the entities the resolutions ask to create, in one transaction.',
+      'Send bottleOccurrences keyed by each preview ref.key. Set explicit only for a manual choice. Use reuse_created with createdKey to share a bottle created by an earlier occurrence. A ref with a conflictingCategoryName accepts only two choices, both explicit: skip removes the preference, use_existing names a bottle of the category chosen for its line. Automatic matches are checked again in the chosen category before saving the recipe in one transaction. Ingredients are keyed by lowercased name, or by the preview ref.key when there is one: the ingredients that differ only by case then need one choice each. Units and categories are keyed by lowercased abbreviation or name: those that differ only by case share one choice. Preview first: this answer reports neither the units and categories merged that way nor a stock unit that converts otherwise than the file. Correct negative quantities in the recipe first: they are refused. For an entity to create, nameTranslations may hold a language other than fr and en only with the text the recipe gives for that entity.',
     responses: { 201: Cocktail },
     errors: {
-      400: 'Invalid request, or a name of the file is left unresolved: `details` lists them.',
+      400: 'Invalid request, negative quantities, translations in a language neither supported nor given by the recipe, unresolved or ambiguous references, preferred bottles the file puts in another category than their line without an explicit choice each (details give the zero-based line and preferredIndex, and the name), ingredients that differ only by case without a choice each, units that differ only by case but convert differently or are distinct in stock, distinct stock categories that differ only by case, different choices for units or categories that share one, or duplicate preferred bottles.',
     },
   }),
   validate(importConfirmSchemas),
@@ -182,7 +187,7 @@ router.post(
     operationId: 'createCocktail',
     summary: 'Create a cocktail',
     responses: { 201: Cocktail },
-    errors: { 400: UNKNOWN_REFERENCE },
+    errors: { 400: INVALID_REFERENCE },
   }),
   validate(createSchemas),
   async (_req: AuthRequest, res: Response) => {
@@ -201,7 +206,7 @@ router.put(
     description:
       'Only the fields present in the body change. Lists sent (ingredients, instructions) replace the stored ones.',
     responses: { 200: Cocktail },
-    errors: { 400: UNKNOWN_REFERENCE, 404: NOT_FOUND },
+    errors: { 400: INVALID_REFERENCE, 404: NOT_FOUND },
   }),
   validate(updateSchemas),
   async (_req: AuthRequest, res: Response) => {

@@ -7,8 +7,8 @@ const HELPER_IMAGE = 'carta-upgrade-test-sqlite:1';
 const HELPER_DOCKERFILE = 'FROM alpine:3.20\nRUN apk add --no-cache sqlite\n';
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-export function docker(args, { input, allowFailure = false } = {}) {
-  const result = spawnSync('docker', args, { encoding: 'utf8', input, maxBuffer: MAX_OUTPUT_BYTES });
+export function docker(args, { input, allowFailure = false, detached = false } = {}) {
+  const result = spawnSync('docker', args, { encoding: 'utf8', input, detached, maxBuffer: MAX_OUTPUT_BYTES });
   if (result.error) throw result.error;
   if (result.status !== 0 && !allowFailure) {
     const lastLines = result.stderr.trim().split('\n').slice(-3).join(' | ');

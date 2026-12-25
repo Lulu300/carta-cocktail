@@ -348,8 +348,10 @@ export type CocktailAvailability = {
   cocktailId: number;
   /** What the stock allows: the recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
-  /** Servings the stock allows: 0 when unavailable, 999 when nothing limits them. */
+  /** Servings the stock allows: 0 when unavailable, 999 when `unlimitedServings` is true. A measured stock can also give 999 or more: never compare this number to 999. */
   maxServings: number;
+  /** The cocktail is available and no measured stock limits its servings. */
+  unlimitedServings: boolean;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
   /** The manual switch of the admin (`isAvailable` of the cocktail). */
@@ -651,7 +653,6 @@ export type DeletionResponse = {
 
 export type ExportIngredient = {
   sourceType: SourceType;
-  /** Empty for a line whose source was deleted before v1.7.0. */
   sourceName: string;
   sourceDetail:
     | {
@@ -666,8 +667,7 @@ export type ExportIngredient = {
     | {
         icon: string | null;
         nameTranslations: Record<string, string> | null;
-      }
-    | Record<string, never>;
+      };
   quantity: number;
   unit: {
     name: string;
@@ -705,6 +705,21 @@ export type CocktailExportFile = {
   data: CocktailExportFormat;
 };
 
+export type MissingExportSources = {
+  cocktails: {
+    id: number;
+    name: string;
+    lines: {
+      /** Zero-based index in the recipe. */
+      line: number;
+      /** What the line named. A string: old data may hold another value than the known ones. */
+      sourceType: string;
+      quantity: number;
+      unitAbbreviation: string;
+    }[];
+  }[];
+};
+
 export type ImportPreviewResponse = {
   cocktail: {
     name: string;
@@ -720,10 +735,21 @@ export type ImportPreviewResponse = {
       nameTranslations: Record<string, string> | null;
       name?: string;
       conversionFactorToMl?: number | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+        /** Only when the unit in stock that matches converts otherwise than the file: the quantities are not converted, so the doses change. Null is a unit without conversion. */
+        stockConversion?: {
+          inFile: number | null;
+          inStock: number | null;
+        };
+      };
     };
     existingMatch: Unit | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Unit[];
   }[];
   categories: {
@@ -732,21 +758,35 @@ export type ImportPreviewResponse = {
       type: string;
       desiredStock: number;
       nameTranslations?: Record<string, string> | null;
+      merged?: {
+        /** Every spelling, in the order of the file. */
+        spellings: string[];
+        /** What the file also gives with another value than this ref's: that value is not imported. */
+        differingFields: ('type' | 'name' | 'nameTranslations' | 'desiredStock')[];
+      };
     };
     existingMatch: Category | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Category[];
   }[];
   bottles: {
     ref: {
+      /** File-local key for resolutions.bottleOccurrences, independent of stock ids. */
+      key: string;
+      /** Zero-based index in the file's ingredients array. */
+      line: number;
       name: string;
       categoryName: string;
       categoryType: string;
+      /** Zero-based index on a category line only. */
+      preferredIndex?: number;
+      /** Only on a preferred bottle the file puts in another category than its line's (`categoryName`): that other category. Its status is then always `ambiguous`, and the confirmation needs an explicit choice for this occurrence: skip it, or use an existing bottle of the line's category. */
+      conflictingCategoryName?: string;
     };
     existingMatch: Bottle | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Bottle[];
   }[];
   ingredients: {
@@ -754,11 +794,20 @@ export type ImportPreviewResponse = {
       name: string;
       icon: string | null;
       nameTranslations: Record<string, string> | null;
+      /** Only when the file names another ingredient that differs only by case: the key of this one in resolutions.ingredients, its exact name. Without it, the key is the lowercased name. */
+      key?: string;
     };
     existingMatch: Ingredient | null;
     status: ImportMatchStatus;
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches?: Ingredient[];
+  }[];
+  negativeQuantities: {
+    /** Zero-based index in the file's ingredients array. */
+    line: number;
+    sourceName: string;
+    quantity: number;
+    unitAbbreviation: string | null;
   }[];
 };
 
@@ -767,10 +816,8 @@ export type BottleImportCategoryRecord = {
   type: string;
   desiredStock: number;
   minimumPercent: number;
-  nameTranslations: {
-    fr?: string;
-    en?: string;
-  } | null;
+  /** Every language the file gives, those the forms do not offer included. */
+  nameTranslations: Record<string, string> | null;
 };
 
 export type BottleImportRecord = {
@@ -816,7 +863,11 @@ export type BottleImportRowWarning = {
   source: 'categories' | 'bottles';
   line: number;
   field: string;
-  code: 'lineBreak';
+  code: 'lineBreak' | 'unreadableTranslations';
+  /** Name of the row, for `unreadableTranslations`. */
+  rowName?: string;
+  /** The languages left out, for `unreadableTranslations`. Absent when none could be read. */
+  languages?: string[];
 };
 
 export type BottleCategoryPreview = {
@@ -828,7 +879,7 @@ export type BottleCategoryPreview = {
     desiredStock: number;
   } | null;
   status: ImportMatchStatus;
-  /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+  /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
   ambiguousMatches?: {
     id: number;
     name: string;
@@ -1058,26 +1109,17 @@ export type CocktailImportInput = {
       sourceDetail?: {
         categoryName?: string;
         categoryType?: string;
-        categoryNameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        categoryNameTranslations?: Record<string, string> | null;
         type?: string;
         desiredStock?: number;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
         icon?: string | null;
       };
       unit?: {
         abbreviation: string;
         name?: string;
         conversionFactorToMl?: number | null;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
       } | null;
       position?: number;
       preferredBottles?: {
@@ -1133,10 +1175,7 @@ export type BottleCategoryResolutions = Record<
         type?: string;
         desiredStock?: number;
         minimumPercent?: number;
-        nameTranslations?: {
-          fr?: string;
-          en?: string;
-        } | null;
+        nameTranslations?: Record<string, string> | null;
       };
     }
 >;
@@ -1174,10 +1213,7 @@ export type BottleImportConfirmInput = {
       type: string;
       desiredStock: number;
       minimumPercent: number;
-      nameTranslations: {
-        fr?: string;
-        en?: string;
-      } | null;
+      nameTranslations: Record<string, string> | null;
     }[];
   };
   resolutions?: {

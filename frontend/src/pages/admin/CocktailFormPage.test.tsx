@@ -23,12 +23,13 @@ import {
   mockApiError,
   mockApiPending,
   mockApiResponse,
+  mockNetworkError,
   mockValidationError,
 } from '../../test/msw/utils';
 // Registers the admin messages, and with them the names of the fields a validation 400 refuses
 import i18n from '../../i18n';
 import '../../i18n/admin';
-import type { CocktailDetail, CocktailInput } from '../../types';
+import type { Bottle, CocktailDetail, CocktailInput, SourceType } from '../../types';
 import CocktailFormPage from './CocktailFormPage';
 
 const RUM_CATEGORY = buildCategory({ id: 1, name: 'Rum', minimumPercent: 0 });
@@ -863,5 +864,754 @@ describe('CocktailFormPage, lines stored with a defect (C-21)', () => {
       await within(newRow).findByText(`${INCOMPLETE_LINE}Choose an item · Must be greater than 0`),
     ).toBeInTheDocument();
     expect(updated.count()).toBe(0);
+  });
+});
+
+describe('CocktailFormPage, line of an unknown source type (C-73)', () => {
+  const HELP =
+    'The source type of this line is not one the app knows. Choose a source, then the item, or remove the line.';
+
+  // Written by hand in an old database: the API sends the stored text as it is
+  const oldRecipe: CocktailDetail = {
+    ...mojito,
+    notes: 'For regulars only',
+    ingredients: [
+      {
+        ...buildCocktailIngredient({
+          id: 7,
+          cocktailId: 42,
+          quantity: 3,
+          ingredientId: 1,
+          ingredient: buildIngredient({ id: 1, name: 'Sugar syrup' }),
+          position: 0,
+        }),
+        sourceType: 'GARNISH' as SourceType,
+      },
+      buildCocktailIngredient({
+        id: 8,
+        cocktailId: 42,
+        quantity: 2,
+        ingredientId: 1,
+        ingredient: buildIngredient({ id: 1, name: 'Sugar syrup' }),
+        position: 1,
+      }),
+    ],
+  };
+  const validLine = expect.objectContaining({
+    sourceType: 'INGREDIENT',
+    ingredientId: 1,
+    quantity: 2,
+  });
+
+  beforeEach(() => {
+    mockCocktail(oldRecipe);
+  });
+
+  async function openRecipe() {
+    renderAt('/admin/cocktails/42');
+    await screen.findByRole('textbox', { name: /Name/ });
+    const [unknownRow] = ingredientRows();
+    return unknownRow!;
+  }
+  const save = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Save' }));
+
+  it('opens the recipe and shows the stored type without choosing another one', async () => {
+    const row = await openRecipe();
+
+    expect(ingredientRows()).toHaveLength(2);
+    const source = within(row).getByRole('combobox', { name: 'Source' });
+    expect(within(source).getByRole('option', { selected: true })).toHaveTextContent(
+      'Unknown source (GARNISH)',
+    );
+    expect(source).toHaveAccessibleDescription(HELP);
+    // No list of items before the admin says what the line is; the rest of the line is there
+    expect(within(row).getAllByRole('combobox')).toHaveLength(2);
+    expect(within(row).getByRole('spinbutton', { name: 'Qty' })).toHaveValue(3);
+    expect(within(row).getByRole('combobox', { name: 'Unit' })).toHaveValue('1');
+  });
+
+  it('refuses to save the line as it is, and sends nothing', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await save(user);
+
+    expect(await within(row).findByText(`${INCOMPLETE_LINE}Choose a source`)).toBeInTheDocument();
+    expect(within(row).getByRole('combobox', { name: 'Source' })).toBeInvalid();
+    expect(within(row).queryByText(/It is kept as is/)).not.toBeInTheDocument();
+    expect(updated.count()).toBe(0);
+  });
+
+  it('saves the line once the admin chose its source and its item', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await user.selectOptions(within(row).getByRole('combobox', { name: 'Source' }), 'CATEGORY');
+
+    // The id the line held is not carried over to the new source
+    const category = within(row).getByRole('combobox', { name: 'Category' });
+    expect(category).toHaveValue('');
+    await save(user);
+    expect(await within(row).findByText(`${INCOMPLETE_LINE}Choose an item`)).toBeInTheDocument();
+    expect(updated.count()).toBe(0);
+
+    await user.selectOptions(category, String(RUM_CATEGORY.id));
+    await save(user);
+
+    expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+    expect(await updated.recipe()).toEqual(
+      expect.objectContaining({
+        notes: 'For regulars only',
+        isAvailable: oldRecipe.isAvailable,
+        ingredients: [
+          {
+            sourceType: 'CATEGORY',
+            bottleId: null,
+            categoryId: RUM_CATEGORY.id,
+            ingredientId: null,
+            quantity: 3,
+            unitId: 1,
+            preferredBottleIds: [],
+          },
+          validLine,
+        ],
+      }),
+    );
+  });
+
+  it('saves the recipe without the line once the admin removed it', async () => {
+    const user = userEvent.setup();
+    const updated = captureRecipe('put');
+    const row = await openRecipe();
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    expect(ingredientRows()).toHaveLength(1);
+    await save(user);
+
+    expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+    expect((await updated.recipe()).ingredients).toEqual([validLine]);
+  });
+
+  it('speaks French', async () => {
+    await i18n.changeLanguage('fr');
+    renderAt('/admin/cocktails/42');
+
+    expect(
+      await screen.findByRole('option', { name: 'Source inconnue (GARNISH)', selected: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Choisissez une source, puis l’élément, ou retirez la ligne\./),
+    ).toBeVisible();
+  });
+});
+
+describe('CocktailFormPage, preferred bottle moved to another category (E-83)', () => {
+  const WHISKY = buildCategory({
+    id: 2,
+    name: 'Whisky',
+    nameTranslations: { en: 'Whisky', fr: 'Whiskies' },
+    minimumPercent: 0,
+  });
+  const HAVANA = bottle(1, 'Havana');
+  const DIPLOMATICO = bottle(2, 'Diplomatico');
+  // In another category and never preferred: no line on rum may offer it
+  const LAGAVULIN = moved(bottle(4, 'Lagavulin'));
+  // The complete messages of the backend (`errors.preferredBottleCategory`)
+  const API_MESSAGES = {
+    en: 'A preferred bottle does not belong to the category of its recipe line: remove this preference or choose a bottle from the category of the line',
+    fr: 'Une bouteille préférée n’appartient pas à la catégorie de sa ligne de recette : retirez cette préférence ou choisissez une bouteille de la catégorie de la ligne',
+  };
+  const TEXTS = {
+    en: {
+      name: /^Name/,
+      notes: /^Notes/,
+      addLine: '+ Add a line',
+      source: 'Source',
+      item: 'Other Ingredient',
+      category: 'Category',
+      quantity: 'Qty',
+      save: 'Save',
+      movedBottle: 'Diplomatico (now in Whisky)',
+      refusal:
+        'Row 2, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+    },
+    fr: {
+      name: /^Nom/,
+      notes: /^Notes/,
+      addLine: '+ Ajouter une ligne',
+      source: 'Source',
+      item: 'Autre ingrédient',
+      category: 'Catégorie',
+      quantity: 'Qté',
+      save: 'Enregistrer',
+      movedBottle: 'Diplomatico (maintenant dans Whiskies)',
+      refusal:
+        'Ligne 2, Bouteilles préférées : une bouteille n’est pas dans la catégorie de cette ligne, retirez-la ou choisissez-en une autre',
+    },
+  };
+  type Language = keyof typeof TEXTS;
+  type Mode = 'creation' | 'edition';
+
+  function moved(movedBottle: ReturnType<typeof bottle>) {
+    return { ...movedBottle, categoryId: WHISKY.id, category: WHISKY };
+  }
+
+  /** Mojito with sugar syrup on the first line and rum on the second, which prefers the bottles. */
+  function recipePreferring(...bottles: ReturnType<typeof bottle>[]): CocktailDetail {
+    return {
+      ...mojito,
+      ingredients: [
+        buildCocktailIngredient({
+          id: 6,
+          cocktailId: 42,
+          quantity: 2,
+          unitId: 1,
+          ingredientId: 1,
+          ingredient: buildIngredient({ id: 1, name: 'Sugar syrup' }),
+          position: 0,
+        }),
+        buildCocktailIngredient({
+          id: 7,
+          cocktailId: 42,
+          quantity: 5,
+          unitId: 1,
+          sourceType: 'CATEGORY',
+          categoryId: 1,
+          ingredient: null,
+          position: 1,
+          preferredBottles: bottles.map((preferred, index) => ({
+            id: index + 1,
+            cocktailIngredientId: 7,
+            bottleId: preferred.id,
+            bottle: preferred,
+          })),
+        }),
+      ],
+    };
+  }
+
+  /**
+   * Refuses a save that prefers a bottle out of the category of its line, as the backend does
+   * for a preference the stored recipe does not have. Any other save goes on to the next handler.
+   */
+  function refuseMovedBottle(movedBottle: ReturnType<typeof bottle>) {
+    const refuse = async ({ request }: { request: Request }) => {
+      const recipe: unknown = await request.clone().json();
+      if (!isCocktailInput(recipe)) throw new Error('The form sent no recipe');
+      const details = (recipe.ingredients ?? []).flatMap((line, index) =>
+        line.preferredBottleIds?.includes(movedBottle.id)
+          ? [{ line: index, categoryId: line.categoryId, bottleId: movedBottle.id }]
+          : [],
+      );
+      if (details.length === 0) return undefined;
+      const language = request.headers.get('Accept-Language') === 'fr' ? 'fr' : 'en';
+      return HttpResponse.json({ error: API_MESSAGES[language], details }, { status: 400 });
+    };
+    server.use(http.post('/api/cocktails', refuse), http.put('/api/cocktails/:id', refuse));
+  }
+
+  async function openRecipe() {
+    renderAt('/admin/cocktails/42');
+    await screen.findByRole('textbox', { name: /Name/ });
+    return screen.getByRole('group', { name: 'Preferred Bottles' });
+  }
+
+  /** The names of the boxes of a line, ticked or not, in order. */
+  function boxes(container: HTMLElement) {
+    return within(container)
+      .queryAllByRole<HTMLInputElement>('checkbox')
+      .map((box) => [box.labels?.[0]?.textContent, box.checked]);
+  }
+
+  const save = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Save' }));
+
+  beforeEach(() => {
+    mockApiResponse('get', '/api/categories', [RUM_CATEGORY, WHISKY]);
+    mockApiResponse('get', '/api/bottles', [HAVANA, moved(DIPLOMATICO), LAGAVULIN]);
+    mockCocktail(recipePreferring(HAVANA, moved(DIPLOMATICO)));
+  });
+
+  describe('before the form opens', () => {
+    it('shows it ticked with its current category, next to the bottles of the line', async () => {
+      const preferred = await openRecipe();
+
+      expect(boxes(preferred)).toEqual([
+        ['Havana', true],
+        ['Diplomatico (now in Whisky)', true],
+      ]);
+      expect(
+        within(preferred).getByRole('checkbox', { name: 'Diplomatico (now in Whisky)' }),
+      ).toBeChecked();
+      expect(preferred).toHaveAccessibleDescription(
+        /^Ticked bottles are the ones to use first\..* A ticked bottle now in another category does not count for this line unless it comes back\. Untick it to remove it\.$/,
+      );
+    });
+
+    it('shows it when the category of the line has no bottle left, even empty', async () => {
+      mockApiResponse('get', '/api/bottles', [
+        moved(bottle(DIPLOMATICO.id, DIPLOMATICO.name, 0)),
+        LAGAVULIN,
+      ]);
+      mockCocktail(recipePreferring(moved(DIPLOMATICO)));
+      const preferred = await openRecipe();
+
+      expect(boxes(preferred)).toEqual([['Diplomatico (now in Whisky)', true]]);
+      expect(preferred).toHaveAccessibleDescription(
+        /^No bottle in this category yet\. A ticked bottle now in another category/,
+      );
+    });
+
+    it('speaks French, with the translated name of the category', async () => {
+      await i18n.changeLanguage('fr');
+      renderAt('/admin/cocktails/42');
+
+      expect(
+        await screen.findByRole('checkbox', { name: 'Diplomatico (maintenant dans Whiskies)' }),
+      ).toBeChecked();
+      expect(
+        screen.getByRole('group', { name: 'Bouteilles favorites' }),
+      ).toHaveAccessibleDescription(
+        /Une bouteille cochée passée dans une autre catégorie ne compte plus pour cette ligne, sauf si elle y revient\. Décochez-la pour la retirer\.$/,
+      );
+    });
+
+    it('removes that preference only once unticked and saved', async () => {
+      const user = userEvent.setup();
+      const updated = captureRecipe('put');
+      const preferred = await openRecipe();
+      await user.click(
+        within(preferred).getByRole('checkbox', { name: 'Diplomatico (now in Whisky)' }),
+      );
+
+      // Like any other bottle of another category, it is not offered any more
+      expect(boxes(preferred)).toEqual([['Havana', true]]);
+      expect(preferred).not.toHaveAccessibleDescription(/another category/);
+      await save(user);
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual([1]);
+    });
+
+    it('still sends it with an unrelated change', async () => {
+      const user = userEvent.setup();
+      const updated = captureRecipe('put');
+      await openRecipe();
+      await user.type(screen.getByRole('textbox', { name: /Name/ }), ' royal');
+      await save(user);
+
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      const recipe = await updated.recipe();
+      expect(recipe.name).toBe('Mojito royal');
+      expect(recipe.ingredients?.[1]?.preferredBottleIds).toEqual([1, 2]);
+    });
+
+    it('shows it as any other bottle, still ticked, once it is back in the category', async () => {
+      const queryClient = createTestQueryClient();
+      renderAt('/admin/cocktails/42', queryClient);
+      await screen.findByRole('checkbox', { name: 'Diplomatico (now in Whisky)' });
+
+      mockApiResponse('get', '/api/bottles', [HAVANA, DIPLOMATICO, LAGAVULIN]);
+      await act(() => queryClient.invalidateQueries());
+
+      const preferred = await screen.findByRole('group', { name: 'Preferred Bottles' });
+      await waitFor(() =>
+        expect(boxes(preferred)).toEqual([
+          ['Havana', true],
+          ['Diplomatico', true],
+        ]),
+      );
+      expect(preferred).not.toHaveAccessibleDescription(/another category/);
+    });
+  });
+
+  describe('focus once unticked (E-85)', () => {
+    const TARGET = 'Diplomatico';
+    const PLANTATION = bottle(5, 'Plantation');
+    // In another category too, and preferred: a moved bottle only has one after it in that case
+    const TALISKER = moved(bottle(6, 'Talisker'));
+    type Kind = 'empty' | 'moved';
+    type Position = 'first' | 'middle' | 'end' | 'alone';
+
+    /** The bottles of the line, in the order of the API, and those it prefers. */
+    const GROUPS: Record<Position, (target: Bottle) => { listed: Bottle[]; preferred: Bottle[] }> =
+      {
+        first: (target) => ({
+          listed: [target, HAVANA, PLANTATION],
+          preferred: [HAVANA, target],
+        }),
+        middle: (target) => ({
+          listed: [HAVANA, target, PLANTATION, TALISKER],
+          preferred: [HAVANA, target, TALISKER],
+        }),
+        end: (target) => ({ listed: [HAVANA, PLANTATION, target], preferred: [target, HAVANA] }),
+        alone: (target) => ({ listed: [target], preferred: [target] }),
+      };
+
+    const targetOf = (kind: Kind) =>
+      kind === 'moved' ? moved(DIPLOMATICO) : bottle(DIPLOMATICO.id, DIPLOMATICO.name, 0);
+
+    /** Opens the recipe with the line in that state, and returns its box and its neighbours. */
+    async function openWith(kind: Kind, position: Position) {
+      const target = targetOf(kind);
+      const { listed, preferred } = GROUPS[position](target);
+      // Lagavulin is in another category and Empty rum is empty: never ticked, never offered
+      const bottles = [...listed, LAGAVULIN, bottle(3, 'Empty rum', 0)];
+      mockApiResponse('get', '/api/bottles', bottles);
+      mockCocktail(recipePreferring(...preferred));
+      const group = await openRecipe();
+      const keptIds = preferred.filter((item) => item !== target).map((item) => item.id);
+      return { group, box: boxOf(group, TARGET), keptIds };
+    }
+
+    const boxOf = (group: HTMLElement, name: string) =>
+      within(group).getByRole<HTMLInputElement>('checkbox', { name: new RegExp(`^${name}`) });
+
+    /** The control of the rum line, the second one, or of the page, that a case expects. */
+    function control(name: string): HTMLElement {
+      const row = ingredientRows()[1]!;
+      if (name === 'Unit') return within(row).getByRole('combobox', { name });
+      if (name === 'Qty') return within(row).getByRole('spinbutton', { name });
+      if (name === 'Delete') return within(row).getByRole('button', { name });
+      if (name === 'Add Step') return screen.getByRole('button', { name });
+      return boxOf(row, name);
+    }
+
+    /** Tabs to the box from the unit of its line, as an admin without a mouse does. */
+    async function tabToBox(user: ReturnType<typeof userEvent.setup>, box: HTMLElement) {
+      act(() => control('Unit').focus());
+      for (let presses = 0; presses < 6 && document.activeElement !== box; presses++) {
+        await user.tab();
+      }
+      expect(box).toHaveFocus();
+    }
+
+    /** jsdom takes any focus for a visible one: gives the answer of a browser that shows none. */
+    function hideFocus(box: HTMLElement) {
+      const matches = box.matches.bind(box);
+      vi.spyOn(box, 'matches').mockImplementation(
+        (selector) => selector !== ':focus-visible' && matches(selector),
+      );
+    }
+
+    /** What each click on the box says, before the form handles it. */
+    function recordClicks(box: HTMLElement) {
+      const clicks: { detail: number; focusVisible: boolean }[] = [];
+      box.addEventListener('click', ({ detail }) =>
+        clicks.push({ detail, focusVisible: box.matches(':focus-visible') }),
+      );
+      return clicks;
+    }
+
+    /** Watches focus() on every control that could take the focus of the box: it may scroll. */
+    const spyOnFocusMoves = (group: HTMLElement, box: HTMLElement) =>
+      [...within(group).getAllByRole('checkbox'), control('Unit')]
+        .filter((candidate) => candidate !== box)
+        .map((candidate) => vi.spyOn(candidate, 'focus'));
+
+    /** The box is gone, the focus went nowhere else, and only its preference is not saved. */
+    async function expectNoMove(
+      user: ReturnType<typeof userEvent.setup>,
+      box: HTMLElement,
+      moves: ReturnType<typeof spyOnFocusMoves>,
+      keptIds: number[],
+    ) {
+      expect(box).not.toBeInTheDocument();
+      moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
+      expect(document.body).toHaveFocus();
+      const updated = captureRecipe('put');
+      await save(user);
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      expect((await updated.recipe()).ingredients?.[1]?.preferredBottleIds).toEqual(keptIds);
+    }
+
+    const CASES: [Position, string, { previous: string; next: string }][] = [
+      ['first', 'Havana', { previous: 'Delete', next: 'Plantation' }],
+      ['middle', 'Plantation', { previous: 'Havana', next: 'Talisker' }],
+      ['end', 'Plantation', { previous: 'Havana', next: 'Add Step' }],
+      ['alone', 'Unit', { previous: 'Qty', next: 'Delete' }],
+    ];
+
+    describe.each<Kind>(['empty', 'moved'])('%s bottle', (kind) => {
+      it.each(CASES)(
+        'moves the focus from the %s box to %s, between its neighbours',
+        async (position, expected, { previous, next }) => {
+          const user = userEvent.setup();
+          const updated = captureRecipe('put');
+          const { group, box, keptIds } = await openWith(kind, position);
+          await user.type(screen.getByRole('textbox', { name: /Name/ }), ' royal');
+          const others = boxes(group).filter(([name]) => !String(name).startsWith(TARGET));
+          await tabToBox(user, box);
+          await user.keyboard(' ');
+
+          expect(box).not.toBeInTheDocument();
+          expect(control(expected)).toHaveFocus();
+          // The neighbour that takes the focus is neither ticked nor unticked
+          expect(boxes(group)).toEqual(others);
+          await user.tab();
+          expect(control(next)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(expected)).toHaveFocus();
+          await user.tab({ shift: true });
+          expect(control(previous)).toHaveFocus();
+
+          await save(user);
+          expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+          const recipe = await updated.recipe();
+          expect(recipe.name).toBe('Mojito royal');
+          expect(recipe.ingredients).toEqual([
+            expect.objectContaining({ sourceType: 'INGREDIENT', ingredientId: 1, quantity: 2 }),
+            expect.objectContaining({ categoryId: 1, quantity: 5, preferredBottleIds: keptIds }),
+          ]);
+        },
+      );
+
+      it.each<Position>(['middle', 'alone'])(
+        'moves no focus when the %s box is reached with Tab, then clicked',
+        async (position) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, position);
+          await tabToBox(user, box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(box);
+
+          // The case that :focus-visible alone does not tell from Space, as measured in Chromium
+          expect(clicks).toEqual([{ detail: 1, focusVisible: true }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      it.each([
+        { action: 'a click on the box, not reached with Tab', part: 'box', isTabbed: false },
+        { action: 'Tab, then a click on the label', part: 'label', isTabbed: true },
+      ])(
+        'moves no focus after $action, as its focus is not visible',
+        async ({ part, isTabbed }) => {
+          const user = userEvent.setup();
+          const { group, box, keptIds } = await openWith(kind, 'middle');
+          if (isTabbed) await tabToBox(user, box);
+          hideFocus(box);
+          const clicks = recordClicks(box);
+          const moves = spyOnFocusMoves(group, box);
+          await user.click(part === 'box' ? box : box.labels![0]!);
+
+          // The browser passes a click on the label on to the box, with its count
+          expect(clicks).toEqual([{ detail: 1, focusVisible: false }]);
+          await expectNoMove(user, box, moves, keptIds);
+        },
+      );
+
+      // Space gives no count, but neither does box.click(), nor maybe assistive technology
+      it('follows :focus-visible when the click has no count', async () => {
+        const user = userEvent.setup();
+        const { box } = await openWith(kind, 'middle');
+        await tabToBox(user, box);
+        const clicks = recordClicks(box);
+        act(() => box.click());
+
+        expect(clicks).toEqual([{ detail: 0, focusVisible: true }]);
+        expect(control('Plantation')).toHaveFocus();
+      });
+
+      it('moves no focus when the click has no count and the focus is not visible', async () => {
+        const user = userEvent.setup();
+        const { group, box, keptIds } = await openWith(kind, 'middle');
+        await tabToBox(user, box);
+        hideFocus(box);
+        const clicks = recordClicks(box);
+        const moves = spyOnFocusMoves(group, box);
+        act(() => box.click());
+
+        expect(clicks).toEqual([{ detail: 0, focusVisible: false }]);
+        await expectNoMove(user, box, moves, keptIds);
+      });
+    });
+
+    it('keeps the focus on a box that stays, unticked or ticked again', async () => {
+      const user = userEvent.setup();
+      const { group } = await openWith('empty', 'middle');
+      const havana = boxOf(group, 'Havana');
+      await tabToBox(user, havana);
+      await user.keyboard(' ');
+      expect(havana).not.toBeChecked();
+      expect(havana).toHaveFocus();
+      await user.keyboard(' ');
+      expect(havana).toBeChecked();
+      expect(havana).toHaveFocus();
+    });
+  });
+
+  describe('while the form is open', () => {
+    beforeEach(() => {
+      mockApiResponse('get', '/api/bottles', [HAVANA, DIPLOMATICO, LAGAVULIN]);
+      mockCocktail(recipePreferring());
+    });
+
+    /** Fills the recipe up to the two ticked bottles of its second line, without saving. */
+    async function fillRecipe(
+      user: ReturnType<typeof userEvent.setup>,
+      mode: Mode,
+      language: Language = 'en',
+    ) {
+      const texts = TEXTS[language];
+      const isCreation = mode === 'creation';
+      renderAt(isCreation ? '/admin/cocktails/new' : '/admin/cocktails/42');
+      const name = await screen.findByRole('textbox', { name: texts.name });
+      await user.clear(name);
+      await user.type(name, 'Daiquiri');
+      await user.type(screen.getByRole('textbox', { name: texts.notes }), 'Serve cold');
+      if (isCreation) {
+        const addLine = screen.getByRole('button', { name: texts.addLine });
+        await user.click(addLine);
+        await user.selectOptions(screen.getByRole('combobox', { name: texts.item }), '1');
+        await user.click(addLine);
+        await user.selectOptions(
+          screen.getAllByRole('combobox', { name: texts.source })[1]!,
+          'CATEGORY',
+        );
+        await user.selectOptions(screen.getByRole('combobox', { name: texts.category }), '1');
+      }
+      for (const [index, quantity] of ['2', '7'].entries()) {
+        const input = screen.getAllByRole('spinbutton', { name: texts.quantity })[index]!;
+        await user.clear(input);
+        await user.type(input, quantity);
+      }
+      await user.click(screen.getByRole('checkbox', { name: 'Havana' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Diplomatico' }));
+      return screen.getByRole('checkbox', { name: 'Diplomatico' }).closest('fieldset')!;
+    }
+
+    /** Moves the bottle in another tab: the lists of this form are not read again. */
+    function moveInAnotherTab() {
+      mockApiResponse('get', '/api/bottles', [HAVANA, moved(DIPLOMATICO), LAGAVULIN]);
+      refuseMovedBottle(DIPLOMATICO);
+    }
+
+    function expectTypedValues(language: Language = 'en') {
+      const texts = TEXTS[language];
+      expect(screen.getByRole('textbox', { name: texts.name })).toHaveValue('Daiquiri');
+      expect(screen.getByRole('textbox', { name: texts.notes })).toHaveValue('Serve cold');
+      expect(screen.getByRole('combobox', { name: texts.item })).toHaveValue('1');
+      expect(screen.getByRole('combobox', { name: texts.category })).toHaveValue('1');
+      expect(
+        screen
+          .getAllByRole<HTMLInputElement>('spinbutton', { name: texts.quantity })
+          .map((input) => input.value),
+      ).toEqual(['2', '7']);
+    }
+
+    /** The recipe as filled, with these bottles preferred on its second line. */
+    const recipeWith = (preferredBottleIds: number[]) =>
+      expect.objectContaining({
+        name: 'Daiquiri',
+        notes: 'Serve cold',
+        ingredients: [
+          expect.objectContaining({ ingredientId: 1, quantity: 2 }),
+          expect.objectContaining({ categoryId: 1, quantity: 7, preferredBottleIds }),
+        ],
+      });
+
+    it.each<[Mode, Language]>([
+      ['creation', 'en'],
+      ['creation', 'fr'],
+      ['edition', 'en'],
+      ['edition', 'fr'],
+    ])(
+      'names the line, keeps the form and saves once unticked (%s, %s)',
+      async (mode, language) => {
+        const user = userEvent.setup();
+        const texts = TEXTS[language];
+        await i18n.changeLanguage(language);
+        const preferred = await fillRecipe(user, mode, language);
+        moveInAnotherTab();
+        const bottlesRead = captureRequest('get', '/api/bottles');
+        const categoriesRead = captureRequest('get', '/api/categories');
+        const cocktailRead = captureRequest('get', '/api/cocktails/:id');
+        const refused = captureRecipe(mode === 'creation' ? 'post' : 'put');
+        await user.click(screen.getByRole('button', { name: texts.save }));
+
+        expect(await screen.findByText(texts.refusal)).toBeInTheDocument();
+        expect(screen.queryByText(API_MESSAGES[language])).not.toBeInTheDocument();
+        expect(screen.queryByText(/reload|recharge/i)).not.toBeInTheDocument();
+        expect(await refused.recipe()).toEqual(recipeWith([1, 2]));
+
+        const movedBox = await screen.findByRole('checkbox', { name: texts.movedBottle });
+        expect(boxes(preferred)).toEqual([
+          ['Havana', true],
+          [texts.movedBottle, true],
+        ]);
+        expectTypedValues(language);
+        expect(bottlesRead.count()).toBe(1);
+        expect(categoriesRead.count()).toBe(0);
+        expect(cocktailRead.count()).toBe(0);
+
+        await user.click(movedBox);
+        expect(boxes(preferred)).toEqual([['Havana', true]]);
+        const saved = captureRecipe(mode === 'creation' ? 'post' : 'put');
+        await user.click(screen.getByRole('button', { name: texts.save }));
+
+        expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+        expect(await saved.recipe()).toEqual(recipeWith([1]));
+      },
+    );
+
+    it.each<[string, () => void]>([
+      ['the network drops', () => mockNetworkError('get', '/api/bottles')],
+      ['the server fails', () => mockApiError('get', '/api/bottles', 500, 'Server error')],
+    ])('keeps the form and the box when %s as the bottles are read again', async (_case, fail) => {
+      const user = userEvent.setup();
+      const preferred = await fillRecipe(user, 'edition');
+      moveInAnotherTab();
+      fail();
+      const bottlesRead = captureRequest('get', '/api/bottles');
+      await save(user);
+
+      expect(await screen.findByText(TEXTS.en.refusal)).toBeInTheDocument();
+      await waitFor(() => expect(bottlesRead.count()).toBe(1));
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      // Its new category is unknown, but it can be unticked all the same
+      expect(boxes(preferred)).toEqual([
+        ['Havana', true],
+        ['Diplomatico', true],
+      ]);
+      expectTypedValues();
+
+      await user.click(within(preferred).getByRole('checkbox', { name: 'Diplomatico' }));
+      const saved = captureRecipe('put');
+      await save(user);
+      expect(await screen.findByText('cocktail list')).toBeInTheDocument();
+      expect(await saved.recipe()).toEqual(recipeWith([1]));
+    });
+
+    it('reads the bottles again only for that refusal, and keeps the form after any other failure', async () => {
+      const user = userEvent.setup();
+      const preferred = await fillRecipe(user, 'creation');
+      const bottlesRead = captureRequest('get', '/api/bottles');
+      mockApiResponse(
+        'post',
+        '/api/cocktails',
+        { error: 'Refused', details: [{ line: 1, field: 'preferredBottleIds', id: 2 }] },
+        400,
+      );
+      await save(user);
+      expect(
+        await screen.findByText(
+          'Row 2, Preferred bottles: this item no longer exists, choose another one',
+        ),
+      ).toBeInTheDocument();
+
+      mockNetworkError('post', '/api/cocktails');
+      const dropped = captureRecipe('post');
+      await save(user);
+      await waitFor(() => expect(dropped.count()).toBe(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+
+      expect(bottlesRead.count()).toBe(0);
+      expect(boxes(preferred)).toEqual([
+        ['Havana', true],
+        ['Diplomatico', true],
+      ]);
+      expectTypedValues();
+    });
   });
 });

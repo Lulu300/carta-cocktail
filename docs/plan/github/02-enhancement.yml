@@ -1,0 +1,61 @@
+{
+  "name": "Suggest an improvement",
+  "description": "Describe a task that could be easier for guests or the administrator.",
+  "labels": [
+    "enhancement"
+  ],
+  "body": [
+    {
+      "type": "markdown",
+      "attributes": {
+        "value": "Use fictional examples. Anyone can read this issue. Keep credentials, backups and private information out of it."
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "audience",
+      "attributes": {
+        "label": "Who would use this?",
+        "multiple": true,
+        "options": [
+          "Guest",
+          "Administrator",
+          "Operator",
+          "API client"
+        ]
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "need",
+      "attributes": {
+        "label": "What are you trying to do?",
+        "description": "Describe a situation and the part that is difficult today."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "outcome",
+      "attributes": {
+        "label": "How would we know the improvement works?",
+        "description": "Give one example with an observable result."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "alternatives",
+      "attributes": {
+        "label": "Current workaround or constraints"
+      }
+    }
+  ]
+}

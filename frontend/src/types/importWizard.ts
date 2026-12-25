@@ -1,4 +1,4 @@
-import type { ImportMatchStatus } from './generated';
+import type { ImportMatchStatus, ImportPreviewResponse } from './generated';
 
 // What the import wizards read and edit before they confirm. Not generated: these are the
 // wizards' own view of the contracts, whatever the kind of entity, and their editing state,
@@ -10,9 +10,19 @@ import type { ImportMatchStatus } from './generated';
 /** What the cocktail wizard reads of an entity the recipe names, whatever its kind. */
 export interface ImportEntityResolution {
   ref: ImportEntityRef;
-  existingMatch: { id: number; name: string } | null;
+  /** After remapping a category, filter by the destination id (null for a new category). */
+  targetCategoryId?: number | null;
+  existingMatch: ImportExistingRow | null;
   status: ImportMatchStatus;
-  ambiguousMatches?: { id: number; name: string }[];
+  ambiguousMatches?: ImportExistingRow[];
+}
+
+/** An existing row of the preview. Only a unit has a conversion. */
+interface ImportExistingRow {
+  id: number;
+  name: string;
+  abbreviation?: string;
+  conversionFactorToMl?: number | null;
 }
 
 /**
@@ -20,8 +30,15 @@ export interface ImportEntityResolution {
  * every kind, each one optional. A number the admin cleared is null; the wizard sends a creation
  * only once its numbers are valid (`invalidCreateFields`).
  */
-export interface ImportEntityRef {
+export interface ImportEntityRef extends Partial<
+  Pick<
+    ImportPreviewResponse['bottles'][number]['ref'],
+    'key' | 'line' | 'preferredIndex' | 'conflictingCategoryName'
+  >
+> {
   name?: string;
+  /** Units and categories the file writes in several ways that differ only by case. */
+  merged?: ImportPreviewResponse['categories'][number]['ref']['merged'];
   abbreviation?: string;
   conversionFactorToMl?: number | null;
   nameTranslations?: Record<string, string> | null;
@@ -34,7 +51,9 @@ export interface ImportEntityRef {
 }
 
 export interface EntityResolutionAction {
-  action: 'use_existing' | 'create' | 'skip';
+  action: 'use_existing' | 'create' | 'skip' | 'reuse_created';
+  createdKey?: string;
+  explicit?: boolean;
   existingId?: number;
   data?: ImportEntityRef;
 }

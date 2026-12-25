@@ -61,6 +61,11 @@ function getCard(name: string): HTMLElement {
   return screen.getByRole('article', { name });
 }
 
+/** The part of a card under a section title. */
+function getSection(card: HTMLElement, name: string): HTMLElement {
+  return within(card).getByRole('heading', { level: 3, name }).parentElement!;
+}
+
 /** The bottles listed in a card, in order. */
 function bottleItems(card: HTMLElement): HTMLElement[] {
   return within(card).queryAllByRole('listitem');
@@ -138,8 +143,10 @@ describe('ShortagesPage', () => {
 
     await screen.findByRole('heading', { name: 'Vodka' });
     const card = getCard('Vodka');
+    // The bar is unlabelled by itself: the card says what it compares
+    expect(within(card).getByText('Stock left compared with the alert threshold')).toBeVisible();
     expect(figureOf(card, 'Stock left')).toBe('1 bottle');
-    expect(figureOf(card, 'Stock needed')).toBe('2.3 bottles');
+    expect(figureOf(card, 'Alert threshold')).toBe('2.3 bottles');
     expect(figureOf(card, 'Bottles not empty')).toBe('1');
     expect(figureOf(card, 'Desired stock')).toBe('3');
     expect(figureOf(card, 'Threshold of the last bottle')).toBe('30%');
@@ -147,27 +154,27 @@ describe('ShortagesPage', () => {
     expect(figureOf(getCard('Rum'), 'Stock left')).toBe('1.15 bottles');
   });
 
+  /** The sentence of a card that tells what is missing. */
+  const summaryOf = (name: string) =>
+    within(getCard(name)).getByText(/^(You are missing|Il vous manque)/).textContent;
+
   describe('summary in words', () => {
-    it('tells how many bottles are missing to reach the desired stock', async () => {
+    it('counts what is missing to reach the desired stock, not the alert threshold', async () => {
       mockShortages();
       render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Vodka' });
-      expect(
-        within(getCard('Vodka')).getByText(
-          'You are missing the equivalent of 1.3 bottles to reach 3 desired bottles.',
-        ),
-      ).toBeInTheDocument();
+      expect(summaryOf('Vodka')).toBe(
+        'You are missing the equivalent of 2 bottles to reach the desired stock of 3.',
+      );
       expect(
         within(getCard('Vodka')).getByText(
           'Alert when the stock falls below 2.3 bottles: 2 full bottles and a last one at 30%.',
         ),
       ).toBeInTheDocument();
-      expect(
-        within(getCard('Dry gin')).getByText(
-          'You are missing the equivalent of 0.1 bottles to reach 1 desired bottle.',
-        ),
-      ).toBeInTheDocument();
+      expect(summaryOf('Dry gin')).toBe(
+        'You are missing the equivalent of 0.8 bottles to reach the desired stock of 1.',
+      );
       expect(
         within(getCard('Dry gin')).getByText(
           'Alert when the stock falls below 0.3 bottles: a single bottle at 30%.',
@@ -175,32 +182,53 @@ describe('ShortagesPage', () => {
       ).toBeInTheDocument();
     });
 
-    it('rounds the missing stock up, never down to nothing', async () => {
-      mockShortages([{ ...rum, totalPercent: 129, requiredPercent: 130 }]);
+    it.each([
+      // desired, threshold, stock, required, missing, alert
+      [3, 0, 100, 200, '2 bottles', '2 bottles'],
+      [2, 100, 150, 200, '0.5 bottles', '2 bottles'],
+      [2, 30, 100, 130, '1 bottle', '1.3 bottles'],
+      // Rounded up to a tenth, never down to nothing
+      [1, 100, 99, 100, '0.1 bottles', '1 bottle'],
+      [3, 30, 115, 230, '1.9 bottles', '2.3 bottles'],
+    ])(
+      'with a desired stock of %i, a threshold of %i%% and %i%% left',
+      async (desiredStock, minimumPercent, totalPercent, requiredPercent, missing, alert) => {
+        mockShortages([
+          {
+            ...rum,
+            category: { ...rum.category, desiredStock, minimumPercent },
+            totalPercent,
+            requiredPercent,
+          },
+        ]);
+        render(<ShortagesPage />);
+
+        await screen.findByRole('heading', { name: 'Rum' });
+        expect(summaryOf('Rum')).toBe(
+          `You are missing the equivalent of ${missing} to reach the desired stock of ${desiredStock}.`,
+        );
+        expect(figureOf(getCard('Rum'), 'Alert threshold')).toBe(alert);
+      },
+    );
+
+    it('counts levels as bottle equivalents, whatever the capacities', async () => {
+      mockShortages([
+        {
+          ...rum,
+          totalPercent: 70,
+          bottles: [
+            buildShortageBottle({ id: 41, capacityMl: 1000, remainingPercent: 50 }),
+            buildShortageBottle({ id: 42, capacityMl: 200, remainingPercent: 20 }),
+          ],
+        },
+      ]);
       render(<ShortagesPage />);
 
       await screen.findByRole('heading', { name: 'Rum' });
-      expect(
-        screen.getByText(
-          'You are missing the equivalent of 0.1 bottles to reach 2 desired bottles.',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Alert when the stock falls below 1.3 bottles: 1 full bottle and a last one at 30%.',
-        ),
-      ).toBeInTheDocument();
-    });
-
-    it('uses one bottle in the singular', async () => {
-      mockShortages([{ ...rum, totalPercent: 30 }]);
-      render(<ShortagesPage />);
-
-      expect(
-        await screen.findByText(
-          'You are missing the equivalent of 1 bottle to reach 2 desired bottles.',
-        ),
-      ).toBeInTheDocument();
+      // 2 - 0.5 - 0.2, not a sum of millilitres
+      expect(summaryOf('Rum')).toBe(
+        'You are missing the equivalent of 1.3 bottles to reach the desired stock of 2.',
+      );
     });
   });
 
@@ -304,6 +332,86 @@ describe('ShortagesPage', () => {
     });
   });
 
+  // Both section titles only give a total, so cards with the same totals repeat them.
+  describe.each([
+    ['en', 'Dry gin', 'Shopping list', 'Shopping list (bottles)'],
+    ['fr', 'Gin sec', 'Liste des courses', 'Liste des courses (bouteilles)'],
+  ])('landmarks of cards with the same totals, in %s', (language, ginName, openList, listTitle) => {
+    // One bottle and two cocktails, as Vodka.
+    const otherRum = buildShortage({
+      category: rum.category,
+      totalPercent: 100,
+      requiredPercent: 130,
+      bottles: [buildShortageBottle({ id: 31, name: 'Havana Club', remainingPercent: 100 })],
+      cocktails: [
+        { id: 33, name: 'Mojito', isAvailable: false },
+        { id: 34, name: 'Daiquiri', isAvailable: true },
+      ],
+    });
+    // Category names are unique, their translations are not: two cards can show the same title.
+    const otherGin = buildShortage({
+      ...gin,
+      category: { ...gin.category, id: 4, name: 'Genever' },
+      bottles: [
+        buildShortageBottle({ id: 41, name: 'Bols', remainingPercent: 0 }),
+        buildShortageBottle({ id: 42, name: 'Rutte', remainingPercent: 20 }),
+      ],
+    });
+
+    it.each([
+      ['closed', false],
+      ['open', true],
+    ])('are unique with the shopping list %s', async (_state, isOpen) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      mockShortages([vodka, otherRum, gin, otherGin]);
+      const { container } = render(<ShortagesPage />);
+
+      await screen.findByRole('heading', { name: 'Rum' });
+      expect(screen.getAllByRole('heading', { name: ginName })).toHaveLength(2);
+      const toggle = screen.getByRole('button', { name: openList });
+      if (isOpen) await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', String(isOpen));
+      expect(screen.queryAllByRole('region', { name: listTitle })).toHaveLength(isOpen ? 1 : 0);
+      const cards = screen.getAllByRole('article');
+      expect(cards).toHaveLength(4);
+      // Soft, so that axe still runs and reports the duplicated names when this fails.
+      for (const card of cards) expect.soft(within(card).queryAllByRole('region')).toEqual([]);
+
+      const results = await axe(container);
+      // Of moderate impact, so toHaveNoViolations would let it through.
+      expect(results.violations.filter(({ id }) => id === 'landmark-unique')).toEqual([]);
+      expect(results).toHaveNoViolations();
+    });
+  });
+
+  it('keeps the section titles and tabs through the links of a card in order', async () => {
+    const user = userEvent.setup();
+    mockShortages([vodka]);
+    render(<ShortagesPage />);
+
+    await screen.findByRole('heading', { name: 'Vodka' });
+    const card = getCard('Vodka');
+    expect(
+      within(card)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Bottles of this category (1)', 'Cocktails that use it (2)']);
+    const links = within(card).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Absolut',
+      '+Add a bottle',
+      'See the bottles of this category',
+      'Moscow Mule',
+      'Cosmopolitan',
+    ]);
+    links[0]!.focus();
+    for (const link of links.slice(1)) {
+      await user.tab();
+      expect(link).toHaveFocus();
+    }
+  });
+
   describe('cocktails that use each category', () => {
     it('names them with a link to each one, and says which ones are unavailable', async () => {
       mockShortages();
@@ -311,7 +419,7 @@ describe('ShortagesPage', () => {
 
       await screen.findByRole('heading', { name: 'Vodka' });
       const card = getCard('Vodka');
-      const section = within(card).getByRole('region', { name: 'Cocktails that use it (2)' });
+      const section = getSection(card, 'Cocktails that use it (2)');
       const [mule, cosmopolitan] = within(section).getAllByRole('listitem');
       expect(within(mule!).getByRole('link', { name: 'Moscow Mule' })).toHaveAttribute(
         'href',
@@ -331,9 +439,9 @@ describe('ShortagesPage', () => {
 
       await screen.findByRole('heading', { name: 'Rum' });
       const card = getCard('Rum');
-      expect(
-        within(card).getByRole('region', { name: 'Cocktails that use it (0)' }),
-      ).toHaveTextContent('No cocktail uses this category.');
+      expect(getSection(card, 'Cocktails that use it (0)')).toHaveTextContent(
+        'No cocktail uses this category.',
+      );
     });
   });
 
@@ -341,6 +449,33 @@ describe('ShortagesPage', () => {
     beforeEach(async () => {
       await i18n.changeLanguage('fr');
     });
+
+    it.each([
+      // threshold, desired, stock, required, missing, alert
+      [0, 3, 100, 200, '2 bouteilles', '2 bouteilles'],
+      [100, 2, 150, 200, '0,5 bouteille', '2 bouteilles'],
+      // The plural of the example of the task: a desired stock of 3 with 1 bottle left
+      [30, 3, 100, 230, '2 bouteilles', '2,3 bouteilles'],
+    ])(
+      'words a threshold of %i%% with a desired stock of %i',
+      async (minimumPercent, desiredStock, totalPercent, requiredPercent, missing, alert) => {
+        mockShortages([
+          {
+            ...rum,
+            category: { ...rum.category, desiredStock, minimumPercent },
+            totalPercent,
+            requiredPercent,
+          },
+        ]);
+        render(<ShortagesPage />);
+
+        await screen.findByRole('heading', { name: 'Rum' });
+        expect(summaryOf('Rum')).toBe(
+          `Il vous manque l'équivalent de ${missing} pour atteindre le stock souhaité de ${desiredStock}.`,
+        );
+        expect(figureOf(getCard('Rum'), "Seuil d'alerte")).toBe(alert);
+      },
+    );
 
     it('writes the summary, the bottles and the empty category in French', async () => {
       mockShortages([gin, { ...rum, totalPercent: 90 }]);
@@ -350,7 +485,7 @@ describe('ShortagesPage', () => {
       const ginCard = getCard('Gin sec');
       expect(
         within(ginCard).getByText(
-          "Il vous manque l'équivalent de 0,1 bouteille pour atteindre 1 bouteille souhaitée.",
+          "Il vous manque l'équivalent de 0,8 bouteille pour atteindre le stock souhaité de 1.",
         ),
       ).toBeInTheDocument();
       expect(
@@ -364,7 +499,7 @@ describe('ShortagesPage', () => {
       const rumCard = getCard('Rum');
       expect(
         within(rumCard).getByText(
-          "Il vous manque l'équivalent de 0,4 bouteille pour atteindre 2 bouteilles souhaitées.",
+          "Il vous manque l'équivalent de 1,1 bouteille pour atteindre le stock souhaité de 2.",
         ),
       ).toBeInTheDocument();
       expect(
@@ -378,8 +513,11 @@ describe('ShortagesPage', () => {
       expect(
         within(rumCard).getByRole('link', { name: 'Ajouter une bouteille' }),
       ).toBeInTheDocument();
+      expect(
+        within(rumCard).getByText("Stock restant par rapport au seuil d'alerte"),
+      ).toBeInTheDocument();
       expect(figureOf(rumCard, 'Stock restant')).toBe('0,9 bouteille');
-      expect(figureOf(rumCard, 'Stock nécessaire')).toBe('1,3 bouteille');
+      expect(figureOf(rumCard, "Seuil d'alerte")).toBe('1,3 bouteille');
       expect(figureOf(getCard('Gin sec'), 'Seuil de la dernière bouteille')).toBe('30%');
       expect(
         within(rumCard).getByRole('link', { name: 'Voir les bouteilles de cette catégorie' }),

@@ -47,6 +47,7 @@ function preview(overrides: Partial<ImportPreviewResponse> = {}): ImportPreviewR
     categories: [],
     bottles: [],
     ingredients: [],
+    negativeQuantities: [],
     ...overrides,
   };
 }
@@ -66,6 +67,11 @@ describe('resolutionKey', () => {
       'rhum blanc',
     );
     expect(resolutionKey('ingredients', {})).toBe('');
+  });
+
+  it('uses the key of an ingredient the server keeps apart from another spelling', () => {
+    expect(resolutionKey('ingredients', { name: 'Lime', key: 'Lime' })).toBe('Lime');
+    expect(resolutionKey('ingredients', { name: 'lime', key: 'lime' })).toBe('lime');
   });
 });
 
@@ -170,6 +176,7 @@ describe('buildAutoResolutions', () => {
         ingredients: [
           { ref: buildIngredientRef({ name: 'Mint' }), existingMatch: null, status: 'missing' },
         ],
+        negativeQuantities: [],
       }),
     );
 
@@ -445,6 +452,7 @@ describe('countIncompleteResolutions', () => {
         { ref: buildIngredientRef({ name: 'Mint' }), existingMatch: null, status: 'missing' },
         { ref: buildIngredientRef({ name: 'Lime' }), existingMatch: null, status: 'missing' },
       ],
+      negativeQuantities: [],
     });
     const resolutions = buildAutoResolutions(recipePreview);
     expect(countIncompleteResolutions(recipePreview, resolutions, rows())).toBe(0);

@@ -53,6 +53,7 @@ import type {
   MenuSyncResponse,
   MenuUpdateInput,
   MessageResponse,
+  MissingExportSources,
   ProfileInput,
   ProfileResponse,
   PublicCocktail,
@@ -109,6 +110,26 @@ export interface UnknownReference {
   id: number;
 }
 
+/**
+ * A preferred bottle outside the category of its recipe line, from the `details` of a
+ * `preferredBottleCategory` 400: `line` is its index in the request, `categoryId` the line's.
+ */
+export interface ForeignPreference {
+  line: number;
+  categoryId: number;
+  bottleId: number;
+}
+
+/**
+ * A preferred bottle the imported file puts in another category than its line, still without an
+ * explicit choice, from the `details` of an `importPreferenceConflict` 400: both indexes start at 0.
+ */
+export interface UnsettledPreference {
+  line: number;
+  preferredIndex: number;
+  name: string;
+}
+
 function isLineIndex(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0;
 }
@@ -131,6 +152,38 @@ function isUnknownReference(value: unknown): value is UnknownReference {
   );
 }
 
+function isForeignPreference(value: unknown): value is ForeignPreference {
+  const preference = value as Partial<ForeignPreference> | null;
+  return (
+    isLineIndex(preference?.line) &&
+    typeof preference.categoryId === 'number' &&
+    typeof preference.bottleId === 'number'
+  );
+}
+
+function isUnsettledPreference(value: unknown): value is UnsettledPreference {
+  const preference = value as Partial<UnsettledPreference> | null;
+  return (
+    isLineIndex(preference?.line) &&
+    isLineIndex(preference.preferredIndex) &&
+    typeof preference.name === 'string'
+  );
+}
+
+function isMissingExportSources(value: unknown): value is MissingExportSources {
+  const cocktails = (value as Partial<MissingExportSources> | null | undefined)?.cocktails;
+  return (
+    Array.isArray(cocktails) &&
+    cocktails.length > 0 &&
+    cocktails.every(
+      (cocktail) =>
+        typeof cocktail?.id === 'number' &&
+        typeof cocktail.name === 'string' &&
+        Array.isArray(cocktail.lines),
+    )
+  );
+}
+
 /** HTTP error that keeps the server message and status code. */
 export class ApiError extends Error {
   readonly status: number;
@@ -148,8 +201,8 @@ export class ApiError extends Error {
 
   /**
    * The issues of a 400 refused by the backend's validation, empty for any other error.
-   * Other 400s send `details` of another shape (unresolved or unknown references): their
-   * entries are left out, `body` keeps them as sent.
+   * Other 400s send `details` of another shape (unresolved or unknown references, foreign
+   * preferences): their entries are left out, `body` keeps them as sent.
    */
   validationIssues(): ValidationIssue[] {
     return this.badRequestDetails()
@@ -169,6 +222,27 @@ export class ApiError extends Error {
     return this.badRequestDetails()
       .filter(isUnknownReference)
       .map(({ line, field, id }) => ({ line, field, id }));
+  }
+
+  /** The preferences of a recipe refused with `preferredBottleCategory`, empty for any other error. */
+  foreignPreferences(): ForeignPreference[] {
+    return this.badRequestDetails()
+      .filter(isForeignPreference)
+      .map(({ line, categoryId, bottleId }) => ({ line, categoryId, bottleId }));
+  }
+
+  /** The preferences an import refused with `importPreferenceConflict`, empty for any other error. */
+  unsettledPreferences(): UnsettledPreference[] {
+    return this.badRequestDetails()
+      .filter(isUnsettledPreference)
+      .map(({ line, preferredIndex, name }) => ({ line, preferredIndex, name }));
+  }
+
+  /** The recipe lines without source that block an export (409), null for any other error. */
+  missingExportSources(): MissingExportSources | null {
+    if (this.status !== 409) return null;
+    const details = (this.body as { details?: unknown } | undefined)?.details;
+    return isMissingExportSources(details) ? details : null;
   }
 
   // Each 400 sends its own shape of details: the callers keep the entries of the shape they read.
@@ -558,7 +632,7 @@ export const publicApi = {
     request<PublicCocktail>(`/public/cocktails/${id}`, { signal }),
   exportCocktail: (id: number) => requestCocktailExport(`/public/cocktails/${id}/export`, id),
   getSettings: () => request<SiteSettings>('/public/settings'),
-  listUnits: () => request<Unit[]>('/public/units'),
+  listUnits: (signal?: AbortSignal) => request<Unit[]>('/public/units', { signal }),
 };
 
 // Shortages

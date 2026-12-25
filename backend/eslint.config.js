@@ -16,4 +16,15 @@ module.exports = defineConfig([
       globals: globals.node,
     },
   },
+  {
+    // Type-aware rules only run on the files tsconfig.json covers.
+    files: ['src/**/*.ts'],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: __dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
 ]);

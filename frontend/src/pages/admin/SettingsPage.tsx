@@ -467,7 +467,8 @@ export default function SettingsPage() {
       {/* Backup & Restore */}
       <div className="bg-surface border border-line rounded-card p-6">
         <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.backup.title')}</h2>
-        <p className="text-sm text-fg-muted mb-6">{t('settings.backup.description')}</p>
+        <p className="text-sm text-fg-muted mb-2">{t('settings.backup.description')}</p>
+        <p className="text-sm text-fg-muted mb-6">{t('settings.backup.limits')}</p>
 
         <div className="space-y-4">
           {/* Export */}
@@ -523,7 +524,7 @@ export default function SettingsPage() {
 
             {backupFileTooLarge && (
               <p role="alert" className="text-sm text-danger">
-                {t('common.requestTooLarge')}
+                {t('settings.backup.zipTooLarge')}
               </p>
             )}
 
@@ -537,7 +538,11 @@ export default function SettingsPage() {
 
         {backupMessage && <p className="mt-4 text-sm text-success">{backupMessage}</p>}
         {restoreResult && <RestoreReport result={restoreResult} />}
-        {backupError && <p className="mt-4 text-sm text-danger">{backupError}</p>}
+        {backupError && (
+          <p role="alert" className="mt-4 text-sm text-danger">
+            {backupError}
+          </p>
+        )}
       </div>
     </PageContainer>
   );

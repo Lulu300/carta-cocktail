@@ -30,6 +30,7 @@ export const STATUSES = {
 };
 export const OWNERS = { agent: 'Agent', human: 'Humain', mixed: 'Agent + humain' };
 const CLOSED = new Set(['done', 'dropped']);
+const ACTIVE = new Set(['in-progress', 'review']);
 const REQUIRED = ['id', 'title', 'phase', 'lane', 'criticite', 'effort', 'status'];
 
 // ───────────────────────── Frontmatter ─────────────────────────
@@ -89,6 +90,7 @@ function inline(src, ctx) {
   let s = String(src).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
   s = esc(s);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) => {
+    ctx?.link?.(href);
     const safe = /^(https?:|#|\.{0,2}\/|[\w.-]+\.(md|html)\b)/.test(href) ? href : '#';
     const ext = /^https?:/.test(safe);
     return `<a href="${safe}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`;
@@ -294,10 +296,10 @@ function gitInfo() {
 function globToRe(g) {
   return new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0003').replace(/\*/g, '[^/]*').replace(/\u0003/g, '(?:.*/)?')}`);
 }
-export function overlap(a, b) {
-  const p = a.replace(/^\.\//, '');
-  const q = b.replace(/^\.\//, '');
+
+function pathsOverlap(p, q) {
   if (p === q || p.startsWith(q) || q.startsWith(p)) return true;
+  if (!p.includes('*') && !q.includes('*')) return false;
   for (const [x, y] of [[p, q], [q, p]]) {
     if (x.includes('*')) {
       if (globToRe(x).test(y)) return true;
@@ -307,7 +309,88 @@ export function overlap(a, b) {
   }
   return false;
 }
+
+// Use the same glob rules for files that must change in sequence, even under distinct names.
+function serialGroup(file) {
+  if (pathsOverlap(file, 'backend/prisma/schema.prisma') || pathsOverlap(file, 'backend/prisma/migrations/')) {
+    return 'schema';
+  }
+  const name = path.posix.basename(file);
+  if (pathsOverlap(name, 'package.json') || pathsOverlap(name, 'package-lock.json')) {
+    return `deps:${path.posix.dirname(file)}`;
+  }
+}
+
+export function overlap(a, b) {
+  const p = a.replace(/^\.\//, '');
+  const q = b.replace(/^\.\//, '');
+  if (pathsOverlap(p, q)) return true;
+  const group = serialGroup(p);
+  return group !== undefined && group === serialGroup(q);
+}
+
 const conflictFiles = (a, b) => a.touches.filter((x) => b.touches.some((y) => overlap(x, y)));
+
+// Future files are valid. Require a usable repository-relative path for every entry.
+export function knownScope(task) {
+  return task.touches.length > 0 && task.touches.every((file) => {
+    const relative = file.replace(/^\.\//, '');
+    const label = relative.normalize('NFC').replace(/\/$/, '').replace(/^\((.*)\)$/, '$1').trim();
+    return /[\p{L}\d]/u.test(relative) && !/^(?:unknown|tbd|todo|n\/a|inconnu|à définir)$/i.test(label)
+      && !/[?<>:\\]/.test(relative) && !relative.startsWith('/')
+      && path.posix.normalize(relative) === relative && !relative.startsWith('../');
+  });
+}
+
+const conflictReason = (conflict) => `conflit avec ${conflict.id} (${conflict.files.join(', ')})`;
+
+function exclusion(task, byId, unknownActive) {
+  const reasons = [];
+  const actions = [];
+  if (task.effStatus === 'blocked') {
+    reasons.push('blocage explicite');
+    actions.push('Vérifier la condition de reprise dans le journal avant de revenir à todo.');
+  }
+  if (!task.owner) {
+    reasons.push('responsable absent');
+    actions.push('Renseigner owner.');
+  } else if (task.owner === 'human') {
+    reasons.push('action humaine');
+    actions.push('Confier la tâche au propriétaire.');
+  } else if (task.owner !== 'agent') {
+    reasons.push('responsabilité mixte');
+    actions.push('Consigner la décision humaine et requalifier le travail autonome restant.');
+  }
+  if (!knownScope(task)) {
+    reasons.push('périmètre inconnu');
+    actions.push('Préciser les chemins dans touches.');
+  }
+  const dropped = task.blockedBy.filter((id) => byId.get(id)?.effStatus === 'dropped');
+  const pending = task.blockedBy.filter((id) => !dropped.includes(id));
+  if (dropped.length) {
+    reasons.push(`prérequis abandonnés (${dropped.join(', ')})`);
+    actions.push('Requalifier explicitement ces dépendances ou abandonner la tâche.');
+  }
+  if (pending.length) {
+    reasons.push(`prérequis non terminés (${pending.join(', ')})`);
+    actions.push('Attendre leur passage à done.');
+  }
+  if (reasons.length) return { reason: reasons.join(', '), action: actions.join(' ') };
+  // Active branches still reserve their paths even when the task itself needs requalification.
+  if (ACTIVE.has(task.effStatus)) return null;
+  if (unknownActive) {
+    return {
+      reason: `périmètre inconnu du travail en cours (${unknownActive.id})`,
+      action: `Préciser les chemins de ${unknownActive.id} avant tout lancement parallèle.`,
+    };
+  }
+  const conflict = task.conflicts.find((c) => ACTIVE.has(byId.get(c.id).effStatus));
+  if (!conflict) return null;
+  return {
+    reason: conflictReason(conflict),
+    action: `Attendre la fin de ${conflict.id}, puis recalculer le lot.`,
+  };
+}
 
 const LIST_FIELDS = ['depends_on', 'touches', 'sources'];
 
@@ -316,6 +399,16 @@ const LIST_FIELDS = ['depends_on', 'touches', 'sources'];
 export function listFieldErrors(file, data) {
   return LIST_FIELDS.filter((k) => k in data && !Array.isArray(data[k]))
     .map((k) => `${file} : champ « ${k} » : liste attendue entre crochets sur une seule ligne (\`[]\` s'il n'y a rien), reçu « ${data[k]} »`);
+}
+
+export function validTaskId(id) {
+  return typeof id === 'string' && /^[A-F]-\d{2,}$/.test(id);
+}
+
+export function taskBranches(id, branches = []) {
+  if (!validTaskId(id)) return [];
+  const re = new RegExp(`(^|/)${id}(-|$)`, 'i');
+  return branches.filter((branch) => re.test(branch));
 }
 
 export function loadPlan() {
@@ -334,6 +427,10 @@ export function loadPlan() {
   for (const { file, data, body } of raw) {
     if (!data) { errors.push(`${file} : frontmatter absent`); continue; }
     for (const k of REQUIRED) if (!data[k]) errors.push(`${file} : champ « ${k} » manquant`);
+    if (!validTaskId(data.id)) {
+      errors.push(`${file} : identifiant invalide`);
+      continue;
+    }
     if (seen.has(data.id)) errors.push(`${file} : id ${data.id} déjà utilisé par ${seen.get(data.id)}`);
     seen.set(data.id, file);
     if (data.phase && !PHASES[data.phase]) errors.push(`${file} : phase inconnue « ${data.phase} »`);
@@ -342,8 +439,8 @@ export function loadPlan() {
     if (data.criticite && !(data.criticite in CRITICITES)) errors.push(`${file} : criticité inconnue « ${data.criticite} »`);
     if (data.effort && !EFFORTS[data.effort]) errors.push(`${file} : effort inconnu « ${data.effort} »`);
     if (data.status && !STATUSES[data.status]) errors.push(`${file} : statut inconnu « ${data.status} »`);
-    const owner = data.owner || 'agent';
-    if (!OWNERS[owner]) errors.push(`${file} : owner inconnu « ${owner} »`);
+    const owner = data.owner || null;
+    if (owner && (typeof owner !== 'string' || !Object.hasOwn(OWNERS, owner))) errors.push(`${file} : owner inconnu « ${owner} »`);
     errors.push(...listFieldErrors(file, data));
     const arr = (v) => (Array.isArray(v) ? v : []);
     const unchecked = (body.match(/^\s*[-*] \[ \]/gm) || []).length;
@@ -357,6 +454,19 @@ export function loadPlan() {
       body, checks: { done: checked, total: checked + unchecked },
     });
   }
+  const branches = gitBranches();
+  const byId = evaluateTasks(tasks, errors, branches);
+  for (const t of tasks) {
+    t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
+    for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);
+    const kind = t.phase === 'A' ? 'fix' : t.lane === 'deps' || t.lane === 'ci' || t.lane === 'infra' ? 'chore' : t.lane === 'docs' ? 'docs' : 'feature';
+    t.suggestedBranch = t.branch || `${kind}/${t.id}-${t.slug}`;
+  }
+  return { tasks, byId, reports, errors, warnings, branches };
+}
+
+// Both readers supply unique IDs. Compute eligibility in memory, without loading Git or reports.
+export function evaluateTasks(tasks, errors, branches = []) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   for (const t of tasks) for (const d of t.depends_on) if (!byId.has(d)) errors.push(`${t.file} : dépendance inconnue « ${d} »`);
 
@@ -382,35 +492,36 @@ export function loadPlan() {
     return w;
   };
 
-  // Statut effectif (branche détectée = en cours)
-  const branches = gitBranches();
+  // Only a todo can be claimed by a branch. Explicit statuses take precedence.
   for (const t of tasks) {
     t.wave = wave(t);
     t.effStatus = t.status;
-    const re = new RegExp(`(^|/)${t.id}(-|$)`, 'i');
-    t.detectedBranches = branches.filter((b) => re.test(b));
-    if ((t.status === 'todo' || t.status === 'blocked') && t.detectedBranches.length) t.effStatus = 'in-progress';
+    t.detectedBranches = taskBranches(t.id, branches);
+    if (t.status === 'todo' && t.detectedBranches.length) t.effStatus = 'in-progress';
     t.dependents = tasks.filter((o) => o.depends_on.includes(t.id)).map((o) => o.id);
   }
+  const unknownActive = tasks.find((t) => ACTIVE.has(t.effStatus) && !knownScope(t));
   for (const t of tasks) {
-    t.blockedBy = t.depends_on.filter((d) => byId.has(d) && !CLOSED.has(byId.get(d).effStatus));
-    t.ready = t.effStatus === 'todo' && t.blockedBy.length === 0;
-    t.conflicts = tasks.filter((o) => o.id !== t.id && conflictFiles(t, o).length).map((o) => ({ id: o.id, files: conflictFiles(t, o) }));
-    t.sources = t.sourcesRaw.map((s) => resolveSource(s, reports));
-    for (const s of t.sources) if (!s.report) warnings.push(`${t.file} : source introuvable « ${s.label} »`);
-    const kind = t.phase === 'A' ? 'fix' : t.lane === 'deps' || t.lane === 'ci' || t.lane === 'infra' ? 'chore' : t.lane === 'docs' ? 'docs' : 'feature';
-    t.suggestedBranch = t.branch || `${kind}/${t.id}-${t.slug}`;
+    t.blockedBy = t.depends_on.filter((d) => byId.get(d)?.effStatus !== 'done');
+    t.conflicts = tasks.flatMap((other) => {
+      if (other === t) return [];
+      const files = conflictFiles(t, other);
+      return files.length ? [{ id: other.id, files }] : [];
+    });
+    t.exclusion = CLOSED.has(t.effStatus) ? null : exclusion(t, byId, unknownActive);
+    t.ready = t.effStatus === 'todo' && !t.exclusion;
   }
-  return { tasks, byId, reports, errors, warnings };
+  return byId;
 }
 
 // Lot de tâches lançables ensemble : prêtes, sans fichier commun entre elles ni avec le travail en cours.
 export function recommendLot(tasks, max = 4) {
-  const active = tasks.filter((t) => t.effStatus === 'in-progress' || t.effStatus === 'review');
+  const active = tasks.filter((t) => ACTIVE.has(t.effStatus)).map((t) => t.id);
+  const excluded = tasks.filter((t) => t.exclusion).map((t) => t.id);
   const ready = tasks.filter((t) => t.ready)
     .sort((a, b) => CRITICITES[a.criticite] - CRITICITES[b.criticite] || a.phase.localeCompare(b.phase) || a.id.localeCompare(b.id));
   const picked = [];
-  const clash = (t) => [...active, ...picked].find((o) => conflictFiles(t, o).length);
+  const clash = (t) => t.conflicts.find((c) => picked.some((p) => p.id === c.id));
   for (const pass of [true, false]) {
     for (const t of ready) {
       if (picked.length >= max) break;
@@ -421,9 +532,9 @@ export function recommendLot(tasks, max = 4) {
   }
   const others = ready.filter((t) => !picked.includes(t)).map((t) => {
     const c = clash(t);
-    return { id: t.id, reason: c ? `fichiers communs avec ${c.id} (${conflictFiles(t, c).join(', ')})` : `lot limité à ${max} tâches` };
+    return { id: t.id, reason: c ? conflictReason(c) : `lot limité à ${max} tâches` };
   });
-  return { picked: picked.map((t) => t.id), others, active: active.map((t) => t.id) };
+  return { picked: picked.map((t) => t.id), others, active, excluded };
 }
 
 function summary(tasks) {
@@ -432,12 +543,52 @@ function summary(tasks) {
   tasks.forEach((t) => { status[t.effStatus]++; });
   const phases = Object.fromEntries(Object.keys(PHASES).map((p) => {
     const ts = tasks.filter((t) => t.phase === p);
-    return [p, { total: ts.length, closed: ts.filter((t) => CLOSED.has(t.effStatus)).length }];
+    const done = ts.filter((t) => t.effStatus === 'done').length;
+    const dropped = ts.filter((t) => t.effStatus === 'dropped').length;
+    return [p, { total: ts.length, done, dropped, closed: done + dropped }];
   }));
-  return { total: tasks.length, closed: tasks.filter((t) => CLOSED.has(t.effStatus)).length, status, phases };
+  return { total: tasks.length, closed: status.done + status.dropped, status, phases };
 }
 
 // ───────────────────────── Sorties ─────────────────────────
+
+export function acceptanceCriteria(body) {
+  return body.split(/^## Critères d['’]acceptation\s*$/m)[1]?.split(/^## /m)[0].trim();
+}
+
+// Generate the author's brief once for both the standalone page and the CLI.
+export function taskPrompt(task, reports) {
+  const title = `${task.id} — ${task.title} (${STATUSES[task.effStatus]})`;
+  if (!task.ready) {
+    const reason = task.exclusion
+      ? `${task.exclusion.reason}. ${task.exclusion.action}`
+      : 'Aucun nouveau lancement pour une tâche en cours ou close.';
+    return [title, task.path, reason].join('\n');
+  }
+  const sources = task.sources.map(({ label, report }) => {
+    const path = reports.find((r) => r.id === report)?.path;
+    return path ? label.replace(/^[^§]+/, `${path} `).trim() : `${label} (source introuvable)`;
+  });
+  const criteria = acceptanceCriteria(task.body);
+  const guides = ['backend', 'frontend'].filter((pkg) =>
+    task.touches.some((file) => file.replace(/^\.\//, '').startsWith(`${pkg}/`)));
+  return [
+    title,
+    'Tu es l’auteur de cette tâche Carta Cocktail. Arrête-toi à la PR, sans fusion ni tag.',
+    `Lis AGENTS.md, ${guides.map((pkg) => `${pkg}/AGENTS.md, `).join('')}docs/plan/README.md §Auteur et ${task.path}.`,
+    ...sources.map((source) => `Source — ${source}`),
+    `Périmètre — ${task.touches.join(', ')} et les tests associés.`,
+    `Prérequis terminés — ${task.depends_on.join(', ') || 'aucun'}. Vérifie manuellement les points d’attention et les PR hors plan. Arrête-toi si une décision humaine est requise.`,
+    `Travaille dans un worktree dédié sur la branche ${task.suggestedBranch} depuis origin/develop.`,
+    '',
+    'Critères d’acceptation',
+    criteria || 'Voir la fiche.',
+    '',
+    'Ajoute les tests demandés et utilise Conventional Commits.',
+    `Ouvre une PR « ${task.id}: … » vers develop. Dans le dernier commit, coche les critères, renseigne status: done, branch, pr et le Journal.`,
+    `Sur le commit à relire, exécute node scripts/workflow/verify.mjs ${task.id} --full --json et consigne le bilan dans la PR pour le relecteur indépendant.`,
+  ].join('\n');
+}
 
 function buildHtml(plan, max) {
   const { tasks, reports } = plan;
@@ -454,6 +605,7 @@ function buildHtml(plan, max) {
     reports: reports.map(({ anchors, ...r }) => r),
     tasks: tasks.map(({ body, sourcesRaw, ...t }) => ({
       ...t,
+      prompt: t.ready ? taskPrompt({ ...t, body }, reports) : null,
       html: md(body.replace(/^#\s+.*\n/, ''), { taskIds, anchor: (x) => `t-${t.id}--${slugify(x)}` }),
       text: stripMd(body).slice(0, 4000),
     })),
@@ -467,18 +619,25 @@ function printReady(plan, max) {
   const lot = recommendLot(tasks, max);
   const line = (t) => `  ${t.id.padEnd(5)} ${`[${t.lane}]`.padEnd(11)} ${t.criticite.padEnd(8)} ${t.effort}  ${t.title}`;
   const s = summary(tasks);
-  console.log(`\nAvancement : ${s.closed}/${s.total} tâches terminées\n`);
+  console.log(`\nAvancement : ${s.status.done}/${s.total} tâches terminées, ${s.status.dropped} abandonnées\n`);
   if (lot.active.length) {
     console.log('En cours (branche détectée ou statut) :');
     lot.active.forEach((id) => console.log(`${line(byId.get(id))}  ← ${byId.get(id).detectedBranches[0] || byId.get(id).branch || ''}`));
     console.log('');
   }
   console.log(`Lot recommandé (${lot.picked.length} tâches lançables en parallèle, couloirs distincts en priorité) :`);
-  if (!lot.picked.length) console.log('  (aucune tâche prête)');
+  if (!lot.picked.length) console.log('  (aucune tâche sélectionnée)');
   lot.picked.forEach((id) => console.log(`${line(byId.get(id))}\n         branche : ${byId.get(id).suggestedBranch}   fichier : ${byId.get(id).path}`));
   if (lot.others.length) {
     console.log('\nAutres tâches prêtes, à lancer après :');
     lot.others.forEach((o) => console.log(`${line(byId.get(o.id))}\n         ${o.reason}`));
+  }
+  if (lot.excluded.length) {
+    console.log('\nHors lot autonome :');
+    for (const id of lot.excluded) {
+      const task = byId.get(id);
+      console.log(`${line(task)}\n         ${task.exclusion.reason} → ${task.exclusion.action}`);
+    }
   }
   console.log('');
 }
@@ -508,7 +667,7 @@ function main() {
   const out = path.resolve(opt('--out') || path.join(PLAN_DIR, 'index.html'));
   fs.writeFileSync(out, buildHtml(plan, max));
   const s = summary(plan.tasks);
-  console.log(`✔ ${path.relative(process.cwd(), out)} généré : ${s.total} tâches, ${s.closed} terminées, ${plan.tasks.filter((t) => t.ready).length} prêtes.`);
+  console.log(`✔ ${path.relative(process.cwd(), out)} généré : ${s.total} tâches, ${s.status.done} terminées, ${s.status.dropped} abandonnées, ${plan.tasks.filter((t) => t.ready).length} prêtes.`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

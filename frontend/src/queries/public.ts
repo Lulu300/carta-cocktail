@@ -1,7 +1,12 @@
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError, publicApi } from '../services/api';
-import type { PublicCocktail, PublicMenu, MenuSummary } from '../types';
+import type { PublicCocktail, PublicMenu, MenuSummary, Unit } from '../types';
 import { qk, type PublicViewer } from './keys';
 
 // A menu rarely changes during an evening: a guest coming back from a cocktail
@@ -34,7 +39,7 @@ function staleTimeFor(viewer: PublicViewer): number {
 }
 
 /** A 404 means the page does not exist (or is not published); anything else may be retried. */
-export function isNotFoundError(error: Error | null): boolean {
+export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
@@ -48,14 +53,36 @@ export function usePublicMenus(): UseQueryResult<MenuSummary[], Error> {
   });
 }
 
-export function usePublicMenu(slug: string): UseQueryResult<PublicMenu, Error> {
-  const viewer = usePublicViewer();
+/**
+ * A rejected refresh keeps the last data. Store a confirmed absence as null so that
+ * a later network failure cannot bring the old menu or recipe back. Check again on
+ * the next visit in case the admin has republished it.
+ */
+function usePublicDetail<T>(
+  viewer: PublicViewer,
+  queryKey: QueryKey,
+  load: (signal: AbortSignal) => Promise<T>,
+): UseQueryResult<T | null, Error> {
   return useQuery({
-    queryKey: qk.publicMenu(slug, viewer),
-    queryFn: ({ signal }) => publicApi.getMenu(slug, signal),
-    staleTime: staleTimeFor(viewer),
+    queryKey,
+    queryFn: async ({ signal }) => {
+      try {
+        return await load(signal);
+      } catch (error) {
+        if (isNotFoundError(error)) return null;
+        throw error;
+      }
+    },
+    staleTime: ({ state }) => (state.data === null ? 0 : staleTimeFor(viewer)),
     ...OFFLINE_FIRST,
   });
+}
+
+export function usePublicMenu(slug: string): UseQueryResult<PublicMenu | null, Error> {
+  const viewer = usePublicViewer();
+  return usePublicDetail(viewer, qk.publicMenu(slug, viewer), (signal) =>
+    publicApi.getMenu(slug, signal),
+  );
 }
 
 /**
@@ -65,15 +92,28 @@ export function usePublicMenu(slug: string): UseQueryResult<PublicMenu, Error> {
 export function useCachedPublicMenu(slug: string | undefined): PublicMenu | undefined {
   const viewer = usePublicViewer();
   const queryClient = useQueryClient();
-  return slug ? queryClient.getQueryData<PublicMenu>(qk.publicMenu(slug, viewer)) : undefined;
+  if (!slug) return undefined;
+  return queryClient.getQueryData<PublicMenu | null>(qk.publicMenu(slug, viewer)) ?? undefined;
 }
 
-export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail, Error> {
+export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail | null, Error> {
+  const viewer = usePublicViewer();
+  return usePublicDetail(viewer, qk.publicCocktail(id, viewer), (signal) =>
+    publicApi.getCocktail(id, signal),
+  );
+}
+
+/**
+ * The units a recipe converts its quantities into, shared by its lines and by the next recipes.
+ * `enabled` is false for a line that cannot be converted: such a recipe never requests them.
+ */
+export function usePublicUnits(enabled: boolean): UseQueryResult<Unit[], Error> {
   const viewer = usePublicViewer();
   return useQuery({
-    queryKey: qk.publicCocktail(id, viewer),
-    queryFn: ({ signal }) => publicApi.getCocktail(id, signal),
+    queryKey: qk.publicUnits,
+    queryFn: ({ signal }) => publicApi.listUnits(signal),
     staleTime: staleTimeFor(viewer),
+    enabled,
     ...OFFLINE_FIRST,
   });
 }

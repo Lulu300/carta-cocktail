@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -36,6 +36,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import i18n from '../../i18n';
 
 beforeEach(async () => {
+  sessionStorage.clear();
   await i18n.changeLanguage('fr');
 });
 
@@ -168,12 +169,13 @@ describe('MenuPublicPage', () => {
     });
   });
 
-  it('puts the menu name before the site name in the tab title', async () => {
+  it('keeps the menu and tab title offline and replaces both after a 404', async () => {
+    const queryClient = createTestQueryClient();
     mockMenu(mojitoMenu);
     mockApiResponse('get', '/api/public/settings', buildSiteSettings({ siteName: 'Chez Lulu' }));
 
     render(
-      <QueryClientProvider client={createTestQueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/menu/cocktails']}>
           <SiteSettingsProvider>
             <Routes>
@@ -185,6 +187,29 @@ describe('MenuPublicPage', () => {
     );
 
     await waitFor(() => expect(document.title).toBe(`${mojitoMenu.name} · Chez Lulu`));
+
+    mockNetworkError('get', '/api/public/menus/:slug');
+    await act(() => queryClient.refetchQueries());
+    expect(screen.getByText('Mojito')).toBeInTheDocument();
+    expect(document.title).toBe(`${mojitoMenu.name} · Chez Lulu`);
+
+    mockApiError('get', '/api/public/menus/:slug', 404, 'Not found');
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Carte introuvable');
+    expect(screen.queryByText('Mojito')).not.toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Carte introuvable · Chez Lulu'));
+
+    mockNetworkError('get', '/api/public/menus/:slug');
+    await act(() => queryClient.refetchQueries());
+    expect(screen.queryByText('Mojito')).not.toBeInTheDocument();
+    expect(document.title).toBe('Carte introuvable · Chez Lulu');
+
+    mockApiResponse('get', '/api/public/menus/:slug', { ...mojitoMenu, name: 'Nouvelle carte' });
+    await act(() => queryClient.refetchQueries());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Nouvelle carte' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Nouvelle carte · Chez Lulu'));
   });
 
   describe('bottle menus', () => {
@@ -242,6 +267,14 @@ describe('MenuPublicPage', () => {
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent);
       expect(rows).toEqual(['Zubrowka', 'Aperol', 'Lillet']);
+    });
+
+    // The card of a category clips what sticks out: a word too long for the phone must break
+    it('lets the title of a category break inside a word', async () => {
+      mockMenu(suzeMenu);
+      renderMenu('aperitifs');
+
+      expect(await screen.findByRole('heading', { level: 2 })).toHaveClass('wrap-anywhere');
     });
 
     it('finds "Apéro" when typing "apero"', async () => {
@@ -445,6 +478,130 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByText('Cette carte est vide pour le moment')).toBeInTheDocument();
     });
 
+    describe('available cocktails only', () => {
+      const entry = (id: number, name: string, menuSectionId: number, available = true) =>
+        buildPublicMenuCocktail({ id, menuSectionId, cocktail: { name, available } });
+
+      const sixCocktails = cocktailMenu(
+        [
+          entry(6, 'Spritz', 10),
+          entry(2, 'Negroni', 10, false),
+          entry(5, 'Americano', 10),
+          entry(1, 'Gin Sour', 20, false),
+          entry(4, 'Pisco Sour', 30),
+          entry(3, 'Daiquiri', 30),
+        ],
+        {
+          sections: [
+            buildMenuSection({ id: 10, name: 'Classics' }),
+            buildMenuSection({ id: 20, name: 'Signatures' }),
+            buildMenuSection({ id: 30, name: 'Sours' }),
+          ],
+        },
+      );
+
+      const recipeNames = () =>
+        screen.getAllByRole('link').map((link) => within(link).getByRole('heading').textContent);
+
+      it.each(['grid', 'list'])('filters the %s view without its empty section', async (view) => {
+        localStorage.setItem(VIEW_MODE_STORAGE_KEY, view);
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        renderMenu('cocktails');
+
+        const filter = await screen.findByRole('switch', { name: 'Disponibles' });
+        expect(filter).not.toBeChecked();
+        expect(recipeNames()).toHaveLength(6);
+        expect(screen.queryByText(/résultat/)).not.toBeInTheDocument();
+
+        await user.click(filter);
+
+        expect(filter).toBeChecked();
+        expect(recipeNames()).toEqual(['Spritz', 'Americano', 'Pisco Sour', 'Daiquiri']);
+        expect(screen.getAllByTestId(`public-cocktails-${view}-view`)).toHaveLength(2);
+        expect(screen.getByText('4 résultats')).toHaveAttribute('aria-live', 'polite');
+        const nav = screen.getByRole('navigation', { name: 'Sections de la carte' });
+        expect(
+          within(nav)
+            .getAllByRole('button')
+            .map((link) => link.textContent),
+        ).toEqual(['Classics', 'Sours']);
+      });
+
+      it('combines with the search, then shows the whole menu again with the keyboard alone', async () => {
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        const { container } = renderMenu('cocktails');
+        const filter = await screen.findByRole('switch', { name: 'Disponibles' });
+        const search = screen.getByRole('searchbox');
+
+        filter.focus();
+        await user.keyboard(' ');
+        await user.type(search, 'sour');
+        await waitFor(() => expect(recipeNames()).toEqual(['Pisco Sour']));
+
+        await user.clear(search);
+        await user.type(search, 'negroni');
+        expect(await screen.findByText('Aucun résultat pour « negroni »')).toBeInTheDocument();
+        expect(screen.getByText('0 résultat')).toBeInTheDocument();
+        expect(
+          screen.getByText('Désactivez « Disponibles » ou modifiez votre recherche.'),
+        ).toBeInTheDocument();
+        expect(await axe(container)).toHaveNoViolations();
+
+        filter.focus();
+        await user.tab();
+        expect(screen.getByRole('button', { name: 'Afficher toute la carte' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+
+        expect(search).toHaveValue('');
+        expect(filter).not.toBeChecked();
+        expect(filter).toHaveFocus();
+        await waitFor(() => expect(recipeNames()).toHaveLength(6));
+        expect(screen.queryByText(/résultat/)).not.toBeInTheDocument();
+      });
+
+      it('keeps the filter when only the search is cleared', async () => {
+        const user = userEvent.setup();
+        mockMenu(sixCocktails);
+        renderMenu('cocktails');
+        await user.click(await screen.findByRole('switch', { name: 'Disponibles' }));
+        await user.type(screen.getByRole('searchbox'), 'sour');
+
+        await user.click(screen.getByRole('button', { name: 'Effacer la recherche' }));
+
+        expect(await screen.findByText('4 résultats')).toBeInTheDocument();
+        expect(screen.getByRole('switch', { name: 'Disponibles' })).toBeChecked();
+      });
+
+      it('says when the bar can make none of the cocktails, in the language of the guest', async () => {
+        await i18n.changeLanguage('en');
+        const user = userEvent.setup();
+        mockMenu(cocktailMenu([entry(1, 'Negroni', 10, false)]));
+        renderMenu('cocktails');
+
+        await user.click(await screen.findByRole('switch', { name: 'Available' }));
+
+        expect(screen.getByText('No cocktails available right now')).toBeInTheDocument();
+        expect(screen.getByText('0 results')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Show the whole menu' }));
+        expect(recipeNames()).toEqual(['Negroni']);
+      });
+
+      it('has nothing to filter on an empty menu or a bottle menu', async () => {
+        mockMenu(cocktailMenu([]));
+        const { unmount } = renderMenu('cocktails');
+        await screen.findByText('Cette carte est vide pour le moment');
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+        unmount();
+
+        mockMenu(suzeMenu);
+        renderMenu('aperitifs');
+        await screen.findAllByText(/B57/);
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+      });
+    });
+
     it('shows the section navigation from two sections on', async () => {
       mockMenu(
         cocktailMenu(
@@ -530,6 +687,19 @@ describe('MenuPublicPage', () => {
       renderMenu('cocktails');
 
       expect(await screen.findByText('4 doses')).toBeInTheDocument();
+    });
+
+    it('tells measured servings from unmeasured stock for a signed-in admin (C-78)', async () => {
+      signIn(true);
+      mockApiResponse('get', '/api/availability/cocktails', {
+        1: buildAvailability({ cocktailId: 1, maxServings: 1166 }),
+        2: buildAvailability({ cocktailId: 2, maxServings: 999, unlimitedServings: true }),
+      });
+      mockMenu(mojitoMenu);
+      renderMenu('cocktails');
+
+      expect(await screen.findByText('1166 doses')).toBeInTheDocument();
+      expect(screen.getByText('Sans limite de stock')).toBeInTheDocument();
     });
 
     it('tells the signed-in admin that an unpublished menu is a preview (U25)', async () => {

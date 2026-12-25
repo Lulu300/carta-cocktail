@@ -2,11 +2,11 @@ import { z } from 'zod';
 import {
   Id,
   importMatch,
+  ImportTranslations,
   Percent,
   RequiredText,
   StoredTranslations,
   Timestamp,
-  Translations,
 } from './common';
 import { AlcoholPercentage, Bottle, CapacityMl } from './bottles';
 import { Category, CategoryTypeName, DesiredStock } from './categories';
@@ -21,19 +21,19 @@ const ImportUnit = z.object({
   name: z.string().optional(),
   abbreviation: RequiredText,
   conversionFactorToMl: ConversionFactorToMl.optional(),
-  nameTranslations: Translations.optional(),
+  nameTranslations: ImportTranslations.optional(),
 });
 
 const ImportSourceDetail = z.object({
   // BOTTLE source: the bottle's category
   categoryName: z.string().optional(),
   categoryType: z.string().optional(),
-  categoryNameTranslations: Translations.optional(),
+  categoryNameTranslations: ImportTranslations.optional(),
   // CATEGORY source
   type: z.string().optional(),
   desiredStock: DesiredStock.optional(),
   // CATEGORY and INGREDIENT sources
-  nameTranslations: Translations.optional(),
+  nameTranslations: ImportTranslations.optional(),
   // INGREDIENT source
   icon: z.string().nullish(),
 });
@@ -69,7 +69,8 @@ export const ImportRecipeV1 = z.object({
 
 // What the admin chose for each referenced entity. `data` lists the only fields
 // written on creation: anything else in the request (id, createdAt, purchasePrice...)
-// is dropped.
+// is dropped. For an entity to create, the confirmation then accepts a language the forms do not
+// offer only with the text of the file (`importedTranslations`, services/importedTranslations.ts).
 
 // The admin may clear a name in the wizard: the route then uses the one in the file.
 const NameOrFileName = z.string().trim().optional();
@@ -78,7 +79,7 @@ const UnitData = z.object({
   name: NameOrFileName,
   abbreviation: NameOrFileName,
   conversionFactorToMl: ConversionFactorToMl.optional(),
-  nameTranslations: Translations.optional(),
+  nameTranslations: ImportTranslations.optional(),
 });
 
 const CategoryData = z.object({
@@ -86,7 +87,7 @@ const CategoryData = z.object({
   type: CategoryTypeName.default('SPIRIT'),
   desiredStock: DesiredStock.optional(),
   minimumPercent: Percent.optional(),
-  nameTranslations: Translations.optional(),
+  nameTranslations: ImportTranslations.optional(),
 });
 
 const BottleData = z.object({
@@ -100,23 +101,44 @@ const BottleData = z.object({
 const IngredientData = z.object({
   name: NameOrFileName,
   icon: z.string().nullish(),
-  nameTranslations: Translations.optional(),
+  nameTranslations: ImportTranslations.optional(),
 });
 
-function resolutionsOf<T extends z.ZodType>(data: T) {
-  const resolution = z.object({
+function resolutionOf<T extends z.ZodType>(data: T) {
+  return z.object({
     action: z.enum(['use_existing', 'create', 'skip']),
     existingId: Id.nullish(),
     data: data.optional(),
   });
-  // Keyed by the lowercased abbreviation (units) or name (other entities)
-  return z.record(z.string(), resolution).optional();
 }
 
+function resolutionsOf<T extends z.ZodType>(data: T) {
+  return z.record(z.string(), resolutionOf(data)).optional();
+}
+
+const BottleOccurrenceResolution = z.union([
+  resolutionOf(BottleData).extend({
+    /** True only when the admin chose the bottle for this occurrence by hand. */
+    explicit: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('reuse_created'),
+    explicit: z.literal(true),
+    /** Key of an earlier occurrence that creates a bottle in the same category. */
+    createdKey: RequiredText,
+  }),
+]);
+
 export const ImportResolutions = z.object({
+  // Units and categories that differ only by case share one choice: several keys of the same one
+  // must then say the same (`sharedChoices`, services/cocktail/cocktailImport.ts)
   units: resolutionsOf(UnitData),
   categories: resolutionsOf(CategoryData),
+  /** Legacy name keys are accepted only for unambiguous bottles. */
   bottles: resolutionsOf(BottleData),
+  /** Keyed by the bottle ref's key from the preview. */
+  bottleOccurrences: z.record(z.string(), BottleOccurrenceResolution).optional(),
+  /** Keyed by the ref's key from the preview when it has one, else by lowercased name. */
   ingredients: resolutionsOf(IngredientData),
 });
 
@@ -134,7 +156,7 @@ const ExportedUnit = z.strictObject({
   nameTranslations: StoredTranslations,
 });
 
-/** What the import needs to create the source of a line again; empty for a line whose source is gone. */
+/** What the import needs to create the source of a line again. */
 const ExportedSourceDetail = z.union([
   z.strictObject({
     categoryName: z.string(),
@@ -143,12 +165,10 @@ const ExportedSourceDetail = z.union([
   }),
   z.strictObject({ type: z.string(), nameTranslations: StoredTranslations }),
   z.strictObject({ icon: z.string().nullable(), nameTranslations: StoredTranslations }),
-  z.strictObject({}),
 ]);
 
 export const ExportIngredient = z.strictObject({
   sourceType: SourceType,
-  /** Empty for a line whose source was deleted before v1.7.0. */
   sourceName: z.string(),
   sourceDetail: ExportedSourceDetail,
   quantity: z.number(),
@@ -181,13 +201,61 @@ export const CocktailExportFile = z.strictObject({
   data: CocktailExportFormat,
 });
 
+/**
+ * `details` of an export refused with a 409, for the admin only: the recipe lines of the request
+ * without a usable source. Their bottle, category or ingredient is not set or no longer exists, or
+ * their source type is unknown. The import could not read the file.
+ */
+export const MissingExportSources = z.strictObject({
+  cocktails: z.array(
+    z.strictObject({
+      id: Id,
+      name: z.string(),
+      lines: z.array(
+        z.strictObject({
+          /** Zero-based index in the recipe. */
+          line: z.number().int().nonnegative(),
+          /** What the line named. A string: old data may hold another value than the known ones. */
+          sourceType: z.string(),
+          quantity: z.number(),
+          unitAbbreviation: z.string(),
+        }),
+      ),
+    }),
+  ),
+});
+export type MissingExportSources = z.output<typeof MissingExportSources>;
+
 // What the preview sends back as `ref` for each entity (services/cocktail/importReferences.ts)
+
+/**
+ * Only on a unit or a category the file writes in several ways that differ only by case. One choice
+ * serves them all, because no two units or categories may differ only by case.
+ */
+export const MergedSpellings = z.strictObject({
+  /** Every spelling, in the order of the file. */
+  spellings: z.array(z.string()),
+  /** What the file also gives with another value than this ref's: that value is not imported. */
+  differingFields: z.array(z.enum(['name', 'type', 'desiredStock', 'nameTranslations'])),
+});
+
+const MergedUnitSpellings = MergedSpellings.extend({
+  /**
+   * Only when the unit in stock that matches converts otherwise than the file: the quantities are
+   * not converted, so the doses change. Null is a unit without conversion.
+   */
+  stockConversion: z
+    .strictObject({ inFile: z.number().nullable(), inStock: z.number().nullable() })
+    .optional(),
+});
+export type MergedUnitSpellings = z.output<typeof MergedUnitSpellings>;
 
 const UnitRef = z.strictObject({
   name: z.string().optional(),
   abbreviation: z.string(),
   conversionFactorToMl: z.number().nullable().optional(),
   nameTranslations: StoredTranslations,
+  merged: MergedUnitSpellings.optional(),
 });
 
 const CategoryRef = z.strictObject({
@@ -195,18 +263,45 @@ const CategoryRef = z.strictObject({
   type: z.string(),
   desiredStock: z.number().int(),
   nameTranslations: StoredTranslations.optional(),
+  merged: MergedSpellings.optional(),
 });
 
-const BottleRef = z.strictObject({
+export const BottleRef = z.strictObject({
+  /** File-local key for resolutions.bottleOccurrences, independent of stock ids. */
+  key: z.string(),
+  /** Zero-based index in the file's ingredients array. */
+  line: z.number().int().nonnegative(),
+  /** Zero-based index on a category line only. */
+  preferredIndex: z.number().int().nonnegative().optional(),
   name: z.string(),
   categoryName: z.string(),
   categoryType: z.string(),
+  /**
+   * Only on a preferred bottle the file puts in another category than its line's (`categoryName`):
+   * that other category. Its status is then always `ambiguous`, and the confirmation needs an
+   * explicit choice for this occurrence: skip it, or use an existing bottle of the line's category.
+   */
+  conflictingCategoryName: z.string().optional(),
 });
 
 const IngredientRef = z.strictObject({
+  /**
+   * Only when the file names another ingredient that differs only by case: the key of this one in
+   * resolutions.ingredients, its exact name. Without it, the key is the lowercased name.
+   */
+  key: z.string().optional(),
   name: z.string(),
   icon: z.string().nullable(),
   nameTranslations: StoredTranslations,
+});
+
+/** A line of the file the confirmation refuses until its quantity is corrected. */
+const NegativeQuantity = z.strictObject({
+  /** Zero-based index in the file's ingredients array. */
+  line: z.number().int().nonnegative(),
+  sourceName: z.string(),
+  quantity: z.number().negative(),
+  unitAbbreviation: z.string().nullable(),
 });
 
 /**
@@ -226,4 +321,5 @@ export const ImportPreviewResponse = z.strictObject({
   categories: z.array(importMatch(CategoryRef, Category)),
   bottles: z.array(importMatch(BottleRef, Bottle)),
   ingredients: z.array(importMatch(IngredientRef, Ingredient)),
+  negativeQuantities: z.array(NegativeQuantity),
 });

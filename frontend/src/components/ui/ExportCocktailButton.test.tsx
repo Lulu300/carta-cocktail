@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '../../test/test-utils';
+import { Route, Routes } from 'react-router-dom';
+import { screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback as render } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import { mockDownload } from '../../test/download';
 import { server } from '../../test/msw/server';
-import { captureRequest, mockApiError } from '../../test/msw/utils';
-import type { CocktailExportFormat } from '../../types';
+import { captureRequest, mockApiError, mockApiResponse } from '../../test/msw/utils';
+import i18n from '../../i18n';
+import '../../i18n/admin';
+import type { CocktailExportFormat, MissingExportSources } from '../../types';
 import ExportCocktailButton from './ExportCocktailButton';
 
 const piñaColada: CocktailExportFormat = {
@@ -33,12 +36,30 @@ function mockExport(path: string) {
   );
 }
 
+// Two lines of the recipe have no usable source
+const missingSources: MissingExportSources = {
+  cocktails: [
+    {
+      id: 7,
+      name: 'Daiquiri',
+      lines: [
+        { line: 1, sourceType: 'CATEGORY', quantity: 1.5, unitAbbreviation: 'cl' },
+        { line: 3, sourceType: 'INGREDIENT', quantity: 2, unitAbbreviation: 'dash' },
+      ],
+    },
+  ],
+};
+
 let downloads: string[];
 
 beforeEach(() => {
+  // The router reads the address of the page, which outlives a test
+  window.history.replaceState(null, '', '/');
   downloads = mockDownload();
 });
 
+// The shared setup restores English once the page is unmounted: doing it here would update a
+// mounted page outside act().
 afterEach(() => {
   clearToasts();
   vi.restoreAllMocks();
@@ -112,4 +133,65 @@ describe('ExportCocktailButton', () => {
       expect(downloads).toEqual([]);
     },
   );
+
+  describe('when recipe lines lost their source', () => {
+    function renderButton(isPublic: boolean) {
+      const path = isPublic ? '/api/public/cocktails/:id/export' : '/api/cocktails/:id/export';
+      mockApiResponse('get', path, { error: 'Not possible', details: missingSources }, 409);
+      render(
+        <Routes>
+          <Route path="/" element={<ExportCocktailButton cocktailId={7} isPublic={isPublic} />} />
+          <Route path="/admin/cocktails/7" element={<p>recipe form</p>} />
+        </Routes>,
+      );
+    }
+
+    it.each([
+      ['admin', false],
+      ['public', true],
+    ])('names each line and opens the recipe from the %s page', async (_name, isPublic) => {
+      const user = userEvent.setup();
+      renderButton(isPublic);
+
+      await user.click(screen.getByTitle('Export'));
+
+      const dialog = await screen.findByRole('alertdialog', {
+        name: 'Lines to repair before the export',
+      });
+      expect(dialog).toHaveAccessibleDescription(/choose a source for each line or remove it/);
+      expect(within(dialog).getByText('Row 2: category not found (1.5 cl)')).toBeInTheDocument();
+      expect(within(dialog).getByText('Row 4: ingredient not found (2 dash)')).toBeInTheDocument();
+      expect(screen.queryByText('Not possible')).not.toBeInTheDocument();
+      expect(downloads).toEqual([]);
+
+      await user.click(within(dialog).getByRole('button', { name: 'Edit “Daiquiri”' }));
+      expect(await screen.findByText('recipe form')).toBeInTheDocument();
+    });
+
+    it('stays on the page when the dialog is cancelled', async () => {
+      const user = userEvent.setup();
+      renderButton(false);
+
+      await user.click(screen.getByTitle('Export'));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Export')).toBeInTheDocument();
+      expect(screen.queryByText('recipe form')).not.toBeInTheDocument();
+    });
+
+    it('speaks French', async () => {
+      const user = userEvent.setup();
+      await i18n.changeLanguage('fr');
+      renderButton(false);
+
+      await user.click(screen.getByTitle('Exporter'));
+
+      const dialog = await screen.findByRole('alertdialog', {
+        name: 'Lignes à réparer avant l’export',
+      });
+      expect(within(dialog).getByText('Ligne 2 : catégorie introuvable (1,5 cl)')).toBeVisible();
+      expect(within(dialog).getByRole('button', { name: 'Modifier « Daiquiri »' })).toBeVisible();
+    });
+  });
 });

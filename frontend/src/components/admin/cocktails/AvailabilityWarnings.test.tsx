@@ -172,6 +172,21 @@ describe('AvailabilityWarnings', () => {
     expect(screen.getByText('+1 more')).toBeInTheDocument();
   });
 
+  // jsdom computes no colours: the availability-warnings journey measures the contrast itself
+  it('writes the reasons and the count in the full colour of their alert (E-89)', () => {
+    const availability = buildAvailability({
+      isAvailable: false,
+      lowStock: [1, 2, 3].map((sourceId) => buildLowStockResource({ sourceId })),
+      ingredients: ['A', 'B', 'C'].map((name) => line({ name, nameTranslations: null })),
+    });
+    const { container } = render(
+      <AvailabilityWarnings availability={availability} loading={false} maxListed={2} />,
+    );
+
+    expect(screen.getAllByText('+1 more')).toHaveLength(2);
+    expect(container.querySelectorAll('[class*="opacity-"]')).toHaveLength(0);
+  });
+
   it('shows nothing while loading', () => {
     const { container } = render(
       <AvailabilityWarnings availability={buildAvailability()} loading />,

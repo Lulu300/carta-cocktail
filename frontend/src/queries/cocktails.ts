@@ -1,5 +1,10 @@
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { cocktails as cocktailsApi } from '../services/api';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import { ApiError, cocktails as cocktailsApi } from '../services/api';
 import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
@@ -31,10 +36,20 @@ export function useSetCreatedCocktailData(): (cocktail: Cocktail) => void {
     queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), { ...cocktail, menus: [] });
 }
 
+/**
+ * A preferred bottle refused for its category was moved since the bottles were read, in another
+ * tab for instance. Only that list is read again: the form keeps what the admin typed.
+ */
+function staleAfterRefusal(error: Error): QueryKey[] {
+  const isBottleMoved = error instanceof ApiError && error.foreignPreferences().length > 0;
+  return isBottleMoved ? [qk.bottles] : [];
+}
+
 export function useCreateCocktail(): EntityMutation<CocktailInput, Cocktail> {
   return useEntityMutation({
     mutationFn: (data: CocktailInput) => cocktailsApi.create(data),
     invalidates: RECIPE_KEYS,
+    invalidatesOnError: staleAfterRefusal,
     successMessage: 'cocktails.created',
   });
 }
@@ -50,6 +65,7 @@ export function useUpdateCocktail(): EntityMutation<CocktailUpdate, Cocktail> {
     mutationFn: ({ id, data }: CocktailUpdate) => cocktailsApi.update(id, data),
     // Menus show the names of their cocktails.
     invalidates: [...RECIPE_KEYS, qk.menus],
+    invalidatesOnError: staleAfterRefusal,
     successMessage: 'cocktails.updated',
   });
 }

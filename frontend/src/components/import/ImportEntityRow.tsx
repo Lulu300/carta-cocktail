@@ -1,178 +1,82 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type {
-  EntityResolutionAction,
-  ImportEntityRef,
-  ImportEntityResolution,
-  ImportMatchStatus,
-} from '../../types';
-import IconPicker from '../ui/IconPicker';
+import type { EntityResolutionAction, ImportEntityRef, ImportEntityResolution } from '../../types';
 import Field from '../ui/Field';
-import Input from '../ui/Input';
 import Select from '../ui/Select';
 import { cx } from '../ui/classNames';
-import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import {
-  UNIQUE_FIELD,
   defaultCreateData,
   existingRowFor,
-  invalidCreateFields,
-  parseNumberInput,
+  isConflictingPreference,
   referenceLabel,
-  type CreateDataField,
   type ExistingRows,
   type ImportEntityType,
 } from './importResolutions';
 import { existingOptionLabel, type ExistingOption } from './useImportReferenceLists';
-import { existingMatchMessages } from './existingMatchMessages';
+import {
+  entitySelection,
+  mergedConversionGap,
+  statusLabelKey,
+  type ResolutionChoice,
+} from './entitySelection';
 import ChoiceButton from './ChoiceButton';
-import CategoryTypeSelect from './CategoryTypeSelect';
+import ImportCreateFields from './ImportCreateFields';
+import PreferenceConflictNotice from './PreferenceConflictNotice';
+import SpellingNotice from './SpellingNotice';
 import { AmbiguousMatches, MatchBadge, MatchDot } from './MatchStatus';
-
-type ResolutionChoice = EntityResolutionAction['action'];
 
 interface ImportEntityRowProps {
   entity: ImportEntityResolution;
   type: ImportEntityType;
   existingOptions: ExistingOption[];
+  /** Whether an empty list of bottles means that there is none (`areBottlesKnown`). */
+  areOptionsKnown?: boolean;
   resolution: EntityResolutionAction | undefined;
   onChange: (resolution: EntityResolutionAction) => void;
   allowSkip?: boolean;
+  reusable?: ImportEntityRef[];
   /** The category types, and the categories and units a new one must not duplicate. */
   existingRows?: ExistingRows;
 }
 
 const NO_EXISTING_ROWS: ExistingRows = { categoryTypes: [], categories: [], units: [] };
 
-const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
-  matched: 'cocktails.importWizard.matched',
-  missing: 'cocktails.importWizard.missing',
-  ambiguous: 'importMatches.ambiguous',
-};
-
-const FIELD_ERROR_KEYS: Record<CreateDataField, string> = {
-  name: 'cocktails.importWizard.fieldRequired',
-  abbreviation: 'cocktails.importWizard.fieldRequired',
-  type: 'categories.typeRequired',
-  capacityMl: 'cocktails.importWizard.capacityInvalid',
-  desiredStock: 'cocktails.importWizard.desiredStockInvalid',
-};
-
-/**
- * The entities the admin can pick. A bottle only maps to a bottle of the same category, compared
- * like the backend compares category names (`caseInsensitiveKey`). The backend's matches stay
- * listed while the lists are loading.
- */
-function pickableOptions(
-  entity: ImportEntityResolution,
-  type: ImportEntityType,
-  options: ExistingOption[],
-): ExistingOption[] {
-  const categoryKey = entity.ref.categoryName
-    ? caseInsensitiveKey(entity.ref.categoryName)
-    : undefined;
-  const sameCategory =
-    type === 'bottles' && categoryKey
-      ? options.filter(
-          (option) =>
-            option.category?.name !== undefined &&
-            caseInsensitiveKey(option.category.name) === categoryKey,
-        )
-      : options;
-  const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
-  const unlisted = matches.filter(
-    (match) => !sameCategory.some((option) => option.id === match.id),
-  );
-  return [...unlisted, ...sameCategory];
-}
-
 export default function ImportEntityRow({
   entity,
   type,
   existingOptions,
+  areOptionsKnown = false,
   resolution,
   onChange,
   allowSkip = false,
+  reusable = [],
   existingRows = NO_EXISTING_ROWS,
 }: ImportEntityRowProps) {
   const { t } = useTranslation();
-  const isMatched = entity.status === 'matched';
   const isAmbiguous = entity.status === 'ambiguous';
-  const [expanded, setExpanded] = useState(!isMatched);
-
-  // An ambiguous entity has no resolution until the admin picks one of its matches
-  const choice: ResolutionChoice =
-    resolution?.action ?? (isMatched || isAmbiguous ? 'use_existing' : 'create');
-  const options = pickableOptions(entity, type, existingOptions);
-  const createData =
-    (resolution?.action === 'create' && resolution.data) || defaultCreateData(type, entity.ref);
-  const invalidFields = invalidCreateFields(type, createData, existingRows);
-  const uniqueField = UNIQUE_FIELD[type];
-  const uniqueFieldMessages = existingMatchMessages(
-    t,
-    existingRowFor(type, createData, existingRows),
-    (row) => existingOptionLabel(type, row),
+  const isConflicting = isConflictingPreference(entity.ref);
+  // Lines of the file that share this choice must not go unnoticed, even when a row matches
+  const [expanded, setExpanded] = useState(
+    entity.status !== 'matched' || entity.ref.merged !== undefined,
   );
-  const errorOf = (field: CreateDataField) => {
-    if (!invalidFields.includes(field)) return undefined;
-    return (field === uniqueField && uniqueFieldMessages.error) || t(FIELD_ERROR_KEYS[field]);
-  };
+  const selection = entitySelection(entity, type, existingOptions, resolution);
+  const { choice, options, suggestedId, selectedId } = selection;
+  // The backend uses a stock row that holds the name asked for: no value of the file is imported.
+  // Like the hint of the field, unknown until the lists are loaded. Several rows: not importable.
+  const isCreated =
+    choice === 'create' &&
+    existingRowFor(type, resolution?.data ?? entity.ref, existingRows).status !== 'found';
 
   const choose = (next: ResolutionChoice) => {
-    // The button is disabled when `options` is empty. Of several matches, none is picked for the admin.
+    // The button is disabled when `options` is empty
     if (next === 'use_existing') {
-      onChange({
-        action: 'use_existing',
-        existingId: isAmbiguous ? undefined : (entity.existingMatch?.id ?? options[0]?.id),
-      });
+      onChange({ action: 'use_existing', existingId: suggestedId });
     } else if (next === 'create') {
       onChange({ action: 'create', data: defaultCreateData(type, entity.ref) });
     } else {
       onChange({ action: 'skip' });
     }
   };
-
-  const updateCreateData = (
-    field: keyof ImportEntityRef,
-    value: ImportEntityRef[keyof ImportEntityRef],
-  ) => {
-    onChange({ action: 'create', data: { ...createData, [field]: value } });
-  };
-
-  const textField = (field: 'name' | 'abbreviation', label: string) => (
-    <Field
-      label={label}
-      hint={field === uniqueField ? uniqueFieldMessages.hint : undefined}
-      error={errorOf(field)}
-      required
-    >
-      <Input
-        value={createData[field] ?? ''}
-        onChange={(e) => updateCreateData(field, e.target.value)}
-      />
-    </Field>
-  );
-
-  const numberField = (
-    field: 'capacityMl' | 'desiredStock',
-    label: string,
-    min: number,
-    hint?: string,
-  ) => (
-    <Field label={label} hint={hint} error={errorOf(field)} required>
-      <Input
-        type="number"
-        min={min}
-        value={createData[field] ?? ''}
-        onChange={(e) => updateCreateData(field, parseNumberInput(e.target.value))}
-      />
-    </Field>
-  );
-
-  // Empty until the admin picks one of several matches
-  const selectedId =
-    resolution?.existingId ??
-    (isAmbiguous ? '' : (entity.existingMatch?.id ?? options[0]?.id ?? ''));
 
   return (
     <div className="border border-line rounded-control overflow-hidden">
@@ -183,8 +87,13 @@ export default function ImportEntityRow({
         className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
       >
         <MatchDot status={entity.status} />
-        <span className="flex-1 text-sm font-medium">{referenceLabel(type, entity.ref)}</span>
-        <MatchBadge status={entity.status} label={t(STATUS_LABEL_KEYS[entity.status])} />
+        <span className="flex-1 min-w-0 wrap-anywhere text-sm font-medium">
+          {referenceLabel(type, entity.ref, t)}
+        </span>
+        <MatchBadge
+          status={entity.status}
+          label={t(statusLabelKey(type, entity.status, resolution))}
+        />
         <svg
           aria-hidden="true"
           className={cx(
@@ -201,8 +110,26 @@ export default function ImportEntityRow({
 
       {expanded && (
         <div className="px-4 pb-4 pt-3 border-t border-line space-y-3">
-          {isAmbiguous && <AmbiguousMatches matches={entity.ambiguousMatches ?? []} />}
-          <div className="flex gap-2">
+          <SpellingNotice
+            type={type}
+            entityRef={entity.ref}
+            isCreated={isCreated}
+            conversionGap={mergedConversionGap(entity, type, resolution, selection, existingRows)}
+          />
+          {isConflicting ? (
+            <PreferenceConflictNotice
+              entityRef={entity.ref}
+              hasOptions={options.length > 0}
+              areOptionsKnown={areOptionsKnown}
+            />
+          ) : isAmbiguous && type === 'bottles' ? (
+            <p className="text-small text-fg-muted">
+              {t('cocktails.importWizard.ambiguousBottle')}
+            </p>
+          ) : (
+            isAmbiguous && <AmbiguousMatches matches={entity.ambiguousMatches ?? []} />
+          )}
+          <div className="flex flex-wrap gap-2">
             <ChoiceButton
               selected={choice === 'use_existing'}
               disabled={options.length === 0}
@@ -210,17 +137,34 @@ export default function ImportEntityRow({
             >
               {t('cocktails.importWizard.useExisting')}
             </ChoiceButton>
-            <ChoiceButton selected={choice === 'create'} onClick={() => choose('create')}>
-              {t('cocktails.importWizard.createNew')}
-            </ChoiceButton>
+            {!isConflicting && (
+              <ChoiceButton selected={choice === 'create'} onClick={() => choose('create')}>
+                {t('cocktails.importWizard.createNew')}
+              </ChoiceButton>
+            )}
+            {reusable.map((ref) => (
+              <ChoiceButton
+                key={ref.key}
+                selected={choice === 'reuse_created' && resolution?.createdKey === ref.key}
+                onClick={() => onChange({ action: 'reuse_created', createdKey: ref.key })}
+              >
+                {t('cocktails.importWizard.reuseBottle', {
+                  name: referenceLabel('bottles', ref, t),
+                })}
+              </ChoiceButton>
+            ))}
             {allowSkip && (
               <ChoiceButton selected={choice === 'skip'} onClick={() => choose('skip')}>
-                {t('cocktails.importWizard.skip')}
+                {t(
+                  isConflicting
+                    ? 'cocktails.importWizard.removePreference'
+                    : 'cocktails.importWizard.skip',
+                )}
               </ChoiceButton>
             )}
           </div>
 
-          {choice === 'use_existing' && (
+          {choice === 'use_existing' && options.length > 0 && (
             <Field label={t('cocktails.importWizard.existingEntity')}>
               <Select
                 value={selectedId}
@@ -243,38 +187,22 @@ export default function ImportEntityRow({
           )}
 
           {choice === 'create' && (
-            <div className="space-y-2">
-              {textField('name', t(`${type}.name`))}
-              {type === 'units' && textField('abbreviation', t('units.abbreviation'))}
-              {type === 'categories' && (
-                <>
-                  <Field label={t('categories.type')} error={errorOf('type')}>
-                    <CategoryTypeSelect
-                      value={createData.type ?? ''}
-                      onChange={(categoryType) => updateCreateData('type', categoryType)}
-                      categoryTypes={existingRows.categoryTypes}
-                    />
-                  </Field>
-                  {numberField(
-                    'desiredStock',
-                    t('categories.desiredStock'),
-                    0,
-                    t('categories.desiredStockHint'),
-                  )}
-                </>
-              )}
-              {type === 'bottles' && numberField('capacityMl', t('bottles.capacityMl'), 1)}
-              {type === 'ingredients' && (
-                <IconPicker
-                  value={createData.icon ?? ''}
-                  onChange={(icon) => updateCreateData('icon', icon || null)}
-                />
-              )}
-            </div>
+            <ImportCreateFields
+              type={type}
+              data={resolution?.data ?? defaultCreateData(type, entity.ref)}
+              existingRows={existingRows}
+              onChange={(data) => onChange({ action: 'create', data })}
+            />
           )}
 
           {choice === 'skip' && (
-            <p className="text-xs text-fg-muted italic">{t('cocktails.importWizard.skip')}</p>
+            <p className="text-xs text-fg-muted italic">
+              {t(
+                isConflicting
+                  ? 'cocktails.importWizard.preferenceRemoved'
+                  : 'cocktails.importWizard.skip',
+              )}
+            </p>
           )}
         </div>
       )}

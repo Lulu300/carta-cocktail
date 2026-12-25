@@ -43,6 +43,13 @@ export const Translations = z
   .partialRecord(z.enum(SUPPORTED_LANGUAGES), z.string().trim())
   .nullable();
 
+/**
+ * Translated names an imported file gives. Entities stored before the `Translations` schema may hold
+ * other languages than the forms offer, and the exports write them: every language is read (C-84).
+ * Unlike `StoredTranslations`, which describes a response, the texts are trimmed as the forms' are.
+ */
+export const ImportTranslations = z.record(z.string(), z.string().trim()).nullable();
+
 function isParsableDate(value: string): boolean {
   return !Number.isNaN(Date.parse(value));
 }
@@ -105,7 +112,7 @@ export function importMatch<Ref extends z.ZodType, Row extends z.ZodType>(ref: R
     ref,
     existingMatch: row.nullable(),
     status: ImportMatchStatus,
-    /** `ambiguous` only: the rows equal to the name ignoring case, none of them exactly. */
+    /** `ambiguous` only: possible matches, including exact namesakes. Repeated bottle references may have zero or one candidate. */
     ambiguousMatches: z.array(row).optional(),
   });
 }

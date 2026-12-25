@@ -106,6 +106,7 @@ export type DeletionResponse = z.output<typeof common.DeletionResponse>;
 export type ExportIngredient = z.output<typeof cocktailImport.ExportIngredient>;
 export type CocktailExportFormat = z.output<typeof cocktailImport.CocktailExportFormat>;
 export type CocktailExportFile = z.output<typeof cocktailImport.CocktailExportFile>;
+export type MissingExportSources = z.output<typeof cocktailImport.MissingExportSources>;
 export type ImportPreviewResponse = z.output<typeof cocktailImport.ImportPreviewResponse>;
 export type BottleImportCategoryRecord = z.output<typeof bottleImport.BottleImportCategoryRecord>;
 export type BottleImportRecord = z.output<typeof bottleImport.BottleImportRecord>;

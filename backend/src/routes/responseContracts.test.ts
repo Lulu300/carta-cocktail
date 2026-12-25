@@ -37,6 +37,7 @@ import {
   CocktailExportFile,
   CocktailExportFormat,
   ImportPreviewResponse,
+  MissingExportSources,
 } from '../validation/cocktailImport';
 import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
 import { DeletionImpact, DeletionResponse, MessageResponse } from '../validation/common';
@@ -809,12 +810,6 @@ describe('response contracts of the profile route', () => {
 describe('response contracts of the cocktail exports and imports', () => {
   it('the exports of one cocktail answer CocktailExportFormat, for the admin and for a guest', async () => {
     const { cocktail } = await seedPublishedMenus();
-    // A line whose source was deleted exports an empty source detail
-    await prisma.cocktailIngredient.updateMany({
-      where: { cocktailId: cocktail.id, sourceType: 'INGREDIENT' },
-      data: { ingredientId: null },
-    });
-
     const admin = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
     const guest = await request.get(`/api/public/cocktails/${cocktail.id}/export`);
 
@@ -823,6 +818,25 @@ describe('response contracts of the cocktail exports and imports', () => {
     const guestExport = expectContract(CocktailExportFormat, guest.body);
     expect(adminExport.cocktail.ingredients[1]?.preferredBottles).toHaveLength(1);
     expect(guestExport.cocktail).not.toHaveProperty('notes');
+  });
+
+  it('the exports of a recipe with a line without source answer MissingExportSources', async () => {
+    const { cocktail } = await seedPublishedMenus();
+    await prisma.cocktailIngredient.updateMany({
+      where: { cocktailId: cocktail.id, sourceType: 'INGREDIENT' },
+      data: { ingredientId: null },
+    });
+
+    const single = await request.get(`/api/cocktails/${cocktail.id}/export`).set(authHeader());
+    const batch = await request
+      .post('/api/cocktails/export')
+      .set(authHeader())
+      .send({ ids: [cocktail.id] });
+
+    for (const res of [single, batch]) {
+      expect(res.status).toBe(409);
+      expectContract(MissingExportSources, res.body.details);
+    }
   });
 
   it('POST /api/cocktails/export answers CocktailExportFile[]', async () => {
@@ -858,6 +872,10 @@ describe('response contracts of the cocktail exports and imports', () => {
     const preview = expectContract(ImportPreviewResponse, res.body);
     expect(preview.units.map((unit) => unit.status)).toEqual(['matched', 'missing']);
     expect(preview.categories.map((category) => category.status)).toContain('ambiguous');
+    expect(preview.bottles).toMatchObject([
+      { ref: { key: '0', line: 0 }, status: 'ambiguous' },
+      { ref: { key: '1/0', line: 1, preferredIndex: 0 }, status: 'ambiguous' },
+    ]);
   });
 
   it('POST /api/cocktails/import/confirm answers Cocktail', async () => {
@@ -869,7 +887,10 @@ describe('response contracts of the cocktail exports and imports', () => {
     const resolutions = {
       units: useExisting(unit.abbreviation, unit.id),
       categories: useExisting('rum', category.id),
-      bottles: useExisting('havana club 3', bottle.id),
+      bottleOccurrences: {
+        '0': { action: 'use_existing', existingId: bottle.id, explicit: true },
+        '1/0': { action: 'use_existing', existingId: bottle.id, explicit: true },
+      },
       ingredients: useExisting('lime', ingredient.id),
     };
 
@@ -884,15 +905,15 @@ describe('response contracts of the cocktail exports and imports', () => {
 });
 
 describe('response contracts of the bottle exports and imports', () => {
-  /** A bottle file with a translated category, a duplicate, a row left out and a value to check. */
+  /** A bottle file with a translated category, a duplicate, a row left out and two values to check. */
   function bottleFile(): Buffer {
     const rum = { name: 'Rum', type: 'SPIRIT', desiredStock: 1, minimumPercent: 30 };
     return Buffer.from(
       JSON.stringify({
         version: 1,
         categories: [
-          { ...rum, nameTranslations: { fr: 'Rhum' } },
-          { ...rum, name: 'Vermouth' },
+          { ...rum, nameTranslations: { fr: 'Rhum', de: 'Rum' } },
+          { ...rum, name: 'Vermouth', nameTranslations: { fr: 42 } },
         ],
         bottles: [
           { name: 'Havana Club 3', categoryName: 'Rum', capacityMl: 700 },
@@ -915,7 +936,7 @@ describe('response contracts of the bottle exports and imports', () => {
     const preview = expectContract(BottleImportPreviewResponse, res.body);
     expect(preview.categories.map((category) => category.status)).toEqual(['matched', 'missing']);
     expect(preview.bottles[0]?.potentialDuplicates).toHaveLength(1);
-    expect([preview.errors.length, preview.warnings.length]).toEqual([1, 1]);
+    expect([preview.errors.length, preview.warnings.length]).toEqual([1, 2]);
   });
 
   it('POST /api/bottles/import/preview lists the categories a name matches ignoring case', async () => {

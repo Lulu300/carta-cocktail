@@ -80,63 +80,12 @@ jobs:
           fi
           echo "$GITHUB_REF_NAME ($COMMIT) is reachable from origin/$BRANCH"
 
+      # The pull requests that change release notes check the same rules (ci.yml)
       - name: Release notes file must exist and be valid
         id: notes
         env:
           VERSION: ${{ steps.tag.outputs.version }}
-          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
-        run: |
-          # A pre-release without its own notes file uses the target version's file
-          NOTES="docs/releases/v$VERSION.md"
-          if [ "$PRERELEASE" = true ] && [ ! -f "$NOTES" ]; then
-            NOTES="docs/releases/v${VERSION%%-*}.md"
-          fi
-          if [ ! -f "$NOTES" ]; then
-            if [ "$PRERELEASE" = true ]; then
-              echo "::error::Missing release notes: neither docs/releases/v$VERSION.md nor docs/releases/v${VERSION%%-*}.md exists (copy docs/releases/TEMPLATE.md)"
-            else
-              echo "::error::Missing release notes: docs/releases/v$VERSION.md (copy docs/releases/TEMPLATE.md)"
-            fi
-            exit 1
-          fi
-
-          # Both cases would pass the yq checks below, and the release body would
-          # then show the raw front matter: yq reads a file without the opening
-          # --- as plain YAML, and a CRLF file's first line is "---\r"
-          if grep -q $'\r' "$NOTES"; then
-            echo "::error file=$NOTES::The notes file has CR characters: use LF line endings"
-            exit 1
-          fi
-          if [ "$(head -n 1 "$NOTES")" != "---" ]; then
-            echo "::error file=$NOTES::The notes file must start with a --- line (front matter)"
-            exit 1
-          fi
-
-          # The front matter must name the version of the file it is in
-          EXPECTED=$(basename "$NOTES" .md)
-          EXPECTED="${EXPECTED#v}"
-          if ! FOUND=$(yq --front-matter=extract '.version' "$NOTES"); then
-            echo "::error file=$NOTES::The front matter is not valid YAML"
-            exit 1
-          fi
-          if [ "$FOUND" != "$EXPECTED" ]; then
-            echo "::error file=$NOTES::Front matter version is '$FOUND', expected '$EXPECTED'"
-            exit 1
-          fi
-
-          # Shape read by the in-app upgrade guide: breaking is a boolean,
-          # required_actions a list of { when: before|after, action: text }
-          VALID=$(yq --front-matter=extract '
-            (.breaking | tag) == "!!bool" and
-            (.required_actions | tag) == "!!seq" and
-            ([.required_actions[] | select((.when == "before" or .when == "after") and (.action | tag) == "!!str" and .action != "")] | length) == (.required_actions | length)
-          ' "$NOTES")
-          if [ "$VALID" != true ]; then
-            echo "::error file=$NOTES::The front matter needs breaking (true or false) and required_actions (a list of { when: before|after, action: \"...\" }, or [])"
-            exit 1
-          fi
-          echo "path=$NOTES" >> "$GITHUB_OUTPUT"
-          echo "Release notes: $NOTES"
+        run: node .github/scripts/release-notes.mjs tag "$VERSION"
 
       - name: Previous tag
         id: prev
@@ -179,9 +128,72 @@ jobs:
     needs: verify
     uses: ./.github/workflows/smoke.yml
 
+  # Wait for the informational test-image reports before publishing. The
+  # scanner has no registry credentials. CI and smoke remain mandatory.
+  security:
+    name: Test image (${{ matrix.service }}, informational)
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, frontend]
+    env:
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
+      GRYPE_CHECK_FOR_APP_UPDATE: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # CI produces cache-only builds. Export those test layers to a single
+      # manifest so we can compare the scanner's digest with Buildx's digest.
+      - name: Export a local test image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./${{ matrix.service }}
+          build-contexts: ${{ matrix.service == 'backend' && 'releases=./docs/releases' || '' }}
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          outputs: type=oci,dest=${{ runner.temp }}/test.tar
+          cache-from: type=gha,scope=${{ matrix.service }}
+
+      - name: Verify the Grype binary
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --max-time 90 https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz -o grype.tar.gz
+          echo "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538  grype.tar.gz" | sha256sum --check
+          mkdir scanner
+          tar -xzf grype.tar.gz -C scanner grype
+          echo "$RUNNER_TEMP/scanner" >> "$GITHUB_PATH"
+
+      - name: Summarize the local scan
+        env:
+          GRYPE_DB_CACHE_DIR: ${{ runner.temp }}/grype-db
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SERVICE: ${{ matrix.service }}
+        run: node .github/scripts/security.mjs image "$SERVICE" linux/amd64 "$DIGEST" "$RUNNER_TEMP/test.tar" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report an unavailable check
+        if: failure()
+        run: echo "Test image scan unavailable." >> "$GITHUB_STEP_SUMMARY"
+
   images:
     name: Build and push ${{ matrix.service }} image
-    needs: [verify, ci, smoke]
+    needs: [verify, ci, smoke, security]
     runs-on: ubuntu-latest
     # buildx pushes the SBOM and provenance attestations with the image: no
     # id-token or attestations permission is needed.

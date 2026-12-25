@@ -1,5 +1,5 @@
-import { Suspense, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Suspense, useMemo, useRef, useState } from 'react';
+import { useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useAuth } from '../../contexts/AuthContext';
@@ -9,12 +9,14 @@ import type { PublicMenu } from '../../types';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
 import Modal from '../../components/ui/Modal';
+import ToggleSwitch from '../../components/ui/ToggleSwitch';
 import Icon, { type IconName } from '../../components/ui/Icon';
 import { cx, focusRingClasses } from '../../components/ui/classNames';
 import BottleGroupRow from './BottleGroupRow';
 import MenuSearchBar from './MenuSearchBar';
 import MenuSkeleton from './MenuSkeleton';
 import PublicCocktailItem from './PublicCocktailItem';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import SectionBlock from './SectionBlock';
 import SectionNav, { type SectionNavItem } from './SectionNav';
@@ -22,7 +24,7 @@ import { isBottleMenu } from '../../utils/menuType';
 import { initialViewMode, storeViewModeChoice, type MenuViewMode } from '../../utils/menuViewMode';
 import { CARD_GRID, PAGE_CONTAINER, ROW_GRID } from './publicLayout';
 import { useMenuFilter, type BottleGroupEntry, type MenuBlock } from './useMenuFilter';
-import { useScrollRestoration } from './useScrollRestoration';
+import { useMenuSearch, useScrollRestoration, WHOLE_MENU } from './useScrollRestoration';
 import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
 
 // The admin's preview of an unpublished menu: never in the guests' first load.
@@ -33,17 +35,20 @@ const MenuPreviewBanner = lazyWithAdminMessages(
 export default function MenuPublicPage() {
   const { t } = useTranslation();
   const { slug = '' } = useParams();
+  const { key } = useLocation();
   const { data: menu, error, refetch, isFetching } = usePublicMenu(slug);
-  usePageTitle(menu?.name);
+  const notFoundTitle = t('public.menuNotFound');
+  usePageTitle(menu === null ? notFoundTitle : menu?.name);
   useScrollRestoration(Boolean(menu));
 
-  if (menu) return <MenuContent key={slug} menu={menu} slug={slug} />;
+  if (menu === null) {
+    return <NotFoundState title={notFoundTitle} linkTo="/" linkLabel={t('public.backHome')} />;
+  }
+  if (menu) return <MenuContent key={`${key}:${slug}:${menu.id}`} menu={menu} slug={slug} />;
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.menuLoadError')}
-        notFound={{ title: t('public.menuNotFound'), linkTo: '/', linkLabel: t('public.backHome') }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />
@@ -55,16 +60,22 @@ export default function MenuPublicPage() {
 function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [search, setSearch] = useMenuSearch(menu.id);
+  const filterRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewMode] = useState(initialViewMode);
   const [locationsGroup, setLocationsGroup] = useState<BottleGroupEntry | null>(null);
   const bottleMenu = isBottleMenu(menu);
-  const { cocktailBlocks, bottleBlocks, resultCount, hasItems } = useMenuFilter(menu, searchQuery);
+  const { cocktailBlocks, bottleBlocks, resultCount, hasItems } = useMenuFilter(
+    menu,
+    search.query,
+    search.availableOnly,
+  );
   // Stock levels are private: only a signed-in admin sees them on the public page.
   const { data: availabilities } = useCocktailsAvailability({
     enabled: Boolean(user) && !bottleMenu,
   });
-  const isSearching = searchQuery.trim() !== '';
+  const query = search.query.trim();
+  const isNarrowed = query !== '' || search.availableOnly;
 
   const pickViewMode = (mode: MenuViewMode) => {
     setViewMode(mode);
@@ -78,15 +89,27 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
       .map((block) => ({ anchorId: block.anchorId, label: block.title }));
   }, [bottleMenu, bottleBlocks, cocktailBlocks]);
 
+  const showWholeMenu = () => {
+    setSearch(WHOLE_MENU);
+    // The button leaves with the empty state. The switch, unlike the search field, takes the
+    // focus without opening the keyboard of a phone.
+    filterRef.current?.focus();
+  };
+
   const renderNoResults = () => {
     if (!hasItems) return <EmptyState icon="🍸" title={t('public.emptyMenu')} />;
     return (
       <EmptyState
         icon="🔍"
-        title={t('public.noResults', { query: searchQuery.trim() })}
+        title={
+          search.availableOnly && !query
+            ? t('public.noneAvailable')
+            : t('public.noResults', { query })
+        }
+        description={query && search.availableOnly ? t('public.availableOnlyHint') : undefined}
         action={
-          <Button variant="secondary" onClick={() => setSearchQuery('')}>
-            {t('common.clearSearch')}
+          <Button variant="secondary" onClick={showWholeMenu}>
+            {t(search.availableOnly ? 'public.showWholeMenu' : 'common.clearSearch')}
           </Button>
         }
       />
@@ -102,7 +125,7 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
       )}
       <div className="flex flex-col items-center gap-2.5 text-center mb-6">
         <p className="eyebrow max-sm:hidden">{t('public.menuEyebrow')}</p>
-        <h1 className="font-serif text-display font-semibold">{menu.name}</h1>
+        <h1 className="font-serif text-display font-semibold wrap-anywhere">{menu.name}</h1>
         {menu.description && (
           <p className="max-w-[38rem] text-sm sm:text-lead text-fg-soft">{menu.description}</p>
         )}
@@ -112,18 +135,36 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="flex-1 min-w-0">
             <MenuSearchBar
-              value={searchQuery}
-              onChange={setSearchQuery}
+              value={search.query}
+              onChange={(value) => setSearch({ ...search, query: value })}
               placeholder={t(
                 bottleMenu ? 'public.bottleSearchPlaceholder' : 'public.cocktailSearchPlaceholder',
               )}
-              resultCount={isSearching ? t('common.resultCount', { count: resultCount }) : ''}
+              resultCount={isNarrowed ? t('common.resultCount', { count: resultCount }) : ''}
             />
           </div>
           {!bottleMenu && <ViewModeToggle value={viewMode} onChange={pickViewMode} />}
         </div>
         {navItems.length >= 2 && <SectionNav items={navItems} />}
       </div>
+
+      {/*
+        Under the sticky toolbar, not in it: a second row there would take too much of a phone.
+        The count stays in view. The scroll margin brings the focused switch out from under the
+        toolbar with its ring. It exceeds the toolbar by the height of the switch, because
+        Firefox does not scroll to a control it sees in part.
+      */}
+      {!bottleMenu && hasItems && (
+        <div className="-mt-3 mb-4 print:hidden">
+          <ToggleSwitch
+            ref={filterRef}
+            checked={search.availableOnly}
+            onChange={(availableOnly) => setSearch({ ...search, availableOnly })}
+            label={t('public.availableOnly')}
+            className="min-h-11 scroll-mt-60"
+          />
+        </div>
+      )}
 
       {resultCount === 0 ? (
         renderNoResults()

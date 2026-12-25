@@ -509,7 +509,14 @@ export function buildCategoryRef(
 export function buildBottleRef(
   overrides: Partial<PreviewRef<'bottles'>> = {},
 ): PreviewRef<'bottles'> {
-  return { name: 'Havana 3', categoryName: 'Rhum', categoryType: 'SPIRIT', ...overrides };
+  return {
+    key: '0',
+    line: 0,
+    name: 'Havana 3',
+    categoryName: 'Rhum',
+    categoryType: 'SPIRIT',
+    ...overrides,
+  };
 }
 
 export function buildIngredientRef(
@@ -570,6 +577,7 @@ export function buildAvailability(
     cocktailId: 1,
     isAvailable: true,
     maxServings: 4,
+    unlimitedServings: false,
     ingredients: [buildIngredientAvailability({ isAvailable: true, availableCount: null })],
     lowStock: [],
     offered: true,

@@ -32,7 +32,7 @@ export default function SectionBlock({
     return (
       <section id={anchorId} className={cx(SCROLL_MARGIN, CARD_CLASSES)}>
         <div className="bg-surface-2 px-4 sm:px-6 py-3 border-b border-line">
-          <h2 className="font-serif text-2xl font-semibold">{title}</h2>
+          <h2 className="font-serif text-2xl font-semibold wrap-anywhere">{title}</h2>
         </div>
         {content}
       </section>

@@ -42,6 +42,14 @@ const dashUnit = buildUnit({
   abbreviation: 'dash',
   conversionFactorToMl: 0.6,
 });
+const cupUnit = buildUnit({
+  id: 6,
+  name: 'Tasse',
+  nameTranslations: { fr: 'Tasse', en: 'Cup' },
+  abbreviation: 'tasse',
+  conversionFactorToMl: 250,
+  menuDisplay: 'NAME',
+});
 
 describe('isConvertible', () => {
   it('should return true for unit with conversionFactorToMl', () => {
@@ -50,6 +58,10 @@ describe('isConvertible', () => {
 
   it('should return false for unit with null conversionFactorToMl', () => {
     expect(isConvertible(pieceUnit)).toBe(false);
+  });
+
+  it('cannot convert a unit with a zero factor', () => {
+    expect(isConvertible(buildUnit({ conversionFactorToMl: 0 }))).toBe(false);
   });
 
   it('should return false for undefined unit', () => {
@@ -125,6 +137,87 @@ describe('roundQuantity', () => {
     expect(roundQuantity(50 / 29.5735, ozUnit)).toBe(1.69);
     expect(roundQuantity(5, clUnit)).toBe(5);
   });
+
+  it('keeps doses smaller than the usual rounding step', () => {
+    expect(roundQuantity(0.0024, cupUnit)).toBe(0.0024);
+    expect(roundQuantity(0.004, cupUnit)).toBe(0.004);
+    expect(roundQuantity(0.03, mlUnit)).toBe(0.03);
+  });
+});
+
+// E-88: cups lose most of their precision just above 0.01 with two decimals
+describe('roundQuantity on small converted doses', () => {
+  const DASH_DOSES = [4, 5, 6, 7];
+
+  it.each([
+    ['en', ['0.0096', '0.012', '0.014', '0.017']],
+    ['fr', ['0,0096', '0,012', '0,014', '0,017']],
+  ])('keeps dashes converted to cups apart and close in %s', (language, texts) => {
+    const doses = DASH_DOSES.map((dashes) => {
+      const exact = convertUnit(dashes, dashUnit, cupUnit);
+      return { exact, shown: roundQuantity(exact, cupUnit) };
+    });
+    const shown = doses.map((dose) => dose.shown);
+
+    expect(shown.map((value) => formatQuantity(value, language))).toEqual(texts);
+    doses.forEach((dose, index) => {
+      expect(Math.abs(dose.shown / dose.exact - 1)).toBeLessThan(0.05);
+      expect(dose.shown).toBeGreaterThan(shown[index - 1] ?? 0);
+    });
+  });
+
+  // 0.0192 and 0.0216 cup: the two precisions on each side of 0.02
+  it.each([
+    [8, '0.019', '0,019'],
+    [9, '0.02', '0,02'],
+  ])('writes %s dashes converted to cups with the precision of its range', (dashes, en, fr) => {
+    const shown = roundQuantity(convertUnit(dashes, dashUnit, cupUnit), cupUnit);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
+  it.each([
+    [0.00999, '0.00999', '0,00999'],
+    [0.01, '0.01', '0,01'],
+    [0.0104, '0.01', '0,01'],
+    [0.0196, '0.02', '0,02'],
+    [0.01999, '0.02', '0,02'],
+    [0.02, '0.02', '0,02'],
+    [0.0204, '0.02', '0,02'],
+  ])('rounds %s on each side of the thresholds', (value, en, fr) => {
+    const shown = roundQuantity(value, cupUnit);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
+  // Witnesses: what guests already read for everyday doses
+  it.each([
+    [1, clUnit, mlUnit, '10', '10'],
+    [15, mlUnit, clUnit, '1.5', '1,5'],
+    [1, mlUnit, clUnit, '0.1', '0,1'],
+    [1, mlUnit, ozUnit, '0.03', '0,03'],
+    [1.5, clUnit, ozUnit, '0.51', '0,51'],
+    [4, clUnit, ozUnit, '1.35', '1,35'],
+    [1.5, clUnit, buildUnit({ abbreviation: 'cs', conversionFactorToMl: 15 }), '1', '1'],
+    [2, clUnit, buildUnit({ abbreviation: 'cc', conversionFactorToMl: 5 }), '4', '4'],
+    [10, dashUnit, cupUnit, '0.02', '0,02'],
+    [1, clUnit, cupUnit, '0.04', '0,04'],
+  ])('keeps the usual display of everyday conversion #%#', (quantity, from, to, en, fr) => {
+    const shown = roundQuantity(convertUnit(quantity, from, to), to);
+
+    expect(formatQuantity(shown, 'en')).toBe(en);
+    expect(formatQuantity(shown, 'fr')).toBe(fr);
+  });
+
+  it('never turns a positive dose into zero', () => {
+    for (const unit of [mlUnit, clUnit, ozUnit, cupUnit]) {
+      for (const value of [Number.MIN_VALUE, 1e-9, 0.00999, 0.01, 0.0199, 0.02, 0.0999, 0.1]) {
+        expect(roundQuantity(value, unit)).toBeGreaterThan(0);
+      }
+    }
+  });
 });
 
 describe('formatQuantity', () => {
@@ -140,6 +233,12 @@ describe('formatQuantity', () => {
   it('separates thousands as the language does', () => {
     expect(formatQuantity(1500, 'en')).toBe('1,500');
   });
+
+  it('keeps significant digits for tiny original quantities too', () => {
+    expect(formatQuantity(0.000024, 'fr')).toBe('0,000024');
+    expect(formatQuantity(Number.MIN_VALUE, 'en')).toBe('5E-324');
+    expect(formatQuantity(0, 'en')).toBe('0');
+  });
 });
 
 describe('getAllConversions', () => {
@@ -152,7 +251,20 @@ describe('getAllConversions', () => {
     // Should include ml and oz, but not cl (same) and not pce (non-convertible)
     expect(result).toHaveLength(2);
     expect(result.find((r) => r.unit.id === mlUnit.id)?.quantity).toBe(50);
-    expect(result.find((r) => r.unit.id === ozUnit.id)?.quantity).toBe(1.69);
+    expect(result.find((r) => r.unit.id === ozUnit.id)?.quantity).toBe(50 / 29.5735);
+  });
+
+  it('keeps full precision until display and omits unrepresentable conversions', () => {
+    expect(getAllConversions(1, dashUnit, [cupUnit])).toEqual([
+      { unit: cupUnit, quantity: 0.6 / 250 },
+    ]);
+    expect(getAllConversions(Number.MIN_VALUE, mlUnit, [cupUnit])).toEqual([]);
+    expect(getAllConversions(Number.MAX_VALUE, clUnit, [mlUnit])).toEqual([]);
+  });
+
+  it('still writes common fractions of a cup with a glyph', () => {
+    expect(formatUnitQuantity(convertUnit(125, mlUnit, cupUnit), cupUnit, 'fr')).toBe('½ tasse');
+    expect(formatUnitQuantity(convertUnit(62.5, mlUnit, cupUnit), cupUnit, 'en')).toBe('¼ cup');
   });
 
   it('should not include the source unit', () => {

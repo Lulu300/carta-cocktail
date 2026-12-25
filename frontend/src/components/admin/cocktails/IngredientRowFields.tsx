@@ -1,12 +1,12 @@
-import { useId } from 'react';
+import { useId, type ChangeEvent } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Select from '../../ui/Select';
-import { SOURCE_KEYS, SOURCE_TYPES, type SourceType } from '../../../types';
-import { isKeptStoredDefect, type CocktailFormValues } from './cocktailFormSchema';
+import { SOURCE_KEYS, SOURCE_TYPES, type Bottle, type SourceType } from '../../../types';
+import { isKeptStoredDefect, isSourceType, type CocktailFormValues } from './cocktailFormSchema';
 import { hasStock, type RecipeLists } from './recipeLists';
 import { useErrorText } from './useErrorText';
 
@@ -25,9 +25,9 @@ const SOURCE_HELP_KEYS: Record<SourceType, string> = {
 
 const CONTROL_CLASSES = 'min-w-0 px-2 py-1.5 text-sm';
 
-/** What the preferred bottles say: their effect, or why none can be ticked. */
-function preferredHelpKey(bottlesInCategory: number, listedBottles: number): string {
-  if (listedBottles > 0) return 'cocktails.preferredBottlesHelp';
+/** What the preferred bottles say: their effect, or why the category has none to tick. */
+function preferredHelpKey(bottlesInCategory: number, tickableBottles: number): string {
+  if (tickableBottles > 0) return 'cocktails.preferredBottlesHelp';
   // Agrees with the "empty bottle" warning of the line, where "no bottle" would contradict it.
   return bottlesInCategory > 0 ? 'cocktails.allBottlesEmpty' : 'cocktails.noBottleInCategory';
 }
@@ -69,6 +69,28 @@ function sourceOptions(
   }
 }
 
+/**
+ * Unticking a box may remove it from the page while it shows the focus. As when a toast closes
+ * (Toaster), the focus moves before that, or it would fall back to the body: to the next box,
+ * else the previous one, else the unit of the line. The delete button is nearer than the unit,
+ * but a second press of Space would remove the line.
+ */
+function moveFocusOffBox(
+  { target: box, nativeEvent }: ChangeEvent<HTMLInputElement>,
+  unitName: string,
+) {
+  // focus() may scroll the page, which a click or a tap must not do. A box reached with Tab still
+  // matches :focus-visible when it is clicked, but the click then has a positive count (`detail`).
+  // No count, or zero, does not prove that the keyboard was used: :focus-visible alone decides.
+  const hasClickCount = nativeEvent instanceof UIEvent && nativeEvent.detail > 0;
+  if (hasClickCount || !box.matches(':focus-visible')) return;
+  const boxes = [...(box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input') ?? [])];
+  const index = boxes.indexOf(box);
+  // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
+  const target = boxes[index + 1] ?? boxes[index - 1] ?? box.form?.elements.namedItem(unitName);
+  if (target instanceof HTMLElement) target.focus();
+}
+
 interface IngredientRowFieldsProps {
   index: number;
   lists: RecipeLists;
@@ -92,13 +114,15 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
   const path = `ingredients.${index}` as const;
   const row = useWatch({ control, name: path });
   const { sourceType, categoryId, bottleId } = row;
+  const isKnownSource = isSourceType(sourceType);
   const sourceKey = SOURCE_KEYS[sourceType];
 
   const rowErrors = errors.ingredients?.[index];
+  const sourceTypeError = errorText(rowErrors?.sourceType);
   const sourceError = errorText(rowErrors?.[sourceKey]);
   const quantityError = errorText(rowErrors?.quantity);
   const unitError = errorText(rowErrors?.unitId);
-  const messages = [sourceError, quantityError, unitError].filter(Boolean);
+  const messages = [sourceTypeError, sourceError, quantityError, unitError].filter(Boolean);
   const invalidProps = (error: string | undefined) =>
     error ? { 'aria-invalid': true, 'aria-describedby': errorId } : {};
 
@@ -120,10 +144,16 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
       <div className="grid gap-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_5.5rem_5.5rem_auto] md:items-center">
         <Select
           aria-label={t('cocktails.sourceType')}
-          aria-describedby={helpId}
+          aria-invalid={sourceTypeError ? true : undefined}
+          aria-describedby={sourceTypeError ? `${errorId} ${helpId}` : helpId}
           className={CONTROL_CLASSES}
           {...register(`${path}.sourceType`, { onChange: resetSource })}
         >
+          {!isKnownSource && (
+            <option value={sourceType}>
+              {t('cocktails.unknownSourceType', { type: sourceType })}
+            </option>
+          )}
           {SOURCE_TYPES.map((type) => (
             <option key={type} value={type}>
               {t(SOURCE_LABEL_KEYS[type])}
@@ -131,24 +161,29 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           ))}
         </Select>
 
-        <Select
-          // A new select for each source: it registers the id of that source.
-          key={sourceType}
-          aria-label={t(SOURCE_LABEL_KEYS[sourceType])}
-          className={CONTROL_CLASSES}
-          {...invalidProps(sourceError)}
-          {...register(`${path}.${sourceKey}`, {
-            setValueAs: toId,
-            onChange: sourceType === 'CATEGORY' ? clearPreferredBottles : undefined,
-          })}
-        >
-          <option value="">{t('cocktails.choose')}</option>
-          {sourceOptions(sourceType, lists, localize, bottleId).map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        {isKnownSource ? (
+          <Select
+            // A new select for each source: it registers the id of that source.
+            key={sourceType}
+            aria-label={t(SOURCE_LABEL_KEYS[sourceType])}
+            className={CONTROL_CLASSES}
+            {...invalidProps(sourceError)}
+            {...register(`${path}.${sourceKey}`, {
+              setValueAs: toId,
+              onChange: sourceType === 'CATEGORY' ? clearPreferredBottles : undefined,
+            })}
+          >
+            <option value="">{t('cocktails.choose')}</option>
+            {sourceOptions(sourceType, lists, localize, bottleId).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          // Keeps the columns in place: which items to list depends on the source
+          <span aria-hidden="true" className="hidden md:block" />
+        )}
 
         <Input
           type="number"
@@ -185,7 +220,7 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
       </div>
 
       <p id={helpId} className="text-xs text-fg-muted">
-        {t(SOURCE_HELP_KEYS[sourceType])}
+        {t(isKnownSource ? SOURCE_HELP_KEYS[sourceType] : 'cocktails.sourceHelp.unknown')}
       </p>
       {messages.length > 0 && (
         <p id={errorId} className="text-xs text-danger">
@@ -201,15 +236,20 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           control={control}
           name={`${path}.preferredBottleIds`}
           render={({ field }) => {
-            // An empty bottle stays listed while it is preferred, so it can be unticked.
-            const listedBottles = categoryBottles.filter(
-              (bottle) => hasStock(bottle) || field.value.includes(bottle.id),
+            // A preferred bottle stays listed when it is empty or was moved to another category,
+            // so it can be unticked. No other bottle of another category is offered.
+            const isMoved = (bottle: Bottle) => bottle.categoryId !== categoryId;
+            const isOffered = (bottle: Bottle) => !isMoved(bottle) && hasStock(bottle);
+            const listedBottles = lists.bottles.filter(
+              (bottle) => field.value.includes(bottle.id) || isOffered(bottle),
             );
+            const movedCount = listedBottles.filter(isMoved).length;
             return (
               <fieldset className="pl-2" aria-describedby={preferredHelpId}>
                 <legend className="text-xs text-fg-muted">{t('cocktails.preferredBottles')}</legend>
                 <p id={preferredHelpId} className="text-xs text-fg-muted mb-1">
-                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length))}
+                  {t(preferredHelpKey(categoryBottles.length, listedBottles.length - movedCount))}
+                  {movedCount > 0 && ` ${t('cocktails.movedBottlesHelp')}`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {listedBottles.map((bottle) => (
@@ -217,16 +257,22 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                       <input
                         type="checkbox"
                         checked={field.value.includes(bottle.id)}
-                        onChange={(event) =>
-                          field.onChange(
-                            event.target.checked
-                              ? [...field.value, bottle.id]
-                              : field.value.filter((id) => id !== bottle.id),
-                          )
-                        }
+                        onChange={(event) => {
+                          if (event.target.checked) {
+                            field.onChange([...field.value, bottle.id]);
+                            return;
+                          }
+                          if (!isOffered(bottle)) moveFocusOffBox(event, `${path}.unitId`);
+                          field.onChange(field.value.filter((id) => id !== bottle.id));
+                        }}
                         className="accent-accent"
                       />
-                      {bottle.name}
+                      {isMoved(bottle)
+                        ? t('cocktails.movedBottle', {
+                            name: bottle.name,
+                            category: localize(bottle.category),
+                          })
+                        : bottle.name}
                     </label>
                   ))}
                 </div>

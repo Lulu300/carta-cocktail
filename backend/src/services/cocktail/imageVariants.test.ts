@@ -13,6 +13,7 @@ import {
   prisma,
 } from '../../test/helpers';
 import { blackPng, testImage, uploadedFile, writeStoredPhoto } from '../../test/images';
+import { removeSuiteUploadDir } from '../../test/uploadDir';
 import {
   backfillImageVariants,
   derivedVariantNames,
@@ -31,7 +32,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await cleanDatabase();
   await seedRequiredData();
-  fs.rmSync(config.uploadDir, { recursive: true, force: true });
+  removeSuiteUploadDir(config.uploadDir);
 });
 afterEach(() => {
   vi.restoreAllMocks();

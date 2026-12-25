@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, uniqueName } from '../support/api';
 import { PHOTO_PNG } from '../support/photo';
 import { selectOptionContaining } from '../support/select';

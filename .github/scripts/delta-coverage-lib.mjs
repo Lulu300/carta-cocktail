@@ -163,9 +163,15 @@ export function computeDelta({ changedLines, coverage, root, scope, ignore = [] 
   const coverageByPath = indexCoverageByRelativePath(coverage, root);
   const scopePrefix = toFolderPrefix(scope);
   const files = [];
+  const excluded = [];
 
   for (const [file, lines] of changedLines) {
-    if (!isInScope(file, scopePrefix, ignore)) continue;
+    if (!file.startsWith(scopePrefix)) continue;
+    const reason = exclusion(file, ignore);
+    if (reason) {
+      excluded.push({ file, reason });
+      continue;
+    }
 
     const fileCov = coverageByPath.get(file);
     const result = fileCov
@@ -173,11 +179,12 @@ export function computeDelta({ changedLines, coverage, root, scope, ignore = [] 
       : { file, changed: lines.size, covered: 0, missingFromReport: true };
 
     if (result.changed > 0) files.push(result);
+    else excluded.push({ file, reason: 'no statement starts on a changed line' });
   }
 
   const changed = files.reduce((sum, f) => sum + f.changed, 0);
   const covered = files.reduce((sum, f) => sum + f.covered, 0);
-  return { files, changed, covered, pct: percentage(covered, changed) };
+  return { files, excluded, changed, covered, pct: percentage(covered, changed) };
 }
 
 function indexCoverageByRelativePath(coverage, root) {
@@ -197,10 +204,10 @@ function toFolderPrefix(scope) {
   return scope === '' || scope.endsWith('/') ? scope : `${scope}/`;
 }
 
-function isInScope(file, scopePrefix, ignore) {
-  if (!file.startsWith(scopePrefix)) return false;
-  if (!SOURCE_FILE.test(file) || NON_SOURCE_FILE.test(file)) return false;
-  return !ignore.some((glob) => posix.matchesGlob(file, glob));
+export function exclusion(file, ignore) {
+  if (!SOURCE_FILE.test(file)) return 'non-TypeScript';
+  if (NON_SOURCE_FILE.test(file)) return 'test or declaration';
+  return ignore.find((glob) => posix.matchesGlob(file, glob));
 }
 
 function measureCoveredFile(file, lines, fileCov) {
@@ -267,6 +274,11 @@ export function formatReport(result, threshold) {
     else if (!meetsThreshold(f, threshold)) flag = ' !!';
     lines.push(row(f.file, f.changed, f.covered, `${percentage(f.covered, f.changed)}%`, flag));
   }
-  lines.push(separator, row('TOTAL', result.changed, result.covered, `${result.pct}%`));
+  const total = result.pct === null ? 'N/A' : `${result.pct}%`;
+  lines.push(separator, row('TOTAL', result.changed, result.covered, total));
+  if (result.excluded?.length) {
+    lines.push('', 'Excluded from the delta:');
+    for (const { file, reason } of result.excluded) lines.push(`  ${file} (${reason})`);
+  }
   return lines.join('\n');
 }

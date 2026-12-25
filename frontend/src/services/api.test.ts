@@ -284,6 +284,72 @@ describe('API request helper', () => {
       expect(error.unknownReferences()).toEqual([{ line: 2, field: 'ingredientId', id: 7 }]);
     });
 
+    it('lists the foreign preferences of a recipe, and only those', async () => {
+      const details = [
+        { line: 1, categoryId: 1, bottleId: 2 },
+        { line: 3, categoryId: 1, bottleId: 4 },
+        { line: -1, categoryId: 1, bottleId: 2 },
+        { line: 0, categoryId: null, bottleId: 2 },
+        { line: 0, categoryId: 1 },
+        { line: 2, field: 'preferredBottleIds', id: 4 },
+        null,
+      ];
+      const error = await failedRequest(400, { error: 'Refused', details });
+      expect(error.foreignPreferences()).toEqual([
+        { line: 1, categoryId: 1, bottleId: 2 },
+        { line: 3, categoryId: 1, bottleId: 4 },
+      ]);
+      expect(error.unknownReferences()).toEqual([{ line: 2, field: 'preferredBottleIds', id: 4 }]);
+      expect((await failedRequest(409, { error: 'In use', details })).foreignPreferences()).toEqual(
+        [],
+      );
+    });
+
+    it('lists the preferences an import leaves unsettled, and only those', async () => {
+      const details = [
+        { line: 1, preferredIndex: 0, name: 'Havana' },
+        { line: 1, preferredIndex: -1, name: 'Havana' },
+        { line: 1, name: 'Havana' },
+        { line: 1, preferredIndex: 0, name: null },
+        { line: 0, kind: 'bottle', name: 'Clairin' },
+        null,
+      ];
+      const error = await failedRequest(400, { error: 'Refused', details });
+      expect(error.unsettledPreferences()).toEqual([
+        { line: 1, preferredIndex: 0, name: 'Havana' },
+      ]);
+      expect(error.unresolvedReferences()).toEqual([{ line: 0, kind: 'bottle', name: 'Clairin' }]);
+      expect(error.foreignPreferences()).toEqual([]);
+      const conflict = await failedRequest(409, { error: 'In use', details });
+      expect(conflict.unsettledPreferences()).toEqual([]);
+    });
+
+    it('reads the recipe lines that block an export, from a 409 only', async () => {
+      const details = {
+        cocktails: [
+          {
+            id: 4,
+            name: 'Mojito',
+            lines: [{ line: 1, sourceType: 'BOTTLE', quantity: 2, unitAbbreviation: 'cl' }],
+          },
+        ],
+      };
+      const blocked = await failedRequest(409, { error: 'Not possible', details });
+      expect(blocked.missingExportSources()).toEqual(details);
+
+      const badRequest = await failedRequest(400, { error: 'Validation error', details });
+      expect(badRequest.missingExportSources()).toBeNull();
+    });
+
+    it.each([
+      ['no details', undefined],
+      ['no cocktail', { cocktails: [] }],
+      ['the impact of a deletion', { cocktails: [{ id: 4, name: 'Mojito', removedLines: 1 }] }],
+    ])('reads no blocking line from a 409 with %s', async (_case, details) => {
+      const error = await failedRequest(409, { error: 'Conflict', details });
+      expect(error.missingExportSources()).toBeNull();
+    });
+
     it('reads no references for another status', async () => {
       const error = await failedRequest(409, {
         error: 'In use',

@@ -1,4 +1,4 @@
-import { Fragment, Suspense, type MouseEvent } from 'react';
+import { Fragment, Suspense, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
@@ -13,8 +13,11 @@ import UnitConverter from '../../components/ui/UnitConverter';
 import Badge from '../../components/ui/Badge';
 import UploadedPhoto from '../../components/ui/UploadedPhoto';
 import { cx } from '../../components/ui/classNames';
+import { isModifiedClick } from '../../utils/linkClick';
 import { parseTags } from '../../utils/parseTags';
 import CocktailSkeleton from './CocktailSkeleton';
+import GlassCountField from './GlassCountField';
+import NotFoundState from './NotFoundState';
 import PublicErrorState from './PublicErrorState';
 import type { CocktailLinkState } from './PublicCocktailItem';
 import { useScrollRestoration } from './useScrollRestoration';
@@ -38,30 +41,44 @@ function sectionName(menu: PublicMenu | undefined, cocktailId: number): string |
   return menu?.sections.find((section) => section.id === sectionId)?.name;
 }
 
-function isModifiedClick(event: MouseEvent) {
-  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+/**
+ * The recipe lines, each with a key that survives a refresh. Saving a recipe gives its lines new
+ * ids, so a line is known by its source: the unit a guest chose, the open list and the focus
+ * follow it when its quantity or its place changes. Lines of the same source are told apart by
+ * their order only: if they are swapped, or the first one removed, the choice stays at its order.
+ */
+function keyedLines({ id, ingredients }: PublicCocktail): [string, PublicCocktailIngredient][] {
+  const occurrences = new Map<string, number>();
+  return ingredients.map((line) => {
+    const sourceId = (line.bottle ?? line.category ?? line.ingredient)?.id;
+    const source = `${id}-${line.sourceType}-${sourceId}`;
+    const occurrence = occurrences.get(source) ?? 0;
+    occurrences.set(source, occurrence + 1);
+    return [`${source}-${occurrence}`, line];
+  });
 }
 
 export default function CocktailPublicPage() {
   const { t } = useTranslation();
   const { id, slug } = useParams();
   const { data: cocktail, error, refetch, isFetching } = usePublicCocktail(Number(id));
-  usePageTitle(cocktail?.name);
+  const notFoundTitle = t('public.cocktailNotFound');
+  usePageTitle(cocktail === null ? notFoundTitle : cocktail?.name);
   useScrollRestoration(Boolean(cocktail));
 
   const menuPath = slug ? `/menu/${slug}` : '/';
 
-  if (cocktail) return <CocktailRecipe cocktail={cocktail} slug={slug} menuPath={menuPath} />;
+  if (cocktail === null) {
+    return <NotFoundState title={notFoundTitle} linkTo={menuPath} linkLabel={t('public.back')} />;
+  }
+  if (cocktail) {
+    // Keyed: the number of glasses goes back to one on another recipe
+    return <CocktailRecipe key={cocktail.id} cocktail={cocktail} slug={slug} menuPath={menuPath} />;
+  }
   if (error) {
     return (
       <PublicErrorState
-        error={error}
         loadErrorTitle={t('public.cocktailLoadError')}
-        notFound={{
-          title: t('public.cocktailNotFound'),
-          linkTo: menuPath,
-          linkLabel: t('public.back'),
-        }}
         onRetry={() => refetch()}
         isRetrying={isFetching}
       />
@@ -82,6 +99,7 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const [glasses, setGlasses] = useState(1);
   const cameFromMenu = (location.state as CocktailLinkState | null)?.fromMenu === true;
   const tags = parseTags(cocktail.tags);
   // Coming from the menu, the cache holds it: its name and the cocktail's section, without
@@ -105,20 +123,26 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
   };
 
   return (
-    <div className={cx(cocktail.imagePath ? RECIPE_CONTAINER : RECIPE_TEXT_CONTAINER, 'py-8')}>
+    <div
+      className={cx(
+        cocktail.imagePath ? RECIPE_CONTAINER : RECIPE_TEXT_CONTAINER,
+        'recipe-page py-8',
+      )}
+    >
       <Link
         to={menuPath}
         onClick={handleBack}
         // The menu's name alone would not say where the link leads
         aria-label={menu ? `${t('public.back')}, ${menu.name}` : undefined}
-        className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors print:hidden"
+        className="inline-flex items-center gap-2 min-h-11 mb-4 text-sm font-medium text-fg-muted hover:text-fg transition-colors wrap-anywhere print:hidden"
       >
         <span aria-hidden="true">←</span> {menu ? menu.name : t('public.back')}
       </Link>
 
       {/*
         Recipe card - printable. From lg, the photo stands on the left and stays in view
-        while the recipe scrolls; a printed page is narrower than lg, so it keeps one column.
+        while the recipe scrolls. On paper, lg reads the sheet: a wide one keeps the photo on the
+        left too, in a narrower column (index.css).
       */}
       <div
         className={cx(
@@ -140,7 +164,10 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
         )}
 
         <article
-          className={cx('flex flex-col gap-7 min-w-0', cocktail.imagePath && 'pt-6 lg:pt-2')}
+          className={cx(
+            'flex flex-col gap-7 min-w-0 wrap-break-word',
+            cocktail.imagePath && 'pt-6 lg:pt-2',
+          )}
         >
           <div className="flex flex-col gap-3">
             {section && <p className="eyebrow">{section}</p>}
@@ -168,13 +195,21 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
 
           {cocktail.ingredients && cocktail.ingredients.length > 0 && (
             <section className="flex flex-col gap-3.5">
-              <h2 className={SECTION_TITLE_CLASSES}>{t('public.ingredients')}</h2>
-              {/* One column of quantities, aligned, in tabular figures. */}
-              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-3">
-                {cocktail.ingredients.map((ing) => (
-                  <Fragment key={ing.id}>
+              {/* On paper, one line for both: another would push a line to the next small page. Its
+                  gaps are in points, which leave the room to the words when the text is larger. */}
+              <div className="flex flex-col gap-3.5 print:flex-row print:gap-[18pt]">
+                <h2 className={cx(SECTION_TITLE_CLASSES, 'print:gap-[10.5pt]')}>
+                  {t('public.ingredients')}
+                </h2>
+                <GlassCountField glasses={glasses} onChange={setGlasses} />
+              </div>
+              {/* One column of quantities, aligned, in tabular figures */}
+              <dl className="quantity-list">
+                {keyedLines(cocktail).map(([key, ing]) => (
+                  <Fragment key={key}>
                     <dt className="font-semibold tabular-nums">
-                      <UnitConverter quantity={ing.quantity} unit={ing.unit} />
+                      {/* The stored quantity is multiplied, never one already rounded */}
+                      <UnitConverter quantity={ing.quantity * glasses} unit={ing.unit} />
                     </dt>
                     <dd className="text-fg-soft">
                       {ingredientName(ing)}
@@ -196,9 +231,15 @@ function CocktailRecipe({ cocktail, slug, menuPath }: CocktailRecipeProps) {
           {cocktail.instructions && cocktail.instructions.length > 0 && (
             <section className="flex flex-col gap-3.5">
               <h2 className={SECTION_TITLE_CLASSES}>{t('public.instructions')}</h2>
+              {glasses > 1 && (
+                <p className="text-sm text-fg-muted">{t('public.stepsForOneGlass')}</p>
+              )}
               <ol className="flex flex-col gap-3.5">
                 {cocktail.instructions.map((inst) => (
-                  <li key={inst.id} className="grid grid-cols-[1.75rem_1fr] gap-3 items-baseline">
+                  <li
+                    key={inst.id}
+                    className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3 items-baseline"
+                  >
                     {/* Numbered in brass figures, without a pill; lining, as Cormorant's
                         old-style 1 reads as a small capital I */}
                     <span className="font-serif text-2xl font-semibold text-accent lining-nums">

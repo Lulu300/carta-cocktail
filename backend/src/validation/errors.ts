@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MissingExportSources } from './cocktailImport';
 import { DeletionImpact } from './common';
 
 // The body of every error answer, written by middleware/errorHandler.ts. The OpenAPI document
@@ -19,9 +20,15 @@ export const ApiError = z.strictObject({
   error: z.string(),
   /**
    * Present on some errors only: the issues of a refused request (400), what a deletion would
-   * break (409), or the values of the message (an import file refused, for example).
+   * break or the recipe lines to repair before an export (409), or the values of the message (an
+   * import file refused, for example).
    */
   details: z
-    .union([z.array(ValidationIssue), DeletionImpact, z.record(z.string(), z.unknown())])
+    .union([
+      z.array(ValidationIssue),
+      DeletionImpact,
+      MissingExportSources,
+      z.record(z.string(), z.unknown()),
+    ])
     .optional(),
 });

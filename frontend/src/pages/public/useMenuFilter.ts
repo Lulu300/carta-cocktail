@@ -40,9 +40,9 @@ export interface BottleGroupEntry {
 export interface MenuFilterResult {
   cocktailBlocks: MenuBlock<PublicMenuCocktail>[];
   bottleBlocks: MenuBlock<BottleGroupEntry>[];
-  /** Cocktails or bottle rows left once the search is applied. */
+  /** Cocktails or bottle rows left once the search and the filter are applied. */
   resultCount: number;
-  /** False when the menu has nothing to show, whatever the search. */
+  /** False when the menu has nothing to show, whatever the search or the filter. */
   hasItems: boolean;
 }
 
@@ -175,10 +175,13 @@ function keepMatches<Item extends MenuItem>(
     .filter((block) => block.items.length > 0);
 }
 
-function filterMenu(indexed: IndexedMenu, query: string): MenuFilterResult {
+function filterMenu(indexed: IndexedMenu, query: string, availableOnly: boolean): MenuFilterResult {
   const matches = (item: MenuItem) =>
     matchesSearchText(indexed.searchTexts.get(item.id) ?? '', query);
-  const cocktailBlocks = keepMatches(indexed.cocktailBlocks, matches);
+  const cocktailBlocks = keepMatches(
+    indexed.cocktailBlocks,
+    (item) => (!availableOnly || item.cocktail.available) && matches(item),
+  );
   const bottleBlocks = keepMatches(indexed.bottleBlocks, matches).map((block) => ({
     ...block,
     items: groupMenuBottles(block.items),
@@ -191,14 +194,21 @@ function filterMenu(indexed: IndexedMenu, query: string): MenuFilterResult {
 }
 
 /**
- * Blocks of a public menu filtered by the search. The searchable text is built
- * once per menu and language; typing only runs the matching, with a deferred
- * query so the input stays responsive on a slow phone.
+ * Blocks of a public menu filtered by the search and, for cocktails, by what the bar can
+ * make now. The searchable text is built once per menu and language; typing only runs the
+ * matching, with a deferred query so the input stays responsive on a slow phone.
  */
-export function useMenuFilter(menu: PublicMenu, query: string): MenuFilterResult {
+export function useMenuFilter(
+  menu: PublicMenu,
+  query: string,
+  availableOnly = false,
+): MenuFilterResult {
   const localize = useLocalizedName();
   const deferredQuery = useDeferredValue(query);
 
   const indexed = useMemo(() => indexMenu(menu, localize), [menu, localize]);
-  return useMemo(() => filterMenu(indexed, deferredQuery), [indexed, deferredQuery]);
+  return useMemo(
+    () => filterMenu(indexed, deferredQuery, availableOnly),
+    [indexed, deferredQuery, availableOnly],
+  );
 }

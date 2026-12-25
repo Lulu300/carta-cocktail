@@ -99,14 +99,14 @@ function main() {
     ignore: options.ignore,
   });
 
+  console.log('\n=== Delta Coverage Report ===\n');
+  console.log(formatReport(result, options.threshold));
+  console.log('');
+
   if (result.pct === null) {
     console.log(`No executable changed lines under ${options.scope}. Delta coverage: N/A`);
     return;
   }
-
-  console.log('\n=== Delta Coverage Report ===\n');
-  console.log(formatReport(result, options.threshold));
-  console.log('');
 
   if (!meetsThreshold(result, options.threshold)) {
     fail(`Delta coverage ${result.pct}% is below the ${options.threshold}% threshold.`);

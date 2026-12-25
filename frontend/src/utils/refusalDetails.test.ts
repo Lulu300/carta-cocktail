@@ -4,8 +4,10 @@ import '../i18n/admin';
 import { ApiError } from '../services/api';
 import { toast, toastStore } from '../components/ui/ToastStore';
 import {
+  describeForeignPreference,
   describeUnknownReference,
   describeUnresolvedReference,
+  describeUnsettledPreference,
   REFERENCE_FIELDS,
   refusalDetails,
   refusalMessage,
@@ -28,6 +30,8 @@ describe('reference messages', () => {
   it.each(['en', 'fr'])('name every known kind and field in %s', (language) => {
     const keys = [
       'validation.unknownReference',
+      'validation.foreignPreference',
+      'validation.unsettledPreference',
       'validation.unresolved.noUnit',
       ...UNRESOLVED_KINDS.map((kind) => `validation.unresolved.${kind}`),
       ...REFERENCE_FIELDS.map((field) => `validation.fields.${field}`),
@@ -65,6 +69,24 @@ describe('describeUnresolvedReference', () => {
   });
 });
 
+describe('describeUnsettledPreference', () => {
+  it.each([
+    [
+      'en',
+      'Row 2, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
+    ],
+    [
+      'fr',
+      'Ligne 2, préférence 1 : retirez la préférence pour « Havana » ou choisissez une bouteille existante à la place',
+    ],
+  ])('names the row, the preference and the bottle in %s', async (language, sentence) => {
+    await i18n.changeLanguage(language);
+    const preference = { line: 1, preferredIndex: 0, name: 'Havana' };
+    expect(describeUnsettledPreference(preference)).toBe(sentence);
+    expect(refusalDetails(badRequest('Refused', [preference]))).toEqual([sentence]);
+  });
+});
+
 describe('describeUnknownReference', () => {
   it('names the row, counted from 1, and the field', () => {
     expect(describeUnknownReference({ line: 2, field: 'ingredientId', id: 7 })).toBe(
@@ -77,7 +99,36 @@ describe('describeUnknownReference', () => {
   });
 });
 
+describe('describeForeignPreference', () => {
+  const preference = { line: 2, categoryId: 1, bottleId: 7 };
+
+  it('names the row, counted from 1, without saying that the bottle is gone', () => {
+    expect(describeForeignPreference(preference)).toBe(
+      'Row 3, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+    );
+  });
+
+  it('is in French when the admin chose French', async () => {
+    await i18n.changeLanguage('fr');
+    expect(describeForeignPreference(preference)).toBe(
+      'Ligne 3, Bouteilles préférées : une bouteille n’est pas dans la catégorie de cette ligne, retirez-la ou choisissez-en une autre',
+    );
+  });
+});
+
 describe('refusalDetails', () => {
+  it('names each row with a preferred bottle of another category, once', () => {
+    const error = badRequest('A preferred bottle does not belong to the category', [
+      { line: 1, categoryId: 1, bottleId: 2 },
+      { line: 1, categoryId: 1, bottleId: 3 },
+      { line: 3, categoryId: 5, bottleId: 2 },
+    ]);
+    expect(refusalDetails(error)).toEqual([
+      'Row 2, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+      'Row 4, Preferred bottles: a bottle is not in the category of this row, remove it or choose another one',
+    ]);
+  });
+
   it('lists every reference the import could not resolve', () => {
     const error = badRequest('The recipe cannot be imported', [
       { line: 1, kind: 'unit', name: 'cl' },

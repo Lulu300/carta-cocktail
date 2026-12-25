@@ -1,4 +1,4 @@
-import { test as setup } from '@playwright/test';
+import { test as setup } from '../support/test';
 import { signInAsAdmin } from '../support/api';
 
 // One sign-in for the whole run: the login route counts failed attempts (LOGIN_RATE_LIMIT, 10 by

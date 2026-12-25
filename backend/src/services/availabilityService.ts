@@ -6,7 +6,11 @@ import { parseTranslations, type StoredTranslations } from '../utils/translation
 /** A resource that allows this many servings or fewer is reported as running low. */
 export const LOW_STOCK_THRESHOLD = 3;
 
-/** Servings shown when no measured resource limits the cocktail (free ingredients, pieces only). */
+/**
+ * `maxServings` when no measured resource limits the cocktail (free ingredients, pieces only).
+ * A measured stock can reach it too: `unlimitedServings` tells them apart, and the number only
+ * stays for the clients that do not read that field.
+ */
 export const UNLIMITED_SERVINGS = 999;
 
 // Absorbs binary float error: 3 × 0.6 ml is 1.7999999999999998, not 1.8.
@@ -44,7 +48,7 @@ export interface IngredientAvailability extends LocalizedName {
   missingReason: MissingReason | null;
   /** `emptyBottles` on a CATEGORY line: the names of its empty bottles. Empty otherwise. */
   emptyBottleNames: string[];
-  /** CATEGORY lines with preferred bottles only: at least one preferred bottle is not empty. */
+  /** CATEGORY lines with preferred bottles only: at least one still in the category is not empty. */
   preferredAvailable?: boolean;
 }
 
@@ -64,6 +68,8 @@ export interface StockAvailability {
   /** The recipe has at least one line, and every line has stock. */
   isAvailable: boolean;
   maxServings: number;
+  /** Available, and no measured resource limits the servings. */
+  unlimitedServings: boolean;
   ingredients: IngredientAvailability[];
   lowStock: LowStockResource[];
 }
@@ -151,6 +157,12 @@ type LineResolution =
   | { kind: 'ingredient'; ingredient: StockIngredient }
   | { kind: 'volume'; resource: VolumeResource; requiredMl: number | null };
 
+/** The volume one serving takes from a resource, all the lines that name it included. */
+interface ResourceDemand {
+  resource: VolumeResource;
+  requiredMl: number;
+}
+
 interface ResourceUsage {
   resource: VolumeResource;
   servings: number;
@@ -164,9 +176,13 @@ function remainingMl(bottle: StockBottle): number {
   return (bottle.capacityMl * bottle.remainingPercent) / 100;
 }
 
+function bottleKey(bottleId: number): string {
+  return `bottle:${bottleId}`;
+}
+
 function bottleResource(bottle: StockBottle): VolumeResource {
   return {
-    key: `bottle:${bottle.id}`,
+    key: bottleKey(bottle.id),
     sourceType: 'BOTTLE',
     sourceId: bottle.id,
     name: bottle.name,
@@ -185,8 +201,8 @@ function bottlesOf(categoryId: number, stock: StockSnapshot): StockBottle[] {
 }
 
 // Every non-empty bottle of the category counts, preferred or not (decision of
-// 2026-10-08). A bottle that a recipe also names on a BOTTLE line is counted in
-// both resources: rare, and accepted to keep the calculation simple.
+// 2026-10-08), and so does one that a recipe also names on a BOTTLE line:
+// `servingDemandMl` then adds what that line takes.
 function categoryResource(category: StockCategory, stock: StockSnapshot): VolumeResource {
   const bottles = bottlesOf(category.id, stock);
   const nonEmptyBottles = bottles.filter(isNotEmpty);
@@ -241,32 +257,60 @@ function resolveLine(line: RecipeLine, stock: StockSnapshot): LineResolution {
   return { kind: 'invalid' };
 }
 
+function sumDemands(resolutions: LineResolution[]): Map<string, ResourceDemand> {
+  const demands = new Map<string, ResourceDemand>();
+  for (const resolution of resolutions) {
+    if (resolution.kind !== 'volume' || resolution.requiredMl === null) continue;
+    const { resource, requiredMl } = resolution;
+    const previousMl = demands.get(resource.key)?.requiredMl ?? 0;
+    demands.set(resource.key, { resource, requiredMl: previousMl + requiredMl });
+  }
+  return demands;
+}
+
+/**
+ * Volume one serving takes from the stock of the resource. For a category, the lines that name
+ * one of its bottles draw on the same stock as its own lines, so both add up.
+ */
+function servingDemandMl(
+  { resource, requiredMl }: ResourceDemand,
+  demands: Map<string, ResourceDemand>,
+): number {
+  if (resource.sourceType === 'BOTTLE') return requiredMl;
+  return resource.bottles.reduce(
+    (sum, bottle) => sum + (demands.get(bottleKey(bottle.id))?.requiredMl ?? 0),
+    requiredMl,
+  );
+}
+
 /**
  * Servings each measured resource allows. The volumes of all the lines that
  * share a resource add up first: two 40 ml lines on a 100 ml bottle make one
  * serving, not two.
+ *
+ * Decision of 2026-12-23, which replaces the approximation of C-08: 30 ml of a
+ * bottle and 30 ml of its category take 60 ml when that bottle is the only one.
+ * The bottle keeps its own limit, as another one can only replace it on the
+ * CATEGORY line.
  */
 function computeResourceUsages(resolutions: LineResolution[]): Map<string, ResourceUsage> {
-  const requiredMlByResource = new Map<string, { resource: VolumeResource; requiredMl: number }>();
-  for (const resolution of resolutions) {
-    if (resolution.kind !== 'volume' || resolution.requiredMl === null) continue;
-    const { resource, requiredMl } = resolution;
-    const previousMl = requiredMlByResource.get(resource.key)?.requiredMl ?? 0;
-    requiredMlByResource.set(resource.key, { resource, requiredMl: previousMl + requiredMl });
-  }
-
+  const demands = sumDemands(resolutions);
   const usages = new Map<string, ResourceUsage>();
-  for (const [key, { resource, requiredMl }] of requiredMlByResource) {
+  for (const [key, demand] of demands) {
+    const { resource } = demand;
+    const requiredMl = servingDemandMl(demand, demands);
     const servings = Math.floor(resource.availableMl / requiredMl + FLOAT_TOLERANCE);
     usages.set(key, { resource, servings });
   }
   return usages;
 }
 
+// A preferred bottle moved to another category keeps its link to the line, for the day it
+// comes back, but cannot serve it meanwhile (C-75).
 function hasNonEmptyPreferredBottle(line: RecipeLine, stock: StockSnapshot): boolean {
   return line.preferredBottleIds.some((bottleId) => {
     const bottle = stock.bottles.get(bottleId);
-    return bottle !== undefined && isNotEmpty(bottle);
+    return bottle !== undefined && bottle.categoryId === line.categoryId && isNotEmpty(bottle);
   });
 }
 
@@ -383,13 +427,14 @@ export function computeAvailability(
       (ingredient, index) => ingredient.isAvailable || resolutions[index].kind === 'orphan',
     );
   const resourceServings = [...usages.values()].map(({ servings }) => servings);
-  const stockServings =
-    resourceServings.length > 0 ? Math.min(...resourceServings) : UNLIMITED_SERVINGS;
+  const isMeasured = resourceServings.length > 0;
+  const stockServings = isMeasured ? Math.min(...resourceServings) : UNLIMITED_SERVINGS;
 
   return {
     cocktailId,
     isAvailable,
     maxServings: isAvailable ? stockServings : 0,
+    unlimitedServings: isAvailable && !isMeasured,
     ingredients,
     lowStock: lowStockResources(usages),
   };

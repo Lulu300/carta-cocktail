@@ -16,6 +16,11 @@ export interface ImportReferenceLists {
   categoryTypes: CategoryType[];
   /** True when a list could not be loaded: its options are missing. */
   hasError: boolean;
+  /**
+   * True when `bottles` is the current stock. False while it loads or refreshes, or after a failed
+   * request: a category without bottles in the list may then have some.
+   */
+  areBottlesKnown: boolean;
 }
 
 /** Lists an import can create entries in: refreshed after a confirmation that created some. */
@@ -47,6 +52,8 @@ export function useImportReferenceLists(): ImportReferenceLists {
     ingredients: queries.ingredients.data ?? [],
     categoryTypes: queries.categoryTypes.data ?? [],
     hasError: Object.values(queries).some((query) => query.isError),
+    // Cached bottles stay listed during a refresh and after it fails
+    areBottlesKnown: queries.bottles.isSuccess && queries.bottles.fetchStatus === 'idle',
   };
 }
 
@@ -55,10 +62,21 @@ export interface ExistingOption {
   id: number;
   name: string;
   abbreviation?: string;
+  conversionFactorToMl?: number | null;
   category?: { name?: string };
+  categoryId?: number;
+  location?: string | null;
+  remainingPercent?: number;
 }
 
 /** Label of an existing entity in the wizard: a unit shows its abbreviation too. */
 export function existingOptionLabel(type: ImportEntityType, option: ExistingOption): string {
+  if (type === 'bottles') {
+    const remaining =
+      option.remainingPercent === undefined ? undefined : `${option.remainingPercent}%`;
+    return [option.name, option.category?.name, option.location, remaining, `#${option.id}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
   return type === 'units' ? `${option.name} (${option.abbreviation})` : option.name;
 }

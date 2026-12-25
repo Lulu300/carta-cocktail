@@ -1,0 +1,30 @@
+# !override replaces the host bindings in docker-compose.yml (Compose >= 2.24.4).
+# A second random value, independent of the project name, marks everything we create.
+x-owner: &owner
+  org.carta.test-run: ${CARTA_TEST_ID:?Use scripts/test-stack/run.mjs}
+
+services:
+  carta-cocktail-backend:
+    labels: *owner
+    build:
+      labels: *owner
+    ports: !override
+      - "127.0.0.1::3001"
+  carta-cocktail-frontend:
+    labels: *owner
+    build:
+      labels: *owner
+    ports: !override
+      - "127.0.0.1::8080"
+    volumes:
+      - ./scripts/test-stack/quota-log.conf:/etc/nginx/conf.d/00-quota-log.conf:ro
+
+volumes:
+  db-data:
+    labels: *owner
+  uploads:
+    labels: *owner
+
+networks:
+  default:
+    labels: *owner

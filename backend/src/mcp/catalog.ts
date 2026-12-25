@@ -61,7 +61,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listShortages',
     title: 'List shortages',
     description:
-      'The bottle categories below their desired stock, with the stock left (sum of the remaining percentages of their bottles), the stock required and each of their bottles (level, capacity, opened or sealed, empty ones first), and the cocktails that use them, the unavailable ones first. Use it to build a shopping list. Example: {}',
+      'Lists only bottle categories below their alert threshold. `requiredPercent` is that threshold, in percent of a bottle: (`desiredStock` - 1) x 100 + `minimumPercent`. `category.desiredStock` is the restocking target, in bottles. Each category comes with the stock left (`totalPercent`, the sum of the remaining percentages of its bottles), each of its `bottles` (level, capacity, opened or sealed, empty ones first) and the `cocktails` that use it, the unavailable ones first. Use it to build a shopping list. Example: {}',
   },
   {
     name: 'list_bottles',
@@ -160,7 +160,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'previewCocktailImport',
     title: 'Preview a cocktail import',
     description:
-      'Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Nothing is written. Example: {"version": 1, "cocktail": {"name": "Negroni", "ingredients": [{"sourceType": "CATEGORY", "sourceName": "Gin", "quantity": 3, "unit": {"abbreviation": "cl"}}]}}',
+      'Reads a cocktail file (the JSON of a cocktail export, version 1) and tells, for each bottle, category, ingredient and unit it names, whether it already exists. Names that differ only by case are reported: such an ingredient has a `key`, such a unit or category a `merged` field. Nothing is written, and no tool confirms the import: use `confirmCocktailImport` through Code Mode or the API. Example: {"version": 1, "cocktail": {"name": "Negroni", "ingredients": [{"sourceType": "CATEGORY", "sourceName": "Gin", "quantity": 3, "unit": {"abbreviation": "cl"}}]}}',
     hints: { readOnlyHint: true },
   },
 ];

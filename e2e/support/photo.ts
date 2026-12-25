@@ -9,13 +9,13 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, checksum]);
 }
 
-/** A plain amber square PNG, big enough for the backend to convert and store as a photo. */
-function buildPhoto(size = 64): Buffer {
+/** A solid grey square PNG, big enough for the backend to convert and store as a photo. */
+export function buildPhoto(size = 64, shade = 0xc0): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
   header.set([8, 2, 0, 0, 0], 8); // 8 bits per channel, RGB
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(size * 3, 0).fill(0xc0)]);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(size * 3, shade)]);
   const pixels = Buffer.concat(Array.from({ length: size }, () => row));
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),

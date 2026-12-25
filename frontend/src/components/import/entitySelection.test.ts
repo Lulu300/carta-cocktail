@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import type { EntityResolutionAction, ImportEntityResolution } from '../../types';
+import { entitySelection, mergedConversionGap, statusLabelKey } from './entitySelection';
+import type { ImportEntityType } from './importResolutions';
+
+const havana = { id: 1, name: 'Havana', categoryId: 9, category: { name: 'Rhum' } };
+const maison = { id: 2, name: 'Maison', categoryId: 9, category: { name: 'RHUM' } };
+const gordon = { id: 3, name: 'Gordon', categoryId: 8, category: { name: 'Gin' } };
+const stock = [havana, maison, gordon];
+
+const missing: ImportEntityResolution = {
+  ref: { name: 'Havana', categoryName: 'Rhum' },
+  status: 'missing',
+  existingMatch: null,
+};
+const matched: ImportEntityResolution = { ...missing, status: 'matched', existingMatch: maison };
+const ambiguous: ImportEntityResolution = {
+  ...missing,
+  status: 'ambiguous',
+  ambiguousMatches: [havana, maison],
+};
+
+describe('entitySelection', () => {
+  it.each<[string, ImportEntityResolution, ImportEntityType, object]>([
+    ['uses the match', matched, 'bottles', { choice: 'use_existing', suggestedId: 2 }],
+    ['creates a missing entity', missing, 'ingredients', { choice: 'create', suggestedId: 1 }],
+    [
+      'never picks one of several substitutes for a missing bottle',
+      missing,
+      'bottles',
+      { choice: 'create', suggestedId: undefined, selectedId: '' },
+    ],
+    [
+      'never picks one of several matches',
+      ambiguous,
+      'bottles',
+      { choice: 'use_existing', suggestedId: undefined, selectedId: '' },
+    ],
+  ])('without a choice, %s', (_case, entity, type, expected) => {
+    expect(entitySelection(entity, type, stock, undefined)).toMatchObject(expected);
+  });
+
+  it('shows the choice of the admin, not the suggestion', () => {
+    const picked: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
+    expect(entitySelection(matched, 'bottles', stock, picked)).toMatchObject({
+      choice: 'use_existing',
+      suggestedId: 2,
+      selectedId: 1,
+    });
+  });
+
+  it.each<[string, ImportEntityResolution, number[]]>([
+    ['the category of the file, whatever its case', missing, [1, 2]],
+    ['the category chosen instead', { ...missing, targetCategoryId: 8 }, [3]],
+    ['no bottle for a category to create', { ...missing, targetCategoryId: null }, []],
+    ['every bottle when the file gives no category', { ...missing, ref: { name: 'X' } }, [1, 2, 3]],
+  ])('offers the bottles of %s', (_case, entity, ids) => {
+    const { options } = entitySelection(entity, 'bottles', stock, undefined);
+    expect(options.map(({ id }) => id)).toEqual(ids);
+  });
+
+  it('lists the matches of the backend while the stock is loading', () => {
+    expect(entitySelection(ambiguous, 'bottles', [], undefined).options).toEqual([havana, maison]);
+  });
+});
+
+describe('statusLabelKey', () => {
+  it.each<[EntityResolutionAction | undefined, string]>([
+    [undefined, 'chooseBottle'],
+    [{ action: 'use_existing' }, 'chooseBottle'],
+    [{ action: 'use_existing', existingId: 1 }, 'bottleChosen'],
+    [{ action: 'skip' }, 'bottleChosen'],
+  ])('says whether an ambiguous bottle still needs a choice (%o)', (resolution, key) => {
+    expect(statusLabelKey('bottles', 'ambiguous', resolution)).toBe(
+      `cocktails.importWizard.${key}`,
+    );
+  });
+
+  it('gives the match of the other entities, whatever the choice', () => {
+    const skip: EntityResolutionAction = { action: 'skip' };
+    expect(statusLabelKey('units', 'ambiguous', skip)).toBe('importMatches.ambiguous');
+    expect(statusLabelKey('bottles', 'missing', skip)).toBe('cocktails.importWizard.missing');
+  });
+});
+
+describe('mergedConversionGap', () => {
+  const cl = { id: 1, name: 'Centilitre', abbreviation: 'cl', conversionFactorToMl: 100 };
+  const ref = { abbreviation: 'CL', conversionFactorToMl: 10 };
+  const merged = { spellings: ['CL', 'Cl'], differingFields: [] };
+  const gapOf = (entity: ImportEntityResolution, resolution: EntityResolutionAction | undefined) =>
+    mergedConversionGap(
+      entity,
+      'units',
+      resolution,
+      entitySelection(entity, 'units', [cl], resolution),
+      { units: [cl], categories: [], categoryTypes: [] },
+    );
+  const use: EntityResolutionAction = { action: 'use_existing', existingId: 1 };
+
+  it('only concerns units whose spellings are merged', () => {
+    const entity: ImportEntityResolution = { ref, status: 'matched', existingMatch: cl };
+
+    expect(gapOf(entity, use)).toBeUndefined();
+    expect(gapOf({ ...entity, ref: { ...ref, merged } }, use)).toEqual({
+      unit: 'cl',
+      inFile: 10,
+      inStock: 100,
+    });
+  });
+
+  it('waits for the choice between several matches', () => {
+    const entity: ImportEntityResolution = {
+      ref: { ...ref, merged },
+      status: 'ambiguous',
+      existingMatch: null,
+      ambiguousMatches: [cl, { ...cl, id: 2 }],
+    };
+
+    expect(gapOf(entity, undefined)).toBeUndefined();
+    expect(gapOf(entity, use)).toMatchObject({ inStock: 100 });
+  });
+});

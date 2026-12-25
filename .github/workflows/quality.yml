@@ -1,0 +1,76 @@
+name: Maintainability
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - backend/**
+      - frontend/**
+      - e2e/**
+      - scripts/quality/**
+      - scripts/workflow/delta.mjs
+      - .github/scripts/delta-coverage*.mjs
+      - .github/workflows/quality.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    if: github.event_name == 'pull_request'
+    name: Maintainability (informational)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - run: npm --prefix scripts/quality ci --ignore-scripts
+      - run: npm --prefix scripts/quality test
+
+      - name: Compare Vitest and CI coverage exclusions
+        run: node scripts/quality/exclusions.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize new findings
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/quality/report.mjs "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  mutations:
+    if: github.event_name == 'workflow_dispatch'
+    name: Servings mutations (manual)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Compare the audit and selected revision
+        run: |
+          {
+            echo '## Servings mutations'
+            echo '```json'
+            node scripts/quality/mutate.mjs b6f210c HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -26,6 +26,8 @@ import {
   type ImportRefusal,
 } from './importCocktailReducer';
 import { createsEntities, type ImportResolutions } from './importResolutions';
+import { recipeBottleChoices } from './recipeBottleChoices';
+import { applyCorrections } from './quantityCorrections';
 import { IMPORT_REFERENCE_KEYS, useImportReferenceLists } from './useImportReferenceLists';
 
 interface ConfirmVariables {
@@ -59,7 +61,11 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const lists = useImportReferenceLists();
   const invalidateQueries = useInvalidateQueries();
   const confirmMutation = useMutation({
-    mutationFn: (variables: ConfirmVariables) => api.importConfirm(variables),
+    mutationFn: ({ recipe, resolutions }: ConfirmVariables) => {
+      // Keep occurrence keys separate from legacy bottle names, even a name like "0".
+      const { bottles, ...others } = resolutions;
+      return api.importConfirm({ recipe, resolutions: { ...others, bottleOccurrences: bottles } });
+    },
     // Here rather than in mutate(): it still runs if the wizard is closed meanwhile.
     // The next recipes of a batch must be able to pick what this one created.
     onSuccess: (_cocktail, { resolutions }) => {
@@ -67,6 +73,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     },
   });
   const recipe = currentRecipe(state);
+  const active = state.preview && recipeBottleChoices(state.preview, state.resolutions, lists);
   const fallbackError = t('common.error');
 
   // The reducer asks for the preview of the current recipe; the request is sent here
@@ -87,9 +94,12 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   }, [state.step, recipe, fallbackError]);
 
   const handleConfirm = () => {
-    if (!recipe || confirmMutation.isPending) return;
+    if (!recipe || !active || confirmMutation.isPending) return;
     confirmMutation.mutate(
-      { recipe, resolutions: state.resolutions },
+      {
+        recipe: applyCorrections(recipe, state.quantityCorrections),
+        resolutions: active.resolutions,
+      },
       {
         onSuccess: (cocktail) => dispatch({ type: 'CONFIRM_OK', cocktail }),
         onError: (error) =>
@@ -118,11 +128,14 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         );
       case 'resolve':
         return (
-          state.preview && (
+          active && (
             <ImportStepResolve
-              preview={state.preview}
-              resolutions={state.resolutions}
+              preview={active.preview}
+              resolutions={active.resolutions}
+              reusable={active.reusable}
               onChange={(resolutions) => dispatch({ type: 'RESOLUTIONS_CHANGED', resolutions })}
+              corrections={state.quantityCorrections}
+              onCorrect={(line, value) => dispatch({ type: 'QUANTITY_CORRECTED', line, value })}
               lists={lists}
               canGoBack={canGoBack(state)}
               onBack={goBack}
@@ -132,10 +145,10 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         );
       case 'confirm':
         return (
-          state.preview && (
+          active && (
             <ImportStepConfirm
-              preview={state.preview}
-              resolutions={state.resolutions}
+              preview={active.preview}
+              resolutions={active.resolutions}
               lists={lists}
               isLoading={confirmMutation.isPending}
               onBack={goBack}
@@ -152,6 +165,10 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
             onBack={goBack}
             onSkip={() => dispatch({ type: 'SKIP' })}
             onRetry={() => dispatch({ type: 'RETRY' })}
+            onRefresh={() => {
+              invalidateQueries(IMPORT_REFERENCE_KEYS);
+              dispatch({ type: 'PREVIEW_REQUESTED' });
+            }}
             onClose={onClose}
           />
         );

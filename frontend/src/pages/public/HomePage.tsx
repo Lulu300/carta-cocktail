@@ -35,7 +35,6 @@ export default function HomePage() {
     if (error) {
       return (
         <PublicErrorState
-          error={error}
           loadErrorTitle={t('home.loadError')}
           onRetry={() => refetch()}
           isRetrying={isFetching}
@@ -71,7 +70,7 @@ function MenuCard({ menu }: { menu: MenuSummary }) {
       // Same hover as a cocktail card: a stronger border and a lift of 2 px.
       className="group flex flex-col gap-2 bg-surface border border-line rounded-card shadow-card p-6 transition duration-200 motion-reduce:transition-none hover:border-line-strong motion-safe:hover:-translate-y-0.5"
     >
-      <h2 className="font-serif text-card font-semibold">{menu.name}</h2>
+      <h2 className="font-serif text-card font-semibold wrap-anywhere">{menu.name}</h2>
       {menu.description && <p className="text-fg-muted text-sm line-clamp-2">{menu.description}</p>}
       <div className="mt-auto pt-2 flex items-center justify-between">
         <span className="eyebrow">{countLabel}</span>

@@ -1,17 +1,25 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClientProvider, onlineManager, type UseQueryResult } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { ApiError } from '../services/api';
 import { AppProviders } from '../test/appProviders';
-import { buildPublicCocktail, buildPublicMenu } from '../test/factories';
-import { captureRequest, mockApiResponse, mockNetworkError } from '../test/msw/utils';
-import { createTestQueryClient, waitFor } from '../test/test-utils';
+import { buildPublicCocktail, buildPublicMenu, buildUnit } from '../test/factories';
+import { captureRequest, mockApiError, mockApiResponse, mockNetworkError } from '../test/msw/utils';
+import { act, createTestQueryClient, waitFor } from '../test/test-utils';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
-import { isNotFoundError, usePublicCocktail, usePublicMenu, usePublicMenus } from './public';
+import {
+  isNotFoundError,
+  useCachedPublicMenu,
+  usePublicCocktail,
+  usePublicMenu,
+  usePublicMenus,
+  usePublicUnits,
+} from './public';
 
 const summer = buildPublicMenu({ id: 1, name: 'Summer', slug: 'summer' });
 const daiquiri = buildPublicCocktail({ id: 7, name: 'Daiquiri' });
+const units = [buildUnit({ id: 1 }), buildUnit({ id: 2 })];
 
 /** The viewer follows the stored token: the real AuthProvider reads it when the hook mounts. */
 function signIn(token: string | null) {
@@ -36,6 +44,7 @@ beforeEach(() => {
   mockApiResponse('get', '/api/public/menus', []);
   mockApiResponse('get', '/api/public/menus/:slug', summer);
   mockApiResponse('get', '/api/public/cocktails/:id', daiquiri);
+  mockApiResponse('get', '/api/public/units', units);
 });
 
 describe('public query hooks', () => {
@@ -52,6 +61,25 @@ describe('public query hooks', () => {
     await waitFor(() => expect(admin.result.current.isSuccess).toBe(true));
     expect(queryClient.getQueryData(qk.publicMenu('summer', 'admin'))).toEqual(summer);
     expect(requests.count()).toBe(2);
+  });
+
+  it('omits a withdrawn menu from the recipe link while keeping the admin preview', async () => {
+    const queryClient = createTestQueryClient();
+    const guest = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(guest.result.current.isSuccess).toBe(true));
+
+    mockApiError('get', '/api/public/menus/:slug', 404, 'Not found');
+    await guest.result.current.refetch();
+    guest.unmount();
+    const cachedMenu = () => renderPublicHook(() => useCachedPublicMenu('summer'), queryClient);
+    expect(cachedMenu().result.current).toBeUndefined();
+
+    signIn('token');
+    const preview = { ...summer, isPublic: false };
+    mockApiResponse('get', '/api/public/menus/:slug', preview);
+    const admin = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(admin.result.current.data).toEqual(preview));
+    expect(cachedMenu().result.current).toEqual(preview);
   });
 
   it('serves a guest from the cache when coming back to a menu', async () => {
@@ -101,6 +129,56 @@ describe('public query hooks', () => {
   });
 });
 
+describe('usePublicUnits', () => {
+  const MINUTE = 60_000;
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Mounts the hook as a recipe does, once the units have settled. */
+  async function visit(queryClient: ReturnType<typeof createTestQueryClient>) {
+    const visited = renderPublicHook(() => usePublicUnits(true), queryClient);
+    await waitFor(() => expect(visited.result.current.fetchStatus).toBe('idle'));
+    expect(visited.result.current.data).toEqual(units);
+    visited.unmount();
+  }
+
+  it('does not request the units while disabled', async () => {
+    const requests = captureRequest('get', '/api/public/units');
+    const { result } = renderPublicHook(() => usePublicUnits(false));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(requests.count()).toBe(0);
+  });
+
+  it('keeps the units of a guest for five minutes, then requests them once more', async () => {
+    const requests = captureRequest('get', '/api/public/units');
+    const queryClient = createTestQueryClient();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+
+    await visit(queryClient);
+    clock.mockReturnValue(start + 5 * MINUTE - 1);
+    await visit(queryClient);
+    expect(requests.count()).toBe(1);
+
+    clock.mockReturnValue(start + 5 * MINUTE);
+    await visit(queryClient);
+    expect(requests.count()).toBe(2);
+  });
+
+  it('refreshes the units on each visit of an admin, who may have just edited them', async () => {
+    signIn('token');
+    const requests = captureRequest('get', '/api/public/units');
+    const queryClient = createTestQueryClient();
+
+    await visit(queryClient);
+    await visit(queryClient);
+
+    expect(requests.count()).toBe(2);
+  });
+});
+
 describe('public query hooks when the network drops during the visit', () => {
   beforeEach(() => onlineManager.setOnline(false));
 
@@ -108,6 +186,7 @@ describe('public query hooks when the network drops during the visit', () => {
     ['menu list', () => usePublicMenus()],
     ['menu', () => usePublicMenu('summer')],
     ['cocktail', () => usePublicCocktail(7)],
+    ['units', () => usePublicUnits(true)],
   ])(
     'still sends the %s request, which the service worker answers from its cache',
     async (_name, hook) => {

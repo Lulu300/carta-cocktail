@@ -145,9 +145,10 @@ describe('runInSandbox', () => {
         'an endless loop that catches',
         'async () => { for (;;) { try { while (true) {} } catch {} } }',
       ],
+      // The callback returns nothing: returning its promise would chain them all and fill the memory
       [
         'endless promise callbacks',
-        'async () => { const loop = () => Promise.resolve().then(loop); loop(); await new Promise(() => {}) }',
+        'async () => { const loop = () => { Promise.resolve().then(loop) }; loop(); await new Promise(() => {}) }',
       ],
       // A native function of QuickJS that never checks for an interruption
       ['a native search', 'async () => "a".repeat(2 ** 24).indexOf("a".repeat(2 ** 12) + "b")'],
@@ -168,6 +169,20 @@ describe('runInSandbox', () => {
 
       expect(result).toEqual({ ok: false, reason: 'wallTime' });
       expect(elapsedMs).toBeGreaterThanOrEqual(FAST.wallTimeMs - 50);
+    });
+
+    it('should reach the wall time limit once promise callbacks run out of memory', async () => {
+      // Each callback waits for the next one: the heap fills far before the CPU limit, then the
+      // code has nothing left to compute
+      const { result, elapsedMs, pauseMs } = await observe(
+        'async () => { const loop = () => Promise.resolve().then(loop); loop(); await new Promise(() => {}) }',
+        {},
+        { ...FAST, memoryBytes: 1024 * 1024 },
+      );
+
+      expect(result).toEqual({ ok: false, reason: 'wallTime' });
+      expect(elapsedMs).toBeGreaterThanOrEqual(FAST.wallTimeMs - 50);
+      expect(pauseMs).toBeLessThan(MAX_EVENT_LOOP_PAUSE_MS);
     });
 
     it('should stop a host call that never answers, and abort it', async () => {
@@ -233,10 +248,22 @@ describe('runInSandbox', () => {
       'async () => { const f = () => f(); return f() }',
       'async () => { const f = () => [f()]; return JSON.stringify(f()) }',
       'async () => JSON.parse("[".repeat(100000) + "]".repeat(100000))',
-      'async () => { let o = {}; for (let i = 0; i < 100000; i++) o = { o }; return o }',
+      'async () => { const o = { toJSON: () => JSON.stringify({ o }) }; return o }',
     ])('should stop %s with a stack overflow', async (code) => {
-      // The default limits: building 100,000 objects takes more than the 300 ms of FAST on a slow runner
       expect(await run(code, {}, SANDBOX_LIMITS)).toMatchObject({
+        reason: 'thrown',
+        message: expect.stringMatching(/stack overflow/),
+      });
+    });
+
+    it('should stop a very deep result with a stack overflow, within the stack of the worker', async () => {
+      // JSON.stringify looks for a cycle among all the parents of each object: reaching the
+      // overflow took 200 ms of CPU on an Apple M5 Pro. The CPU limit counts elapsed time, which a
+      // loaded machine stretches past 1 s. It has its own tests: only the wall time bounds this run.
+      const patient = { ...SANDBOX_LIMITS, cpuTimeMs: SANDBOX_LIMITS.wallTimeMs };
+      const deep = 'let o = {}; for (let i = 0; i < 100000; i++) o = { o };';
+
+      expect(await run(`async () => { ${deep} return o }`, {}, patient)).toMatchObject({
         reason: 'thrown',
         message: expect.stringMatching(/stack overflow/),
       });

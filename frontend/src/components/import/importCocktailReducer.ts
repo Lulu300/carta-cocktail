@@ -1,9 +1,15 @@
-import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
+import type {
+  CocktailExportFormat,
+  EntityResolutionAction,
+  ImportPreviewResponse,
+} from '../../types';
 import {
   buildAutoResolutions,
   emptyResolutions,
+  IMPORT_ENTITY_TYPES,
   type ImportResolutions,
 } from './importResolutions';
+import type { QuantityCorrections } from './quantityCorrections';
 
 /** `previewing`: the preview of the current recipe is requested; the wizard sends it. */
 export type CocktailImportStep =
@@ -21,6 +27,7 @@ export interface CocktailImportState {
   currentIndex: number;
   preview: ImportPreviewResponse | null;
   resolutions: ImportResolutions;
+  quantityCorrections: QuantityCorrections;
   /** By recipe index: retrying a recipe replaces its result instead of adding one. */
   results: Record<number, ImportResult>;
   error: string | null;
@@ -42,6 +49,7 @@ export type CocktailImportAction =
   | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse }
   | ({ type: 'PREVIEW_FAILED' } & ImportRefusal)
   | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions }
+  | { type: 'QUANTITY_CORRECTED'; line: number; value: string }
   | { type: 'NEXT' }
   | { type: 'CONFIRM_OK'; cocktail: { id: number; name: string } }
   | ({ type: 'CONFIRM_FAILED' } & ImportRefusal)
@@ -61,6 +69,7 @@ export const initialCocktailImportState: CocktailImportState = {
   currentIndex: 0,
   preview: null,
   resolutions: emptyResolutions(),
+  quantityCorrections: {},
   results: {},
   ...NO_ERROR,
 };
@@ -124,8 +133,48 @@ function advance(
     currentIndex: state.currentIndex + 1,
     preview: null,
     resolutions: emptyResolutions(),
+    quantityCorrections: {},
     ...NO_ERROR,
   };
+}
+
+function sameContent(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A bottle picked by hand holds as long as its occurrence still has the same matches. */
+function isBottleChoiceCurrent(
+  key: string,
+  choice: EntityResolutionAction,
+  previous: ImportPreviewResponse,
+  preview: ImportPreviewResponse,
+): boolean {
+  const matchOf = ({ bottles }: ImportPreviewResponse) =>
+    bottles.find((bottle) => bottle.ref.key === key);
+  return choice.explicit === true && sameContent(matchOf(previous), matchOf(preview));
+}
+
+/**
+ * The first preview of a recipe starts from the suggestions. A refresh replaces the stale ones
+ * but keeps the admin's edits to unrelated dependencies.
+ */
+function resolutionsForPreview(
+  { preview: previous, resolutions: choices }: CocktailImportState,
+  preview: ImportPreviewResponse,
+): ImportResolutions {
+  const resolutions = buildAutoResolutions(preview);
+  if (!previous) return resolutions;
+  const oldSuggestions = buildAutoResolutions(previous);
+  for (const type of IMPORT_ENTITY_TYPES) {
+    for (const [key, choice] of Object.entries(choices[type])) {
+      const isKept =
+        type === 'bottles'
+          ? isBottleChoiceCurrent(key, choice, previous, preview)
+          : !sameContent(choice, oldSuggestions[type][key]);
+      if (isKept) resolutions[type][key] = choice;
+    }
+  }
+  return resolutions;
 }
 
 export function importCocktailReducer(
@@ -142,18 +191,22 @@ export function importCocktailReducer(
         ...state,
         step: 'resolve',
         preview: action.preview,
-        resolutions: buildAutoResolutions(action.preview),
+        resolutions: resolutionsForPreview(state, action.preview),
       };
     case 'PREVIEW_FAILED':
       return {
         ...state,
         step: 'error',
-        preview: null,
         ...failure(action),
         failedRequest: 'preview',
       };
     case 'RESOLUTIONS_CHANGED':
       return { ...state, resolutions: action.resolutions };
+    case 'QUANTITY_CORRECTED':
+      return {
+        ...state,
+        quantityCorrections: { ...state.quantityCorrections, [action.line]: action.value },
+      };
     case 'NEXT':
       return state.step === 'resolve' ? { ...state, step: 'confirm' } : state;
     case 'CONFIRM_OK': {
