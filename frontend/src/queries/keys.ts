@@ -29,5 +29,6 @@ export const qk = {
   publicUnits: ['public', 'units'] as const,
   upgradeNotice: ['system', 'upgradeNotice'] as const,
   openApiDocument: ['system', 'openApiDocument'] as const,
+  initialSettings: ['initialSettings'] as const,
   apiTokens: ['apiTokens'] as const,
 };
