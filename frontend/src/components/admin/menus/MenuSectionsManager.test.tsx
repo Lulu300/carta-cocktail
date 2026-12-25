@@ -4,7 +4,12 @@ import { createTestQueryClient, screen, waitFor, within } from '../../../test/te
 import { clearToasts, renderWithFeedback } from '../../../test/feedback';
 import { qk } from '../../../queries/keys';
 import { buildMenu, buildMenuCocktail, buildMenuSection } from '../../../test/factories';
-import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiError,
+  mockApiResponse,
+} from '../../../test/msw/utils';
 import type { MenuDetail, MenuSection } from '../../../types';
 import i18n from '../../../i18n';
 import MenuSectionsManager from './MenuSectionsManager';
@@ -147,6 +152,37 @@ describe('MenuSectionsManager', () => {
       await user.click(modal.getByRole('button', { name: cancel }));
       await user.click(open);
       expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeEmptyDOMElement();
+    },
+  );
+
+  it.each([201, 409])(
+    'keeps a reopened section draft when a previous creation returns HTTP %i',
+    async (status) => {
+      const user = userEvent.setup();
+      const release = holdApiResponse(
+        'post',
+        '/api/menu-sections/menu/:menuId/sections',
+        status === 201
+          ? buildMenuSection({ id: 5, menuId: 3, name: 'Tiki', position: 2 })
+          : { error: 'Old refusal' },
+        status,
+      );
+      const client = renderManager();
+      const open = screen.getByRole('button', { name: 'Add a section' });
+      await user.click(open);
+      const first = within(screen.getByRole('dialog'));
+      await user.type(first.getByRole('textbox'), 'Tiki{Enter}');
+      await waitFor(() => expect(client.isMutating()).toBe(1));
+      await user.click(first.getByRole('button', { name: 'Cancel' }));
+      await user.click(open);
+      const next = within(screen.getByRole('dialog'));
+      await user.type(next.getByRole('textbox'), 'Fresh');
+      release();
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(next.getByRole('textbox')).toHaveValue('Fresh');
+      expect(next.getByRole('alert')).toBeEmptyDOMElement();
+      expect(screen.queryByText('Old refusal')).not.toBeInTheDocument();
+      expect(client.getQueryState(qk.menu(3))?.isInvalidated).toBe(true);
     },
   );
 

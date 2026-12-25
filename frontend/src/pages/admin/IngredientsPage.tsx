@@ -77,12 +77,14 @@ export default function IngredientsPage() {
   const confirmDelete = useConfirmDelete();
   const ingredientsQuery = useIngredients();
   const ingredients = ingredientsQuery.data;
+  const ingredientForm = useEntityForm(toIngredientForm);
   const {
     create,
     update,
     remove: deleteIngredient,
   } = useForcedDeleteCrudMutations<IngredientInput>({
     formErrorFeedback: 'dialog',
+    editingId: ingredientForm.editing?.id,
     key: qk.ingredients,
     api: ingredientsApi,
     invalidates: [qk.availability],
@@ -93,7 +95,6 @@ export default function IngredientsPage() {
     },
   });
   const availability = useIngredientAvailability();
-  const ingredientForm = useEntityForm(toIngredientForm);
   const { form, setField, editing } = ingredientForm;
   const [filter, setFilter] = useState<AvailabilityFilter>('all');
   const [search, setSearch] = useState('');
@@ -312,7 +313,7 @@ export default function IngredientsPage() {
             <Button variant="ghost" onClick={ingredientForm.close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={save.isPending}>
+            <Button type="submit" loading={save.isSubmitting}>
               {t('common.save')}
             </Button>
           </div>

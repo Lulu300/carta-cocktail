@@ -47,12 +47,14 @@ export default function BottlesPage() {
   const bottlesQuery = useBottles();
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
+  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
   const {
     create,
     update,
     remove: deleteBottle,
   } = useForcedDeleteCrudMutations<BottleInput>({
     formErrorFeedback: 'dialog',
+    editingId: bottleForm.editing?.id,
     key: qk.bottles,
     api: bottlesApi,
     invalidates: BOTTLE_DEPENDENT_KEYS,
@@ -62,7 +64,6 @@ export default function BottlesPage() {
       deleted: 'bottles.deleted',
     },
   });
-  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
   useOpenBottleFromLink({
     bottles: bottlesQuery.data,
     categories: categoriesQuery.data,

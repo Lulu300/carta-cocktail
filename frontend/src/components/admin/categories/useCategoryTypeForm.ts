@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import { useLayoutEffect, useRef, type FormEvent } from 'react';
 import { categoryTypes as categoryTypesApi } from '../../../services/api';
 import type { CategoryType } from '../../../types';
 import { qk } from '../../../queries/keys';
@@ -42,6 +42,10 @@ function toCategoryTypeForm(categoryType?: CategoryType): CategoryTypeForm {
 export function useCategoryTypeForm() {
   const typeForm = useEntityForm(toCategoryTypeForm);
   const { form, editing } = typeForm;
+  const editedName = useRef(editing?.name);
+  useLayoutEffect(() => {
+    editedName.current = editing?.name;
+  }, [editing]);
 
   const create = useEntityMutation<CategoryTypeChanges & { name: string }>({
     mutationFn: (data) => categoryTypesApi.create(data),
@@ -55,6 +59,8 @@ export function useCategoryTypeForm() {
     invalidates: REFRESHED_KEYS,
     errorFeedback: 'dialog',
     successMessage: 'categoryTypes.updated',
+    updateResource: qk.categoryTypes,
+    submissionId: editing?.name,
     ignoreWhilePending: true,
   });
   const remove = useEntityMutation<string>({
@@ -62,15 +68,20 @@ export function useCategoryTypeForm() {
     invalidates: REFRESHED_KEYS,
     errorFeedback: 'dialog',
     successMessage: 'categoryTypes.deleted',
+    ignoreWhilePending: true,
   });
 
   const save = editing ? update : create;
 
-  // Back to an empty "add a type" form once the type is saved.
-  const resetForm = () => typeForm.open();
+  const open = (item?: CategoryType) => {
+    if (remove.isError) remove.reset();
+    typeForm.open(item);
+  };
+  const resetForm = () => open();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (remove.isSubmitting) return;
     if (remove.isError) remove.reset();
     const changes = {
       color: form.color,
@@ -88,16 +99,21 @@ export function useCategoryTypeForm() {
 
   return {
     ...typeForm,
+    open,
     submit,
     resetForm,
-    // A deleted type cannot stay in the form: saving it would fail.
-    remove: (name: string) =>
+    isSubmitting: remove.isSubmitting || save.isSubmitting,
+    detach: save.reset,
+    remove: (name: string) => {
+      if (save.isError) save.reset();
       remove.mutate(name, {
         onSuccess: () => {
-          if (editing?.name === name) resetForm();
+          // The user may have picked a different type while the DELETE ran.
+          if (editedName.current === name) resetForm();
         },
-      }),
+      });
+    },
     // After confirmation the manager is still modal, including for a failed deletion.
-    mutation: remove.isPending || remove.isError ? remove : save,
+    mutation: remove.isSubmitting || remove.isError ? remove : save,
   };
 }

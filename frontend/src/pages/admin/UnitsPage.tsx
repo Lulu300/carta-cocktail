@@ -99,8 +99,10 @@ export default function UnitsPage() {
   const confirmDelete = useConfirmDelete();
   const unitsQuery = useUnits();
   // A unit's conversion factor decides whether the stock covers a recipe.
+  const unitForm = useEntityForm(toUnitForm);
   const { create, update, remove } = useCrudMutations<UnitInput>({
     formErrorFeedback: 'dialog',
+    editingId: unitForm.editing?.id,
     key: qk.units,
     api: unitsApi,
     invalidates: [qk.availability],
@@ -112,7 +114,6 @@ export default function UnitsPage() {
       inUse: 'units.inUseHint',
     },
   });
-  const unitForm = useEntityForm(toUnitForm);
   const { form, setField, editing } = unitForm;
   const [search, setSearch] = useState('');
   const [usage, setUsage] = useState<{ unit: UnitListItem; reason: UnitUsageReason } | null>(null);
@@ -314,7 +315,7 @@ export default function UnitsPage() {
             <Button variant="ghost" onClick={unitForm.close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={save.isPending}>
+            <Button type="submit" loading={save.isSubmitting}>
               {t('common.save')}
             </Button>
           </div>

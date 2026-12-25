@@ -3,22 +3,31 @@ import { useTranslation } from 'react-i18next';
 import IconButton from '../ui/IconButton';
 import { errorMessage } from '../ui/ToastStore';
 
-export interface FormMutation {
+interface Refusal {
   error: Error | null;
   isError: boolean;
-  isPending: boolean;
   reset: () => void;
 }
 
+export interface FormMutation extends Refusal {
+  isSubmitting: boolean;
+}
+
 /** Keep the live region separate from its button so focus never repeats the message. */
-export default function FormError({ mutation }: { mutation: FormMutation }) {
+export default function FormError({
+  mutation,
+  detach = mutation.reset,
+}: {
+  mutation: Refusal;
+  detach?: () => void;
+}) {
   const { t } = useTranslation();
   const { error, isError, reset } = mutation;
   const dismiss = useRef<HTMLButtonElement>(null);
 
   // The dialog unmounts its content on close. Detach even if the request
   // has yet to answer, so it cannot close or report in the next draft.
-  useLayoutEffect(() => reset, [reset]);
+  useLayoutEffect(() => detach, [detach]);
   useLayoutEffect(() => {
     if (!isError) return;
     // The disabled submit button may have lost focus. Reveal the entire

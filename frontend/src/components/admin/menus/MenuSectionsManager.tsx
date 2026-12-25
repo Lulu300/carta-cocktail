@@ -7,7 +7,7 @@ import Field from '../../ui/Field';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
-import FormError, { type FormMutation } from '../FormError';
+import FormError from '../FormError';
 import { useConfirmDelete } from '../useConfirmDelete';
 import { moveItem } from './moveItem';
 import ReorderButtons from './ReorderButtons';
@@ -171,7 +171,7 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
 }
 
 interface SectionFormProps {
-  mutation: FormMutation;
+  mutation: MenuSectionsMutations['create'];
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }

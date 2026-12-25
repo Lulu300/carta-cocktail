@@ -78,7 +78,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
                   icon="delete"
                   variant="danger"
                   label={isUsed ? t('categoryTypes.cannotDelete') : t('common.delete')}
-                  disabled={isUsed || typeForm.mutation.isPending}
+                  disabled={isUsed || typeForm.isSubmitting}
                   onClick={() => handleDelete(categoryType)}
                 />
               </div>
@@ -133,14 +133,15 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           placeholder={form.name}
           defaultOpen={Boolean(editing)}
         />
-        <FormError mutation={typeForm.mutation} />
+        {/* Changing the draft detaches its save, never the manager's deletion. */}
+        <FormError mutation={typeForm.mutation} detach={typeForm.detach} />
         <div className="flex justify-end gap-3">
           {editing && (
             <Button variant="ghost" onClick={typeForm.resetForm}>
               {t('common.cancel')}
             </Button>
           )}
-          <Button type="submit" loading={typeForm.mutation.isPending}>
+          <Button type="submit" loading={typeForm.isSubmitting}>
             {editing ? t('common.save') : t('common.create')}
           </Button>
         </div>

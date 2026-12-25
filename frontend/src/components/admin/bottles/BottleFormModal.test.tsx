@@ -33,7 +33,7 @@ function BottleFormHarness({
       <BottleFormModal
         entityForm={entityForm}
         categories={categories}
-        mutation={{ isPending: false, isError: false, error: null, reset: () => {} }}
+        mutation={{ isSubmitting: false, isError: false, error: null, reset: () => {} }}
         onSubmit={onSubmit}
       />
     </>

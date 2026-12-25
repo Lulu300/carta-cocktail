@@ -141,7 +141,7 @@ export default function CategoryFormModal({
           <Button variant="ghost" onClick={handleClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" loading={mutation.isSubmitting}>
             {t('common.save')}
           </Button>
         </div>

@@ -139,7 +139,7 @@ describe('useEntityMutation', () => {
     expect(mutationFn).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the new form locked when a detached request settles and still refreshes stale data', async () => {
+  it('keeps a detached submission locked until it settles and still refreshes stale data', async () => {
     let finishFirst: () => void = () => {};
     let refuseSecond: (error: Error) => void = () => {};
     const mutationFn = vi
@@ -171,14 +171,19 @@ describe('useEntityMutation', () => {
       { queryClient },
     );
 
-    act(() => result.current.mutate(1, { onSettled: settled }));
-    act(() => result.current.reset());
-    act(() => result.current.mutate(2, { onSettled: settled }));
-    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      result.current.mutate(1, { onSettled: settled });
+      result.current.reset();
+      result.current.mutate(2, { onSettled: settled });
+    });
+    expect(mutationFn).toHaveBeenCalledTimes(1);
     finishFirst();
     await waitFor(() => expect(invalidatedKeys(invalidate)).toEqual([qk.units]));
-    act(() => result.current.mutate(3));
     expect(settled).not.toHaveBeenCalled();
+    expect(result.current.isIdle).toBe(true);
+    act(() => result.current.mutate(2, { onSettled: settled }));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    act(() => result.current.mutate(3));
     refuseSecond(new Error('Refused'));
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(mutationFn).toHaveBeenCalledTimes(2);

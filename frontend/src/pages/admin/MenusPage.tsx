@@ -86,15 +86,16 @@ export default function MenusPage() {
   const navigate = useNavigate();
   const confirmDelete = useConfirmDelete();
   const menusQuery = useMenus();
+  const menuForm = useEntityForm<MenuOverview, MenuForm>(() => EMPTY_MENU_FORM);
   const { create, remove } = useCrudMutations<MenuCreateInput, MenuRow>({
     formErrorFeedback: 'dialog',
+    createDraft: menuForm.formKey,
     key: qk.menus,
     api: menusApi,
     // The cocktail editor lists the menus of its cocktail.
     invalidates: [qk.cocktails],
     messages: { created: 'menus.created', deleted: 'menus.deleted' },
   });
-  const menuForm = useEntityForm<MenuOverview, MenuForm>(() => EMPTY_MENU_FORM);
   const { form, setField } = menuForm;
   const [search, setSearch] = useState('');
 
@@ -290,7 +291,7 @@ export default function MenusPage() {
             <Button variant="ghost" onClick={menuForm.close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={create.isPending}>
+            <Button type="submit" loading={create.isSubmitting}>
               {t('common.save')}
             </Button>
           </div>

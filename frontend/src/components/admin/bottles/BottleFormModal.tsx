@@ -203,12 +203,12 @@ export default function BottleFormModal({
             <Button
               variant="secondary"
               onClick={handleSaveAndDuplicate}
-              disabled={mutation.isPending}
+              disabled={mutation.isSubmitting}
             >
               {t('bottles.saveDuplicate')}
             </Button>
           )}
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" loading={mutation.isSubmitting}>
             {t('common.save')}
           </Button>
         </div>
