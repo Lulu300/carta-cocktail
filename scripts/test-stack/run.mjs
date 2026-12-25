@@ -17,7 +17,16 @@ import { join, relative } from 'node:path';
 import { docker } from '../upgrade-test/lib/docker.mjs';
 import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.mjs';
 import { assertWithinQuota, minimalLog, quotaReport } from './quota.mjs';
-import { PROFILES, composeArgs, composeFile, inventory, root, target } from './stack.mjs';
+import {
+  BROWSERS,
+  PROFILES,
+  PROFILE_GROUPS,
+  composeArgs,
+  composeFile,
+  inventory,
+  root,
+  target,
+} from './stack.mjs';
 
 const env = process.env;
 let child;
@@ -81,7 +90,7 @@ function cleanupDocker(args, options) {
   return docker(args, { ...options, detached: true });
 }
 
-// Appended: the stack of the other profile may have failed too.
+// Appended: another profile's stack may have failed too.
 function collectLogs(project) {
   if (!process.exitCode || !env.GITHUB_ACTIONS || !env.RUNNER_TEMP) return;
   const logs = [
@@ -145,11 +154,25 @@ function cleanup(project, owner, dir) {
 }
 
 /**
- * Each profile of the main suite gets its own stack, so its own API quota (D-68). One launch
- * still runs the matrix in one browser, or the profile picked by hand.
+ * Each profile of the main suite gets its own stack, so its own API quota (D-68, D-83).
+ * `E2E_PROFILE=chromium` expands to both desktop stacks (`chromium-main`, `chromium-public`).
+ * Invalid profile/browser names or combining both options fail before starting Docker.
  */
 function profiles(suite) {
-  return suite === 'smoke' || env.E2E_BROWSER || env.E2E_PROFILE ? [undefined] : PROFILES;
+  if (suite === 'smoke') return [undefined];
+  const { E2E_BROWSER: browser, E2E_PROFILE: profile } = env;
+  if (browser && profile) throw new Error('Set E2E_BROWSER or E2E_PROFILE, not both');
+  if (browser) {
+    if (!BROWSERS.includes(browser)) {
+      throw new Error(`E2E_BROWSER must be one of ${BROWSERS.join(', ')}`);
+    }
+    return [undefined];
+  }
+  if (!profile) return PROFILES;
+  if (Object.hasOwn(PROFILE_GROUPS, profile)) return PROFILE_GROUPS[profile];
+  if (PROFILES.includes(profile)) return [profile];
+  const allowed = [...Object.keys(PROFILE_GROUPS), ...PROFILES].join(', ');
+  throw new Error(`E2E_PROFILE must be one of ${allowed}`);
 }
 
 /** One stack, from its creation to its teardown. Tells whether the tests could start. */
@@ -214,7 +237,7 @@ async function main(suite) {
   process.chdir(root);
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
-  // One after the other, whatever the result of the first one, to show all the failures
+  // One after the other, even after a failure, to show all the failures
   for (const profile of profiles(suite)) {
     const started = await launch(suite, profile);
     if (!started || interrupted) return;

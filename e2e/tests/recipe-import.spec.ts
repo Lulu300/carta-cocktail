@@ -17,8 +17,7 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   const rumCategory = await api.createCategory(rum);
   const syrupCategory = await api.createCategory(syrup, 'SYRUP');
   const bottle = await api.createBottle(brand, rumCategory.id);
-  const replacement = await api.createBottle(brand, syrupCategory.id);
-  const preferred = await api.createBottle(brand, syrupCategory.id);
+  const [replacement, preferred] = await api.createBottles(brand, syrupCategory.id, 2);
 
   // Not in stock: the file alone says that it no longer belongs to the category of its row
   const moved = uniqueName('Moved');
