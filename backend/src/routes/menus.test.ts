@@ -14,6 +14,7 @@ import {
   addCocktailToMenu,
   addBottleToMenu,
   seedCategory,
+  compositionVersion,
 } from '../test/helpers';
 import type { MenuBottle, MenuCocktail } from '../generated/prisma/client';
 
@@ -185,7 +186,10 @@ describe('PUT /api/menus/:id', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ cocktails: [{ cocktailId: cocktail.id, position: 0 }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        cocktails: [{ cocktailId: cocktail.id, position: 0 }],
+      });
     expect(res.status).toBe(200);
     expect(res.body.cocktails).toHaveLength(1);
     expect(res.body.cocktails[0].cocktailId).toBe(cocktail.id);
@@ -225,6 +229,7 @@ describe('PUT /api/menus/:id - sections', () => {
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
       .send({
+        compositionVersion: await compositionVersion(menu.id),
         cocktails: [
           { cocktailId: mojito.id, position: 0, menuSectionId: section.id },
           { cocktailId: negroni.id, position: 1, menuSectionId: null },
@@ -251,6 +256,7 @@ describe('PUT /api/menus/:id - sections', () => {
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
       .send({
+        compositionVersion: await compositionVersion(menu.id),
         bottles: [
           { bottleId: rum.id, position: 0, menuSectionId: section.id },
           { bottleId: gin.id, position: 1 },
@@ -299,7 +305,11 @@ describe('PUT /api/menus/:id - atomicity', () => {
     const res = await request
       .put(`/api/menus/${menuA.id}`)
       .set(authHeader())
-      .send({ slug: 'taken', cocktails: [] });
+      .send({
+        slug: 'taken',
+        compositionVersion: await compositionVersion(menuA.id),
+        cocktails: [],
+      });
     expect(res.status).toBe(409);
 
     const remaining = await prisma.menuCocktail.findMany({ where: { menuId: menuA.id } });
@@ -373,7 +383,10 @@ describe('PUT /api/menus/:id - system menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ cocktails: [{ cocktailId: cocktail.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        cocktails: [{ cocktailId: cocktail.id }],
+      });
     expect(res.status).toBe(400);
     expect(await prisma.menuCocktail.count({ where: { menuId: menu.id } })).toBe(0);
   });
@@ -387,7 +400,10 @@ describe('PUT /api/menus/:id - system menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ bottles: [{ bottleId: other.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        bottles: [{ bottleId: other.id }],
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/follow their aperitif \/ digestif box/);
@@ -429,7 +445,10 @@ describe('Personal bottle menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ bottles: [{ bottleId: cognac.id }, { bottleId: emptyArmagnac.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        bottles: [{ bottleId: cognac.id }, { bottleId: emptyArmagnac.id }],
+      });
 
     expect(res.status).toBe(200);
     expect(res.body.bottles.map((mb: { bottleId: number }) => mb.bottleId)).toEqual([
@@ -447,7 +466,10 @@ describe('Personal bottle menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ bottles: [{ bottleId: cognac.id }, { bottleId: aperol.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        bottles: [{ bottleId: cognac.id }, { bottleId: aperol.id }],
+      });
 
     expect(res.status).toBe(400);
     const entries = await prisma.menuBottle.findMany({ where: { menuId: menu.id } });
@@ -463,7 +485,11 @@ describe('Personal bottle menus', () => {
       const res = await request
         .put(`/api/menus/${menu.id}`)
         .set(authHeader())
-        .send({ name: 'Renamed', cocktails: [{ cocktailId: cocktail.id }] });
+        .send({
+          name: 'Renamed',
+          compositionVersion: await compositionVersion(menu.id),
+          cocktails: [{ cocktailId: cocktail.id }],
+        });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/only a cocktail menu can hold cocktails/);
@@ -479,7 +505,7 @@ describe('Personal bottle menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ cocktails: [] });
+      .send({ compositionVersion: await compositionVersion(menu.id), cocktails: [] });
     expect(res.status).toBe(200);
   });
 
@@ -489,7 +515,10 @@ describe('Personal bottle menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ bottles: [{ bottleId: bottle.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        bottles: [{ bottleId: bottle.id }],
+      });
     expect(res.status).toBe(400);
     expect(await prisma.menuBottle.count({ where: { menuId: menu.id } })).toBe(0);
   });
@@ -500,7 +529,10 @@ describe('Personal bottle menus', () => {
     const res = await request
       .put(`/api/menus/${menu.id}`)
       .set(authHeader())
-      .send({ cocktails: [{ cocktailId: cocktail.id }] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        cocktails: [{ cocktailId: cocktail.id }],
+      });
     expect(res.status).toBe(200);
     expect(res.body.cocktails).toHaveLength(1);
   });

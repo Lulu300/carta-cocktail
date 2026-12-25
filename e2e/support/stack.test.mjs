@@ -307,9 +307,9 @@ test('AdminApi batches identical bottles, skips unused sections and isolates ins
         response.writeHead(201).end(JSON.stringify(created));
         return;
       }
-      response
-        .writeHead(request.method === 'POST' ? 201 : 200)
-        .end(JSON.stringify({ id: nextId++ }));
+      const id = nextId++;
+      const answer = { id, compositionVersion: `v${id}`, composition: { version: `v${id}` } };
+      response.writeHead(request.method === 'POST' ? 201 : 200).end(JSON.stringify(answer));
     });
   });
   app.listen(0, '127.0.0.1');
@@ -357,6 +357,12 @@ test('AdminApi helpers', async ({ request }) => {
   const sectionCalls = calls.filter(({ url: path }) => path.startsWith('/api/menu-sections/'));
   assert.equal(sectionCalls.length, 1);
   assert.deepEqual(sectionCalls[0].body, { name: 'Classics' });
+  // The list is sent with the version of the new menu, or of its last section
+  const versions = calls
+    .filter(({ method, url: path }) => method === 'PUT' && path.startsWith('/api/menus/'))
+    .map(({ body }) => body.compositionVersion);
+  assert.equal(versions.length, 2);
+  for (const version of versions) assert.match(version, /^v\d+$/);
   assert.equal(calls.filter(({ url: path }) => path === '/api/units').length, 1);
   // Two AdminApi instances create two distinct free ingredients (no cross-test entity sharing)
   assert.equal(

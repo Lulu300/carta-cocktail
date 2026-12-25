@@ -26,7 +26,9 @@ import type {
   CocktailInput,
   CocktailRow,
   CodeModeInput,
+  CompositionMessageResponse,
   CreatedApiToken,
+  CreatedMenu,
   DeletionImpact,
   DeletionResponse,
   EntityResolutionAction,
@@ -36,16 +38,17 @@ import type {
   IngredientInput,
   IngredientListItem,
   IngredientUpdateInput,
-  MenuBottle,
   MenuBottleExclusion,
   MenuBottleGroupUpdateInput,
+  MenuBottleReorderInput,
   MenuBottleUpdateInput,
+  MenuBottleWrite,
   MenuCreateInput,
   MenuDetail,
-  MenuRow,
-  MenuSection,
   MenuSectionInput,
+  MenuSectionReorderInput,
   MenuSectionUpdateInput,
+  MenuSectionWrite,
   MenuOverview,
   MenuSyncResponse,
   MenuUpdateInput,
@@ -269,7 +272,7 @@ export const menus = {
   list: (signal?: AbortSignal) => request<MenuOverview[]>('/menus', { signal }),
   get: (id: number, signal?: AbortSignal) => request<MenuDetail>(`/menus/${id}`, { signal }),
   create: (data: MenuCreateInput) =>
-    request<MenuRow>('/menus', { method: 'POST', body: JSON.stringify(data) }),
+    request<CreatedMenu>('/menus', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: MenuUpdateInput) =>
     request<UpdatedMenu>(`/menus/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) => request<MessageResponse>(`/menus/${id}`, { method: 'DELETE' }),
@@ -278,48 +281,51 @@ export const menus = {
 // Menu Bottles
 export const menuBottles = {
   update: (id: number, data: MenuBottleUpdateInput) =>
-    request<MenuBottle>(`/menu-bottles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    request<MenuBottleWrite>(`/menu-bottles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** Applies the same change to these entries (`MenuBottle.id`) of the menu, all of them or none. */
   updateEntries: (
     menuId: number,
     ids: number[],
     changes: Omit<MenuBottleGroupUpdateInput, 'ids'>,
   ) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/entries`, {
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/entries`, {
       method: 'PUT',
       body: JSON.stringify({ ids, ...changes }),
     }),
   /** Adds these bottles at the end of a personal menu, in this order, all of them or none. */
   addBottles: (menuId: number, bottleIds: number[]) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/entries`, {
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/entries`, {
       method: 'POST',
       body: JSON.stringify({ bottleIds }),
     }),
   /** Removes these entries (`MenuBottle.id`) of the menu, all of them or none; a system menu keeps them as exclusions. */
   removeEntries: (menuId: number, ids: number[]) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/entries/remove`, {
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/entries/remove`, {
       method: 'POST',
       body: JSON.stringify({ ids }),
     }),
   sync: (menuId: number) =>
     request<MenuSyncResponse>(`/menu-bottles/menu/${menuId}/sync`, { method: 'POST' }),
-  /** `ids` lists every entry (`MenuBottle.id`) of the menu, in the new order: one transaction. */
-  reorder: (menuId: number, ids: number[]) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/reorder`, {
+  /**
+   * `ids` lists every entry (`MenuBottle.id`) of the menu, in the new order: one transaction,
+   * refused when the composition changed since `compositionVersion` was read.
+   */
+  reorder: (menuId: number, data: MenuBottleReorderInput) =>
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/reorder`, {
       method: 'POST',
-      body: JSON.stringify({ ids }),
+      body: JSON.stringify(data),
     }),
   exclusions: (menuId: number) =>
     request<MenuBottleExclusion[]>(`/menu-bottles/menu/${menuId}/exclusions`),
   /** Removes these bottles from a system menu, all of them or none. */
   exclude: (menuId: number, bottleIds: number[]) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/exclusions`, {
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/exclusions`, {
       method: 'POST',
       body: JSON.stringify({ bottleIds }),
     }),
   /** Puts these excluded bottles back at the end of the menu, all of them or none. */
   restore: (menuId: number, bottleIds: number[]) =>
-    request<MessageResponse>(`/menu-bottles/menu/${menuId}/exclusions/restore`, {
+    request<CompositionMessageResponse>(`/menu-bottles/menu/${menuId}/exclusions/restore`, {
       method: 'POST',
       body: JSON.stringify({ bottleIds }),
     }),
@@ -328,21 +334,22 @@ export const menuBottles = {
 // Menu Sections
 export const menuSections = {
   create: (menuId: number, data: MenuSectionInput) =>
-    request<MenuSection>(`/menu-sections/menu/${menuId}/sections`, {
+    request<MenuSectionWrite>(`/menu-sections/menu/${menuId}/sections`, {
       method: 'POST',
       body: JSON.stringify(data),
     }),
   update: (id: number, data: MenuSectionUpdateInput) =>
-    request<MenuSection>(`/menu-sections/sections/${id}`, {
+    request<MenuSectionWrite>(`/menu-sections/sections/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
   delete: (id: number) =>
-    request<MessageResponse>(`/menu-sections/sections/${id}`, { method: 'DELETE' }),
-  reorder: (menuId: number, sectionIds: number[]) =>
-    request<MessageResponse>(`/menu-sections/menu/${menuId}/sections/reorder`, {
+    request<CompositionMessageResponse>(`/menu-sections/sections/${id}`, { method: 'DELETE' }),
+  /** Refused, like the reorder of the bottles, when the composition changed since it was read. */
+  reorder: (menuId: number, data: MenuSectionReorderInput) =>
+    request<CompositionMessageResponse>(`/menu-sections/menu/${menuId}/sections/reorder`, {
       method: 'POST',
-      body: JSON.stringify({ sectionIds }),
+      body: JSON.stringify(data),
     }),
 };
 

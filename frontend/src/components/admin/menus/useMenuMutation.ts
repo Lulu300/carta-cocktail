@@ -5,7 +5,13 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query';
-import type { MenuBottleExclusion, MenuDetail } from '../../../types';
+import { ApiError } from '../../../services/api';
+import {
+  COMPOSITION_REFUSALS,
+  type CompositionChange,
+  type MenuBottleExclusion,
+  type MenuDetail,
+} from '../../../types';
 import { qk } from '../../../queries/keys';
 import { describeMutationError } from '../../../queries/deletionImpact';
 import { toast } from '../../ui/ToastStore';
@@ -24,6 +30,11 @@ interface MenuMutationOptions<Variables, Data> {
   applyOptimistic?: (state: MenuState, variables: Variables) => MenuState;
   /** What the server holds after a success; the optimistic change by default. */
   applyConfirmed?: (state: MenuState, variables: Variables, data: Data) => MenuState;
+  /**
+   * Keeps a change refused because the menu changed elsewhere, sent with `refusedVersion`.
+   * Returns whether the page shows it; the error is toasted otherwise.
+   */
+  onStale?: (variables: Variables, refusedVersion: string) => boolean;
   /** i18n key of a success toast. */
   successMessage?: string;
   errorFeedback?: 'toast' | 'dialog';
@@ -92,6 +103,31 @@ export function updateExclusions(
   return state.exclusions ? { ...state, exclusions: update(state.exclusions) } : state;
 }
 
+function compositionChangeOf(data: unknown): CompositionChange | undefined {
+  if (typeof data !== 'object' || data === null || !('composition' in data)) return undefined;
+  return data.composition as CompositionChange;
+}
+
+/**
+ * Follows the version of the composition through the change the server just saved. When it saved
+ * it on a version this page did not know, the menu also changed elsewhere: the page keeps its
+ * outdated version, so the server refuses the next list made from what is on screen.
+ */
+function followVersion(state: MenuState, change: CompositionChange | undefined): MenuState {
+  if (!change) return state;
+  return updateMenu(state, (menu) =>
+    menu.compositionVersion === change.previousVersion
+      ? { ...menu, compositionVersion: change.version }
+      : menu,
+  );
+}
+
+function isStaleComposition(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const body = error.body as { details?: { reason?: unknown } } | undefined;
+  return body?.details?.reason === COMPOSITION_REFUSALS.stale;
+}
+
 /**
  * A change to a menu, saved at once: the screen shows it before the server
  * answers. The changes of one menu reach the server one at a time, in click
@@ -102,6 +138,7 @@ export function useMenuMutation<Variables, Data = unknown>({
   mutationFn,
   applyOptimistic,
   applyConfirmed = applyOptimistic,
+  onStale,
   successMessage,
   errorFeedback,
 }: MenuMutationOptions<Variables, Data>): MenuMutation<Variables, Data> {
@@ -139,9 +176,12 @@ export function useMenuMutation<Variables, Data = unknown>({
     onSuccess: (data, variables) => {
       const queue = queueOf();
       if (applyConfirmed) queue.confirmed = applyConfirmed(queue.confirmed, variables, data);
+      queue.confirmed = followVersion(queue.confirmed, compositionChangeOf(data));
       if (successMessage) toast.success(t(successMessage));
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      const version = queueOf().confirmed.menu?.compositionVersion;
+      if (version && isStaleComposition(error) && onStale?.(variables, version)) return;
       if (errorFeedback !== 'dialog') toast.error(describeMutationError(error, t));
     },
     onSettled: async (_data, _error, _variables, change) => {

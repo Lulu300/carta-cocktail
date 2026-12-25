@@ -565,6 +565,21 @@
     "hideItem": "Hide {{name}}",
     "removeItem": "Remove {{name}} from the menu",
     "cocktailFallback": "Cocktail #{{id}}",
+    "conflict": {
+      "title": "This menu was changed elsewhere",
+      "refused_one": "Your last change was not saved: {{actions}}.",
+      "refused_other": "Your last {{count}} changes were not saved: {{actions}}.",
+      "current": "The page now shows its current state.",
+      "outdated": "The page does not show its current state yet.",
+      "obsolete": "Already done, or no longer possible: {{actions}}.",
+      "apply_one": "Make this change again",
+      "apply_other": "Make these changes again",
+      "keep": "Keep the current state",
+      "actions": {
+        "add": "Add {{name}}",
+        "section": "Move {{name}} to “{{section}}”"
+      }
+    },
     "sections": {
       "title": "Sections",
       "add": "Add a section",

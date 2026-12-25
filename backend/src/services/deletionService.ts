@@ -1,6 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import { ConflictError } from '../errors';
+import { recordCompositionChange } from './compositionVersion';
 
 /**
  * Deletion of the items that recipes reference (bottles, categories,
@@ -108,6 +109,24 @@ export async function previewCocktailDeletion(id: number): Promise<DeletionImpac
   return { cocktails: [], bottles: [], menus: await findMenusListingCocktail(prisma, id) };
 }
 
+/** An outdated list of these menus must not bring the deleted item back, nor hide its removal. */
+async function recordRemovalFrom(tx: Db, menus: ImpactedMenu[]): Promise<void> {
+  for (const menu of menus) await recordCompositionChange(tx, menu.id);
+}
+
+/**
+ * Deletes a cocktail, which leaves its menus with it (onDelete: Cascade), and returns the name of
+ * its photo. A missing cocktail ends in a 404 (Prisma P2025).
+ */
+export async function deleteCocktailRow(id: number): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
+    const menus = await findMenusListingCocktail(tx, id);
+    const { imagePath } = await tx.cocktail.delete({ where: { id }, select: { imagePath: true } });
+    await recordRemovalFrom(tx, menus);
+    return imagePath;
+  });
+}
+
 function refuseUnlessForced(impact: DeletionImpact, force: boolean, conflictKey: string): void {
   const isInUse = impact.cocktails.length > 0 || impact.bottles.length > 0;
   if (isInUse && !force) throw new ConflictError(conflictKey, impact);
@@ -127,6 +146,7 @@ export async function deleteBottle(id: number, force: boolean): Promise<Deletion
     refuseUnlessForced(impact, force, 'errors.inUseByCocktails');
     await deleteBottleReferences(tx, [id]);
     await tx.bottle.delete({ where: { id } });
+    await recordRemovalFrom(tx, impact.menus);
     return impact;
   });
 }
@@ -167,6 +187,7 @@ export async function deleteCategory(id: number, force: boolean): Promise<Deleti
     await tx.bottle.deleteMany({ where: { categoryId: id } });
     await tx.cocktailIngredient.deleteMany({ where: { categoryId: id } });
     await tx.category.delete({ where: { id } });
+    await recordRemovalFrom(tx, impact.menus);
     return impact;
   });
 }

@@ -47,6 +47,15 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 - A missing line carries its `sourceId` and its `missingReason` (`noBottle`, `emptyBottles` with the `emptyBottleNames` of a category, `unavailable`, `notEnough`), a low stock resource its `sourceType` and `sourceId`: the admin names the cause and links to the source
 - `withManualSwitch()` adds `offered` (the manual switch, `Cocktail.isAvailable`) and `availableToGuests` (switch on and at least one serving in stock): the admin pages show it and the public endpoints answer it as `available`, one rule for both
 
+## Menu composition
+
+The composition of a menu is its sections, cocktails and bottles, with their order, section and visibility. `Menu.compositionVersion` changes with each of them (C-76):
+
+- A request that sends a whole list, or a complete order, requires the version its client read. Write it in `services/menuComposition.ts`, on top of `claimComposition()`, which checks and replaces the version in one statement. Call it first in the transaction
+- Any other write calls `recordCompositionChange()` in its transaction, once per menu it changes, even through a cascade or from another resource, and answers `composition`. A write that changes nothing in the menu leaves the version
+- Never read `updatedAt` for this: it moves the public list of menus, and a section does not touch it. Guests never receive the version
+- Read sections and items with `MENU_ORDER`, for the admin and guests alike: two of them can share a position
+
 ## Translations
 
 Entity names support multi-language via JSON strings stored in SQLite (`'{"fr": "Rhum", "en": "Rum"}'`).

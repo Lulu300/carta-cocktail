@@ -474,6 +474,33 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 - Une erreur répond toujours en JSON `{ "error": "…", "details": … }` : `error` est un message dans la langue de l'en-tête `Accept-Language` (anglais par défaut), `details` précise certaines erreurs (champs refusés d'une requête invalide, éléments qui bloquent une suppression).
 - Les limites de requêtes s'appliquent comme dans l'interface (`API_RATE_LIMIT` par minute et par adresse, 10 sauvegardes en 15 minutes) : au-delà, l'API répond 429 avec l'en-tête `Retry-After`, en secondes.
 
+### Remplacer ou trier la composition d'une carte
+
+Un onglet, un script et un agent peuvent changer la même carte. Trois requêtes envoient une liste entière et pourraient effacer ce qu'un autre vient d'enregistrer. Elles exigent donc la version de la composition lue :
+
+| Requête | Ce qu'elle envoie |
+| --- | --- |
+| `PUT /api/menus/{id}` avec `cocktails` ou `bottles`, même vide | la nouvelle liste |
+| `POST /api/menu-bottles/menu/{menuId}/reorder` | `ids`, toutes les bouteilles de la carte dans leur nouvel ordre |
+| `POST /api/menu-sections/menu/{menuId}/sections/reorder` | `sectionIds`, toutes les sections dans leur nouvel ordre |
+
+1. Lire la carte : `GET /api/menus/{id}` donne la composition et sa `compositionVersion`.
+2. Changer la liste lue.
+3. L'envoyer avec cette `compositionVersion`, dans le corps de la requête.
+
+```sh
+# Hides the cocktail 12 of the menu 3, and keeps everything else as it was read
+MENU=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$CARTA_URL/api/menus/3")
+jq '{compositionVersion, cocktails: [.cocktails[] | {cocktailId, menuSectionId, position, isHidden: (.isHidden or .cocktailId == 12)}]}' <<< "$MENU" |
+  curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @- "$CARTA_URL/api/menus/3"
+```
+
+- **`400`, `details.reason` vaut `compositionVersionMissing`** : la requête n'a pas de version. Rien n'est enregistré.
+- **`409`, `details.reason` vaut `compositionVersionStale`** : la carte a changé depuis la lecture. Rien n'est enregistré, même si la liste ou l'ordre envoyés sont identiques. Relisez la carte, puis refaites votre changement sur la liste qu'elle contient maintenant. N'envoyez jamais l'ancienne liste avec la nouvelle version : elle effacerait ce qui a changé.
+- La version est un texte à renvoyer tel quel. Elle change à chaque modification des sections ou des éléments de la carte : ajout, retrait, ordre, section, visibilité, synchronisation, suppression d'un cocktail ou d'une bouteille.
+- Les autres champs de `PUT /api/menus/{id}` (nom, publication…) et les requêtes qui visent une section ou des bouteilles précises n'ont pas besoin de version.
+- Une écriture de la composition répond `composition: { previousVersion, version }`, et `PUT /api/menus/{id}` la nouvelle `compositionVersion`. Pour enchaîner sans relire, vérifiez que `previousVersion` est la version que vous aviez : votre version devient alors `version`. Sinon, la carte a changé ailleurs : relisez-la.
+
 ## Mise à jour
 
 **Si la publication est en cours ou en échec**, suspendez les téléchargements automatiques. Les alias `:X.Y`, `:X` et `:latest` du backend et du frontend changent séparément. Une panne entre les deux écritures peut prolonger le décalage, même si un tag Git plus récent existe. Gardez les conteneurs en service et épinglez les deux lignes `image:` sur la même version complète déjà annoncée et vérifiée. Après la [reprise de la publication](../README.md#recovering-a-release), vérifiez que les deux services désignent la même version et la même révision, chacun avec l’empreinte de sa propre image versionnée. Si l’un des deux alias manque, gardez les versions épinglées. Si une migration a déjà eu lieu, consultez le [retour arrière](#retour-arrière) avant de changer de version.
@@ -656,16 +683,17 @@ L'instance sert un serveur [MCP](https://modelcontextprotocol.io) (Model Context
 | `list_shortages` | lecture seule | Catégories sous leur seuil d’alerte, avec le stock souhaité à atteindre (liste de courses) |
 | `list_bottles`, `get_bottle` | lecture seule | Bouteilles et niveau restant |
 | `list_categories`, `list_ingredients`, `list_units` | lecture seule | Ce qu'il faut pour écrire une recette |
-| `list_menus`, `get_menu` | lecture seule | Cartes et leur composition |
+| `list_menus`, `get_menu` | lecture seule | Cartes et leur composition, avec sa version (`get_menu`) |
 | `update_bottle` | lecture et écriture | Ajuster le niveau d'une bouteille (ou un autre champ) |
 | `create_cocktail`, `update_cocktail` | lecture et écriture | Créer ou modifier un cocktail |
-| `update_menu` | lecture et écriture | Publier une carte, y ajouter ou en retirer des cocktails (ou des bouteilles, sur une carte personnelle) |
+| `update_menu` | lecture et écriture | Publier une carte, y ajouter ou en retirer des cocktails (ou des bouteilles, sur une carte personnelle). Une liste demande la `compositionVersion` lue avec `get_menu` |
 | `exclude_menu_bottles`, `restore_menu_bottles` | lecture et écriture | Retirer des bouteilles des cartes Apéritifs et Digestifs, puis les remettre |
 | `preview_cocktail_import` | lecture et écriture | Aperçu de l'import d'un fichier de cocktail : n'écrit rien, mais l'API le reçoit en `POST` |
 
 - Un jeton en lecture seule ne voit pas les outils d'écriture.
 - Aucun outil ne supprime, ne restaure une sauvegarde ni ne « déconnecte partout » : ces actions restent dans l'admin.
 - Chaque outil appelle une route de l'API avec le même jeton : mêmes contrôles, et mêmes erreurs (statut, message, `details`), dans la langue de l'en-tête `Accept-Language` du client. Un appel d'outil compte pour deux requêtes dans `API_RATE_LIMIT` : celle du client MCP, et celle de l'outil vers l'API. Avec `TRUST_PROXY=0`, ou une liste qui n'inclut pas l'adresse du backend lui-même, la requête de l'outil vers l'API est comptée sous l'adresse du backend, dans un compteur partagé par tous les clients MCP.
+- `update_menu` avec une liste suit la [règle de l'API](#remplacer-ou-trier-la-composition-dune-carte) : l'agent lit la carte avec `get_menu`, puis envoie la liste entière avec la `compositionVersion` de cette même réponse. Sans elle (`400`) ou si la carte a changé entre-temps (`409`), l'outil répond une erreur et rien n'est enregistré. Aucun outil ne trie les bouteilles ou les sections : [Code Mode côté serveur](#code-mode-côté-serveur-search-et-execute) peut le faire.
 - Un outil attend la réponse de l'API 30 secondes au plus, puis répond une erreur `504`.
 - Les schémas d'entrée et de sortie des outils sont ceux de l'API (document OpenAPI), écrits en entier, sans référence : un client Code Mode en tire une API TypeScript.
 
@@ -788,6 +816,14 @@ Arguments d'`execute`, pour les spiritueux presque vides :
 ```json
 {
   "code": "async () => { const { body } = await codemode.request({ method: 'GET', path: '/api/bottles', query: { type: 'SPIRIT' } }); return body.filter((b) => b.remainingPercent < 20).map(({ id, name, remainingPercent }) => ({ id, name, remainingPercent })); }"
+}
+```
+
+Arguments d'`execute`, pour inverser les sections de la carte 3. La version vient de la même lecture que l'ordre changé ; une [réponse `409`](#remplacer-ou-trier-la-composition-dune-carte) rejette la promesse, et l'agent relit la carte :
+
+```json
+{
+  "code": "async () => { const { body: menu } = await codemode.request({ method: 'GET', path: '/api/menus/3' }); const sectionIds = menu.sections.map(({ id }) => id).reverse(); return (await codemode.request({ method: 'POST', path: '/api/menu-sections/menu/3/sections/reorder', body: { sectionIds, compositionVersion: menu.compositionVersion } })).body; }"
 }
 ```
 

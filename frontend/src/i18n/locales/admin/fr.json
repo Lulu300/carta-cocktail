@@ -565,6 +565,21 @@
     "hideItem": "Masquer {{name}}",
     "removeItem": "Retirer {{name}} de la carte",
     "cocktailFallback": "Cocktail n° {{id}}",
+    "conflict": {
+      "title": "Cette carte a été modifiée ailleurs",
+      "refused_one": "Votre dernière modification n’a pas été enregistrée : {{actions}}.",
+      "refused_other": "Vos {{count}} dernières modifications n’ont pas été enregistrées : {{actions}}.",
+      "current": "La page montre maintenant son état actuel.",
+      "outdated": "La page ne montre pas encore son état actuel.",
+      "obsolete": "Déjà fait, ou plus possible : {{actions}}.",
+      "apply_one": "Refaire cette modification",
+      "apply_other": "Refaire ces modifications",
+      "keep": "Garder l’état actuel",
+      "actions": {
+        "add": "Ajouter {{name}}",
+        "section": "Placer {{name}} dans « {{section}} »"
+      }
+    },
     "sections": {
       "title": "Sections",
       "add": "Ajouter une section",

@@ -9,6 +9,7 @@ import {
   prisma,
   seedMenu,
   seedMenuSection,
+  compositionVersion,
 } from '../test/helpers';
 
 beforeAll(async () => {
@@ -122,7 +123,7 @@ describe('DELETE /api/menu-sections/sections/:id', () => {
 
     const res = await request.delete(`/api/menu-sections/sections/${section.id}`).set(authHeader());
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ message: 'Section deleted' });
+    expect(res.body).toMatchObject({ message: 'Section deleted' });
     const check = await prisma.menuSection.findUnique({ where: { id: section.id } });
     expect(check).toBeNull();
   });
@@ -135,7 +136,7 @@ describe('DELETE /api/menu-sections/sections/:id', () => {
       .set(authHeader())
       .set('Accept-Language', 'fr');
 
-    expect(res.body).toEqual({ message: 'Section supprimée' });
+    expect(res.body).toMatchObject({ message: 'Section supprimée' });
   });
 });
 
@@ -145,7 +146,7 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post(`/api/menu-sections/menu/${menu!.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: 'invalid' });
+      .send({ compositionVersion: await compositionVersion(menu!.id), sectionIds: 'invalid' });
     expect(res.status).toBe(400);
   });
 
@@ -155,7 +156,10 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: [String(section.id)] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        sectionIds: [String(section.id)],
+      });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.sectionIds.0');
   });
@@ -169,9 +173,12 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: [s3.id, s1.id, s2.id] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        sectionIds: [s3.id, s1.id, s2.id],
+      });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ message: 'Sections reordered' });
+    expect(res.body).toMatchObject({ message: 'Sections reordered' });
 
     const sections = await prisma.menuSection.findMany({
       where: { menuId: menu.id },
@@ -192,9 +199,9 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
       .set('Accept-Language', 'fr')
-      .send({ sectionIds: [section.id] });
+      .send({ compositionVersion: await compositionVersion(menu.id), sectionIds: [section.id] });
 
-    expect(res.body).toEqual({ message: 'Sections réordonnées' });
+    expect(res.body).toMatchObject({ message: 'Sections réordonnées' });
   });
 
   it('should return 400 for a partial list and leave the positions unchanged', async () => {
@@ -205,7 +212,7 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: [s2.id] });
+      .send({ compositionVersion: await compositionVersion(menu.id), sectionIds: [s2.id] });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('The new order must list every item of the menu');
@@ -223,7 +230,10 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: [ownLast.id, foreign.id] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        sectionIds: [ownLast.id, foreign.id],
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('The new order lists an item that is not in this menu');
@@ -236,7 +246,7 @@ describe('POST /api/menu-sections/menu/:menuId/sections/reorder', () => {
     const res = await request
       .post('/api/menu-sections/menu/9999/sections/reorder')
       .set(authHeader())
-      .send({ sectionIds: [] });
+      .send({ compositionVersion: 'unknown', sectionIds: [] });
     expect(res.status).toBe(404);
   });
 });

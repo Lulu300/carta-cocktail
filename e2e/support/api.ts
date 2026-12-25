@@ -55,6 +55,14 @@ interface Entity {
   id: number;
 }
 
+interface CreatedMenu extends Entity {
+  compositionVersion: string;
+}
+
+interface CreatedSection extends Entity {
+  composition: { version: string };
+}
+
 interface SeededUnit extends Entity {
   abbreviation: string;
 }
@@ -201,18 +209,26 @@ export class AdminApi {
     sections: string | Record<string, number[]> = {},
   ) {
     const slug = toSlug(name);
-    const menu = await this.send<Entity>('post', '/api/menus', { name, slug, isPublic: true });
+    const menu = await this.send<CreatedMenu>('post', '/api/menus', {
+      name,
+      slug,
+      isPublic: true,
+    });
+    // Each new section changes the version the list of cocktails must be sent with
+    let { compositionVersion } = menu;
     const contents = typeof sections === 'string' ? { [sections]: cocktailIds } : sections;
     const sectionOf = new Map<number, number>();
     for (const [sectionName, ids] of Object.entries(contents)) {
-      const section = await this.send<Entity>(
+      const section = await this.send<CreatedSection>(
         'post',
         `/api/menu-sections/menu/${menu.id}/sections`,
         { name: sectionName },
       );
+      compositionVersion = section.composition.version;
       for (const id of ids) sectionOf.set(id, section.id);
     }
     await this.send('put', `/api/menus/${menu.id}`, {
+      compositionVersion,
       cocktails: cocktailIds.map((cocktailId) => ({
         cocktailId,
         menuSectionId: sectionOf.get(cocktailId),

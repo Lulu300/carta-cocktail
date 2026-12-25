@@ -109,7 +109,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'getMenu',
     title: 'Get a menu',
     description:
-      'One menu with its sections, cocktails and bottles, hidden ones included. Read it before `update_menu`, which replaces whole lists. Example: {"id": 3}',
+      'One menu with its sections, cocktails and bottles, hidden ones included, and its `compositionVersion`. Read it before `update_menu`, which replaces whole lists and requires that version. Example: {"id": 3}',
   },
   {
     name: 'update_bottle',
@@ -138,7 +138,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'updateMenu',
     title: 'Update or publish a menu',
     description:
-      'Changes the fields given, and only those. `isPublic` publishes or unpublishes the menu. `cocktails` (or `bottles`, on a personal bottle menu) replaces the whole list of the menu: to add or remove one, read the menu with `get_menu` and send the full new list. The bottles of the aperitif and digestif menus follow their flags: use `exclude_menu_bottles` there. Changing the `slug` of a published menu breaks the links already shared and the printed QR codes: leave it unless the admin asks. Example: {"id": 3, "isPublic": true, "cocktails": [{"cocktailId": 12}, {"cocktailId": 7, "isHidden": true}]}',
+      'Changes the fields given, and only those. `isPublic` publishes or unpublishes the menu. `cocktails` (or `bottles`, on a personal bottle menu) replaces the whole list of the menu: to add or remove one, read the menu with `get_menu` and send the full new list with the `compositionVersion` of that same answer. The call is refused, and changes nothing, without that version (400) or when the menu changed since (409): read the menu again, then apply your change to the list it now holds. Never send the old list with a newer version. Other fields need no version. The bottles of the aperitif and digestif menus follow their flags: use `exclude_menu_bottles` there. Changing the `slug` of a published menu breaks the links already shared and the printed QR codes: leave it unless the admin asks. Example: {"id": 3, "isPublic": true, "compositionVersion": "6f1c0f0e-…", "cocktails": [{"cocktailId": 12}, {"cocktailId": 7, "isHidden": true}]}',
     hints: { destructiveHint: true },
   },
   {

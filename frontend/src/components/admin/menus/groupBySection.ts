@@ -43,3 +43,30 @@ export function moveWithinGroup<T>(
     index === groupIndex ? moveItem(group.items, from, to) : group.items,
   );
 }
+
+/** A click on an up or down button: the item goes past the neighbour it had on that side. */
+export interface Move {
+  key: string;
+  neighbour: string;
+  direction: 'up' | 'down';
+}
+
+/**
+ * Every item of the menu in display order, after the move. It says "past this neighbour" rather
+ * than "one place up", so it keeps its meaning on a menu that changed since. Undefined when the
+ * two are already in that order, or no longer in the same group.
+ */
+export function movePast<T>(
+  groups: SectionGroup<T>[],
+  keyOf: (item: T) => string,
+  { key, neighbour, direction }: Move,
+): T[] | undefined {
+  for (const [groupIndex, { items }] of groups.entries()) {
+    const from = items.findIndex((item) => keyOf(item) === key);
+    const to = items.findIndex((item) => keyOf(item) === neighbour);
+    if (from === -1 || to === -1) continue;
+    const isBehind = direction === 'up' ? to < from : from < to;
+    return isBehind ? moveWithinGroup(groups, groupIndex, from, to) : undefined;
+  }
+  return undefined;
+}

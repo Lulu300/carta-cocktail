@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Id, Position, RequiredText, Timestamp } from './common';
 import { Bottle, BottleRow } from './bottles';
 import { CocktailIngredient, CocktailRow } from './cocktails';
+import { CompositionChange, CompositionVersion, ReadCompositionVersion } from './menuComposition';
 import { MenuSection } from './menuSections';
 
 export const MENU_TYPES = ['COCKTAILS', 'APEROS', 'DIGESTIFS'] as const;
@@ -22,10 +23,16 @@ export const MenuCreate = z.object({
   type: MenuType.optional(),
 });
 
-/** When `cocktails` or `bottles` is sent, it replaces the whole list of the menu. */
+/**
+ * When `cocktails` or `bottles` is sent, it replaces the whole list of the menu, and
+ * `compositionVersion` is required (services/menuComposition.ts refuses its absence).
+ */
 export const MenuUpdate = MenuCreate.partial().extend({
   cocktails: z.array(MenuItem.extend({ cocktailId: Id })).optional(),
   bottles: z.array(MenuItem.extend({ bottleId: Id })).optional(),
+  compositionVersion: ReadCompositionVersion.describe(
+    'Required with `cocktails` or `bottles`: the `compositionVersion` read with the menu (`getMenu`), in the same answer as the list this one replaces.',
+  ).optional(),
 });
 
 /** A menu as stored, without its items. */
@@ -39,6 +46,9 @@ export const MenuRow = z.strictObject({
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
+
+/** Answer of POST /menus, with the version to send with the first list of the menu. */
+export const CreatedMenu = MenuRow.extend({ compositionVersion: CompositionVersion });
 
 /** The fields shared by the cocktails and the bottles of a menu. */
 export const MenuItemRow = z.strictObject({
@@ -81,8 +91,12 @@ export const MenuCocktail = MenuItemRow.extend({
   cocktail: CocktailRow.extend({ ingredients: z.array(MenuCocktailIngredient) }),
 });
 
+/** Answer of the creation and of the update of one bottle of a menu. */
+export const MenuBottleWrite = MenuBottle.extend({ composition: CompositionChange });
+
 /** A menu in the admin's editor, with its sections and all its items, hidden ones included. */
 export const MenuDetail = MenuRow.extend({
+  compositionVersion: CompositionVersion,
   sections: z.array(MenuSection),
   cocktails: z.array(MenuCocktail),
   bottles: z.array(MenuBottle),
@@ -90,6 +104,7 @@ export const MenuDetail = MenuRow.extend({
 
 /** Answer of PUT /menus/:id: the menu and its items, the cocktails without their recipe. */
 export const UpdatedMenu = MenuRow.extend({
+  compositionVersion: CompositionVersion,
   cocktails: z.array(MenuItemRow.extend({ cocktailId: Id, cocktail: CocktailRow })),
   bottles: z.array(MenuBottle),
 });

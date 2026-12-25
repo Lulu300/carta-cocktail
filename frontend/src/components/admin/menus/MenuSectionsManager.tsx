@@ -9,9 +9,10 @@ import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import FormError from '../FormError';
 import { useConfirmDelete } from '../useConfirmDelete';
-import { moveItem } from './moveItem';
+import { moveSection } from './compositionGestures';
 import ReorderButtons from './ReorderButtons';
 import type { SectionContent } from './sectionContents';
+import { useCompositionGesture } from './useCompositionGesture';
 import { useMenuSections, type MenuSectionsMutations } from './useMenuSections';
 
 interface MenuSectionsManagerProps {
@@ -33,10 +34,17 @@ export default function MenuSectionsManager({
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
   const mutations = useMenuSections(menuId);
+  const save = useCompositionGesture(menuId);
   const [isCreating, setIsCreating] = useState(false);
 
-  const move = (from: number, to: number) => {
-    mutations.reorder.mutate(moveItem(sections, from, to).map((section) => section.id));
+  const move = (
+    section: MenuSection,
+    neighbour: MenuSection | undefined,
+    direction: 'up' | 'down',
+  ) => {
+    if (!neighbour) return;
+    const past = { key: String(section.id), neighbour: String(neighbour.id), direction };
+    save.mutate(moveSection(past, section.name));
   };
 
   const remove = async (section: MenuSection) => {
@@ -69,8 +77,8 @@ export default function MenuSectionsManager({
             >
               <ReorderButtons
                 label={section.name}
-                onUp={() => move(index, index - 1)}
-                onDown={() => move(index, index + 1)}
+                onUp={() => move(section, sections[index - 1], 'up')}
+                onDown={() => move(section, sections[index + 1], 'down')}
                 disableUp={index === 0}
                 disableDown={index === sections.length - 1}
               />

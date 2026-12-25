@@ -6,6 +6,11 @@ export const API_TOKEN_LIFETIME_DAYS = [30, 90, 365] as const;
 
 export const API_TOKEN_SCOPES = ['READ_ONLY', 'READ_WRITE'] as const;
 
+export const COMPOSITION_REFUSALS = {
+  missing: 'compositionVersionMissing',
+  stale: 'compositionVersionStale',
+} as const;
+
 export const DEFAULT_API_TOKEN_LIFETIME_DAYS = 90 as const;
 
 export const MAX_API_TOKEN_NAME_LENGTH = 100 as const;
@@ -369,6 +374,24 @@ export type MenuSection = {
   position: number;
 };
 
+export type MenuSectionWrite = {
+  id: number;
+  menuId: number;
+  name: string;
+  position: number;
+  composition: CompositionChange;
+};
+
+export type CompositionChange = {
+  previousVersion: string;
+  version: string;
+};
+
+export type CompositionMessageResponse = {
+  message: string;
+  composition: CompositionChange;
+};
+
 export type MenuRow = {
   id: number;
   name: string;
@@ -485,9 +508,33 @@ export type MenuDetail = {
   isPublic: boolean;
   createdAt: string;
   updatedAt: string;
+  compositionVersion: string;
   sections: MenuSection[];
   cocktails: MenuCocktail[];
   bottles: MenuBottle[];
+};
+
+export type CreatedMenu = {
+  id: number;
+  name: string;
+  description: string | null;
+  slug: string;
+  type: MenuType;
+  isPublic: boolean;
+  createdAt: string;
+  updatedAt: string;
+  compositionVersion: string;
+};
+
+export type MenuBottleWrite = {
+  id: number;
+  menuId: number;
+  menuSectionId: number | null;
+  position: number;
+  isHidden: boolean;
+  bottleId: number;
+  bottle: Bottle;
+  composition: CompositionChange;
 };
 
 export type UpdatedMenu = {
@@ -499,6 +546,7 @@ export type UpdatedMenu = {
   isPublic: boolean;
   createdAt: string;
   updatedAt: string;
+  compositionVersion: string;
   cocktails: {
     id: number;
     menuId: number;
@@ -520,6 +568,7 @@ export type MenuBottleExclusion = {
 
 export type MenuSyncResponse = {
   message: string;
+  composition: CompositionChange;
   added: number;
   removed: number;
 };
@@ -1248,6 +1297,7 @@ export type MenuUpdateInput = {
     isHidden?: boolean;
     menuSectionId?: number | null;
   }[];
+  compositionVersion?: string;
 };
 
 export type MenuSectionInput = {
@@ -1257,6 +1307,16 @@ export type MenuSectionInput = {
 export type MenuSectionUpdateInput = {
   name?: string;
   position?: number;
+};
+
+export type MenuSectionReorderInput = {
+  sectionIds: number[];
+  compositionVersion: string;
+};
+
+export type MenuBottleReorderInput = {
+  ids: number[];
+  compositionVersion: string;
 };
 
 export type MenuBottleUpdateInput = {
