@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: haute
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/queries/crud.ts, frontend/src/components/ui/ToastStore.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/FormError.tsx, frontend/src/components/admin/bottles/BottleFormModal.tsx, frontend/src/components/admin/categories/CategoryFormModal.tsx, frontend/src/components/admin/categories/CategoryTypesManager.tsx, frontend/src/components/admin/categories/useCategoryTypeForm.ts, frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/components/admin/menus/useMenuSections.ts, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/i18n/locales/admin/, e2e/tests/modal-errors.spec.ts, e2e/support/labels.ts]
 sources: ["14-audit.md §V2", "14-audit.md §S7"]
-branch:
-pr:
+branch: feature/E-109-modal-save-errors
+pr: 429
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Afficher une alerte traduite dans le dialogue concerné en réutilisant le déta
 
 ## Critères d'acceptation
 
-- [ ] Après refus, saisie et focus restent dans la fenêtre. L’alerte est lisible, exposée à l’accessibilité et persiste assez pour corriger.
-- [ ] Acquitter le message ne ferme pas la fenêtre. La correction réussie ou la réouverture efface l’ancienne erreur.
-- [ ] Les mutations hors dialogue gardent leur retour et les invalidations sont conservées.
+- [x] Après refus, saisie et focus restent dans la fenêtre. L’alerte est lisible, exposée à l’accessibilité et persiste assez pour corriger.
+- [x] Acquitter le message ne ferme pas la fenêtre. La correction réussie ou la réouverture efface l’ancienne erreur.
+- [x] Les mutations hors dialogue gardent leur retour et les invalidations sont conservées.
 
 ## Tests à ajouter ou adapter
 
@@ -119,3 +119,14 @@ Le double de `showModal` ne reproduit pas l’inertie. Ne pas jouer sur le z-ind
 - 2026-12-25 — La sonde Chromium séparée à 320 × 568 utilise le vrai dialogue, avec des réponses de types contrôlées dans le navigateur. Sur `1405f3d9`, la première observation s’arrête sur une largeur de page de 331 px. Le diagnostic mesure le dépassement du bouton d’ajout dès avant ouverture et des lignes de types larges de 326 px dans un dialogue de 286 px. Après la demande de suppression, le défilement horizontal de 40 px coupe le début du formulaire et de l’alerte. Les actions de la page ouvrant les dialogues et les lignes du gestionnaire peuvent désormais revenir à la ligne. Test permanent à 320 px avec la vraie API et le conflit de création du type SPIRIT déjà fourni (409, saisie intacte et retour sur Créer). Aucune extension de `touches`.
 - 2026-12-25 — Après correction, la page tient sur 320 px et le dialogue sur 286 px sans décalage. Dans la sonde, la pastille sélectionnée mesure 35,2 px. Chromium donne un ratio d’intersection de 0,99999982 malgré un contour entier. La sonde vérifie donc après stabilisation les quatre marges par rapport à la fenêtre et au dialogue, toutes supérieures à 109 px pour 4,4 px de contour et décalage cumulés. Aucun changement de seuil des parcours du projet. Après le 409 simulé du DELETE de GARNISH, Entrée ramène le focus sur Rouge sans activation. Le PUT antérieur de SPIRIT maintient Enregistrer indisponible malgré la réouverture. Son 409 libère le bouton sans erreur périmée ni perte de saisie. La correction envoie la couleur et la traduction attendues puis le champ de nom reprend le focus à l’ajout. La sonde, retirée avant validation, ne prouve pas l’ordre réel des écritures serveur.
 - 2026-12-25 — Piles des sondes distinctes, dans l’ordre du diagnostic ci-dessus, 391 requêtes dont 2 sans réponse, 390 dont 0, 402 dont 2 et 401 dont 0. Réserves de 209, 210, 198 et 199, aucun 429. Les trois échecs concernent la sonde temporaire. Dernière pile 26/26, dont 8 requêtes pour la sonde et 8 pour le nouveau test du conflit de type. `modal-errors.spec.ts` passe de 156 à 171 lignes, score 2 inchangé. Tailles et scores de la page et du gestionnaire inchangés. Le chargement invité passe à 137 806 octets gzip, marge de 2 194 octets, huit fichiers JS et précache de 22 entrées sans code d’administration.
+
+- 2026-12-25 — Sur `47968f78` après mise en page corrigée, quatre sélections isolées à nouveau, sans sonde temporaire. Profil anglais 25/25 et matrice française 15/15 par moteur. Les deux dialogues aux trois tailles passent dans chaque pile avec l’API réelle, la même alerte unique, les contours entiers après stabilisation, la saisie, le focus et la correction. Les mesures sur les captures tiennent compte de la résolution doublée de WebKit. Aucun 429 ni requête sans réponse. Nouveau test de type à 8 requêtes en anglais.
+
+| Sélection finale | Requêtes | Libres sur 600 | Carte | Bouteille | Six parcours |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium anglais | 393 | 207 | 13 / 13 / 13 | 15 / 15 / 15 | 84 |
+| Firefox français | 191 | 409 | 13 / 12 / 13 | 15 / 15 / 15 | 83 |
+| Chromium français | 194 | 406 | 13 / 13 / 13 | 15 / 15 / 15 | 84 |
+| WebKit français | 192 | 408 | 13 / 13 / 13 | 15 / 15 / 15 | 84 |
+
+- 2026-12-25 — Vérification ciblée de `47968f78` sur `684c9ac6` réussie, 23 commandes, arbre propre, 2 419 tests frontend, Smoke avec contrôle de l’UID personnalisé et profils principal 25/25, public 14/14 et mobile 14/14. Totaux 391, 199 et 200, dont respectivement 4, 0 et 0 sans réponse. Réserves 209, 401 et 400, aucun 429. Les huit chemins signalés hors liste sont les tests associés des bouteilles, catégories, ingrédients, cartes, sections, unités et mutations. Aucun ajout hors de ce périmètre. PR #429 ouverte vers `develop`, label `fix`. Aucun changement de contrat, de migration ni d’action de mise à niveau. La vérification complète du dernier commit et la nouvelle relecture indépendante sont à reporter dans la PR.
