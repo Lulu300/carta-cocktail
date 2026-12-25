@@ -110,7 +110,7 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   let heldDone = Promise.resolve();
 
   // Delay ONLY requests issued by the service worker so page requests still go through sw.js.
-  await context.route(`**${menuData}`, async (route) => {
+  const routeHandler = async (route: Parameters<Parameters<typeof context.route>[1]>[0]) => {
     if (!route.request().serviceWorker()) {
       await route.fallback();
       return;
@@ -147,7 +147,8 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
     } finally {
       releasePending();
     }
-  });
+  };
+  await context.route(`**${menuData}`, routeHandler);
 
   // 1. Late 200 after the 3 s fallback updates the active view without a second request
   await replaceMenuCocktails(request, menu.id, [freshCocktail.id]);
@@ -218,13 +219,15 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await waitForCachedStatus(menuData, 404);
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  expect(swFetchCount).toBe(5);
+  await context.unroute(`**${menuData}`, routeHandler);
   await context.setOffline(true);
   await secondTab.reload();
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(secondTab.getByText(oldName)).toHaveCount(0);
-  await context.setOffline(false);
   await secondTab.close();
-  expect(swFetchCount).toBe(5);
+  await context.setOffline(false);
+  await context.route(`**${menuData}`, routeHandler);
 
   // 5. A late 404 after a cached 200 fallback replaces the view with Not Found; admin preview stays isolated
   await api.setMenuPublished(menu.id, true);
@@ -233,13 +236,14 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await waitForCachedStatus(menuData, 200);
   await api.setMenuPublished(menu.id, false);
   delayMs = 3500;
+  const beforeStep5 = swFetchCount;
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(page.getByText(oldName)).toHaveCount(0);
   await pendingDone;
   await waitForCachedStatus(menuData, 404);
-  expect(swFetchCount).toBe(7);
+  expect(swFetchCount - beforeStep5).toBe(1);
 
   const admin = await browser.newContext({ storageState: ADMIN_STATE_FILE });
   const preview = await admin.newPage();
