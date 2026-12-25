@@ -25,7 +25,11 @@ import {
 import { APP_STATE_ID } from './upgradeNoticeService';
 import { BACKUP_LIMITS, BackupBudget } from '../validation/backup';
 import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
-import { backfillImageVariants, canDecodeStoredPhoto } from './cocktail/imageVariants';
+import {
+  backfillImageVariants,
+  canDecodeStoredPhoto,
+  derivedVariantNames,
+} from './cocktail/imageVariants';
 
 /** Format of the backup archive, written to metadata.json. Every published version wrote 1. */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -320,23 +324,48 @@ function requireOriginals(originals: ReadonlySet<string>, available: ReadonlySet
   if (missingPhotos) throw new BadRequestError('errors.backupMissingPhotos', { missingPhotos });
 }
 
+/** An image of uploads/. A ZIP symlink holds its target path as text: it cannot be a photo. */
+function isRestorableEntry(entry: AdmZip.IZipEntry): boolean {
+  const isLink = ((entry.attr >>> 16) & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
+  return !isLink && isRestorablePhoto(path.basename(entry.entryName));
+}
+
+function isRootUpload(entry: AdmZip.IZipEntry): boolean {
+  return entry.entryName === `uploads/${path.basename(entry.entryName)}`;
+}
+
+/**
+ * Names that only their root entry may restore, so that no nested namesake is
+ * flattened over them: every referenced photo, and each smaller copy of one that
+ * the archive holds at the root. Without that root entry, a copy follows the
+ * usual rule between sub-folders.
+ */
+function rootOnlyNames(entries: AdmZip.IZipEntry[], originals: ReadonlySet<string>): Set<string> {
+  const copies = new Set([...originals].flatMap(derivedVariantNames));
+  const rootCopies = entries
+    .filter((entry) => isRootUpload(entry) && isRestorableEntry(entry))
+    .map((entry) => path.basename(entry.entryName))
+    .filter((name) => copies.has(name));
+  return new Set([...originals, ...rootCopies]);
+}
+
 /**
  * Extracts the image files of uploads/ to a flat folder; returns how many were
  * skipped. Two entries with the same name in different sub-folders would
- * overwrite each other once flattened: the first one is kept, the others skipped.
+ * overwrite each other once flattened: one is kept, the others skipped. That is
+ * the root entry for the names of rootOnlyNames, the first one for the others.
  */
 function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<string>): number {
+  const entries = zip.getEntries();
+  const rootOnly = rootOnlyNames(entries, originals);
   const writtenNames = new Set<string>();
   let skippedFiles = 0;
-  for (const entry of zip.getEntries()) {
+  for (const entry of entries) {
     if (entry.isDirectory || !entry.entryName.startsWith('uploads/')) continue;
     // basename: an entry named uploads/../../x cannot leave the target folder
     const fileName = path.basename(entry.entryName);
-    // A ZIP symlink contains the target path as text. It cannot replace a photo.
-    const isLink = ((entry.attr >>> 16) & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
-    // A nested namesake must not be flattened over the photo the cocktail references.
-    const shadowsOriginal = originals.has(fileName) && entry.entryName !== `uploads/${fileName}`;
-    if (!isRestorablePhoto(fileName) || isLink || shadowsOriginal || writtenNames.has(fileName)) {
+    const shadowsRoot = rootOnly.has(fileName) && !isRootUpload(entry);
+    if (!isRestorableEntry(entry) || shadowsRoot || writtenNames.has(fileName)) {
       skippedFiles++;
       continue;
     }

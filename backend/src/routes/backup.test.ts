@@ -841,6 +841,246 @@ describe('backup photo integrity', () => {
   });
 });
 
+describe('backup restore of namesakes of smaller photo copies', () => {
+  const limits = { ...BACKUP_LIMITS };
+  const ORDERS = ['nested first', 'root first'] as const;
+
+  afterEach(() => {
+    Object.assign(BACKUP_LIMITS, limits);
+    vi.restoreAllMocks();
+  });
+
+  /** Rebuilds a backup with the `last` entries moved to its end in that order, links kept as links. */
+  function withLastEntries(backup: Buffer, last: string[]): Buffer {
+    const source = new AdmZip(backup, { noSort: true });
+    const others = source.getEntries().filter((entry) => !last.includes(entry.entryName));
+    const zip = new AdmZip({ noSort: true });
+    const entries = [...others, ...last.map((name) => source.getEntry(name)!)];
+    for (const entry of entries) {
+      zip.addFile(entry.entryName, entry.getData()).attr = entry.attr;
+    }
+    const rebuilt = zip.toBuffer();
+
+    // Read the serialized bytes back: the order, the types and the contents are what gets imported
+    const reopened = new AdmZip(rebuilt, { noSort: true }).getEntries();
+    expect(reopened.map((entry) => entry.entryName)).toEqual(entries.map((e) => e.entryName));
+    for (const [index, entry] of reopened.entries()) {
+      expect(entry.attr).toBe(entries[index].attr);
+      expect(entry.getData()).toEqual(entries[index].getData());
+    }
+    return rebuilt;
+  }
+
+  function inOrder(order: (typeof ORDERS)[number], root: string[], nested: string[]): string[] {
+    return order === 'nested first' ? [...nested, ...root] : [...root, ...nested];
+  }
+
+  /** A legacy JPEG photo with its copies, referenced by one cocktail. */
+  async function legacyPhotoWithCopies(name = 'old.jpg'): Promise<string[]> {
+    await writeStoredPhoto(name);
+    await seedCocktail({ imagePath: name });
+    await backfillImageVariants(prisma);
+    return derivedVariantNames(name);
+  }
+
+  /** A modern upload and a damaged legacy photo of the same stem: they share their copies. */
+  async function sharedPhotosWithCopies(): Promise<{ originals: string[]; copies: string[] }> {
+    const modern = await storeUploadedImage(await testImage());
+    const legacy = modern.replace('.webp', '.jpg');
+    await writeStoredPhoto(legacy, Buffer.from('damaged JPEG'));
+    for (const imagePath of [legacy, modern]) await seedCocktail({ imagePath });
+    return { originals: [legacy, modern], copies: derivedVariantNames(modern) };
+  }
+
+  /** Writes distinct images under uploads/, as `<folder>/<name>`. */
+  async function writeNamesakes(names: string[]): Promise<void> {
+    for (const [index, name] of names.entries()) {
+      fs.mkdirSync(path.dirname(uploadedFile(name)), { recursive: true });
+      const format = name.endsWith('.jpg') ? 'jpeg' : 'webp';
+      fs.writeFileSync(uploadedFile(name), await testImage({ width: 80 + index, format }));
+    }
+  }
+
+  const readUpload = (name: string): Buffer => fs.readFileSync(uploadedFile(name));
+  const inUploads = (names: string[]): string[] => names.map((name) => `uploads/${name}`);
+
+  async function restoreInto(emptyInstance: Buffer) {
+    emptyUploadDir();
+    await prisma.cocktail.deleteMany();
+    const res = await importBackup(emptyInstance);
+    await backfillImageVariants(prisma);
+    return res;
+  }
+
+  async function referencedNames(): Promise<(string | null)[]> {
+    const rows = await prisma.cocktail.findMany({
+      select: { imagePath: true },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map((row) => row.imagePath);
+  }
+
+  it.each(
+    (['one photo', 'two photos sharing them'] as const).flatMap((photos) =>
+      ORDERS.map((order) => [photos, order] as const),
+    ),
+  )('restores the root copies of %s, %s', async (photos, order) => {
+    let originals = ['old.jpg'];
+    let copies: string[];
+    if (photos === 'one photo') copies = await legacyPhotoWithCopies();
+    else ({ originals, copies } = await sharedPhotosWithCopies());
+    const files = [...originals, ...copies];
+    const expected = files.map(readUpload);
+    // One namesake per suffix, plus a second one of the first copy: each counts once
+    const nested = [...copies.map((name) => `sub/${name}`), `other/${copies[0]}`];
+    await writeNamesakes(nested);
+    for (const name of nested) {
+      expect(readUpload(name)).not.toEqual(expected[files.indexOf(path.basename(name))]);
+    }
+    const exported = await exportBackup();
+    const archive = withLastEntries(exported, inOrder(order, inUploads(copies), inUploads(nested)));
+
+    // Skipped entries still count against the limits
+    BACKUP_LIMITS.entries = new AdmZip(archive).getEntries().length - 1;
+    expect((await importBackup(archive)).status).toBe(400);
+    BACKUP_LIMITS.entries++;
+    const res = await restoreInto(archive);
+
+    expect(res.status).toBe(200);
+    expect(res.body.skippedFiles).toBe(nested.length);
+    expect(await referencedNames()).toEqual(originals);
+    expect(uploadDirContent()).toEqual(files.slice().sort());
+    expect(files.map(readUpload)).toEqual(expected);
+  });
+
+  it.each(ORDERS)('gives no priority to a link, %s', async (order) => {
+    const [large, small, preview] = await legacyPhotoWithCopies();
+    const nested = [`sub/${small}`];
+    await writeNamesakes(nested);
+    const fromRoot = readUpload(large);
+    const fromNested = readUpload(nested[0]);
+    for (const name of [small, preview]) fs.rmSync(uploadedFile(name));
+    const links = [small, preview, `sub/${large}`, `sub/${preview}`];
+    for (const name of links) fs.symlinkSync('old.jpg', uploadedFile(name));
+    const archive = withLastEntries(
+      await exportBackup(),
+      inOrder(
+        order,
+        inUploads([large, small, preview]),
+        inUploads([`sub/${large}`, `sub/${small}`, `sub/${preview}`]),
+      ),
+    );
+
+    const res = await restoreInto(archive);
+
+    expect(res.status).toBe(200);
+    expect(res.body.skippedFiles).toBe(links.length);
+    expect(readUpload(large)).toEqual(fromRoot);
+    expect(readUpload(small)).toEqual(fromNested);
+    // Both entries of the preview were links: it is made again from the photo
+    await expect(sharp(readUpload(preview)).metadata()).resolves.toMatchObject({ format: 'jpeg' });
+  });
+
+  it.each(ORDERS)('keeps the first admissible entry for other names, %s', async (order) => {
+    const copies = await legacyPhotoWithCopies();
+    const [absent] = copies;
+    fs.rmSync(uploadedFile(absent));
+    // An ordinary file, and a copy of a photo no cocktail references: no root priority
+    const ordinary = ['extra.png', 'stray-480.webp'];
+    await writeNamesakes([...ordinary, ...ordinary.map((name) => `sub/${name}`)]);
+    // A copy without a root entry: the usual rule between sub-folders
+    const nestedOnly = [`a/${absent}`, `b/${absent}`];
+    await writeNamesakes(nestedOnly);
+    const nested = ordinary.map((name) => `sub/${name}`);
+    const last = [
+      ...inOrder(order, inUploads(ordinary), inUploads(nested)),
+      ...inUploads(order === 'nested first' ? nestedOnly : nestedOnly.slice().reverse()),
+    ];
+    const first = order === 'nested first' ? nested : ordinary;
+    const expected = [...first, order === 'nested first' ? nestedOnly[0] : nestedOnly[1]].map(
+      readUpload,
+    );
+    const archive = withLastEntries(await exportBackup(), last);
+
+    const res = await restoreInto(archive);
+
+    expect(res.status).toBe(200);
+    expect(res.body.skippedFiles).toBe(ordinary.length + 1);
+    expect([...ordinary, absent].map(readUpload)).toEqual(expected);
+  });
+
+  it.each(ORDERS)(
+    'never lets a nested namesake stand in for a missing photo, %s',
+    async (order) => {
+      const copies = await legacyPhotoWithCopies();
+      const nested = ['sub/old.jpg', ...copies.map((name) => `sub/${name}`)];
+      await writeNamesakes(nested);
+      const exported = await exportBackup();
+      const zip = new AdmZip(
+        withLastEntries(exported, inOrder(order, inUploads(copies), inUploads(nested))),
+        { noSort: true },
+      );
+      zip.deleteFile('uploads/old.jpg');
+      const before = uploadDirContent();
+
+      const res = await importBackup(zip.toBuffer());
+
+      expect(res.status).toBe(400);
+      expect(res.body.details).toEqual({ missingPhotos: 1 });
+      expect(uploadDirContent()).toEqual(before);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+
+  it.each(
+    [
+      ['case', 'old.jpg', (name: string) => name.toUpperCase()],
+      ['normalization', 'café.jpg', (name: string) => name.normalize('NFD')],
+    ].flatMap(([kind, photo, respell]) =>
+      ORDERS.map((order) => [kind, order, photo, respell] as const),
+    ),
+  )(
+    'still refuses a %s collision with a root copy on the volume, %s',
+    async (_kind, order, photo, respell) => {
+      const [copy] = await legacyPhotoWithCopies(photo as string);
+      const other = (respell as (name: string) => string)(copy);
+      expect(other).not.toBe(copy);
+      const zip = new AdmZip(await exportBackup(), { noSort: true });
+      zip.addFile(`uploads/sub/${other}`, await testImage({ width: 90, format: 'webp' }));
+      const archive = withLastEntries(
+        zip.toBuffer(),
+        inOrder(order, [`uploads/${copy}`], [`uploads/sub/${other}`]),
+      );
+      await seedCocktail({ name: 'Live' });
+      const names = await cocktailNames();
+      const before = uploadDirContent();
+      const contents = before.map(readUpload);
+      const copiesBefore = preRestoreCopies();
+      const session = await currentSessionHeader();
+
+      // A volume that tells the spellings apart: resolve both to one staging file, flags kept
+      if (!fs.existsSync(uploadedFile(other))) {
+        const write = fs.writeFileSync;
+        vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+          if (typeof file === 'string' && path.basename(file) === other)
+            file = path.join(path.dirname(file), copy);
+          write(file, data, options);
+        });
+      }
+      const res = await importBackup(archive);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Two photo names/);
+      expect(await cocktailNames()).toEqual(names);
+      expect((await request.get('/api/units').set(session)).status).toBe(200);
+      expect(uploadDirContent()).toEqual(before);
+      expect(before.map(readUpload)).toEqual(contents);
+      expect(preRestoreCopies()).toEqual(copiesBefore);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+});
+
 describe('backup in WAL mode', () => {
   it('should export writes that are still in the WAL file', async () => {
     await seedIngredient({ name: 'Lime' });
