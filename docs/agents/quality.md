@@ -86,10 +86,17 @@ retrying matchers used as statements. Await the assertion or return its promise.
 The check does not trace aliases, helpers or promises stored for later use.
 A clean report cannot establish that the tests cover every behavior.
 
+### Coverage thresholds
+
+Vitest and [full verification](../../scripts/workflow/verify.mjs) check each
+package separately. The global minimums are 90% for lines, 85% for branches
+and 60% each for functions and statements. A report at the minimum passes.
+For example, 84.99% branch coverage fails even if the other package reaches 100%.
+
 ### Coverage exclusions
 
 After installing the quality tools, run `node scripts/quality/exclusions.mjs`.
-It compares literal Vitest exclusions with [CI arguments](../../scripts/workflow/delta.mjs)
+It compares literal Vitest exclusions with [the shared delta rules](../../scripts/workflow/delta.mjs)
 and checks tracked TypeScript files against both sets of patterns. The report
 reads the current checkout. Equivalent globs with different spelling can appear
 on both sides. Patterns outside `src/` that match no source files are immaterial.
@@ -101,7 +108,7 @@ after coverage. It prints each measured file, then excluded files with the match
 glob or reason, even for an entirely excluded diff. A missing source file in the
 coverage data counts as uncovered. For example, 10 covered lines and an untested
 two-line file give 83.3% overall and a visible 0% row. Only the package total
-determines the 80% delta check. Global thresholds stay at 60% per metric.
+determines the 80% delta check, both locally and in CI.
 
 ### Manual servings mutations
 
