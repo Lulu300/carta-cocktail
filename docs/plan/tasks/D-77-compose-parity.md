@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [.github/scripts/compose-parity.test.mjs, scripts/upgrade-test/README.md, scripts/upgrade-test/run.mjs, scripts/workflow/README.md]
 sources: ["14-audit.md §Q4", "14-audit.md §Q2"]
 branch: chore/D-77-compose-parity
-pr:
+pr: 426
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Comparer les configurations résolues dans un environnement isolé avec valeurs 
 
 ## Critères d'acceptation
 
-- [ ] Le test intégré à la suite Node détecte les changements unilatéraux de variables, volumes, utilisateur, santé et dépendances.
-- [ ] Les différences justifiées sont explicites, la plateforme du banc est distinguée de celles des images publiées.
+- [x] Le test intégré à la suite Node détecte les changements unilatéraux de variables, volumes, utilisateur, santé et dépendances.
+- [x] Les différences justifiées sont explicites, la plateforme du banc est distinguée de celles des images publiées.
 
 ## Tests à ajouter ou adapter
 
@@ -45,3 +45,4 @@ Ne pas recopier une troisième configuration. N’utiliser aucune valeur du `.en
 - 2026-12-25 — La suite Node du job Backend lance `docker compose config` sur les deux fichiers avec les valeurs par défaut puis des surcharges fictives, sans charger le `.env` local. Un parseur absent ou incompatible fait échouer le job. Seuls les deux contextes de construction et leurs images GHCR respectives, ainsi que le passage de `127.0.0.1:3001:3001` à `expose: 3001`, sont admis. Le port du frontend reste comparé.
 - 2026-12-25 — Les tests sur copies résolues et les essais sur copies YAML détectent les écarts unilatéraux. Le contrôle de parité ne valide pas les modifications identiques des réglages communs ni le démarrage des images (D-78). Le banc conserve la cible amd64 pour les versions publiées, disponibles aujourd’hui en amd64 et arm64.
 - 2026-12-25 — Ajout de `scripts/workflow/README.md` au périmètre pour documenter le prérequis Compose des deux modes de vérification et du job Backend, ainsi que les limites du contrôle.
+- 2026-12-25 — PR #426. Vérification ciblée réussie sur la base `ac171bc1` avec 470 tests, dont 15 pour la parité et ses 13 cas négatifs. Huit altérations de copies YAML ont également été détectées, dont une surcharge d’UID déconnectée qui conservait la valeur par défaut.
