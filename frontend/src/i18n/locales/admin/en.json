@@ -556,6 +556,8 @@
     "noCocktails": "No cocktails in this menu yet",
     "backToList": "Back to the list",
     "loadError": "This menu could not be loaded.",
+    "notFound": "This menu does not exist.",
+    "refreshError": "This menu could not be refreshed. Your edits are still here.",
     "slugLocked": "The address of a system menu cannot change.",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
