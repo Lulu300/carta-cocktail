@@ -49,6 +49,8 @@ export default function FormError({ mutation }: { mutation: FormMutation }) {
           ref={dismiss}
           icon="close"
           label={t('common.dismissError')}
+          // Firefox can omit :focus-visible after the asynchronous refusal, even on Enter.
+          className="focus:outline-2 focus:outline-accent focus:outline-offset-2"
           onClick={acknowledge}
         />
       )}

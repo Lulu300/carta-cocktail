@@ -1,11 +1,48 @@
 import { writeFile } from 'node:fs/promises';
+import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, toSlug, uniqueName } from '../support/api';
 import type { Labels } from '../support/labels';
 import { expectAccessible } from '../support/a11y';
-import { expectFitsScreen } from '../support/layout';
+import { expectFitsScreen, isFocusRingCovered } from '../support/layout';
 
 test.use({ storageState: ADMIN_STATE_FILE });
+
+const focusRing = { focus: true, style: 'solid', width: '2px', offset: '2px' };
+
+async function expectFocus(control: Locator, name: 'refusal' | 'save') {
+  await expect(control).toBeFocused();
+  await expect(control).toBeInViewport({ ratio: 1 });
+  const state = await control.evaluate(async (node) => {
+    // Measure the settled outline, including the colour transition after focus moves.
+    const transitions = node
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
+    const style = getComputedStyle(node);
+    const box = node.getBoundingClientRect();
+    const dialog = node.closest('dialog')!.getBoundingClientRect();
+    return {
+      focus: node.matches(':focus'),
+      focusVisible: node.matches(':focus-visible'),
+      style: style.outlineStyle,
+      width: style.outlineWidth,
+      offset: style.outlineOffset,
+      color: style.outlineColor,
+      clearance: Math.min(
+        box.left - dialog.left,
+        box.top - dialog.top,
+        dialog.right - box.right,
+        dialog.bottom - box.bottom,
+      ),
+    };
+  });
+  await writeFile(test.info().outputPath(name + '.json'), JSON.stringify(state));
+  await control.page().screenshot({ path: test.info().outputPath(name + '.png') });
+  expect(state.clearance).toBeGreaterThanOrEqual(4);
+  expect(await isFocusRingCovered(control)).toBe(false);
+  return state;
+}
 
 async function expectRefusal(page: Page, labels: Labels, message: string) {
   const dialog = page.getByRole('dialog');
@@ -17,18 +54,18 @@ async function expectRefusal(page: Page, labels: Labels, message: string) {
   expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
   const tree = await dialog.ariaSnapshot();
   await writeFile(test.info().outputPath('dialog.txt'), tree);
-  await page.screenshot({ path: test.info().outputPath('refusal.png') });
   await expect(alert).toHaveText(message);
-  await expect(dismiss).toBeFocused();
   // Check visibility before a click or scroll could bring a hidden message into view.
   await expect(alert).toBeInViewport({ ratio: 1 });
-  await expect(dismiss).toBeInViewport({ ratio: 1 });
   expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expectFitsScreen(page);
   expect(tree.match(/- alert/g)).toHaveLength(1);
   expect(tree).toContain(message);
   expect(tree).toContain(labels.dismissError);
   await expectAccessible(page);
+  // Programmatic focus alone does not guarantee a visible keyboard target.
+  const state = await expectFocus(dismiss, 'refusal');
+  expect.soft(state).toMatchObject(focusRing);
   return dismiss;
 }
 
@@ -66,7 +103,8 @@ for (const viewport of [
       await submit(page, '/api/menus', () => slug.press('Enter'), 409);
       await expectRefusal(page, labels, labels.duplicateEntry);
       await page.keyboard.press('Enter');
-      await expect(dialog.getByRole('button', { name: labels.save })).toBeFocused();
+      const save = dialog.getByRole('button', { name: labels.save });
+      expect(await expectFocus(save, 'save')).toMatchObject(focusRing);
       await expect(dialog.getByRole('alert')).toBeEmpty();
       await expect(name).toHaveValue(draft);
       await expect(slug).toHaveValue(existing.slug);
@@ -94,7 +132,7 @@ for (const viewport of [
       await submit(page, '/api/bottles', () => save.click(), 400);
       const dismiss = await expectRefusal(page, labels, labels.nameRequired);
       await dismiss.click();
-      await expect(save).toBeFocused();
+      await expectFocus(save, 'save');
       await expect(name).toHaveValue('   ');
       await expect(location).toHaveValue(shelf);
       await expect(dialog.getByRole('alert')).toBeEmpty();
