@@ -8,9 +8,9 @@ import { act, render } from './test-utils';
 // confirmations need the toast store and the confirmation provider.
 
 /**
- * Renders a page with the confirmation dialog and the toasts it relies on, as
- * mounted by AdminFeedback. Pair it with `afterEach(clearToasts)`: toasts live in a
- * module-level store that outlives the test.
+ * Renders a page with the confirmation dialog (mounted by AdminFeedback) and the
+ * toasts (mounted by main.tsx). Pair it with `afterEach(clearToasts)`: toasts live
+ * in a module-level store that outlives the test.
  */
 export function renderWithFeedback(ui: ReactElement, options?: Parameters<typeof render>[1]) {
   return render(

@@ -1,31 +1,68 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { StrictMode } from 'react';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { render, screen, within } from '../../test/test-utils';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient, render } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import {
+  buildCocktail,
+  buildPublicCocktail,
+  buildPublicMenu,
+  buildPublicMenuCocktail,
+  buildSiteSettings,
+} from '../../test/factories';
+import { ADMIN_USER } from '../../test/msw/handlers';
+import { holdApiResponse, mockApiResponse } from '../../test/msw/utils';
+import { AuthProvider } from '../../contexts/AuthContext';
+import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
-import { toast } from '../ui/ToastStore';
+import Toaster from '../ui/Toaster';
+import App from '../../App';
+import mainSource from '../../main.tsx?raw';
 import AdminFeedback from './AdminFeedback';
+
+const SESSION_EXPIRED = 'Your session has expired or is no longer valid: sign in again';
 
 function FeedbackProbe() {
   const confirm = useConfirm();
   return (
-    <div>
-      <button type="button" onClick={() => void confirm({ title: 'Delete item?' })}>
-        Ask confirm
-      </button>
-      <button type="button" onClick={() => toast.error(new Error('Export failed'))}>
-        Show error
-      </button>
-    </div>
+    <button type="button" onClick={() => void confirm({ title: 'Delete item?' })}>
+      Ask confirm
+    </button>
   );
 }
+
+function renderRealApp(initialPath: string) {
+  const queryClient = createTestQueryClient();
+  return rtlRender(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <SiteSettingsProvider>
+            <AuthProvider>
+              <App />
+              <Toaster />
+            </AuthProvider>
+          </SiteSettingsProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  mockApiResponse('get', '/api/public/settings', buildSiteSettings({ siteName: 'Chez Lulu' }));
+});
 
 afterEach(() => {
   clearToasts();
 });
 
 describe('AdminFeedback', () => {
-  it('mounts ConfirmProvider and Toaster when none is present above it', async () => {
+  it('mounts ConfirmProvider when none is present above it', async () => {
     const user = userEvent.setup();
     render(
       <AdminFeedback>
@@ -37,12 +74,9 @@ describe('AdminFeedback', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete item?' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Show error' }));
-    expect(await screen.findByText('Export failed')).toBeInTheDocument();
   });
 
-  it('reuses the ancestor provider without mounting a second Toaster', async () => {
+  it('reuses the ancestor ConfirmProvider without nesting a second dialog', async () => {
     const user = userEvent.setup();
     const { container } = renderWithFeedback(
       <AdminFeedback>
@@ -50,9 +84,178 @@ describe('AdminFeedback', () => {
       </AdminFeedback>,
     );
 
-    expect(container.querySelectorAll('[data-toaster]')).toHaveLength(1);
+    expect(container.querySelectorAll('dialog')).toHaveLength(1);
 
-    await user.click(screen.getByRole('button', { name: 'Show error' }));
-    expect(await screen.findAllByText('Export failed')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Ask confirm' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete item?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps Toaster mounted once at the root in main.tsx alongside App', () => {
+    expect(mainSource).toContain('<App />');
+    expect(mainSource).toContain('<Toaster />');
+    expect(mainSource).not.toContain('ConfirmProvider');
+  });
+});
+
+describe('Export feedback with real providers and deferred rejections', () => {
+  const missingSources = {
+    cocktails: [
+      {
+        id: 42,
+        name: 'Negroni',
+        lines: [{ line: 0, sourceType: 'CATEGORY' as const, quantity: 30, unitAbbreviation: 'ml' }],
+      },
+    ],
+  };
+
+  it('shows the 401 session-expired toast on /login after an admin export 401 and does not reshow it after re-login', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('token', 'expired-token');
+    mockApiResponse('get', '/api/auth/me', ADMIN_USER);
+    mockApiResponse('get', '/api/cocktails', [buildCocktail({ id: 7, name: 'Daiquiri' })]);
+    const releaseExport = holdApiResponse(
+      'get',
+      '/api/cocktails/:id/export',
+      { error: SESSION_EXPIRED },
+      401,
+    );
+
+    renderRealApp('/admin/cocktails');
+
+    expect(await screen.findByText('Daiquiri')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    releaseExport();
+
+    // Real 401 redirects to /login, clears private data/token, and keeps the toast visible on /login.
+    expect(await screen.findByRole('heading', { level: 2, name: 'Login' })).toBeInTheDocument();
+    expect(screen.queryByText('Daiquiri')).not.toBeInTheDocument();
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(await screen.findByText(SESSION_EXPIRED)).toBeInTheDocument();
+
+    // Re-login within the 8 s toast window must not carry the expired-session toast into /admin.
+    mockApiResponse('post', '/api/auth/login', { token: 'fresh-token', user: ADMIN_USER });
+    await user.type(screen.getByLabelText('Email'), ADMIN_USER.email);
+    await user.type(screen.getByLabelText('Password'), 'password123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByText('Daiquiri')).toBeInTheDocument();
+    expect(screen.queryByText(SESSION_EXPIRED)).not.toBeInTheDocument();
+  });
+
+  it('shows a late 500 error toast on the public menu after leaving the recipe page (E-26)', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('token', 'admin-token');
+    mockApiResponse('get', '/api/auth/me', ADMIN_USER);
+    mockApiResponse(
+      'get',
+      '/api/public/cocktails/:id',
+      buildPublicCocktail({ id: 42, name: 'Negroni', notes: 'Admin tasting note' }),
+    );
+    mockApiResponse(
+      'get',
+      '/api/public/menus/:slug',
+      buildPublicMenu({
+        slug: 'summer',
+        name: 'Summer Menu',
+        cocktails: [buildPublicMenuCocktail({ cocktailId: 42, cocktail: { name: 'Negroni' } })],
+      }),
+    );
+    const releaseExport = holdApiResponse(
+      'get',
+      '/api/public/cocktails/:id/export',
+      { error: 'Export failed on server' },
+      500,
+    );
+
+    renderRealApp('/menu/summer/cocktail/42');
+
+    await user.click(await screen.findByTitle('Export'));
+    await user.click(screen.getByRole('link', { name: /Back to menu/ }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Summer Menu' }),
+    ).toBeInTheDocument();
+    releaseExport();
+
+    expect(await screen.findByText('Export failed on server')).toBeInTheDocument();
+  });
+
+  it('settles a late 409 without opening a dialog or navigating after leaving the recipe page', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('token', 'admin-token');
+    mockApiResponse('get', '/api/auth/me', ADMIN_USER);
+    mockApiResponse(
+      'get',
+      '/api/public/cocktails/:id',
+      buildPublicCocktail({ id: 42, name: 'Negroni' }),
+    );
+    mockApiResponse(
+      'get',
+      '/api/public/menus/:slug',
+      buildPublicMenu({
+        slug: 'summer',
+        name: 'Summer Menu',
+        cocktails: [buildPublicMenuCocktail({ cocktailId: 42, cocktail: { name: 'Negroni' } })],
+      }),
+    );
+    const releaseExport = holdApiResponse(
+      'get',
+      '/api/public/cocktails/:id/export',
+      { error: 'Not possible', details: missingSources },
+      409,
+    );
+
+    renderRealApp('/menu/summer/cocktail/42');
+
+    await user.click(await screen.findByTitle('Export'));
+    await user.click(screen.getByRole('link', { name: /Back to menu/ }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Summer Menu' }),
+    ).toBeInTheDocument();
+    releaseExport();
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: 'Summer Menu' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('clears private recipe data and shows the 401 toast on a public recipe export 401', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('token', 'expired-token');
+    mockApiResponse('get', '/api/auth/me', ADMIN_USER);
+    mockApiResponse(
+      'get',
+      '/api/public/cocktails/:id',
+      buildPublicCocktail({ id: 42, name: 'Negroni', notes: 'Secret bar note' }),
+    );
+    const releaseExport = holdApiResponse(
+      'get',
+      '/api/public/cocktails/:id/export',
+      { error: SESSION_EXPIRED },
+      401,
+    );
+
+    renderRealApp('/menu/summer/cocktail/42');
+
+    expect(await screen.findByText('Secret bar note')).toBeInTheDocument();
+    await user.click(await screen.findByTitle('Export'));
+    // Once logged out, the guest fetch returns the recipe without private notes.
+    mockApiResponse(
+      'get',
+      '/api/public/cocktails/:id',
+      buildPublicCocktail({ id: 42, name: 'Negroni', notes: null }),
+    );
+    releaseExport();
+
+    expect(await screen.findByText(SESSION_EXPIRED)).toBeInTheDocument();
+    expect(localStorage.getItem('token')).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText('Secret bar note')).not.toBeInTheDocument();
+      expect(screen.queryByTitle('Export')).not.toBeInTheDocument();
+    });
   });
 });

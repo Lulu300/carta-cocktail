@@ -31,6 +31,7 @@ import {
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { qk } from '../../queries/keys';
 import type { CocktailExportFormat } from '../../types';
+import Toaster from '../../components/ui/Toaster';
 import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
@@ -593,14 +594,19 @@ describe('CocktailPublicPage', () => {
       ['en', 'Export', 'Export failed'],
       ['fr', 'Exporter', 'Échec de l’export'],
     ])(
-      'shows the error toast in %s directly on a public recipe page without an outer Toaster',
+      'shows the error toast in %s directly on a public recipe page with the root Toaster',
       async (language, exportTitle, message) => {
         const user = userEvent.setup();
         await i18n.changeLanguage(language);
         mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
         mockApiError('get', '/api/public/cocktails/:id/export', 500, message);
 
-        render(<CocktailPublicPage />);
+        render(
+          <>
+            <CocktailPublicPage />
+            <Toaster />
+          </>,
+        );
         await user.click(await screen.findByTitle(exportTitle));
 
         expect(await screen.findByRole('alert')).toHaveTextContent(message);

@@ -11,6 +11,7 @@ import i18n from '../../i18n';
 import '../../i18n/admin';
 import type { CocktailExportFormat, MissingExportSources } from '../../types';
 import ExportCocktailButton from './ExportCocktailButton';
+import Toaster from './Toaster';
 
 const piñaColada: CocktailExportFormat = {
   version: 1,
@@ -211,10 +212,15 @@ describe('ExportCocktailButton', () => {
       ).toBeInTheDocument();
     });
 
-    it('shows the error toast on a public page without an outer Toaster', async () => {
+    it('shows the error toast on a public page with the root Toaster and without ConfirmProvider', async () => {
       const user = userEvent.setup();
       mockApiError('get', '/api/public/cocktails/:id/export', 500, 'Export failed');
-      renderPlain(<ExportCocktailButton cocktailId={7} isPublic />);
+      renderPlain(
+        <>
+          <ExportCocktailButton cocktailId={7} isPublic />
+          <Toaster />
+        </>,
+      );
 
       await user.click(screen.getByTitle('Export'));
 

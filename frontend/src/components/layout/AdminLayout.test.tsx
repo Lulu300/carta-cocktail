@@ -7,6 +7,7 @@ import { axe } from '../../test/axe';
 import { AppProviders } from '../../test/appProviders';
 import { clearToasts } from '../../test/feedback';
 import { useConfirm } from '../../contexts/ConfirmContext';
+import Toaster from '../ui/Toaster';
 import { toast } from '../ui/ToastStore';
 import { buildShortage, buildSiteSettings } from '../../test/factories';
 import { ADMIN_USER } from '../../test/msw/handlers';
@@ -422,6 +423,7 @@ describe('AdminLayout feedback layer', () => {
             <Route path="units" element={<p>units page</p>} />
           </Route>
         </Routes>
+        <Toaster />
       </AppProviders>,
     );
 

@@ -60,6 +60,7 @@
   },
   "common": {
     "loading": "Chargement...",
+    "error": "Une erreur est survenue",
     "retry": "Réessayer",
     "close": "Fermer",
     "clearSearch": "Effacer la recherche",

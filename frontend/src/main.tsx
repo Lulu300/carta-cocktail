@@ -11,6 +11,7 @@ import './i18n';
 import App from './App';
 import { AuthProvider } from './contexts/AuthContext';
 import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
+import Toaster from './components/ui/Toaster';
 import { registerChunkReloadHandler } from './utils/chunkReload';
 import { createQueryClient } from './queries/queryClient';
 
@@ -39,6 +40,7 @@ createRoot(rootElement).render(
         <SiteSettingsProvider>
           <AuthProvider>
             <App />
+            <Toaster />
           </AuthProvider>
         </SiteSettingsProvider>
       </BrowserRouter>

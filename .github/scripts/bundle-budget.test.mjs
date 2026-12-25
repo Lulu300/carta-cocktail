@@ -181,7 +181,7 @@ describe('bundle-budget.mjs CLI', () => {
     assert.doesNotMatch(run.stderr, /services\/http\.ts/);
   });
 
-  it('fails when the entry chunk pulls in admin feedback components or toast state', () => {
+  it('fails when the entry chunk pulls in admin confirmation dialog modules', () => {
     writeCompliantBuild();
     writeChunk('index-abc.js', {
       sources: [
@@ -190,7 +190,6 @@ describe('bundle-budget.mjs CLI', () => {
         '../../src/contexts/ConfirmContext.tsx',
         '../../src/components/ui/ConfirmDialog.tsx',
         '../../src/components/ui/Toaster.tsx',
-        '../../src/components/ui/ToastStore.ts',
       ],
     });
 
@@ -200,8 +199,7 @@ describe('bundle-budget.mjs CLI', () => {
     assert.match(run.stderr, /index-abc\.js contains src\/components\/admin\/AdminFeedback\.tsx/);
     assert.match(run.stderr, /index-abc\.js contains src\/contexts\/ConfirmContext\.tsx/);
     assert.match(run.stderr, /index-abc\.js contains src\/components\/ui\/ConfirmDialog\.tsx/);
-    assert.match(run.stderr, /index-abc\.js contains src\/components\/ui\/Toaster\.tsx/);
-    assert.match(run.stderr, /index-abc\.js contains src\/components\/ui\/ToastStore\.ts/);
+    assert.doesNotMatch(run.stderr, /Toaster\.tsx/);
   });
 
   it('fails when a preloaded chunk holds the admin messages', () => {
@@ -357,13 +355,13 @@ describe('bundle-budget.mjs CLI', () => {
     );
   });
 
-  it('fails when the service worker precaches admin API, import errors or admin feedback modules', () => {
+  it('fails when the service worker precaches admin API, import errors or confirmation dialog modules', () => {
     writeCompliantBuild();
     writeChunk('admin-support-xyz.js', {
       sources: [
         '../../src/services/api.ts',
         '../../src/services/importErrors.ts',
-        '../../src/components/ui/Toaster.tsx',
+        '../../src/contexts/ConfirmContext.tsx',
       ],
     });
     writeServiceWorker([...PRECACHED_FILES, 'assets/admin-support-xyz.js']);
@@ -381,7 +379,7 @@ describe('bundle-budget.mjs CLI', () => {
     );
     assert.match(
       run.stderr,
-      /assets\/admin-support-xyz\.js contains src\/components\/ui\/Toaster\.tsx: keep it out of the precache/,
+      /assets\/admin-support-xyz\.js contains src\/contexts\/ConfirmContext\.tsx: keep it out of the precache/,
     );
   });
 
