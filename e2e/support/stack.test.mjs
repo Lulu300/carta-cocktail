@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { PROFILES, composeFile, root } from '../../scripts/test-stack/stack.mjs';
+import {
+  BROWSERS,
+  PROFILES,
+  PROFILE_GROUPS,
+  composeFile,
+  root,
+} from '../../scripts/test-stack/stack.mjs';
 import { fakeDocker } from '../../scripts/test-stack/test/fixture.mjs';
 
 const playwright = join(root, 'e2e/node_modules/.bin/playwright');
@@ -90,33 +96,163 @@ async function listTests(t, browser, profile) {
   return stdout.split('\n').filter((line) => line.includes(' › '));
 }
 
+async function runInlineSpec(t, name, source, { url = 'http://127.0.0.1:41234', extraEnv } = {}) {
+  const { dir, env } = fakeDocker(t, 'success');
+  recordStack(dir, env, url);
+  Object.assign(env, extraEnv);
+  symlinkSync(join(root, 'e2e/node_modules'), join(dir, 'node_modules'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }));
+  writeFileSync(
+    join(dir, 'admin.json'),
+    JSON.stringify({ origins: [{ origin: url, localStorage: [{ name: 'token', value: 'tok' }] }] }),
+  );
+  writeFileSync(join(dir, `${name}.spec.ts`), source);
+  const config = join(dir, `${name}.config.mjs`);
+  writeFileSync(
+    config,
+    `export default ${JSON.stringify({ testDir: dir, use: { baseURL: url }, workers: 1 })};\n`,
+  );
+  await promisify(execFile)(playwright, ['test', '-c', config], {
+    cwd: join(root, 'e2e'),
+    env,
+    timeout: 15000,
+  });
+}
+
+const withoutProject = (line) => line.replace(/^\s*\[[^\]]+\]\s*›\s*/, '');
+
 test('the main suite runs in Chromium without the journeys of the matrix', async (t) => {
   const tests = await listTests(t);
-  assert.ok(tests.some((line) => line.includes('[chromium]') && line.includes('@matrix')));
-  assert.ok(tests.every((line) => /\[(setup|chromium|mobile)\]/.test(line)));
+  assert.ok(tests.some((line) => line.includes('[chromium-main]') && line.includes('@matrix')));
+  assert.ok(tests.some((line) => line.includes('[chromium-public]') && line.includes('@matrix')));
+  assert.ok(tests.every((line) => /\[(setup|chromium-main|chromium-public|mobile)\]/.test(line)));
   assert.ok(tests.every((line) => !line.includes('@matrix-only')));
 });
 
 test('the stacks of the main suite run every journey once between them', async (t) => {
-  const [all, ...launches] = await Promise.all([
+  assert.deepEqual(PROFILES, ['chromium-main', 'chromium-public', 'mobile']);
+  assert.deepEqual(PROFILE_GROUPS, { chromium: ['chromium-main', 'chromium-public'] });
+  const [all, desktopGroup, ...launches] = await Promise.all([
     listTests(t),
+    listTests(t, undefined, 'chromium'),
     ...PROFILES.map((profile) => listTests(t, undefined, profile)),
   ]);
   const setup = all.filter((line) => line.includes('[setup]'));
+  const byProfile = new Map();
   for (const [index, profile] of PROFILES.entries()) {
     const journeys = launches[index].filter((line) => !setup.includes(line));
     assert.equal(launches[index].length, journeys.length + setup.length);
     assert.ok(journeys.length && journeys.every((line) => line.includes(`[${profile}]`)));
-    // Never behind an option: the back/forward cache is only checked there
-    assert.equal(journeys.filter((line) => line.includes('bfcache.public.spec.ts')).length, 1);
+    byProfile.set(profile, journeys);
   }
+  const desktopMain = byProfile.get('chromium-main');
+  const desktopPublic = byProfile.get('chromium-public');
+  const mobile = byProfile.get('mobile');
+  // Every *.spec.ts file on disk (outside @matrix-only) is covered by its desktop project
+  const diskSpecs = readdirSync(testDir)
+    .filter((name) => name.endsWith('.spec.ts') && name !== 'guest-french-phone.spec.ts')
+    .sort();
+  const mainFiles = diskSpecs.filter((name) => !name.endsWith('.public.spec.ts'));
+  const publicFiles = diskSpecs.filter((name) => name.endsWith('.public.spec.ts'));
+  for (const file of mainFiles) {
+    assert.ok(
+      desktopMain.some((line) => line.includes(file)),
+      `missing ${file} in chromium-main`,
+    );
+  }
+  for (const file of publicFiles) {
+    assert.ok(
+      desktopPublic.some((line) => line.includes(file)),
+      `missing ${file} in chromium-public`,
+    );
+  }
+  assert.ok(desktopMain.every((line) => !line.includes('.public.spec.ts')));
+  assert.ok(desktopPublic.every((line) => line.includes('.public.spec.ts')));
+  // E2E_PROFILE=chromium covers the exact union of both desktop profiles
+  assert.deepEqual(desktopGroup.toSorted(), [...setup, ...desktopMain, ...desktopPublic].sort());
+  // Desktop public and Pixel 7 cover the exact same *.public.spec.ts journeys, bfcache included
+  assert.deepEqual(desktopPublic.map(withoutProject), mobile.map(withoutProject));
+  assert.equal(desktopMain.filter((line) => line.includes('bfcache.public.spec.ts')).length, 0);
+  // Never behind an option: the back/forward cache runs on desktop and mobile
+  assert.equal(desktopPublic.filter((line) => line.includes('bfcache.public.spec.ts')).length, 1);
+  assert.equal(mobile.filter((line) => line.includes('bfcache.public.spec.ts')).length, 1);
+  const bfcacheSource = readFileSync(join(testDir, 'bfcache.public.spec.ts'), 'utf8');
+  assert.match(bfcacheSource, /channel:\s*'chromium'/);
+  assert.match(bfcacheSource, /--disable-back-forward-cache/);
+  // No desktop journey runs in both chromium-main and chromium-public
+  const desktopIds = new Set(desktopMain.map(withoutProject));
+  assert.ok(desktopPublic.every((line) => !desktopIds.has(withoutProject(line))));
+  assert.equal(
+    setup.length + desktopMain.length + desktopPublic.length + mobile.length,
+    all.length,
+  );
   assert.deepEqual([...new Set(launches.flat())].sort(), all.toSorted());
+});
+
+test('desktop, mobile and matrix profiles keep their devices and setup dependencies', async (t) => {
+  const configPath = JSON.stringify(join(root, 'e2e/playwright.config.ts'));
+  await runInlineSpec(
+    t,
+    'config-check',
+    `import { devices, expect, test } from '@playwright/test';
+import config from ${configPath};
+
+test('main projects keep devices and dependencies', () => {
+  const projects = config.projects ?? [];
+  expect(projects.map((p) => p.name)).toEqual([
+    'setup',
+    'chromium-main',
+    'chromium-public',
+    'mobile',
+  ]);
+  const byName = new Map(projects.map((p) => [p.name, p]));
+  for (const name of ['chromium-main', 'chromium-public', 'mobile']) {
+    expect(byName.get(name)?.dependencies).toEqual(['setup']);
+  }
+  expect(byName.get('chromium-main')?.use).toEqual(devices['Desktop Chrome']);
+  expect(byName.get('chromium-public')?.use).toEqual(devices['Desktop Chrome']);
+  expect(byName.get('mobile')?.use).toEqual(devices['Pixel 7']);
+});
+`,
+  );
+  const expectedDevices = {
+    chromium: 'Desktop Chrome',
+    firefox: 'Desktop Firefox',
+    webkit: 'Desktop Safari',
+  };
+  for (const browser of BROWSERS) {
+    await runInlineSpec(
+      t,
+      `matrix-${browser}`,
+      `import { devices, expect, test } from '@playwright/test';
+import config from ${configPath};
+
+test('matrix ${browser} keeps device, locale, viewport and setup dependency', () => {
+  const projects = config.projects ?? [];
+  expect(projects.map((p) => p.name)).toEqual(['setup', '${browser}-fr-375']);
+  const matrix = projects[1];
+  expect(matrix?.dependencies).toEqual(['setup']);
+  expect(matrix?.use).toEqual({
+    ...devices[${JSON.stringify(expectedDevices[browser])}],
+    viewport: { width: 375, height: 812 },
+    locale: 'fr-FR',
+  });
+});
+`,
+      { extraEnv: { E2E_BROWSER: browser } },
+    );
+  }
 });
 
 test('an unknown E2E_PROFILE, or one next to E2E_BROWSER, is refused', async (t) => {
   for (const [browser, profile, message] of [
-    [undefined, 'tablet', /E2E_PROFILE must be one of chromium, mobile/],
+    [
+      undefined,
+      'tablet',
+      /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+    ],
     ['firefox', 'mobile', /Set E2E_BROWSER or E2E_PROFILE, not both/],
+    ['firefox', 'chromium', /Set E2E_BROWSER or E2E_PROFILE, not both/],
   ]) {
     await assert.rejects(listTests(t, browser, profile), (error) => {
       assert.match(error.stdout + error.stderr, message);
@@ -144,4 +280,83 @@ test('an unknown E2E_BROWSER is refused instead of running another suite', async
     assert.match(error.stdout + error.stderr, /E2E_BROWSER must be one of chromium, firefox/);
     return true;
   });
+});
+
+test('AdminApi batches identical bottles, skips unused sections and isolates instances', async (t) => {
+  const calls = [];
+  let nextId = 1;
+  const app = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+      calls.push({ method: request.method, url: request.url, body });
+      response.setHeader('content-type', 'application/json');
+      if (request.url === '/api/units') {
+        response.writeHead(200).end(JSON.stringify([{ id: 1, abbreviation: 'cl' }]));
+        return;
+      }
+      if (request.method === 'POST' && request.url === '/api/bottles' && body?.quantity > 1) {
+        const count = body.name === 'short-reply' ? body.quantity - 1 : body.quantity;
+        const created = Array.from({ length: count }, () => ({ id: nextId++ }));
+        response.writeHead(201).end(JSON.stringify(created));
+        return;
+      }
+      response
+        .writeHead(request.method === 'POST' ? 201 : 200)
+        .end(JSON.stringify({ id: nextId++ }));
+    });
+  });
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  t.after(() => app.close());
+
+  const url = `http://127.0.0.1:${app.address().port}`;
+  const apiPath = JSON.stringify(join(root, 'e2e/support/api.ts'));
+  await runInlineSpec(
+    t,
+    'api-helper',
+    `import { expect, test } from '@playwright/test';
+import { AdminApi } from ${apiPath};
+
+test('AdminApi helpers', async ({ request }) => {
+  const first = new AdminApi(request);
+  const second = new AdminApi(request);
+
+  const bottles = await first.createBottles('Maison', 7, 2);
+  expect(bottles).toHaveLength(2);
+  expect(bottles[0]!.id).not.toBe(bottles[1]!.id);
+  await expect(first.createBottles('Maison', 7, 1)).rejects.toThrow(/quantity >= 2/);
+  await expect(first.createBottles('short-reply', 7, 2)).rejects.toThrow();
+
+  const cocktail = await first.createCocktail('Spritz', 'cl');
+  await first.createPublicMenu('No Sections', [cocktail.id]);
+  await first.createPublicMenu('With Section', [cocktail.id], 'Classics');
+  await second.createCocktail('Negroni', 'cl');
+});
+`,
+    { url },
+  );
+
+  const bottleCalls = calls.filter(
+    ({ method, url: path }) => method === 'POST' && path === '/api/bottles',
+  );
+  assert.equal(bottleCalls.length, 2);
+  assert.deepEqual(bottleCalls[0].body, {
+    name: 'Maison',
+    categoryId: 7,
+    capacityMl: 700,
+    remainingPercent: 100,
+    quantity: 2,
+  });
+  const sectionCalls = calls.filter(({ url: path }) => path.startsWith('/api/menu-sections/'));
+  assert.equal(sectionCalls.length, 1);
+  assert.deepEqual(sectionCalls[0].body, { name: 'Classics' });
+  assert.equal(calls.filter(({ url: path }) => path === '/api/units').length, 1);
+  // Two AdminApi instances create two distinct free ingredients (no cross-test entity sharing)
+  assert.equal(
+    calls.filter(({ method, url: path }) => method === 'POST' && path === '/api/ingredients')
+      .length,
+    2,
+  );
 });

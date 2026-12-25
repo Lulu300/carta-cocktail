@@ -59,6 +59,12 @@ interface SeededUnit extends Entity {
   abbreviation: string;
 }
 
+interface BottleFields {
+  isApero?: boolean;
+  isDigestif?: boolean;
+  remainingPercent?: number;
+}
+
 /** A recipe line on one source, in a seeded unit. */
 export type RecipeLine = { quantity: number; unit: string } & (
   | { sourceType: 'BOTTLE'; bottleId: number }
@@ -99,18 +105,34 @@ export class AdminApi {
     return this.send('post', '/api/categories', { name, type });
   }
 
-  createBottle(
-    name: string,
-    categoryId: number,
-    fields: { isApero?: boolean; isDigestif?: boolean; remainingPercent?: number } = {},
-  ): Promise<Entity> {
-    return this.send('post', '/api/bottles', {
+  private bottlePayload(name: string, categoryId: number, fields: BottleFields) {
+    return {
       name,
       categoryId,
       capacityMl: 700,
       remainingPercent: 100,
       ...fields,
+    };
+  }
+
+  createBottle(name: string, categoryId: number, fields: BottleFields = {}): Promise<Entity> {
+    return this.send('post', '/api/bottles', this.bottlePayload(name, categoryId, fields));
+  }
+
+  /** Creates several identical bottles in one request (`quantity` >= 2). */
+  async createBottles(
+    name: string,
+    categoryId: number,
+    quantity: number,
+    fields: BottleFields = {},
+  ): Promise<Entity[]> {
+    expect(quantity, 'createBottles requires quantity >= 2').toBeGreaterThanOrEqual(2);
+    const bottles = await this.send<Entity[]>('post', '/api/bottles', {
+      ...this.bottlePayload(name, categoryId, fields),
+      quantity,
     });
+    expect(bottles, `POST /api/bottles with quantity ${quantity}`).toHaveLength(quantity);
+    return bottles;
   }
 
   createIngredient(name: string): Promise<Entity> {
