@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import i18n from '../i18n';
 import { FALLBACK_LANGUAGE } from '../utils/localization';
+import { clearSessionToken, readSessionToken } from './sessionToken';
 
 const API_BASE = '/api';
 const LOGIN_URL = '/auth/login';
@@ -62,8 +63,8 @@ function handleUnauthorized(url: string, requestToken: string | null): void {
   // A 401 on login means wrong credentials, and without a token there is no session to end.
   if (requestToken === null || url === LOGIN_URL) return;
   // A late 401 for a request sent with an older token must not end the newer session.
-  if (localStorage.getItem('token') !== requestToken) return;
-  localStorage.removeItem('token');
+  if (readSessionToken() !== requestToken) return;
+  clearSessionToken();
   unauthorizedHandler?.();
 }
 
@@ -100,7 +101,7 @@ function errorMessage(status: number, body: { error?: unknown }): string {
 
 /** Sends an API request and throws an ApiError carrying the server message on failure. */
 export async function send(url: string, init: RequestInit = {}): Promise<Response> {
-  const token = localStorage.getItem('token');
+  const token = readSessionToken();
   const res = await fetch(`${API_BASE}${url}`, {
     ...init,
     headers: buildHeaders(init, token),

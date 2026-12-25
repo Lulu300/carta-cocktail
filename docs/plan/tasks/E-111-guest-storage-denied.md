@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: [E-108]
-touches: [frontend/src/contexts/AuthContext.tsx, frontend/src/services/api.ts, frontend/src/services/http.ts, frontend/src/services/sessionToken.ts, frontend/src/test/setup.ts, e2e/tests/storage.public.spec.ts, e2e/tests/expired-token.spec.ts]
+touches: [frontend/src/contexts/AuthContext.tsx, frontend/src/services/api.ts, frontend/src/services/http.ts, frontend/src/services/sessionToken.ts, frontend/src/queries/settings.ts, frontend/src/i18n/index.ts, frontend/src/test/setup.ts, e2e/tests/storage.public.spec.ts, e2e/tests/expired-token.spec.ts]
 sources: ["14-audit.md §V3", "14-audit.md §S7", "14-audit.md §S1"]
 branch:
 pr:
@@ -42,3 +42,5 @@ Ne pas journaliser de jeton ni contourner les choix du navigateur. Distinguer le
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (V3, S7, S1).
+- 2026-12-25 — Extension à `queries/settings.ts` pour comparer la session avant et après la lecture des réglages même en mémoire (E-107). Extension à `i18n/index.ts` car, sous jsdom, un refus limité à `getItem` interrompt aussi la détection de langue avant le montage de React. Le détecteur d’origine teste l’écriture et la suppression puis lit sans protection.
+- 2026-12-25 — La session de secours reste dans le document courant. Si la suppression échoue, la déconnexion et le 401 tentent de vider la même clé. Une valeur vide équivaut à une absence. Si le stockage est en lecture seule, l’ancienne valeur reste masquée dans le document. Un rechargement perd cette mémoire et peut retrouver cette valeur, que l’application soumet alors à la validation habituelle. Aucun autre stockage ne prend le relais.

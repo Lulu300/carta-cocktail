@@ -7,6 +7,7 @@ import i18n from '../../i18n';
 import { server } from '../../test/msw/server';
 import { createQueryClient } from '../../queries/queryClient';
 import { qk } from '../../queries/keys';
+import { storeSessionToken } from '../../services/sessionToken';
 import { axe } from '../../test/axe';
 import SettingsPage from './SettingsPage';
 import { AppProviders } from '../../test/appProviders';
@@ -677,23 +678,32 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Sites autorisés mis à jour')).toBeInTheDocument();
   });
 
-  it('rejects a response if the session changed while settings were loading', async () => {
-    const release = holdApiResponse(
-      'get',
-      '/api/settings',
-      buildAdminSiteSettings({ siteName: 'Old session' }),
-    );
-    const read = captureRequest('get', '/api/settings');
-    renderPage();
-    await read.body;
-    localStorage.setItem('token', 'replacement');
-    release();
-    const retry = await screen.findByRole('button', { name: 'Retry' });
-    expectSiteUnavailable();
-    mockApiResponse('get', '/api/settings', buildAdminSiteSettings({ siteName: 'New session' }));
-    await userEvent.click(retry);
-    expect(await screen.findByLabelText(/Site Name/)).toHaveValue('New session');
-  });
+  it.each(['storage', 'memory'])(
+    'rejects a response if the session changed in %s while settings were loading',
+    async (source) => {
+      const release = holdApiResponse(
+        'get',
+        '/api/settings',
+        buildAdminSiteSettings({ siteName: 'Old session' }),
+      );
+      const read = captureRequest('get', '/api/settings');
+      renderPage();
+      await read.body;
+      if (source === 'storage') localStorage.setItem('token', 'replacement');
+      else {
+        vi.mocked(window.localStorage.setItem).mockImplementation(() => {
+          throw new DOMException('Storage full', 'QuotaExceededError');
+        });
+        storeSessionToken('replacement');
+      }
+      release();
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expectSiteUnavailable();
+      mockApiResponse('get', '/api/settings', buildAdminSiteSettings({ siteName: 'New session' }));
+      await userEvent.click(retry);
+      expect(await screen.findByLabelText(/Site Name/)).toHaveValue('New session');
+    },
+  );
 
   it('cancels the previous session read and ignores its late response on the next visit', async () => {
     const client = createTestQueryClient();
