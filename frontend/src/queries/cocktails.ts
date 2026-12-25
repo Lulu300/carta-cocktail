@@ -4,7 +4,8 @@ import {
   type QueryKey,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { ApiError, cocktails as cocktailsApi } from '../services/api';
+import { cocktails as cocktailsApi } from '../services/api';
+import { readForeignPreferences } from '../services/importErrors';
 import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
@@ -41,7 +42,7 @@ export function useSetCreatedCocktailData(): (cocktail: Cocktail) => void {
  * tab for instance. Only that list is read again: the form keeps what the admin typed.
  */
 function staleAfterRefusal(error: Error): QueryKey[] {
-  const isBottleMoved = error instanceof ApiError && error.foreignPreferences().length > 0;
+  const isBottleMoved = readForeignPreferences(error).length > 0;
   return isBottleMoved ? [qk.bottles] : [];
 }
 

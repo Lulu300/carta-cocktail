@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,6 +16,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { root } from './changes.mjs';
 import { planChecks } from './checks.mjs';
+import { coverageCheck } from './verify.mjs';
 // Runs with this suite, which CI and verify already select.
 import './labeler.test.mjs';
 
@@ -38,19 +40,24 @@ sources: ["10-workflow.md §Contexte"]
 ## Journal
 `;
 
-function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'carta.'));
+function workspace(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'carta.')));
   t.after(() => rmSync(dir, { recursive: true }));
-  const bin = join(dir, 'bin');
-  mkdirSync(bin);
-  for (const name of ['npm', 'npx', 'docker', 'gh']) {
-    writeFileSync(join(bin, name), '#!/bin/sh\necho "$0 $*" >> calls\nexit 42\n', { mode: 0o755 });
-  }
   const cwd = join(dir, 'repo');
   const write = (file, content = '') => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     writeFileSync(join(cwd, file), content);
   };
+  return { dir, cwd, write };
+}
+
+function fixture(t) {
+  const { dir, cwd, write } = workspace(t);
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  for (const name of ['npm', 'npx', 'docker', 'gh']) {
+    writeFileSync(join(bin, name), '#!/bin/sh\necho "$0 $*" >> calls\nexit 42\n', { mode: 0o755 });
+  }
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   const commit = () => {
     git('add', '.');
@@ -261,7 +268,88 @@ test('a successful npm process with no coverage report fails full verification',
   assert.equal(result.commands.find(({ status }) => status === 'failed').argv[2], 'test:coverage');
 });
 
-/** Lets every check of the fixture pass, down to `launcher` in place of the isolated stacks. */
+const floors = { lines: 90, branches: 85, functions: 60, statements: 60 };
+
+function summary(percentages) {
+  const total = Object.fromEntries(
+    Object.entries(percentages).map(([metric, pct]) => [metric, { pct }]),
+  );
+  return JSON.stringify({ total });
+}
+
+for (const report of ['coverage-final.json', 'coverage-summary.json']) {
+  for (const state of ['missing', 'stale', 'removed']) {
+    test(`rejects a ${state} ${report} even when the other report is fresh`, (t) => {
+      const files = { 'coverage-final.json': '{}', 'coverage-summary.json': summary(floors) };
+      const { cwd, write } = workspace(t);
+      const path = join(cwd, 'coverage', report);
+      if (state !== 'missing') write(`coverage/${report}`, files[report]);
+      const check = coverageCheck(cwd);
+      if (state === 'removed') rmSync(path);
+      for (const [file, content] of Object.entries(files)) {
+        if (file !== report) write(`coverage/${file}`, content);
+      }
+      assert.throws(check, { message: `Missing or stale coverage report: ${path}` });
+    });
+  }
+}
+
+for (const [pkg, other] of [
+  ['backend', 'frontend'],
+  ['frontend', 'backend'],
+]) {
+  test(`${pkg} Vitest enforces the global floors used by full verification`, () => {
+    // The CI workflow runs these tests before installing either package.
+    const config = readFileSync(join(root, pkg, 'vitest.config.ts'), 'utf8');
+    const thresholds = config.match(/thresholds:\s*\{([^}]+)\}/)?.[1];
+    assert.ok(thresholds, 'expected literal Vitest thresholds');
+    for (const [metric, minimum] of Object.entries(floors)) {
+      assert.match(thresholds, new RegExp(`\\b${metric}:\\s*${minimum}\\s*(?:,|$)`));
+    }
+  });
+
+  for (const [metric, minimum] of Object.entries(floors)) {
+    test(`${pkg} below ${minimum}% ${metric} fails even with 100% in ${other}`, (t) => {
+      const { cwd, write } = workspace(t);
+      function report(name, pct) {
+        const check = coverageCheck(join(cwd, name));
+        write(`${name}/coverage/coverage-final.json`, '{}');
+        write(`${name}/coverage/coverage-summary.json`, summary({ ...floors, [metric]: pct }));
+        return check;
+      }
+      const pct = minimum - 0.01;
+      const below = report(pkg, pct);
+      const above = report(other, 100);
+      assert.equal(above()[metric].pct, 100);
+      assert.throws(below, {
+        message: `${metric} coverage: expected at least ${minimum}%, got ${pct}`,
+      });
+    });
+  }
+
+  test(`${pkg} delta rejects 399/499 even with 100% in ${other}`, (t) => {
+    const repo = fixture(t);
+    passingChecks(repo, '');
+    writeDelta(repo, pkg, 399, 499);
+    writeDelta(repo, other, 5, 5);
+    repo.commit();
+    const result = repo.verify(1, '--full');
+    const failed = result.commands.find(({ status }) => status === 'failed');
+    assert.equal(failed.cwd, pkg);
+    assert.equal(failed.argv[1], '../.github/scripts/delta-coverage.mjs');
+    assert.equal(result.complete, false);
+  });
+}
+
+function writeDelta({ cwd, write }, pkg, covered, changed) {
+  const file = `${pkg}/src/example.ts`;
+  write(file, 'run();\n'.repeat(changed));
+  const statementMap = Array.from({ length: changed }, (_, i) => ({ start: { line: i + 1 } }));
+  const s = Array.from({ length: changed }, (_, i) => Number(i < covered));
+  write(`${pkg}/coverage-final.json`, JSON.stringify({ [join(cwd, file)]: { statementMap, s } }));
+}
+
+/** Both packages meet every floor exactly, including the 4/5 changed lines. */
 function passingChecks({ cwd, bin, write }, launcher) {
   for (const name of ['delta-coverage', 'delta-coverage-lib']) {
     const file = `.github/scripts/${name}.mjs`;
@@ -273,7 +361,10 @@ function passingChecks({ cwd, bin, write }, launcher) {
   write('e2e/tests/example.public.spec.ts');
   write('e2e/support/stack.test.mjs');
   write('scripts/test-stack/run.mjs', launcher);
-  for (const pkg of ['frontend', 'backend']) write(`${pkg}/package.json`, '{}');
+  for (const pkg of ['frontend', 'backend']) {
+    write(`${pkg}/package.json`, '{}');
+    writeDelta({ cwd, write }, pkg, 4, 5);
+  }
   for (const name of ['npx', 'docker']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n');
   writeFileSync(
     join(bin, 'npm'),
@@ -281,8 +372,8 @@ function passingChecks({ cwd, bin, write }, launcher) {
 set -eu
 if [ "$*" = "run test:coverage" ]; then
   mkdir -p coverage
-  echo '{}' > coverage/coverage-final.json
-  echo '{"total":{"lines":{"pct":60},"branches":{"pct":60},"functions":{"pct":60},"statements":{"pct":60}}}' > coverage/coverage-summary.json
+  cp coverage-final.json coverage/
+  echo '${summary(floors)}' > coverage/coverage-summary.json
 fi
 `,
   );

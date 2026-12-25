@@ -3,6 +3,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { ApiError, auth } from '../services/api';
+import { toast, toastStore } from '../components/ui/ToastStore';
 import { server } from '../test/msw/server';
 import {
   captureRequest,
@@ -246,6 +247,26 @@ describe('AuthContext', () => {
     expect(result.current.token).toBe('new-token');
     expect(localStorage.getItem('token')).toBe('new-token');
     expect(me.count()).toBe(0);
+  });
+
+  it('should clear active pre-login toasts only when signing in succeeds', async () => {
+    toast.error(new Error('Session expired'));
+    mockApiError('post', '/api/auth/login', 401, 'Invalid credentials');
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await act(async () => {
+      await expect(result.current.login('admin@test.local', 'wrong')).rejects.toThrow(
+        'Invalid credentials',
+      );
+    });
+    expect(toastStore.getSnapshot().map((item) => item.message)).toEqual(['Session expired']);
+
+    mockApiResponse('post', '/api/auth/login', { token: 'new-token', user: admin });
+    await act(async () => {
+      await result.current.login('admin@test.local', 'password');
+    });
+
+    expect(toastStore.getSnapshot()).toEqual([]);
   });
 
   it('should reject a login with wrong credentials and stay signed out', async () => {

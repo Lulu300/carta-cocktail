@@ -63,6 +63,14 @@ function dismiss(id: string) {
   }
 }
 
+function clear() {
+  timers.forEach((timer) => {
+    if (timer.handle) clearTimeout(timer.handle);
+  });
+  timers.clear();
+  if (toasts.length > 0) setToasts([]);
+}
+
 function show(tone: ToastTone, message: string, options: ToastOptions = {}): string {
   nextId += 1;
   const id = `toast-${nextId}`;
@@ -103,6 +111,8 @@ export const toast = {
   /** Takes the caught value. A plain string is not shown: wrap a custom message in an Error. */
   error: (error: unknown, options?: ToastOptions) => show('error', errorMessage(error), options),
   dismiss,
+  /** Removes every active toast, e.g. when a new admin session starts on sign-in. */
+  clear,
 };
 
 /** Stops the countdown of a toast, e.g. while the pointer or the focus is on it. */

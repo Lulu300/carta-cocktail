@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, auth as authApi, setUnauthorizedHandler } from '../services/api';
+import { ApiError, authSession as authApi, setUnauthorizedHandler } from '../services/http';
+import { toast } from '../components/ui/ToastStore';
 import type { User } from '../types';
 
 interface AuthContextType {
@@ -86,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const data = await authApi.login(email, password);
+      // Drop pre-login alerts (such as an expired-session toast shown on /login) before entering /admin.
+      toast.clear();
       storeToken(data.token);
       setUser(data.user);
     },

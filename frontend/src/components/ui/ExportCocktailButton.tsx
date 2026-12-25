@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import AdminFeedback from '../admin/AdminFeedback';
 import { cocktails as cocktailsApi, publicApi } from '../../services/api';
 import IconButton from './IconButton';
 import { useExportFailure } from '../../hooks/useExportFailure';
@@ -10,11 +11,7 @@ interface ExportCocktailButtonProps {
   className?: string;
 }
 
-export default function ExportCocktailButton({
-  cocktailId,
-  isPublic,
-  className,
-}: ExportCocktailButtonProps) {
+function ExportCocktailAction({ cocktailId, isPublic, className }: ExportCocktailButtonProps) {
   const { t } = useTranslation();
   const reportFailure = useExportFailure();
 
@@ -50,5 +47,13 @@ export default function ExportCocktailButton({
         />
       </svg>
     </button>
+  );
+}
+
+export default function ExportCocktailButton(props: ExportCocktailButtonProps) {
+  return (
+    <AdminFeedback>
+      <ExportCocktailAction {...props} />
+    </AdminFeedback>
   );
 }
