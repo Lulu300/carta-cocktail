@@ -155,7 +155,7 @@ function cleanup(project, owner, dir) {
 
 /**
  * Each profile of the main suite gets its own stack, so its own API quota (D-68, D-83).
- * `E2E_PROFILE=chromium` expands to both desktop stacks (`chromium-main`, `chromium-public`).
+ * `E2E_PROFILE=chromium` expands to the desktop stacks (`PROFILE_GROUPS`), one after the other.
  * Invalid profile/browser names or combining both options fail before starting Docker.
  */
 function profiles(suite) {

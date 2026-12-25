@@ -19,14 +19,18 @@ install and launch, in each new shell. Without them, an install can remove the
 browser another session is using from the shared cache. `npm ci` deletes
 `node_modules`, so install the browser again after it.
 
-`e2e` runs three profiles in sequence, each on its own stack: `chromium-main`
-(desktop, specs outside `*.public.spec.ts`), `chromium-public` (desktop,
-`*.public.spec.ts`) and `mobile` (Pixel 7, `*.public.spec.ts`). All three run
-even when an earlier profile fails. `E2E_PROFILE=chromium` runs both desktop
-profiles (`chromium-main`, then `chromium-public`) on two sequential stacks;
-`E2E_PROFILE=chromium-main`, `E2E_PROFILE=chromium-public` or
-`E2E_PROFILE=mobile` launches only one while you work on it. Unknown values or
-combining `E2E_PROFILE` with `E2E_BROWSER` fail before starting Docker.
+`e2e` runs four profiles in sequence, each on its own stack:
+
+- `chromium-main`, on desktop: every spec the other profiles do not take
+- `chromium-menus`, on desktop: the menu pages, listed by file name in
+  `MENU_SPECS` (`e2e/playwright.config.ts`)
+- `chromium-public`, on desktop: `*.public.spec.ts`
+- `mobile`, on a Pixel 7: `*.public.spec.ts`
+
+All four run even when an earlier profile fails. `E2E_PROFILE=chromium` runs the
+three desktop profiles on sequential stacks. The name of a profile launches only
+that one while you work on it. Unknown values or combining `E2E_PROFILE` with
+`E2E_BROWSER` fail before starting Docker.
 
 The two commands can run concurrently. Each stack gets its own secrets, project,
 network, database and uploads volumes. Docker assigns free IPv4 loopback
@@ -191,7 +195,9 @@ journey. Never raise the limit, forge a client address or retry to make room.
    window.
 3. Below that, first remove what the journey does not need, such as entities it
    never checks. Then split the profile: add a project to
-   `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`.
+   `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`, plus
+   `PROFILE_GROUPS` in both files for a desktop one. A new desktop file runs in
+   `chromium-main` unless you list it in `MENU_SPECS`.
 
 Measured on 2026-12-22, without any HTTP 429 on two stacks (D-68):
 
@@ -219,6 +225,20 @@ The sign-in runs once per stack, hence 46 test executions across three stacks
 for the same 43 journeys (18 + 14 + 14). The second desktop stack adds two API
 client requests (one login and one `/api/units` read) and one cached Compose
 start/teardown cycle.
+
+Measured on 2026-12-26, whole launches, before and after moving the menu pages to
+`chromium-menus`, with no HTTP 429 (C-76). "Requests" includes the unanswered ones:
+
+| Launch | Tests | Requests | Left at worst |
+| --- | ---: | ---: | ---: |
+| `chromium-main`, menu pages included | 35 | 507 | 93 |
+| `chromium-main` | 26 | 320 | 280 |
+| `chromium-menus` | 10 | 188 | 412 |
+| `chromium-public` | 18 | 240 | 360 |
+| `mobile` | 18 | 240 | 360 |
+
+"Tests" includes the sign-in of each stack. The third desktop stack adds that
+sign-in and about 20 s to start and remove it with cached images.
 
 ## Recovery after a hard stop
 

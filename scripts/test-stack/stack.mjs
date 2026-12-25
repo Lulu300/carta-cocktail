@@ -5,10 +5,10 @@ import { BACKEND_SERVICE, FRONTEND_SERVICE } from '../upgrade-test/lib/instance.
 
 export const root = resolve(import.meta.dirname, '../..');
 /** Projects of the main suite in e2e/playwright.config.ts, each launched on its own stack. */
-export const PROFILES = ['chromium-main', 'chromium-public', 'mobile'];
+export const PROFILES = ['chromium-main', 'chromium-menus', 'chromium-public', 'mobile'];
 /** Shorthands accepted by E2E_PROFILE that the launcher expands to sequential stacks. */
 export const PROFILE_GROUPS = {
-  chromium: ['chromium-main', 'chromium-public'],
+  chromium: ['chromium-main', 'chromium-menus', 'chromium-public'],
 };
 /** Engines of the browser matrix (E2E_BROWSER in e2e/playwright.config.ts). */
 export const BROWSERS = ['chromium', 'firefox', 'webkit'];
