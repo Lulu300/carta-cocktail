@@ -1,5 +1,17 @@
-import { expect, test } from '../support/test';
-import { AdminApi, uniqueName } from '../support/api';
+import { expect, test, type APIRequestContext } from '../support/test';
+import { ADMIN_STATE_FILE, AdminApi, adminToken, uniqueName } from '../support/api';
+
+async function replaceMenuCocktails(
+  request: APIRequestContext,
+  menuId: number,
+  cocktailIds: number[],
+): Promise<void> {
+  const response = await request.put(`/api/menus/${menuId}`, {
+    headers: { Authorization: `Bearer ${adminToken()}` },
+    data: { cocktails: cocktailIds.map((cocktailId) => ({ cocktailId })) },
+  });
+  expect(response.ok(), `PUT /api/menus/${menuId}: ${response.status()}`).toBe(true);
+}
 
 test('a guest can revisit the menu and recipe offline after they become stale', async ({
   page,
@@ -52,4 +64,195 @@ test('a guest can revisit the menu and recipe offline after they become stale', 
   await expect(recipe).toBeVisible();
   await page.reload();
   await expect(page.getByText(cocktailName)).toBeVisible();
+});
+
+test('a slow network shows the 3 s fallback then refreshes in place, applies 404, keeps 503 and isolates slugs and admin', async ({
+  page,
+  context,
+  request,
+  browser,
+}) => {
+  const api = new AdminApi(request);
+  const oldName = uniqueName('SlowOld');
+  const freshName = uniqueName('SlowFresh');
+  const otherCocktailName = uniqueName('OtherDrink');
+  const oldCocktail = await api.createCocktail(oldName, 'cl');
+  const freshCocktail = await api.createCocktail(freshName, 'cl');
+  const otherCocktail = await api.createCocktail(otherCocktailName, 'cl');
+  const menuName = uniqueName('SlowMenu');
+  const otherMenuName = uniqueName('OtherMenu');
+  const menu = await api.createPublicMenu(menuName, [oldCocktail.id]);
+  const otherMenu = await api.createPublicMenu(otherMenuName, [otherCocktail.id]);
+  const menuData = `/api/public/menus/${menu.slug}`;
+  const otherMenuData = `/api/public/menus/${otherMenu.slug}`;
+
+  const waitForCachedStatus = (path: string, status: number) =>
+    expect
+      .poll(() => page.evaluate(async (url) => (await caches.match(url))?.status, path))
+      .toBe(status);
+
+  // Warm the service worker cache on both menus
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await waitForCachedStatus(menuData, 200);
+  await page.goto(`/menu/${otherMenu.slug}`);
+  await expect(page.getByText(otherCocktailName)).toBeVisible();
+  await waitForCachedStatus(otherMenuData, 200);
+
+  let delayMs = 0;
+  let failStatus: number | null = null;
+  let holdNextResponse = false;
+  let swFetchCount = 0;
+  let releasePending = () => {};
+  let pendingDone = Promise.resolve();
+  let releaseHeld = () => {};
+  let heldDone = Promise.resolve();
+
+  // Delay ONLY requests issued by the service worker so page requests still go through sw.js.
+  await context.route(`**${menuData}`, async (route) => {
+    if (!route.request().serviceWorker()) {
+      await route.fallback();
+      return;
+    }
+    swFetchCount += 1;
+    if (holdNextResponse) {
+      holdNextResponse = false;
+      const response = await route.fetch();
+      const gate = new Promise<void>((resolve) => {
+        releaseHeld = resolve;
+      });
+      heldDone = (async () => {
+        await gate;
+        await route.fulfill({ response });
+      })();
+      return;
+    }
+    const waitMs = delayMs;
+    const statusOverride = failStatus;
+    pendingDone = new Promise<void>((resolve) => {
+      releasePending = resolve;
+    });
+    try {
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      if (statusOverride !== null) {
+        await route.fulfill({
+          status: statusOverride,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Transient error' }),
+        });
+        return;
+      }
+      await route.continue();
+    } finally {
+      releasePending();
+    }
+  });
+
+  // 1. Late 200 after the 3 s fallback updates the active view without a second request
+  await replaceMenuCocktails(request, menu.id, [freshCocktail.id]);
+  delayMs = 3500;
+  const startedAt = Date.now();
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  expect(Date.now() - startedAt).toBeGreaterThanOrEqual(2800);
+  await expect(page.getByText(freshName)).toBeVisible();
+  await expect(page.getByText(oldName)).toHaveCount(0);
+  await pendingDone;
+  expect(swFetchCount).toBe(1);
+
+  // 2. Navigating to another slug in the same SPA before a late response arrives never overwrites it
+  await replaceMenuCocktails(request, menu.id, [oldCocktail.id]);
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(freshName)).toBeVisible();
+  await page.getByRole('banner').getByRole('link').first().click();
+  await page.getByRole('link', { name: otherMenuName }).click();
+  await expect(page.getByText(otherCocktailName)).toBeVisible();
+  await pendingDone;
+  await expect(page.getByText(otherCocktailName)).toBeVisible();
+  await expect(page.getByText(oldName)).toHaveCount(0);
+  expect(swFetchCount).toBe(2);
+
+  // 3. A late transient 503 keeps the 3 s fallback visible and leaves the 200 cache intact
+  failStatus = 503;
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await pendingDone;
+  await expect(page.getByText(oldName)).toBeVisible();
+  await waitForCachedStatus(menuData, 200);
+  expect(swFetchCount).toBe(3);
+
+  // 4. An older 200 finishing out of order after a newer 404 in another tab never revives the menu
+  failStatus = null;
+  holdNextResponse = true;
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await api.setMenuPublished(menu.id, false);
+  delayMs = 0;
+  const secondTab = await context.newPage();
+  await secondTab.goto(`/menu/${menu.slug}`);
+  await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await waitForCachedStatus(menuData, 404);
+  releaseHeld();
+  await heldDone;
+  await waitForCachedStatus(menuData, 404);
+  await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(secondTab.getByText(oldName)).toHaveCount(0);
+  await secondTab.close();
+  expect(swFetchCount).toBe(5);
+
+  // 5. A late 404 after a cached 200 fallback replaces the view with Not Found; admin preview stays isolated
+  await api.setMenuPublished(menu.id, true);
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await waitForCachedStatus(menuData, 200);
+  await api.setMenuPublished(menu.id, false);
+  delayMs = 3500;
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(page.getByText(oldName)).toHaveCount(0);
+  await pendingDone;
+  await waitForCachedStatus(menuData, 404);
+  expect(swFetchCount).toBe(7);
+
+  const admin = await browser.newContext({ storageState: ADMIN_STATE_FILE });
+  const preview = await admin.newPage();
+  await preview.goto(`/menu/${menu.slug}`);
+  await expect(preview.getByRole('main').getByRole('status')).toContainText(
+    'Preview: this menu is not published',
+  );
+  await expect(preview.getByText(oldName)).toBeVisible();
+  await admin.close();
+});
+
+test('reconnecting after a real outage refreshes the active fallback menu automatically', async ({
+  page,
+  context,
+  request,
+}) => {
+  const api = new AdminApi(request);
+  const beforeName = uniqueName('BeforeDrop');
+  const afterName = uniqueName('AfterDrop');
+  const beforeCocktail = await api.createCocktail(beforeName, 'cl');
+  const afterCocktail = await api.createCocktail(afterName, 'cl');
+  const menuName = uniqueName('ReconnectMenu');
+  const menu = await api.createPublicMenu(menuName, [beforeCocktail.id]);
+  const menuData = `/api/public/menus/${menu.slug}`;
+
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(beforeName)).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect
+    .poll(() => page.evaluate(async (url) => (await caches.match(url))?.status, menuData))
+    .toBe(200);
+
+  await context.setOffline(true);
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(beforeName)).toBeVisible();
+
+  await replaceMenuCocktails(request, menu.id, [afterCocktail.id]);
+  await context.setOffline(false);
+  await expect(page.getByText(afterName)).toBeVisible();
+  await expect(page.getByText(beforeName)).toHaveCount(0);
 });

@@ -6,6 +6,7 @@ import { AppProviders } from '../test/appProviders';
 import { buildPublicCocktail, buildPublicMenu, buildUnit } from '../test/factories';
 import { captureRequest, mockApiError, mockApiResponse, mockNetworkError } from '../test/msw/utils';
 import { act, createTestQueryClient, waitFor } from '../test/test-utils';
+import { PUBLIC_FALLBACK_MESSAGE, PUBLIC_UPDATED_MESSAGE } from '../pwa/menuRefresh';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
 import {
@@ -211,5 +212,184 @@ describe('isNotFoundError', () => {
     expect(isNotFoundError(new ApiError(500, 'Server error'))).toBe(false);
     expect(isNotFoundError(new TypeError('Failed to fetch'))).toBe(false);
     expect(isNotFoundError(null)).toBe(false);
+  });
+});
+
+describe('slow-network and reconnect refresh for guests', () => {
+  let serviceWorkerEvents: EventTarget;
+
+  beforeEach(() => {
+    serviceWorkerEvents = new EventTarget();
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      serviceWorker: serviceWorkerEvents,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('applies a late 200 menu update in place without refetching and isolates other slugs', async () => {
+    const winter = buildPublicMenu({ id: 2, name: 'Winter', slug: 'winter' });
+    const freshSummer = buildPublicMenu({ id: 1, name: 'Summer Updated', slug: 'summer' });
+    mockApiResponse('get', '/api/public/menus/winter', winter);
+    const requests = captureRequest('get', '/api/public/menus/:slug');
+    const queryClient = createTestQueryClient();
+
+    const summerHook = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    const winterHook = renderPublicHook(() => usePublicMenu('winter'), queryClient);
+    await waitFor(() => expect(summerHook.result.current.data).toEqual(summer));
+    await waitFor(() => expect(winterHook.result.current.data).toEqual(winter));
+    expect(requests.count()).toBe(2);
+
+    act(() => {
+      serviceWorkerEvents.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: PUBLIC_UPDATED_MESSAGE,
+            path: '/api/public/menus/summer',
+            status: 200,
+            data: freshSummer,
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => expect(summerHook.result.current.data).toEqual(freshSummer));
+    expect(winterHook.result.current.data).toEqual(winter);
+    expect(requests.count()).toBe(2);
+  });
+
+  it('switches an active guest menu to null on a late 404 without reviving it', async () => {
+    const queryClient = createTestQueryClient();
+    const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(result.current.data).toEqual(summer));
+
+    act(() => {
+      serviceWorkerEvents.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: PUBLIC_UPDATED_MESSAGE, path: '/api/public/menus/summer', status: 404 },
+        }),
+      );
+    });
+
+    await waitFor(() => expect(result.current.data).toBeNull());
+  });
+
+  it('keeps an admin session isolated from guest service-worker updates', async () => {
+    signIn('token');
+    const preview = { ...summer, name: 'Admin Preview', isPublic: false };
+    mockApiResponse('get', '/api/public/menus/:slug', preview);
+    const queryClient = createTestQueryClient();
+    const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(result.current.data).toEqual(preview));
+
+    act(() => {
+      serviceWorkerEvents.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: PUBLIC_UPDATED_MESSAGE,
+            path: '/api/public/menus/summer',
+            status: 200,
+            data: { ...summer, name: 'Guest Overwrite' },
+          },
+        }),
+      );
+    });
+
+    expect(result.current.data).toEqual(preview);
+  });
+
+  it('refetches a fallback-served guest menu on reconnect, but leaves a fresh online menu alone', async () => {
+    const freshAfterReconnect = buildPublicMenu({ id: 1, name: 'Summer Online', slug: 'summer' });
+    const onlineRequests = captureRequest('get', '/api/public/menus/:slug');
+    const queryClient = createTestQueryClient();
+
+    // Loaded while online with no fallback: reconnecting sends nothing
+    const onlineHook = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(onlineHook.result.current.data).toEqual(summer));
+    expect(onlineRequests.count()).toBe(1);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(onlineRequests.count()).toBe(1);
+    onlineHook.unmount();
+
+    // Served from fallback (offline or 3 s timeout): reconnecting fetches fresh data
+    const offlineClient = createTestQueryClient();
+    onlineManager.setOnline(false);
+    const offlineHook = renderPublicHook(() => usePublicMenu('summer'), offlineClient);
+    await waitFor(() => expect(offlineHook.result.current.data).toEqual(summer));
+    expect(onlineRequests.count()).toBe(2);
+
+    mockApiResponse('get', '/api/public/menus/:slug', freshAfterReconnect);
+    const reconnectRequests = captureRequest('get', '/api/public/menus/:slug');
+    act(() => {
+      onlineManager.setOnline(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(offlineHook.result.current.data).toEqual(freshAfterReconnect));
+    expect(reconnectRequests.count()).toBe(1);
+
+    // Fallback reported via SW message while online also refreshes on reconnect
+    mockApiResponse('get', '/api/public/menus/:slug', summer);
+    const swFallbackRequests = captureRequest('get', '/api/public/menus/:slug');
+    act(() => {
+      serviceWorkerEvents.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: PUBLIC_FALLBACK_MESSAGE, path: '/api/public/menus/summer' },
+        }),
+      );
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(offlineHook.result.current.data).toEqual(summer));
+    expect(swFallbackRequests.count()).toBe(1);
+  });
+
+  it('marks an offline 404 fallback so reconnecting checks whether the menu was republished', async () => {
+    onlineManager.setOnline(false);
+    mockApiError('get', '/api/public/menus/:slug', 404, 'Not found');
+    const queryClient = createTestQueryClient();
+    const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(result.current.data).toBeNull());
+
+    mockApiResponse('get', '/api/public/menus/:slug', summer);
+    act(() => {
+      onlineManager.setOnline(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(result.current.data).toEqual(summer));
+  });
+
+  it('refreshes on reopen when a fallback view was left before its late response arrived, then restores 5-minute freshness', async () => {
+    const fresh = buildPublicMenu({ id: 1, name: 'Summer Reopened', slug: 'summer' });
+    const queryClient = createTestQueryClient();
+    const first = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(first.result.current.data).toEqual(summer));
+
+    // SW served a fallback while on the page, then the guest left before the late update arrived
+    act(() => {
+      serviceWorkerEvents.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: PUBLIC_FALLBACK_MESSAGE, path: '/api/public/menus/summer' },
+        }),
+      );
+    });
+    first.unmount();
+
+    // Reopening immediately refetches even within 5 minutes, and clears the fallback flag
+    mockApiResponse('get', '/api/public/menus/:slug', fresh);
+    const reopenRequests = captureRequest('get', '/api/public/menus/:slug');
+    const second = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(second.result.current.data).toEqual(fresh));
+    expect(reopenRequests.count()).toBe(1);
+    second.unmount();
+
+    // A third visit within 5 minutes now reuses the fresh cache without another request
+    const third = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    expect(third.result.current.data).toEqual(fresh);
+    expect(third.result.current.isFetching).toBe(false);
+    expect(reopenRequests.count()).toBe(1);
   });
 });

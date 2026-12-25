@@ -18,6 +18,24 @@ const REGISTRATION_MODULE = /[\\/]src[\\/]pwa[\\/]registerServiceWorker\.ts$/;
 const THEME_COLOR = '#15110e';
 const THIRTY_DAYS_IN_SECONDS = 30 * 24 * 60 * 60;
 
+// Runtime shapes used inside the serialized Workbox plugin callbacks of sw.js.
+interface PublicApiTracker {
+  seq: number;
+  latest: Map<string, number>;
+}
+
+interface PublicApiPluginState {
+  seq?: number;
+  usedFallback?: boolean;
+}
+
+interface SwGlobalScope {
+  cartaPublicApi?: PublicApiTracker;
+  clients?: {
+    get(id: string): Promise<{ postMessage(message: unknown): void } | undefined>;
+  };
+}
+
 /**
  * Lists the files of the public shell: the entry chunk and every chunk it imports statically
  * (the scripts and modulepreload links of index.html), their CSS, and the service worker
@@ -136,15 +154,70 @@ export default defineConfig({
               expiration: { maxEntries: 100, maxAgeSeconds: THIRTY_DAYS_IN_SECONDS },
               // A 404 for a menu or recipe supersedes the last 200 even offline. NetworkFirst
               // still checks for a newly published version as soon as the network is back.
+              // When the 3 s fallback answered first, propagate the late network response to
+              // the requesting guest tab so it does not wait 5 minutes for staleTime to expire.
               plugins: [
                 {
-                  cacheWillUpdate: async ({ request, response }) => {
-                    if (response.status === 200) return response;
+                  requestWillFetch: async ({ request, state }) => {
+                    const scope = globalThis as unknown as SwGlobalScope;
+                    const tracker = (scope.cartaPublicApi ??= { seq: 0, latest: new Map() });
+                    (state as PublicApiPluginState).seq = ++tracker.seq;
+                    return request;
+                  },
+                  cachedResponseWillBeUsed: async ({ request, cachedResponse, event, state }) => {
+                    if (!cachedResponse || request.headers.has('Authorization')) return undefined;
+                    (state as PublicApiPluginState).usedFallback = true;
+                    const clientId = (event as { clientId?: string }).clientId;
+                    if (clientId) {
+                      try {
+                        const client = await (globalThis as unknown as SwGlobalScope).clients?.get(
+                          clientId,
+                        );
+                        client?.postMessage({
+                          type: 'carta:public-fallback',
+                          path: new URL(request.url).pathname,
+                        });
+                      } catch {
+                        // Leave the cached fallback unaffected if the tab cannot receive messages.
+                      }
+                    }
+                    return cachedResponse;
+                  },
+                  cacheWillUpdate: async ({ request, response, state }) => {
+                    if (request.headers.has('Authorization')) return null;
                     const path = new URL(request.url).pathname;
-                    return response.status === 404 &&
-                      /^\/api\/public\/(menus|cocktails)\/[^/]+$/.test(path)
-                      ? response
-                      : null;
+                    const cacheable =
+                      response.status === 200 ||
+                      (response.status === 404 &&
+                        /^\/api\/public\/(menus|cocktails)\/[^/]+$/.test(path));
+                    if (!cacheable) return null;
+                    const scope = globalThis as unknown as SwGlobalScope;
+                    const tracker = (scope.cartaPublicApi ??= { seq: 0, latest: new Map() });
+                    const seq = (state as PublicApiPluginState).seq;
+                    if (seq !== undefined) {
+                      if (seq < (tracker.latest.get(path) ?? 0)) return null;
+                      tracker.latest.set(path, seq);
+                    }
+                    return response;
+                  },
+                  cacheDidUpdate: async ({ request, newResponse, event, state }) => {
+                    const pluginState = state as PublicApiPluginState;
+                    if (!pluginState.usedFallback || request.headers.has('Authorization')) return;
+                    const clientId = (event as { clientId?: string }).clientId;
+                    const status = newResponse.status;
+                    if (!clientId || (status !== 200 && status !== 404)) return;
+                    try {
+                      const scope = globalThis as unknown as SwGlobalScope;
+                      const client = await scope.clients?.get(clientId);
+                      if (!client) return;
+                      const path = new URL(request.url).pathname;
+                      const data: unknown = status === 404 ? null : await newResponse.json();
+                      const latest = scope.cartaPublicApi?.latest.get(path) ?? 0;
+                      if (pluginState.seq !== undefined && pluginState.seq < latest) return;
+                      client.postMessage({ type: 'carta:public-updated', path, status, data });
+                    } catch {
+                      // Invalid JSON or closed client: keep the already rendered fallback intact.
+                    }
                   },
                 },
               ],
