@@ -21,21 +21,25 @@ function checkSuite(argv) {
   }
 }
 
+const coverageFloors = { lines: 90, branches: 85, functions: 60, statements: 60 };
+
 // A passing substitute npm script must not be able to reuse an earlier Vitest report.
-function coverageCheck(cwd) {
+export function coverageCheck(cwd) {
   const dir = join(cwd, 'coverage');
   const reports = ['coverage-final.json', 'coverage-summary.json'].map((name) => join(dir, name));
   const stamp = (file) => statSync(file, { throwIfNoEntry: false, bigint: true })?.ctimeNs;
   const before = reports.map(stamp);
   return () => {
     for (const [i, file] of reports.entries()) {
-      if (stamp(file) === before[i]) throw new Error(`Missing or stale coverage report: ${file}`);
+      const current = stamp(file);
+      if (current === undefined || current === before[i])
+        throw new Error(`Missing or stale coverage report: ${file}`);
     }
     const { total } = JSON.parse(readFileSync(reports[1], 'utf8'));
-    for (const metric of ['statements', 'branches', 'functions', 'lines']) {
+    for (const [metric, minimum] of Object.entries(coverageFloors)) {
       const pct = total?.[metric]?.pct;
-      if (!Number.isFinite(pct) || pct < 60) {
-        throw new Error(`${metric} coverage: expected at least 60%, got ${pct}`);
+      if (!Number.isFinite(pct) || pct < minimum) {
+        throw new Error(`${metric} coverage: expected at least ${minimum}%, got ${pct}`);
       }
     }
     return total;
@@ -163,13 +167,15 @@ async function verify(report) {
   report.complete = Boolean(values.full);
 }
 
-const report = { id: 'verify', mode: 'usage', complete: false };
-try {
-  await verify(report);
-} catch (error) {
-  report.status = 'failed';
-  report.error = error.message;
-  process.exitCode = 1;
+if (import.meta.main) {
+  const report = { id: 'verify', mode: 'usage', complete: false };
+  try {
+    await verify(report);
+  } catch (error) {
+    report.status = 'failed';
+    report.error = error.message;
+    process.exitCode = 1;
+  }
+  if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+  else print(report);
 }
-if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
-else print(report);
