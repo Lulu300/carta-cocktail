@@ -19,9 +19,14 @@ install and launch, in each new shell. Without them, an install can remove the
 browser another session is using from the shared cache. `npm ci` deletes
 `node_modules`, so install the browser again after it.
 
-`e2e` runs the desktop profile, then the phone profile, each on its own stack.
-Both run even when the first one fails. `E2E_PROFILE=chromium` or
-`E2E_PROFILE=mobile` launches only one while you work on it.
+`e2e` runs three profiles in sequence, each on its own stack: `chromium-main`
+(desktop, specs outside `*.public.spec.ts`), `chromium-public` (desktop,
+`*.public.spec.ts`) and `mobile` (Pixel 7, `*.public.spec.ts`). All three run
+even when an earlier profile fails. `E2E_PROFILE=chromium` runs both desktop
+profiles (`chromium-main`, then `chromium-public`) on two sequential stacks;
+`E2E_PROFILE=chromium-main`, `E2E_PROFILE=chromium-public` or
+`E2E_PROFILE=mobile` launches only one while you work on it. Unknown values or
+combining `E2E_PROFILE` with `E2E_BROWSER` fail before starting Docker.
 
 The two commands can run concurrently. Each stack gets its own secrets, project,
 network, database and uploads volumes. Docker assigns free IPv4 loopback
@@ -81,7 +86,8 @@ journey. Never raise the limit, forge a client address or retry to make room.
 ### Adding a journey
 
 1. Launch its profile alone and read "Left at worst", then the cost of the
-   journey in the report by journey. A `*.public.spec.ts` file counts in both.
+   journey in the report by journey. A `*.public.spec.ts` file counts in both
+   `chromium-public` and `mobile`.
 2. Keep at least 100 requests free on each stack. The total of a launch, not its
    duration, is what must stay under 600: a fast machine sends everything in one
    window.
@@ -89,7 +95,7 @@ journey. Never raise the limit, forge a client address or retry to make room.
    never checks. Then split the profile: add a project to
    `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`.
 
-Measured on 2026-12-22, without any HTTP 429 on two stacks:
+Measured on 2026-12-22, without any HTTP 429 on two stacks (D-68):
 
 | Launch | Tests | Requests | Left |
 | --- | ---: | ---: | ---: |
@@ -100,6 +106,21 @@ Measured on 2026-12-22, without any HTTP 429 on two stacks:
 
 The second line stops short of its need, about 618 requests, since a refused
 journey ends early. The sign-in runs on each stack, hence 40 tests on two.
+
+Measured on 2026-12-25 after dropping 3 redundant setup calls and splitting the
+desktop profile across two stacks, with no HTTP 429 and no unanswered requests
+(D-83):
+
+| Launch | Tests | API client | Browser | Requests | Left at worst | Span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `chromium-main` (desktop, outside `*.public.spec.ts`) | 18 | 59 | 239 | 298 | 302 | 33.0 s |
+| `chromium-public` (desktop, `*.public.spec.ts`) | 14 | 80 | 121 | 201 | 399 | 18.4 s |
+| `mobile` (Pixel 7, `*.public.spec.ts`) | 14 | 80 | 119 | 199 | 401 | 16.8 s |
+
+The sign-in runs once per stack, hence 46 test executions across three stacks
+for the same 43 journeys (18 + 14 + 14). The second desktop stack adds two API
+client requests (one login and one `/api/units` read) and one cached Compose
+start/teardown cycle.
 
 ## Recovery after a hard stop
 

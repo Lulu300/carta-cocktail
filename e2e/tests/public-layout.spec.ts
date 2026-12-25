@@ -249,11 +249,11 @@ async function createMenuWith(
   request: APIRequestContext,
   cocktailName: string,
   menuName = uniqueName('Layout'),
-  sectionName = 'Classics',
+  sectionName?: string,
 ) {
   const api = new AdminApi(request);
   const cocktail = await api.createCocktail(cocktailName, 'trait');
-  return api.createPublicMenu(menuName, [cocktail.id], sectionName);
+  return api.createPublicMenu(menuName, [cocktail.id], sectionName ?? {});
 }
 
 test.describe('on a 375 px phone', () => {

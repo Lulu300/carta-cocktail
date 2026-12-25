@@ -25,6 +25,8 @@ case "$SCENARIO" in
     kill -INT "$PPID"
     kill -TERM "$PPID"
     exec sleep 5 ;;
+  fail-first)
+    if [[ "$E2E_PROFILE" == chromium-main ]]; then exit 31; fi ;;
 esac`;
 
 function fixture(t, scenario) {
@@ -42,7 +44,7 @@ function fixture(t, scenario) {
         RUNNER_TEMP: dir,
         GITHUB_ACTIONS: 'true',
         // One stack, unless a test checks how the launches follow each other
-        E2E_PROFILE: 'chromium',
+        E2E_PROFILE: 'chromium-main',
         ...extra,
       },
     });
@@ -231,11 +233,97 @@ test('each profile runs on its own stack, one after the other', (t) => {
   const { dir, run } = fixture(t, 'success');
   const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: '' });
   assert.equal(status, 0, stderr);
-  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium\nmobile\n');
+  assert.equal(
+    readFileSync(join(dir, 'profiles'), 'utf8'),
+    'chromium-main\nchromium-public\nmobile\n',
+  );
+  assert.equal(projects.length, 3);
+  assert.deepEqual(steps, [...lifecycle, ...lifecycle, ...lifecycle]);
+  assert.deepEqual(dirs, []);
+});
+
+test('E2E_PROFILE=chromium expands to both desktop stacks sequentially', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: 'chromium' });
+  assert.equal(status, 0, stderr);
+  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium-main\nchromium-public\n');
   assert.equal(projects.length, 2);
   assert.deepEqual(steps, [...lifecycle, ...lifecycle]);
   assert.deepEqual(dirs, []);
 });
+
+test('E2E_PROFILE=chromium still runs chromium-public when chromium-main fails', (t) => {
+  const { dir, run } = fixture(t, 'fail-first');
+  const { status, dirs, projects } = run(undefined, { E2E_PROFILE: 'chromium' });
+  assert.equal(status, 1);
+  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium-main\nchromium-public\n');
+  assert.equal(projects.length, 2);
+  assert.deepEqual(dirs, []);
+});
+
+for (const profile of ['chromium-main', 'chromium-public', 'mobile']) {
+  test(`E2E_PROFILE=${profile} runs that profile alone on one stack`, (t) => {
+    const { dir, run } = fixture(t, 'success');
+    const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: profile });
+    assert.equal(status, 0, stderr);
+    assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), `${profile}\n`);
+    assert.equal(projects.length, 1);
+    assert.deepEqual(steps, lifecycle);
+    assert.deepEqual(dirs, []);
+  });
+}
+
+for (const [label, extra, message] of [
+  [
+    'unknown E2E_PROFILE',
+    { E2E_PROFILE: 'tablet' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
+    'typo in E2E_PROFILE',
+    { E2E_PROFILE: 'chromium-pub' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
+    'inherited key in E2E_PROFILE (toString)',
+    { E2E_PROFILE: 'toString' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
+    'inherited key in E2E_PROFILE (constructor)',
+    { E2E_PROFILE: 'constructor' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
+    'unknown E2E_BROWSER',
+    { E2E_PROFILE: '', E2E_BROWSER: 'safari' },
+    /E2E_BROWSER must be one of chromium, firefox, webkit/,
+  ],
+  [
+    'inherited key in E2E_BROWSER (toString)',
+    { E2E_PROFILE: '', E2E_BROWSER: 'toString' },
+    /E2E_BROWSER must be one of chromium, firefox, webkit/,
+  ],
+  [
+    'E2E_BROWSER with E2E_PROFILE=chromium',
+    { E2E_PROFILE: 'chromium', E2E_BROWSER: 'firefox' },
+    /Set E2E_BROWSER or E2E_PROFILE, not both/,
+  ],
+  [
+    'E2E_BROWSER with E2E_PROFILE=mobile',
+    { E2E_PROFILE: 'mobile', E2E_BROWSER: 'webkit' },
+    /Set E2E_BROWSER or E2E_PROFILE, not both/,
+  ],
+]) {
+  test(`refuses ${label} before any Docker call`, (t) => {
+    const { run } = fixture(t, 'direct');
+    const { status, stderr, calls } = run(undefined, extra);
+    assert.equal(status, 1);
+    assert.match(stderr, message);
+    assert.doesNotMatch(stderr, /TypeError/);
+    assert.deepEqual(calls, []);
+  });
+}
 
 test('the matrix keeps a single stack for its browser', (t) => {
   const { run } = fixture(t, 'success');
@@ -244,13 +332,28 @@ test('the matrix keeps a single stack for its browser', (t) => {
   assert.deepEqual(steps, lifecycle);
 });
 
-test('a failed profile fails the run, still shows the other one and keeps both logs', (t) => {
+test('a failed profile fails the run, still shows the others and keeps all logs', (t) => {
   const { dir, run } = fixture(t, 'fail');
   const { status, dirs, projects } = run(undefined, { E2E_PROFILE: '' });
   assert.equal(status, 1);
-  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium\nmobile\n');
+  assert.equal(
+    readFileSync(join(dir, 'profiles'), 'utf8'),
+    'chromium-main\nchromium-public\nmobile\n',
+  );
   const logs = readFileSync(join(dir, 'compose.log'), 'utf8');
-  assert.ok(projects.length === 2 && projects.every((project) => logs.includes(project)));
+  assert.ok(projects.length === 3 && projects.every((project) => logs.includes(project)));
+  assert.deepEqual(dirs, []);
+});
+
+test('a failure in the first profile still runs the following profiles to completion', (t) => {
+  const { dir, run } = fixture(t, 'fail-first');
+  const { status, dirs, projects } = run(undefined, { E2E_PROFILE: '' });
+  assert.equal(status, 1);
+  assert.equal(
+    readFileSync(join(dir, 'profiles'), 'utf8'),
+    'chromium-main\nchromium-public\nmobile\n',
+  );
+  assert.equal(projects.length, 3);
   assert.deepEqual(dirs, []);
 });
 
