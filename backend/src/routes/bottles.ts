@@ -5,6 +5,7 @@ import type { Category } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import multer from 'multer';
 import { AuthRequest } from '../middleware/auth';
+import { beforeUpload } from '../middleware/maintenance';
 import { BadRequestError, NotFoundError } from '../errors';
 import { parseNameTranslations } from '../utils/translations';
 import { buildExportPayload, buildCsvPayload } from '../utils/bottlesExport';
@@ -114,6 +115,7 @@ router.post(
       400: 'No file, or a file that cannot be read: `details.code` tells why (format, header, rows).',
     },
   }),
+  beforeUpload,
   importUpload.single(IMPORT_FILE_FIELD),
   async (req: AuthRequest, res: Response) => {
     if (!req.file) throw new BadRequestError();

@@ -2,16 +2,15 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/client';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import app from '../app';
 import { config } from '../config';
-import { configureSqlite, createPrismaClient } from '../lib/prisma';
+import { createPrismaClient } from '../lib/prisma';
 import { restoreBackup, withBackupArchive } from '../services/backupService';
 import { backfillImageVariants } from '../services/cocktail/imageVariants';
 import { gate } from '../test/gate';
 import {
   authHeader,
-  cleanDatabase,
   connectMcpClient,
   listenOnLoopback,
   prisma,
@@ -19,31 +18,12 @@ import {
   seedApiToken,
   seedBottle,
   seedCocktail,
-  seedRequiredData,
-  setupTestDatabase,
-  teardownTestDatabase,
 } from '../test/helpers';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { TEST_DATABASE_DIR } from '../test/testDatabase';
-import { removeSuiteUploadDir } from '../test/uploadDir';
+import { setupRestoreTests } from '../test/restore';
 
-beforeAll(async () => {
-  await setupTestDatabase();
-  expect(await configureSqlite(prisma, {})).toBe('wal');
-});
-beforeEach(async () => {
-  await cleanDatabase();
-  await seedRequiredData();
-  removeSuiteUploadDir(config.uploadDir);
-  fs.mkdirSync(config.uploadDir);
-});
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-afterAll(async () => {
-  await configureSqlite(prisma, { SQLITE_WAL: 'false' });
-  await teardownTestDatabase();
-});
+setupRestoreTests();
 
 function holdNextPhotoRename() {
   const hold = gate();

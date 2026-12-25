@@ -51,6 +51,7 @@ import {
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
+import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
 
@@ -1291,16 +1292,6 @@ describe('concurrent backup restores and exports', () => {
     return { held, release };
   }
 
-  /** Holds the next request in authMiddleware, while it reads the user: before the route handler runs. */
-  function holdNextAuthentication(): Hold {
-    const { held, release, wait } = gate();
-    const findUnique = prisma.user.findUnique.bind(prisma.user);
-    vi.spyOn(prisma.user, 'findUnique').mockImplementationOnce(
-      (args) => wait().then(() => findUnique(args)) as ReturnType<typeof findUnique>,
-    );
-    return { held, release };
-  }
-
   /**
    * Starts a download on a server of its own, through a client that reads nothing:
    * `closed` resolves when the server side of the response closes.
@@ -1550,6 +1541,33 @@ describe('concurrent backup restores and exports', () => {
       snapshot.release();
       unreadExport.stop();
     }
+  });
+
+  it('keeps the export lock until a pending photo read settles after cancellation', async () => {
+    const backup = await exportBackup();
+    const photo = await writeStoredPhoto('pending.jpg');
+    const reading = gate();
+    const open = fs.promises.open;
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      if (args[0] === uploadedFile('pending.jpg')) await reading.wait();
+      return open(...args);
+    });
+    const writing = vi.spyOn(fs, 'createWriteStream');
+    const download = await startUnreadDownload();
+    try {
+      await reading.held;
+      const output = writing.mock.results[0].value;
+      const closed = new Promise<void>((resolve) => output.once('close', resolve));
+      download.leave();
+      await closed;
+      expect((await importBackup(backup)).status).toBe(409);
+      expect(fs.readFileSync(uploadedFile('pending.jpg'))).toEqual(photo);
+    } finally {
+      reading.release();
+      download.stop();
+    }
+    await vi.waitFor(() => expect(fs.existsSync(writing.mock.calls[0][0])).toBe(false));
+    expect((await importBackup(backup)).status).toBe(200);
   });
 
   it('discards the partial ZIP when the connection closes during compression', async () => {

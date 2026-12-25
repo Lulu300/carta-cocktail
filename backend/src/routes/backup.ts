@@ -3,7 +3,7 @@ import { pipeline } from 'stream/promises';
 import fs from 'fs';
 import os from 'os';
 import multer from 'multer';
-import { finishRequest } from '../middleware/maintenance';
+import { beforeUpload, finishRequest } from '../middleware/maintenance';
 import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, PayloadTooLargeError } from '../errors';
 import {
@@ -91,6 +91,7 @@ router.post(
       409: 'Another restore or an export is running.',
     },
   }),
+  beforeUpload,
   (req, res, next) => {
     receiveBackup(req, res, (error: unknown) => {
       if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {

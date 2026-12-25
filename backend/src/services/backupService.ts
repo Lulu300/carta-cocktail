@@ -406,6 +406,10 @@ async function writeEntries(
     signal.throwIfAborted();
     budget.addEntry();
     const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    if (signal.aborted) {
+      await handle.close();
+      signal.throwIfAborted();
+    }
     const input = handle.createReadStream();
     let chunks: Buffer[] | undefined = source ? [] : undefined;
     let size = 0;
@@ -417,7 +421,14 @@ async function writeEntries(
     });
     const appended = once(archive, 'entry', { signal });
     archive.append(counted, { name });
-    await Promise.all([pipeline(input, counted, { signal }), appended]);
+    const reading = pipeline(input, counted, { signal });
+    try {
+      await Promise.all([reading, appended]);
+    } catch (error) {
+      input.destroy();
+      await reading.catch(() => {});
+      throw error;
+    }
     if (source && chunks && (await canDecodeStoredPhoto(Buffer.concat(chunks)))) {
       decodable.add(source);
     }
@@ -478,7 +489,6 @@ async function writeEntries(
       throw new ConflictError('errors.backupUploadsChanged');
     throw error;
   }
-  await archive.finalize();
 }
 
 /** Finish a bounded, private ZIP before sending any success headers. */
@@ -504,15 +514,15 @@ export async function withBackupArchive(
       fs.createWriteStream(zipPath),
       { signal: writing },
     );
+    const entries = writeEntries(archive, snapshotPath, metadata, originals, budget, writing);
     try {
-      await Promise.all([
-        writeEntries(archive, snapshotPath, metadata, originals, budget, writing),
-        output,
-      ]);
+      await Promise.all([entries.then(() => archive.finalize()), output]);
     } catch (error) {
       stop.abort();
       archive.abort();
-      await output.catch(() => {});
+      // Output cancellation does not stop a pending open or directory read.
+      // Drain live reads, but never wait for an aborted ZIP to finalize.
+      await Promise.allSettled([entries, output]);
       throw error;
     }
     fs.rmSync(snapshotPath);

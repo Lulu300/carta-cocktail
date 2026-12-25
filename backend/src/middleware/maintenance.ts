@@ -5,6 +5,19 @@ import { isReadMethod } from './auth';
 
 const requests = new WeakMap<Request, () => void>();
 
+// These POSTs only inspect data. Token permissions still follow the method.
+const readPosts = new Set([
+  '/cocktails/export',
+  '/cocktails/import/preview',
+  '/bottles/import/preview',
+]);
+
+function isRead(req: Request): boolean {
+  // MCP tools re-enter the API with the actual method and route.
+  if (isReadMethod(req.method) || /^\/mcp\/?$/i.test(req.path)) return true;
+  return req.method === 'POST' && readPosts.has(req.path.toLowerCase().replace(/\/$/, ''));
+}
+
 export function finishRequest(req: Request): void {
   requests.get(req)?.();
   requests.delete(req);
@@ -17,10 +30,14 @@ export const maintenance: RequestHandler = (req, _res, next) => {
   if (req.method === 'OPTIONS') return next();
   const backup = /^\/backup\/(import|export)\/?$/i.test(req.path);
   if (backup && writesPaused()) throw new ConflictError('errors.restoreInProgress');
-  // MCP is a POST envelope. Each tool (including Code Mode) goes back through
-  // this middleware as an independent HTTP request with its real method.
-  const read = isReadMethod(req.method) || /^\/mcp\/?$/i.test(req.path);
-  requests.set(req, requireAccess(read ? 'read' : 'write'));
+  requests.set(req, requireAccess(isRead(req) ? 'read' : 'write'));
+  next();
+};
+
+// A disconnect during authentication can precede Multer's abort listeners.
+// Check immediately before parsing. Once started, let Multer finish cleanup.
+export const beforeUpload: RequestHandler = (req, res, next) => {
+  if (res.closed || req.socket.destroyed) return finishRequest(req);
   next();
 };
 
