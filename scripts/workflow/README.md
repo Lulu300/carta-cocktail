@@ -49,6 +49,22 @@ Only a successful full run reports `complete: true`. Match its `sha` and
 `base` to the reviewed commit and current base. Local results do not replace
 PR checks or independent review.
 
+## Compose parity
+
+Both verification modes and the Backend job run
+[`compose-parity.test.mjs`](../../.github/scripts/compose-parity.test.mjs).
+Locally, put the Docker CLI on `PATH` with a Compose plugin that supports
+`additional_contexts` and `config --format json --no-env-resolution`.
+CI uses the plugin on `ubuntu-latest` before `npm ci`. A missing or
+incompatible parser fails the suite. Run just this check from the root with
+`node --test .github/scripts/compose-parity.test.mjs`.
+
+The test resolves both files with defaults and synthetic overrides, ignores
+the local `.env` and starts no services. It checks the exact local builds,
+published image references and backend port exposure, then compares the
+remaining settings. Matching mistakes in shared settings can pass. The check
+does not exercise the images or read service `env_file` contents.
+
 ## Guide links and size
 
 Both modes and the Backend job run `node --test scripts/workflow/guides.test.mjs`.

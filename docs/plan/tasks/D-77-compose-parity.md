@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
-touches: [.github/scripts/compose-parity.test.mjs, scripts/upgrade-test/README.md, scripts/upgrade-test/run.mjs]
+touches: [.github/scripts/compose-parity.test.mjs, scripts/upgrade-test/README.md, scripts/upgrade-test/run.mjs, scripts/workflow/README.md]
 sources: ["14-audit.md §Q4", "14-audit.md §Q2"]
-branch:
+branch: chore/D-77-compose-parity
 pr:
 ---
 
@@ -42,3 +42,6 @@ Ne pas recopier une troisième configuration. N’utiliser aucune valeur du `.en
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (Q4, Q2).
+- 2026-12-25 — La suite Node du job Backend lance `docker compose config` sur les deux fichiers avec les valeurs par défaut puis des surcharges fictives, sans charger le `.env` local. Un parseur absent ou incompatible fait échouer le job. Seuls les deux contextes de construction et leurs images GHCR respectives, ainsi que le passage de `127.0.0.1:3001:3001` à `expose: 3001`, sont admis. Le port du frontend reste comparé.
+- 2026-12-25 — Les tests sur copies résolues et les essais sur copies YAML détectent les écarts unilatéraux. Le contrôle de parité ne valide pas les modifications identiques des réglages communs ni le démarrage des images (D-78). Le banc conserve la cible amd64 pour les versions publiées, disponibles aujourd’hui en amd64 et arm64.
+- 2026-12-25 — Ajout de `scripts/workflow/README.md` au périmètre pour documenter le prérequis Compose des deux modes de vérification et du job Backend, ainsi que les limites du contrôle.
