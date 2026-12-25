@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [D-77, D-76]
 touches: [.github/workflows/release.yml, .github/workflows/arm64-smoke.yml, .github/scripts/arm64-smoke.test.mjs, scripts/smoke/arm64.mjs, scripts/test-stack/README.md, README.md, docs/plan/README.md]
 sources: ["14-audit.md §Q2", "14-audit.md §Q4", "14-audit.md §Accords"]
 branch: chore/D-78-native-arm64-compose
-pr:
+pr: 428
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Utiliser un exécuteur ARM64 natif accessible dans les droits existants. Utilise
 
 ## Critères d'acceptation
 
-- [ ] Les deux images exécutées correspondent aux empreintes attendues sur un hôte ARM64 sans émulation. Aucun `latest` implicite.
-- [ ] Échec applicatif, hôte indisponible et essai ignoré sont distingués. Le résultat est visible et non bloquant à ce stade.
-- [ ] Le projet isolé est nettoyé même en échec. La procédure documente les preuves nécessaires au passage à D-79.
+- [x] Les deux images exécutées correspondent aux empreintes attendues sur un hôte ARM64 sans émulation. Aucun `latest` implicite.
+- [x] Échec applicatif, hôte indisponible et essai ignoré sont distingués. Le résultat est visible et non bloquant à ce stade.
+- [x] Le projet isolé est nettoyé même en échec. La procédure documente les preuves nécessaires au passage à D-79.
 
 ## Tests à ajouter ou adapter
 
@@ -50,3 +50,5 @@ Ne pas déployer sur une installation réelle. Aucun tag d’essai, nouvel exéc
 - 2026-12-25 — Phase 2 autorisée. Les SHA-256 des deux index publics de `1.24.0` correspondent aux preuves de publication [backend](https://github.com/Lulu300/carta-cocktail/actions/runs/51789744831/job/160110958163) et [frontend](https://github.com/Lulu300/carta-cocktail/actions/runs/51789744831/job/160110958187). Vérification anonyme des octets des manifestes ARM64 et de leurs configurations, puis contrôle des références et labels locaux sur la révision `893a0a15`. Fichier de production identique à celui du tag. Premier téléchargement interrompu à 210,427 s. Deuxième essai arrêté à 117,533 s avant démarrage sur le modèle de réseau. Le diagnostic autorisé en lecture seule a montré que Compose 5.8.1 ajoute `ipam: {}` au réseau par défaut. Le contrôle accepte désormais ce seul objet vide ou son absence. Il refuse les réglages IPAM, une valeur nulle, un autre nom, un réseau externe ou supplémentaire.
 - 2026-12-25 — Contrôle préalable local réussi sans démarrage ni téléchargement, puis parcours réussi en 33,563 s sur Node 26.15.0 ARM64, moteur Linux aarch64 29.10.2 et Compose 5.8.1. Les deux conteneurs natifs correspondent aux index attendus aux deux démarrages. Historique des migrations à jour, santé, proxy, création de carte fictive, API publique et page HTML vérifiés sur deux ports successifs de boucle locale. Carte conservée après recréation. Projet, volumes, réseau et répertoires temporaires absents à la fin. Les deux images restent au coordinateur du lot.
 - 2026-12-25 — Le workflow informatif recoupe le commentaire modifiable avec les deux index versionnés avant tout téléchargement. Les 97 tests sélectionnés dont 43 pour D-78 passent sans exclusion. Couverture Node du lanceur sur doublures de 100 % des lignes, 94,35 % des branches et 95,65 % des fonctions. Le contrôle préalable, les diagnostics filtrés et les refus supplémentaires portent le lanceur à 419 lignes et les tests à 662 lignes, complexités maximales inchangées de 10 et 9. Workflow de 116 lignes. La disponibilité des exécuteurs GitHub et la fiabilité en série restent à observer. Un essai local ne suffit pas pour D-79.
+- 2026-12-25 — [PR #428](https://github.com/Lulu300/carta-cocktail/pull/428). Le ciblé sur `c79ec6d735670aba390fa11c7f6d83c170c8f952`, base `cdb71509cf35ec08eafa913fccf633601e58acd4`, passe avec 539 tests Node sans exclusion individuelle, les deux passages Smoke et les 46 exécutions Playwright. Nettoyage des quatre projets vérifié. Aucun chemin hors périmètre. Vérification complète et contrôles de PR distincts du ciblé.
+- 2026-12-25 — L’essai natif précédent portait sur les images de `893a0a153e4d0c1da7c2ad6006ad11615d308e3b` dans le worktree de base `cdb71509`. Le lanceur et le Compose de production de `c79ec6d7` ont les mêmes SHA-256 que les fichiers testés, respectivement `6ef55f2397340e40f4a484527da119a329383d8ac70518806c579dfdfd40e25c` et `16e5bc617744c1a5415cb7256f13038b0fed341ceb7af580bf635065500b940c`. Le coordinateur a retiré les deux références après vérification. Aucun nouvel essai natif lors du ciblé. Le workflow reste indépendant de la publication, en lecture seule et sans secret de registre. Son activation sur la branche par défaut, le délai de prise en charge et les bilans distants restent à observer avant toute décision humaine sur D-79.
