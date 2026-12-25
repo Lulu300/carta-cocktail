@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [C-100]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/plan/tasks/C-107-nested-namesake-regenerable-variant.md]
 sources: []
-branch:
-pr:
+branch: feature/C-106-restore-root-photo-variants
+pr: 434
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Lors de la préparation de la restauration, donner la priorité à l’entrée o
 
 ## Critères d'acceptation
 
-- [ ] Dans les deux ordres, la variante racine conserve ses octets après import et rattrapage, y compris si plusieurs originaux la partagent. Chaque homonyme écarté compte une fois dans `skippedFiles`.
-- [ ] Aucun lien ne fournit les octets d’une photo ni ne prend la priorité sur un fichier ordinaire. Une variante ou un homonyme imbriqué ne remplace jamais un original manquant. Les anciens ZIP sans variantes restent restaurables.
-- [ ] Les autres doublons entre sous-dossiers conservent la règle de la première entrée admissible. Les plafonds du ZIP comptent toujours les entrées ignorées. Les collisions de noms sur le volume cible restent refusées avant la bascule, sans modifier la base ni les photos en service.
+- [x] Dans les deux ordres, la variante racine conserve ses octets après import et rattrapage, y compris si plusieurs originaux la partagent. Chaque homonyme écarté compte une fois dans `skippedFiles`.
+- [x] Aucun lien ne fournit les octets d’une photo ni ne prend la priorité sur un fichier ordinaire. Une variante ou un homonyme imbriqué ne remplace jamais un original manquant. Les anciens ZIP sans variantes restent restaurables.
+- [x] Les autres doublons entre sous-dossiers conservent la règle de la première entrée admissible. Les plafonds du ZIP comptent toujours les entrées ignorées. Les collisions de noms sur le volume cible restent refusées avant la bascule, sans modifier la base ni les photos en service.
 
 ## Tests à ajouter ou adapter
 
@@ -62,4 +62,14 @@ Base `b1ebdf6d`, branche `feature/C-106-restore-root-photo-variants`, Node 26.15
 - D’après le code, une copie racine corrompue précédée d’un homonyme imbriqué fait maintenant refuser l’archive (400), comme c’était déjà le cas dans l’autre ordre.
 - **Limite confiée à [C-107](C-107-nested-namesake-regenerable-variant.md).** L’export omet les copies régénérables d’un original moderne seul. Si un fichier de même nom existe dans un sous-dossier, le ZIP ne contient que celui-ci : la restauration répond 200 avec `skippedFiles = 0`, le place sous le nom de la copie et le rattrapage le conserve. Une sonde temporaire l’a reproduit. Le coordinateur a décidé que C-106 garde ce comportement quand aucune vraie copie racine ne figure dans l’archive. La fiche C-107 entre dans `touches` pour ce seul enregistrement, sans implémentation.
 
-Restent pour la seconde phase : `verify --targeted` sur un moteur Docker privé, parcours isolés, PR, clôture de la fiche et `verify --full`.
+### 2026-12-25 · Vérification ciblée et PR
+
+`verify --targeted --json` passe sur `ba935549abe82b4ff3e947f6a0000a0d53e8722c`, base `b1ebdf6d08884449759d23b7e43732db0b1d9629`, worktree propre et aucun chemin hors périmètre : suites Node communes, `db:check`, typecheck, lint, format, 2673 tests backend, Smoke et parcours isolés, sur un moteur Docker privé au lot.
+
+| Pile E2E | Tests réussis | Requêtes (sans réponse) | Libres au pire par fenêtre | Maximum sur 60 s | HTTP 429 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `chromium-main` | 34 | 481 (1) | 194 | 444 | 0 |
+| `chromium-public` | 18 | 242 (0) | 358 | 242 | 0 |
+| `mobile` | 18 | 241 (2) | 359 | 241 | 0 |
+
+Sur APFS, les 14 nouveaux cas et les cas existants de liens, de limites, de collisions et de refus avant bascule passent (28 cas rejoués). La CI Linux couvre la branche sensible à la casse. PR [#434](https://github.com/Lulu300/carta-cocktail/pull/434) ouverte vers `develop`, label `fix`. Le bilan de `verify --full` sur le commit final est reporté dans sa description. Aucune action de mise à niveau.
