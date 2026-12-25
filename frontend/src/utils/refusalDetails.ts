@@ -1,11 +1,15 @@
 import i18n from '../i18n';
 import {
-  ApiError,
+  readForeignPreferences,
+  readUnknownReferences,
+  readUnresolvedReferences,
+  readUnsettledPreferences,
+  readValidationIssues,
   type ForeignPreference,
   type UnknownReference,
   type UnresolvedReference,
   type UnsettledPreference,
-} from '../services/api';
+} from '../services/importErrors';
 import { describeValidationIssue } from './validationMessage';
 
 // Keys of a recipe line that name another row, and what an import may leave unresolved.
@@ -75,13 +79,12 @@ function isDescribed(message: string | null): message is string {
  * Each sentence comes once: two deleted preferred bottles of a row read the same.
  */
 export function refusalDetails(error: unknown): string[] {
-  if (!(error instanceof ApiError)) return [];
   const described = [
-    ...error.validationIssues().map(describeValidationIssue),
-    ...error.unresolvedReferences().map(describeUnresolvedReference),
-    ...error.unknownReferences().map(describeUnknownReference),
-    ...error.foreignPreferences().map(describeForeignPreference),
-    ...error.unsettledPreferences().map(describeUnsettledPreference),
+    ...readValidationIssues(error).map(describeValidationIssue),
+    ...readUnresolvedReferences(error).map(describeUnresolvedReference),
+    ...readUnknownReferences(error).map(describeUnknownReference),
+    ...readForeignPreferences(error).map(describeForeignPreference),
+    ...readUnsettledPreferences(error).map(describeUnsettledPreference),
   ].filter(isDescribed);
   return [...new Set(described)];
 }

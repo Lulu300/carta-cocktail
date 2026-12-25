@@ -816,6 +816,8 @@
   },
   "common": {
     "save": "Enregistrer",
+    "cancel": "Annuler",
+    "confirm": "Confirmer",
     "delete": "Supprimer",
     "edit": "Modifier",
     "create": "Créer",

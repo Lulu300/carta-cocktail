@@ -160,6 +160,48 @@ describe('bundle-budget.mjs CLI', () => {
     assert.doesNotMatch(run.stderr, /PublicLayout/);
   });
 
+  it('fails when a preloaded chunk pulls in admin API, import error readers or export download helpers', () => {
+    writeCompliantBuild();
+    writeIndexHtml({ preloads: ['vendor-react-def.js', 'http-pqr.js'] });
+    writeChunk('http-pqr.js', {
+      sources: [
+        '../../src/services/http.ts',
+        '../../src/services/api.ts',
+        '../../src/services/importErrors.ts',
+        '../../src/utils/downloadBlob.ts',
+      ],
+    });
+
+    const run = runCli([distDir, '100']);
+
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /http-pqr\.js contains src\/services\/api\.ts/);
+    assert.match(run.stderr, /http-pqr\.js contains src\/services\/importErrors\.ts/);
+    assert.match(run.stderr, /http-pqr\.js contains src\/utils\/downloadBlob\.ts/);
+    assert.doesNotMatch(run.stderr, /services\/http\.ts/);
+  });
+
+  it('fails when the entry chunk pulls in admin confirmation dialog modules', () => {
+    writeCompliantBuild();
+    writeChunk('index-abc.js', {
+      sources: [
+        ...PUBLIC_MODULES,
+        '../../src/components/admin/AdminFeedback.tsx',
+        '../../src/contexts/ConfirmContext.tsx',
+        '../../src/components/ui/ConfirmDialog.tsx',
+        '../../src/components/ui/Toaster.tsx',
+      ],
+    });
+
+    const run = runCli([distDir, '100']);
+
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /index-abc\.js contains src\/components\/admin\/AdminFeedback\.tsx/);
+    assert.match(run.stderr, /index-abc\.js contains src\/contexts\/ConfirmContext\.tsx/);
+    assert.match(run.stderr, /index-abc\.js contains src\/components\/ui\/ConfirmDialog\.tsx/);
+    assert.doesNotMatch(run.stderr, /Toaster\.tsx/);
+  });
+
   it('fails when a preloaded chunk holds the admin messages', () => {
     writeCompliantBuild();
     writeChunk('index-abc.js', {
@@ -310,6 +352,34 @@ describe('bundle-budget.mjs CLI', () => {
     assert.match(
       run.stderr,
       /assets\/DashboardPage-jkl\.js contains src\/pages\/admin\/DashboardPage\.tsx: keep it out of the precache/,
+    );
+  });
+
+  it('fails when the service worker precaches admin API, import errors or confirmation dialog modules', () => {
+    writeCompliantBuild();
+    writeChunk('admin-support-xyz.js', {
+      sources: [
+        '../../src/services/api.ts',
+        '../../src/services/importErrors.ts',
+        '../../src/contexts/ConfirmContext.tsx',
+      ],
+    });
+    writeServiceWorker([...PRECACHED_FILES, 'assets/admin-support-xyz.js']);
+
+    const run = runCli([distDir, '100']);
+
+    assert.equal(run.status, 1);
+    assert.match(
+      run.stderr,
+      /assets\/admin-support-xyz\.js contains src\/services\/api\.ts: keep it out of the precache/,
+    );
+    assert.match(
+      run.stderr,
+      /assets\/admin-support-xyz\.js contains src\/services\/importErrors\.ts: keep it out of the precache/,
+    );
+    assert.match(
+      run.stderr,
+      /assets\/admin-support-xyz\.js contains src\/contexts\/ConfirmContext\.tsx: keep it out of the precache/,
     );
   });
 

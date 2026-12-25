@@ -12,13 +12,11 @@ import {
   ImportParseError,
   MAX_BOTTLE_IMPORT_BYTES,
   parseImportFile,
-  type ImportCategoryRecord,
   NormalizedImportPayload,
 } from '../utils/bottlesImport';
 import { deleteBottle, isForceRequested, previewBottleDeletion } from '../services/deletionService';
-import { syncBottle, syncNewBottles } from '../services/menuSyncService';
-import { categoryTypeNameFor, createMissingCategoryType } from '../services/categoryTypeService';
-import { importedTranslations } from '../services/importedTranslations';
+import { syncBottle } from '../services/menuSyncService';
+import { bottleDuplicateKey, confirmBottleImport } from '../services/bottleImport';
 import { valid, validate } from '../validation/validate';
 import {
   deleteRequest,
@@ -41,10 +39,7 @@ import {
   BottlesExport,
 } from '../validation/bottleImport';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
-import { importedCategoryTypePath } from '../validation/categories';
 import { CaseInsensitiveIndex, previewMatch } from '../utils/uniqueness';
-import { nameToStore } from '../utils/storedNames';
-import { caseInsensitiveKey } from '../utils/invisibleCharacters';
 
 const router = Router();
 const doc = apiDocs('Bottles');
@@ -83,21 +78,6 @@ router.get(
   },
 );
 
-// The confirmation creates the bottles in batches: SQLite caps the parameters of one statement
-const CREATE_BATCH_SIZE = 500;
-// A 2,000-bottle import takes well under a second; the 5 s default leaves no margin on a slow disk
-const IMPORT_TRANSACTION_TIMEOUT_MS = 30_000;
-
-/**
- * Same name whatever the case, capacity and category: the import warns about such a bottle.
- * `category` is the category name in the preview, which has no resolution yet, under the key
- * categories are compared with (`caseInsensitiveKey`), and the id of the category a row is
- * resolved to in the confirmation.
- */
-function duplicateKey(name: string, capacityMl: number, category: string | number): string {
-  return `${name.toLowerCase()}|${capacityMl}|${category}`;
-}
-
 function previewCategory(category: Category) {
   return {
     id: category.id,
@@ -114,21 +94,6 @@ function parseUploadedFile(file: Express.Multer.File, language: string): Normali
     if (!(err instanceof ImportParseError)) throw err;
     throw new BadRequestError(`errors.import.${err.code}`, { code: err.code, ...err.params });
   }
-}
-
-/**
- * The translations the file gives for each category, by its lowercased name: the key of its
- * resolution. A file may list a category several times, under names that differ only by case.
- */
-function translationsByCategory(categories: ImportCategoryRecord[]) {
-  const byKey = new Map<string, ImportCategoryRecord['nameTranslations'][]>();
-  for (const { name, nameTranslations } of categories) {
-    const key = name.toLowerCase();
-    const translations = byKey.get(key);
-    if (translations) translations.push(nameTranslations);
-    else byKey.set(key, [nameTranslations]);
-  }
-  return byKey;
 }
 
 router.post(
@@ -166,11 +131,7 @@ router.post(
     );
     const bottlesByKey = new Map<string, typeof allBottles>();
     for (const bottle of allBottles) {
-      const key = duplicateKey(
-        bottle.name,
-        bottle.capacityMl,
-        caseInsensitiveKey(bottle.category.name),
-      );
+      const key = bottleDuplicateKey(bottle, bottle.category.name);
       const sameKey = bottlesByKey.get(key);
       if (sameKey) sameKey.push(bottle);
       else bottlesByKey.set(key, [bottle]);
@@ -182,16 +143,15 @@ router.post(
     }));
 
     const bottles = payload.bottles.map((b) => {
-      const duplicates = (
-        bottlesByKey.get(duplicateKey(b.name, b.capacityMl, caseInsensitiveKey(b.categoryName))) ??
-        []
-      ).map((d) => ({
-        id: d.id,
-        name: d.name,
-        capacityMl: d.capacityMl,
-        categoryName: d.category.name,
-        remainingPercent: d.remainingPercent,
-      }));
+      const duplicates = (bottlesByKey.get(bottleDuplicateKey(b, b.categoryName)) ?? []).map(
+        (d) => ({
+          id: d.id,
+          name: d.name,
+          capacityMl: d.capacityMl,
+          categoryName: d.category.name,
+          remainingPercent: d.remainingPercent,
+        }),
+      );
       return {
         ref: b,
         needsCategory: b.categoryName.length === 0,
@@ -220,143 +180,9 @@ router.post(
   }),
   validate(importConfirmSchemas),
   async (_req: AuthRequest, res: Response) => {
-    const { payload, resolutions } = valid<typeof importConfirmSchemas>(res).body;
-    const fileTranslations = translationsByCategory(payload.categories);
-
-    const created = await prisma.$transaction(
-      async (tx) => {
-        const resolvedCategories = new Map<string, number>(); // lowercased name -> id
-        const categories = await tx.category.findMany();
-        const existingCategories = new CaseInsensitiveIndex(
-          categories,
-          (category) => category.name,
-        );
-        const existingCategoryIds = new Set(categories.map((category) => category.id));
-
-        // Apply explicit category resolutions
-        for (const [key, resolution] of Object.entries(resolutions?.categories || {})) {
-          if (resolution.action === 'use_existing' && resolution.existingId) {
-            resolvedCategories.set(key.toLowerCase(), resolution.existingId);
-          } else if (resolution.action === 'create' && resolution.data) {
-            // The schema fills the type, desired stock and minimum percent defaults
-            const { nameTranslations, name, type, desiredStock, minimumPercent } = resolution.data;
-            const categoryName = name || key;
-            // Checked before the lookup, so the request is refused or not whatever the database holds
-            const typeName = await categoryTypeNameFor(tx, type, importedCategoryTypePath(key));
-            // By the key, which stays the file's name when the admin renames the category
-            const translations = importedTranslations(
-              nameTranslations,
-              fileTranslations.get(key.toLowerCase()) ?? [],
-              'categories',
-              key,
-            );
-            // A category that exists ignoring case is used as it is, its type included
-            const category = await existingCategories.findOrCreate(
-              categoryName,
-              'errors.ambiguousCategoryName',
-              async () => {
-                await createMissingCategoryType(tx, typeName);
-                return tx.category.create({
-                  data: {
-                    name: nameToStore(categoryName),
-                    type: typeName,
-                    desiredStock,
-                    minimumPercent,
-                    nameTranslations: translations,
-                  },
-                });
-              },
-            );
-            // Under the file's name, as `use_existing`: the rows name it, even when the admin renamed
-            // the category. A row moved to the new name finds it in `existingCategories`.
-            resolvedCategories.set(key.toLowerCase(), category.id);
-          }
-        }
-
-        // A row goes in the category resolved for its name, else in the existing one of that name
-        const categoryIdOf = (categoryName: string) =>
-          resolvedCategories.get(categoryName.toLowerCase()) ??
-          existingCategories.findUnambiguous(categoryName, 'errors.ambiguousCategoryName')?.id;
-
-        // An existing category picked by its id, else the category of the row's name, else of the file's
-        const rowCategoryId = (
-          fileCategory: string,
-          resolution: { categoryId?: number; categoryName?: string },
-        ) => {
-          if (resolution.categoryId !== undefined) {
-            return existingCategoryIds.has(resolution.categoryId)
-              ? resolution.categoryId
-              : undefined;
-          }
-          const categoryName = (resolution.categoryName || fileCategory).trim();
-          return categoryName ? categoryIdOf(categoryName) : undefined;
-        };
-
-        let skippedNoCategory = 0;
-        let duplicatesCreated = 0;
-        const rows: Prisma.BottleCreateManyInput[] = [];
-
-        const bottleResolutions = resolutions?.bottles || {};
-
-        // By category id: a row may go in a category created under another name than the file's,
-        // or in one of several categories that differ only by case
-        const existingBottles = await tx.bottle.findMany();
-        const existingKeys = new Set(
-          existingBottles.map((b) => duplicateKey(b.name, b.capacityMl, b.categoryId)),
-        );
-
-        for (let i = 0; i < payload.bottles.length; i++) {
-          const b = payload.bottles[i];
-          const resolution = bottleResolutions[String(i)] ?? { action: 'import' as const };
-
-          if (resolution.action === 'skip') continue;
-
-          const categoryId = rowCategoryId(b.categoryName, resolution);
-          if (!categoryId) {
-            skippedNoCategory++;
-            continue;
-          }
-
-          if (existingKeys.has(duplicateKey(b.name, b.capacityMl, categoryId))) {
-            duplicatesCreated += b.quantity;
-          }
-
-          const data: Prisma.BottleCreateManyInput = {
-            name: b.name,
-            categoryId,
-            capacityMl: b.capacityMl,
-            remainingPercent: b.remainingPercent,
-            alcoholPercentage: b.alcoholPercentage,
-            purchasePrice: b.purchasePrice,
-            location: b.location,
-            openedAt: b.openedAt,
-            isApero: b.isApero,
-            isDigestif: b.isDigestif,
-          };
-          for (let q = 0; q < b.quantity; q++) rows.push(data);
-        }
-
-        const createdIds: number[] = [];
-        for (let start = 0; start < rows.length; start += CREATE_BATCH_SIZE) {
-          const batch = await tx.bottle.createManyAndReturn({
-            data: rows.slice(start, start + CREATE_BATCH_SIZE),
-            select: { id: true },
-          });
-          createdIds.push(...batch.map((bottle) => bottle.id));
-        }
-
-        // Inside the transaction: a failed sync also cancels the import
-        await syncNewBottles(tx, createdIds);
-        return { createdCount: rows.length, skippedNoCategory, duplicatesCreated };
-      },
-      { timeout: IMPORT_TRANSACTION_TIMEOUT_MS },
-    );
-
-    res.status(201).json({
-      created: { bottles: created.createdCount },
-      duplicatesCreated: created.duplicatesCreated,
-      skippedNoCategory: created.skippedNoCategory,
-    });
+    const input = valid<typeof importConfirmSchemas>(res).body;
+    const result = await confirmBottleImport(input);
+    res.status(201).json(result);
   },
 );
 
