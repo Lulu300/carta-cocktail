@@ -98,7 +98,7 @@ export function setErrorDescriber(describer: ErrorDescriber): void {
  * the text of an Error (an ApiError carries the one the backend has already translated);
  * anything else gets the generic error message.
  */
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   const described = describeError(error);
   if (described) return described;
   if (error instanceof Error && error.message) return error.message;

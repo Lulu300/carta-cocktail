@@ -43,11 +43,16 @@ export default function CategoriesPage() {
   );
   // Bottles, shortages and availability all depend on the category of a bottle.
   const refreshedKeys = [qk.categoryTypes, qk.bottles, qk.shortages, qk.availability];
+  const categoryForm = useEntityForm((category?: CategoryListItem) =>
+    toCategoryForm(categoryTypes, category),
+  );
   const {
     create,
     update,
     remove: deleteCategory,
   } = useForcedDeleteCrudMutations<CategoryInput>({
+    formErrorFeedback: 'dialog',
+    editingId: categoryForm.editing?.id,
     key: qk.categories,
     api: categoriesApi,
     invalidates: refreshedKeys,
@@ -57,9 +62,6 @@ export default function CategoriesPage() {
       deleted: 'categories.deleted',
     },
   });
-  const categoryForm = useEntityForm((category?: CategoryListItem) =>
-    toCategoryForm(categoryTypes, category),
-  );
   const [showTypesManager, setShowTypesManager] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -170,8 +172,8 @@ export default function CategoriesPage() {
 
   return (
     <PageContainer width="list">
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <div className="flex flex-wrap items-center gap-4">
           <PageTitle>{t('categories.title')}</PageTitle>
           <Button
             variant="ghost"
@@ -205,7 +207,7 @@ export default function CategoriesPage() {
       <CategoryFormModal
         entityForm={categoryForm}
         categoryTypes={categoryTypes}
-        isSaving={create.isPending || update.isPending}
+        mutation={categoryForm.editing ? update : create}
         onSubmit={handleSubmit}
       />
       <CategoryTypesManager
