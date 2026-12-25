@@ -87,6 +87,15 @@ function importRow(fields: Record<string, unknown> = {}) {
   };
 }
 
+async function previewFile(file: Buffer, filename = 'bottles.json') {
+  const res = await request
+    .post('/api/bottles/import/preview')
+    .set(authHeader())
+    .attach('file', file, filename);
+  expect(res.status).toBe(200);
+  return BottleImportPreviewResponse.parse(res.body);
+}
+
 describe('GET /api/bottles', () => {
   it('should return 401 without auth', async () => {
     const res = await request.get('/api/bottles');
@@ -1320,6 +1329,119 @@ describe('POST /api/bottles/import/preview', () => {
   );
 });
 
+describe('bottle import duplicate warnings', () => {
+  it.each([false, true])(
+    'keeps pipes inside bottle and category names distinct (real duplicate in stock: %s)',
+    async (hasDuplicate) => {
+      const source = await seedCategory({ name: 'Y' });
+      const target = await seedCategory({ name: 'X|500|Y' });
+      await seedBottle({ name: 'Crème|700|X', capacityMl: 500, categoryId: source.id });
+      const duplicate = hasDuplicate
+        ? await seedBottle({ name: 'Crème', capacityMl: 700, categoryId: target.id })
+        : null;
+      const name = 'CRE\u0300ME';
+      const bottles = [importRow({ name, capacityMl: 700, categoryName: target.name })];
+      const preview = await previewFile(Buffer.from(JSON.stringify({ version: 1, bottles })));
+      const res = await request
+        .post('/api/bottles/import/confirm')
+        .set(authHeader())
+        .send({ payload: preview.payload });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
+        created: { bottles: 1 },
+        duplicatesCreated: hasDuplicate ? 1 : 0,
+        skippedNoCategory: 0,
+      });
+      expect(await prisma.bottle.count({ where: { name, categoryId: target.id } })).toBe(1);
+      expect(preview.bottles[0].potentialDuplicates).toEqual(
+        duplicate ? [expect.objectContaining({ id: duplicate.id, name: duplicate.name })] : [],
+      );
+    },
+  );
+
+  it.each(['json', 'zip'])('counts copies of stock, not repeats in the %s file', async (format) => {
+    const rum = await seedCategory({ name: 'Rhum' });
+    const stock = await seedBottle({ name: 'HAVANA', categoryId: rum.id });
+    const bottles = [
+      importRow({ quantity: 2 }),
+      importRow({ name: 'New' }),
+      importRow({ name: 'NEW' }),
+      importRow({ quantity: 4 }),
+      importRow({ categoryName: '', quantity: 3 }),
+      importRow({ categoryName: 'Unknown' }),
+    ];
+    const json = Buffer.from(JSON.stringify({ version: 1, bottles }));
+    const archive = new AdmZip();
+    archive.addFile('bottles.json', json);
+    const preview = await previewFile(
+      format === 'zip' ? archive.toBuffer() : json,
+      `bottles.${format}`,
+    );
+    expect(preview.bottles.map((row) => row.potentialDuplicates.map((b) => b.id))).toEqual([
+      [stock.id],
+      [],
+      [],
+      [stock.id],
+      [],
+      [],
+    ]);
+
+    const res = await request
+      .post('/api/bottles/import/confirm')
+      .set(authHeader())
+      .send({
+        payload: preview.payload,
+        resolutions: {
+          bottles: { 3: { action: 'skip' }, 5: { action: 'import', categoryId: rum.id } },
+        },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      created: { bottles: 5 },
+      duplicatesCreated: 3,
+      skippedNoCategory: 1,
+    });
+    expect((await prisma.bottle.findMany({ orderBy: { id: 'asc' } })).map((b) => b.name)).toEqual([
+      'HAVANA',
+      'Havana',
+      'Havana',
+      'New',
+      'NEW',
+      'Havana',
+    ]);
+  });
+
+  it.each([
+    ['Crème', 'CRE\u0300ME'],
+    ['Cre\u0300me', 'CRÈME'],
+  ])(
+    'warns about %s in stock without merging or rewriting the imported bottles',
+    async (stored, name) => {
+      const rum = await seedCategory({ name: 'Rhum' });
+      const stock = await seedBottle({ name: stored, categoryId: rum.id });
+      const bottles = [importRow({ name, quantity: 2 }), importRow({ name: 'Creme' })];
+      const preview = await previewFile(Buffer.from(JSON.stringify({ version: 1, bottles })));
+      const res = await request
+        .post('/api/bottles/import/confirm')
+        .set(authHeader())
+        .send({ payload: preview.payload });
+
+      expect(res.status).toBe(201);
+      expect
+        .soft(preview.bottles.map((row) => row.potentialDuplicates.map((b) => b.id)))
+        .toEqual([[stock.id], []]);
+      expect
+        .soft(res.body)
+        .toEqual({ created: { bottles: 3 }, duplicatesCreated: 2, skippedNoCategory: 0 });
+      expect((await prisma.bottle.findMany({ orderBy: { id: 'asc' } })).map((b) => b.name)).toEqual(
+        [stored, name, name, 'Creme'],
+      );
+    },
+  );
+});
+
 describe('POST /api/bottles/import/confirm', () => {
   it('should return 401 without auth', async () => {
     const res = await request.post('/api/bottles/import/confirm').send({});
@@ -2199,14 +2321,18 @@ describe('bottle menus', () => {
     });
   });
 
-  it('should import nothing when the menu sync fails', async () => {
-    await seedCategory({ name: 'Apero' });
+  it('should roll back the new type, category and bottles when the menu sync fails', async () => {
     await sendWithFailingMenuSync(() =>
       request
         .post('/api/bottles/import/confirm')
         .set(authHeader())
-        .send({ payload: importPayload([{ name: 'Aperol', isApero: true }]), resolutions: {} }),
+        .send({
+          payload: importPayload([{ name: 'Aperol', isApero: true }]),
+          resolutions: { categories: { apero: { action: 'create', data: { type: 'BITTER' } } } },
+        }),
     );
+    expect(await prisma.categoryType.findUnique({ where: { name: 'BITTER' } })).toBeNull();
+    expect(await prisma.category.count()).toBe(0);
     expect(await prisma.bottle.count()).toBe(0);
   });
 });
@@ -2623,16 +2749,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
     return zip.toBuffer();
   }
 
-  async function previewOf(file: Buffer, filename = 'bottles.json') {
-    const res = await request
-      .post('/api/bottles/import/preview')
-      .set(authHeader())
-      .attach('file', file, filename);
-    expect(res.status).toBe(200);
-    return BottleImportPreviewResponse.parse(res.body);
-  }
-
-  type Preview = Awaited<ReturnType<typeof previewOf>>;
+  type Preview = Awaited<ReturnType<typeof previewFile>>;
 
   const confirm = (payload: Preview['payload'], categories: object) =>
     request
@@ -2674,7 +2791,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
     await cleanDatabase();
     await seedRequiredData();
 
-    const preview = await previewOf(Buffer.from(JSON.stringify(exported.body)));
+    const preview = await previewFile(Buffer.from(JSON.stringify(exported.body)));
     const imported = await confirm(preview.payload, createAll(preview));
 
     expect(preview.categories.map(({ ref }) => ref.nameTranslations)).toEqual([CANE, RUM]);
@@ -2698,7 +2815,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
         { name: 'Rum', nameTranslations: { ...RUM, fr: 42 } },
       ]);
 
-      const preview = await previewOf(file, filename);
+      const preview = await previewFile(file, filename);
       const imported = await confirm(preview.payload, createAll(preview));
 
       expect(preview.errors).toEqual([]);
@@ -2722,7 +2839,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
   );
 
   it('should trim and compose the names it creates, and leave blank ones out', async () => {
-    const preview = await previewOf(
+    const preview = await previewFile(
       jsonFile([{ name: 'Cane', nameTranslations: { es: ' Can\u0303a ', de: '  ' } }]),
     );
 
@@ -2739,7 +2856,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
   ])('should leave the translations of a category %s alone', async (_case, choiceOf) => {
     const local = { fr: 'Rhum local', nl: 'Rum (nl)' };
     const rum = await seedCategory({ name: 'Rum', nameTranslations: JSON.stringify(local) });
-    const preview = await previewOf(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
+    const preview = await previewFile(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
 
     const imported = await confirm(preview.payload, { rum: choiceOf(rum.id) });
 
@@ -2749,7 +2866,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
   });
 
   it('should keep the languages of a category the admin renames', async () => {
-    const preview = await previewOf(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
+    const preview = await previewFile(jsonFile([{ name: 'Rum', nameTranslations: RUM }]));
 
     const imported = await confirm(preview.payload, {
       rum: { action: 'create', data: { name: 'Aged rum', nameTranslations: RUM } },
@@ -2763,7 +2880,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
     const local = { fr: 'Rhum local', nl: 'Rum (nl)' };
     await seedCategory({ name: 'Rhum', nameTranslations: JSON.stringify(local) });
     await seedCategory({ name: 'RHUM' });
-    const preview = await previewOf(jsonFile([{ name: 'rhum', nameTranslations: RUM }]));
+    const preview = await previewFile(jsonFile([{ name: 'rhum', nameTranslations: RUM }]));
 
     const imported = await confirm(preview.payload, {
       rhum: { action: 'create', data: { name: 'Rhum blanc', nameTranslations: RUM } },
@@ -2784,7 +2901,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
   it.each([RUM, { de: 'RUM (de)' }])(
     'should accept the texts of either category whose names differ only by case (%o)',
     async (nameTranslations) => {
-      const preview = await previewOf(
+      const preview = await previewFile(
         jsonFile([
           { name: 'Rum', nameTranslations: RUM },
           { name: 'RUM', nameTranslations: { de: 'RUM (de)' } },
@@ -2811,7 +2928,7 @@ describe('bottle import of category names in other languages (C-89)', () => {
       { label: 'absent, for a category that exists', key: 'rum', extra: { it: 'X' }, stock: 'Rum' },
     ])('should be refused, and nothing written: $label', async ({ key, extra, stock }) => {
       if (stock) await seedCategory({ name: stock });
-      const preview = await previewOf(
+      const preview = await previewFile(
         jsonFile([
           { name: 'Cane', nameTranslations: CANE },
           { name: 'Rum', nameTranslations: RUM },
