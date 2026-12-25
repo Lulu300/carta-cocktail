@@ -207,8 +207,8 @@ npm run db:check      # exit 0: the migrations match schema.prisma
 `backend/docker-entrypoint.sh` runs before the API:
 
 1. The container runs as the `node` user (uid 1000), or as `CARTA_UID`:`CARTA_GID` when they are set. The entrypoint first checks that it can write to the database folder and the upload folder. Otherwise it stops and prints the `chown` command to run (see [Data folders and the node user](#data-folders-and-the-node-user)). A command given to the container (`docker compose run carta-cocktail-backend <command>`) runs instead of the steps below.
-2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It keeps the 10 most recent copies, and skips the copy when the database has not changed since the last one. It makes no copy while a migration is marked failed: the newest copy stays the one made before the failed attempt.
-3. It applies the pending migrations with `prisma migrate deploy`. A new database is created from scratch. If a migration fails, **it refuses to start** and names the migration and the copy to restore: see [Recovering from a failed migration](#recovering-from-a-failed-migration).
+2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It keeps the 10 most recent copies, and skips the copy when the database has not changed since the last one. It makes no copy while a migration is marked failed.
+3. It applies the pending migrations with `prisma migrate deploy`. A new database is created from scratch. If a migration fails, **it refuses to start** and names the migration and the newest backup candidate: see [Recovering from a failed migration](#recovering-from-a-failed-migration).
 4. A database created by `db push` (v1.5.0 and older) has no migration history. If its schema is exactly the one of the first migration, `0_init`, the entrypoint marks `0_init` as applied and continues. Otherwise **it refuses to start**: it prints the differences, leaves the database untouched, and the container exits.
 5. It runs the seed, then starts Node. Before listening, the backend records its version. After an upgrade, it logs the required actions of the versions in between, read from the release notes in the image, and the admin shows them in a banner until they are confirmed. A `dev` build records nothing.
 
@@ -253,14 +253,14 @@ To upgrade again, go back to the current compose file with the new image tags.
 
 To roll back an upgrade, go back to the previous version (see [Running a previous version](#running-a-previous-version)), then restore the copy made before the migration.
 
-1. Stop the backend and list the copies (the newest is last):
+1. Stop the backend and list the files. Compare dates on the `pre-migrate-<date>.db` files only. Ignore any `-wal` or `-shm` without a matching `.db`.
 
    ```bash
    docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
    docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint ls carta-cocktail-backend -l /app/data/backups/
    ```
 
-2. Restore the chosen copy, replacing `<date>` with its date, then start:
+2. Verify a duplicate of the chosen database with its own `-wal` (if present) on an isolated instance. Check that the expected data is there before replacing the live database. An older image may have left a truncated file under the final name. Once verified, replace `<date>` with the chosen date and restore:
 
    ```bash
    docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint sh carta-cocktail-backend -c '
@@ -282,15 +282,16 @@ ERROR: migration 20261010173910_schema_integrity failed. The backend will not st
 SQLite does not run a migration in a transaction: the statements before the one that failed stay applied.
 Prisma applies no migration until this one is resolved: previous images (v1.6.0 and later) stop on P3009 too.
 Newest copy made before a migration: /app/data/backups/pre-migrate-20261012-101500.db (with its -wal file when there is one).
+Selected by filename only. Verify this copy before restoring it.
 Nothing was restored. Follow "Recovering from a failed migration" in README.md (section "Database migrations").
 ```
 
-The Prisma error just above gives the cause, for example `UNIQUE constraint failed: Category.name` (two categories with the same name). Going back to the previous image does not help: images from v1.6.0 apply migrations too, and Prisma refuses to apply anything while a migration is marked failed (up to v1.5.0, images synchronize the schema with `db push` instead). The entrypoint never restores anything by itself, and makes no new copy while a migration is marked failed: the copy named in the message is the one made before the failed attempt.
+The Prisma error just above gives the cause, for example `UNIQUE constraint failed: Category.name` (two categories with the same name). Going back to the previous image does not help: images from v1.6.0 apply migrations too, and Prisma refuses to apply anything while a migration is marked failed (up to v1.5.0, images synchronize the schema with `db push` instead). The entrypoint never restores anything by itself and makes no new copy while a migration is marked failed. Even on `P3009`, the log can name a truncated file left by an older image. Keep the originals and verify the candidate before restoring. Never pair a database with another copy’s WAL.
 
-**Restore the copy.** This works whatever statement failed.
+**Restore a verified copy from before the migration.**
 
 1. Stop the backend, otherwise the restart policy keeps trying: `docker compose -f docker-compose.prod.yml stop carta-cocktail-backend`.
-2. Put back the copy named in the message, with its `-wal` file: run the `run … sh -c` command of step 2 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), not its `up -d` yet.
+2. Verify the chosen copy with its own `-wal` file if present, then put it back using the `run … sh -c` command of step 2 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), not its `up -d` yet.
 3. Start the version you upgraded from, with its own compose file (see [Running a previous version](#running-a-previous-version)): `docker compose -f docker-compose.prod.yml up -d`. Fix the cause in its admin. For duplicates, keep one item, move its bottles and recipe lines to it, then delete the others.
 4. When the cause is a duplicate, check the fixed database with the integrity check of the new image. Stop the backend, copy the database out of its volume into `carta-db-copy` (step 2 of [Checking a production database before the first upgrade](#checking-a-production-database-before-the-first-upgrade)), then run, with your new version:
 
@@ -302,7 +303,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
    Exit code `0`: nothing blocks the migration. Exit code `1`: the output lists what is left to fix. Repeat steps 3 and 4 until it exits `0`.
 5. Stop the backend, go back to the current compose file with the new image tags, give the data folders back to uid 1000 (or to `CARTA_UID`:`CARTA_GID`) if the previous version ran as root (see [Running a previous version](#running-a-previous-version)), and start. The entrypoint copies the fixed database to a new `pre-migrate-<date>.db`, then runs the migration again.
 
-**Without restoring.** Only when the migration failed before changing anything: the statement in the error is one of those at the top of its `migration.sql`, before any table is rebuilt (for `20261010173910_schema_integrity`, the unique indexes: `UNIQUE constraint failed: Category.name` or `Unit.abbreviation`). If in doubt, restore the copy.
+**Without restoring.** Only when the migration failed before changing anything: the statement in the error is one of those at the top of its `migration.sql`, before any table is rebuilt (for `20261010173910_schema_integrity`, the unique indexes: `UNIQUE constraint failed: Category.name` or `Unit.abbreviation`). If in doubt, restore a verified copy.
 
 1. Stop the backend while the compose file still names the new version.
 2. Mark the migration as rolled back, with the new image:
@@ -313,7 +314,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
    ```
 
 3. Fix the cause with the previous version and its own compose file, as in steps 3 and 4 above.
-4. Go back to the new version as in step 5 above. The entrypoint copies the database, fixes included, to a new `pre-migrate-<date>.db` before running the migration again: if it fails again, that copy is the one to restore.
+4. Go back to the new version as in step 5 above. The entrypoint copies the database, fixes included, to a new `pre-migrate-<date>.db` before running the migration again: if it fails again, verify that copy before using it.
 
 A restored copy brings back its sessions: afterwards, set a new `JWT_SECRET`, as in [UPGRADING › "Signing in after a restore"](UPGRADING.md#signing-in-after-a-restore).
 

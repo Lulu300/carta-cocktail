@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: []
-touches: [backend/docker-entrypoint.sh, scripts/upgrade-test/test/pre-migrate-copy.test.mjs, docs/operations.md]
+touches: [backend/docker-entrypoint.sh, scripts/upgrade-test/test/pre-migrate-copy.test.mjs, docs/operations.md, README.md]
 sources: ["14-audit.md §Q1"]
 branch:
 pr:
@@ -43,3 +43,4 @@ Utiliser des commandes compatibles avec le shell de l’image. Documenter les li
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (Q1).
+- 2026-12-25 — Ajout de `README.md` à `touches`. La procédure anglaise que cite le refus P3009 demandait de restaurer le fichier nommé sans vérification. Une copie tronquée par une ancienne image peut déjà porter ce nom. Les deux guides demandent de vérifier un duplicata isolé avec son propre WAL avant de remplacer la base.
