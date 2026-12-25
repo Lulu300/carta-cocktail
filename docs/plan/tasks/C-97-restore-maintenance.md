@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [backend/src/app.ts, backend/src/middleware/auth.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/maintenance.test.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/maintenance.ts, backend/src/services/maintenance.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/settingsService.ts, backend/src/routes/health.ts, backend/src/routes/restoreMaintenance.test.ts, backend/src/openapi/operations.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.ts, backend/src/routes/backup.test.ts, backend/src/test/gate.ts, backend/src/i18n/, docs/operations.md]
 sources: ["14-audit.md §BE-01", "14-audit.md §BE-04", "14-audit.md §BE-10", "14-audit.md §Accords"]
-branch:
-pr:
+branch: feature/C-97-restore-maintenance
+pr: 427
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Commencer par suspendre la restauration dans les tests. Dès sa prise en charge,
 
 ## Critères d'acceptation
 
-- [ ] Aucune écriture acceptée ne traverse la bascule. Le refus temporaire est explicite et traduit. Les conflits existants entre exports et restaurations restent couverts.
-- [ ] Les lectures publiques et privées sont suspendues pendant la seule bascule. Les données et photos concordent après succès ou échec.
-- [ ] Les tests démontrent la libération du verrou sur les chemins d’erreur et l’absence d’interblocage.
+- [x] Aucune écriture acceptée ne traverse la bascule. Le refus temporaire est explicite et traduit. Les conflits existants entre exports et restaurations restent couverts.
+- [x] Les lectures publiques et privées sont suspendues pendant la seule bascule. Les données et photos concordent après succès ou échec.
+- [x] Les tests démontrent la libération du verrou sur les chemins d’erreur et l’absence d’interblocage.
 
 ## Tests à ajouter ou adapter
 
@@ -75,3 +75,8 @@ Ne pas compter la restauration parmi les écritures qu’elle attend. Une répon
 | `middleware/errorHandler.test.ts` | 268 / 2 | 271 / 2 |
 | `openapi/openapi.test.ts` | 411 / 4 | 425 / 4 |
 | `test/gate.ts` | — | 24 / 1 |
+
+- 2026-12-25 — Mesure complémentaire BE-04 sur la même archive avant et après correction. Sonde HTTP indépendante sur la boucle locale, 20 ms après chaque réponse. Même stockage local, Node 26.15.0, SQLite de test en WAL de 208 896 octets, même ZIP de 189 307 110 octets (480 JPEG synthétiques de 1 Mio chacun, dont 384 Kio aléatoires). Les modules modifiés ont été lus en mémoire depuis les deux commits, sans changer de worktree. Les trois restaurations sur `0af5664c` donnent des latences maximales de 2 259, 1 380 et 1 726 ms et un intervalle maximal de 2 279 ms entre deux réponses 200. Sur `f1262377`, 2 068, 1 577 et 1 497 ms, intervalle maximal de 2 090 ms. Les 54 sondes répondent 200. Les intervalles observés restent sous 5 s. Série courte, ordre fixe, cache et charge de la machine partagée non maîtrisés. On ne peut en déduire ni un gain de vitesse ni une garantie sur un autre support.
+- 2026-12-25 — Premier ciblé sur `f1262377`, 24 commandes réussies. La référence `origin/develop` avait avancé à `ac171bc1` (#424) au moment du relevé de `verify`, mais l’ancêtre commun était encore `0af5664c`. Après fusion locale de #424, reprise pour valider le code réuni. Premier relevé de la suite principale, marges de 99 requêtes sur ordinateur (501 sur 600, dont une sans réponse) et 399 sur mobile (201 sur 600). Aucun parcours ajouté, aucun 429 ni incohérence. Marge inférieure à 100 suivie par D-83 (#425), sans répétition pour améliorer le chiffre.
+- 2026-12-25 — Sur `8782c63a4dab82079c4c163c676adece9ddc4c42`, base `ac171bc1004cd7102d0a37771ab70bf73f22b442`, `verify.mjs C-97 --targeted --frontend-workers 3 --json` réussit les 24 commandes, arborescence propre, aucun chemin hors périmètre, `complete: false`. Les 465 tests Node (dont 10 sur le lancement E2E), les 2 600 tests backend, les deux passages Smoke et les 31 parcours Chromium sur ordinateur et 14 sur mobile passent. Marges de 99 sur ordinateur (499 réponses et 2 requêtes sans réponse, 501 comptées) et 400 sur mobile (200 comptées), sans 429 ni incohérence. Suivi D-83 (#425). Les couvertures globale et différentielle ne font pas partie du mode ciblé.
+- Aucun changement de schéma, de volume ou de paramétrage. Aucune action de mise à niveau requise pour le déploiement à un seul processus backend. La vérification complète et la relecture indépendante restent à réaliser sur la base intégrant #425.
