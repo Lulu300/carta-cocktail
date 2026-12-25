@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { CancelledError } from '@tanstack/react-query';
 import { Route, Routes } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '../../test/test-utils';
+import { act, createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
+import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
   buildBottle,
@@ -313,13 +315,14 @@ function holdEntryUpdates(): (() => void)[] {
 
 // --- Page helpers ---
 
-function renderPage() {
+function renderPage(queryClient = createTestQueryClient()) {
   window.history.pushState({}, '', '/admin/menus/5/bottles');
   return renderWithFeedback(
     <Routes>
       <Route path="/admin/menus/:id/bottles" element={<MenuBottleEditPage />} />
       <Route path="/admin/menus/:id" element={<p>cocktail editor</p>} />
     </Routes>,
+    { queryClient },
   );
 }
 
@@ -778,7 +781,8 @@ describe('MenuBottleEditPage', () => {
   it('keeps new changes queued when a manual refresh answers late', async () => {
     const user = userEvent.setup();
     const answers = holdEntryUpdates();
-    renderPage();
+    const client = createTestQueryClient();
+    renderPage(client);
     const field = await screen.findByRole('textbox', { name: 'Description' });
     await user.clear(field);
     await user.type(field, 'After dinner');
@@ -796,11 +800,20 @@ describe('MenuBottleEditPage', () => {
     await user.click(retry);
     await waitFor(() => expect(received.menuReads).toHaveLength(3));
     expect(retry).toBeDisabled();
+    const query = client.getQueryCache().find({ queryKey: qk.menu(5) });
+    const refresh = query?.promise;
     answer.menuRead = async () => HttpResponse.json(stored.menu);
     await user.click(screen.getByRole('button', { name: 'Visible, Hide Lillet' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(received.entryUpdates).toHaveLength(1));
-    release();
+    const hidden = { name: 'Hidden, Show Lillet' };
+    expect(await screen.findByRole('button', hidden)).toBeInTheDocument();
+    const writes = query?.state.dataUpdateCount;
+    await act(async () => release());
+    // The final read could hide a brief rollback. Check cancellation and every cache write first.
+    await expect(refresh).rejects.toBeInstanceOf(CancelledError);
+    expect(query?.state.dataUpdateCount).toBe(writes);
+    expect(screen.getByRole('button', hidden)).toBeInTheDocument();
     expect(received.menuUpdates).toEqual([]);
     expect(received.menuReads).toHaveLength(3);
     answers[0]!();
@@ -811,7 +824,7 @@ describe('MenuBottleEditPage', () => {
     expect(received.entryUpdates).toEqual([{ ids: [12], changes: { isHidden: true } }]);
     expect(received.excludes).toEqual([[1, 2]]);
     expect(compositionNames()).toEqual(['Lillet']);
-    expect(screen.getByRole('button', { name: 'Hidden, Show Lillet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', hidden)).toBeInTheDocument();
     expect(field).toHaveValue('After dinner');
   });
 

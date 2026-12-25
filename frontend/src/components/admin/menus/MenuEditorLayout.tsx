@@ -39,7 +39,7 @@ function BackToList() {
   );
 }
 
-/** Loads a menu and shows what both menu editors share: info form, sections, link back to the list. */
+/** Both pages key the entire editor by menu ID so a cached menu cannot inherit an open dialog. */
 export default function MenuEditorLayout({
   menuId,
   itemLabel,
@@ -109,7 +109,6 @@ export default function MenuEditorLayout({
       )}
       {header?.(menu)}
       <MenuInfoForm
-        key={menu.id}
         menu={menu}
         lockedFields={isSystemMenu(menu) ? ['slug'] : []}
         onSave={submitInfo}
