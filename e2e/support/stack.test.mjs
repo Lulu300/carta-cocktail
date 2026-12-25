@@ -244,18 +244,20 @@ test('matrix ${browser} keeps device, locale, viewport and setup dependency', ()
   }
 });
 
-test('an unknown E2E_PROFILE, or one next to E2E_BROWSER, is refused', async (t) => {
+test('an unknown E2E_PROFILE, inherited object key, or combination with E2E_BROWSER is refused', async (t) => {
+  const invalidProfile =
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/;
   for (const [browser, profile, message] of [
-    [
-      undefined,
-      'tablet',
-      /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
-    ],
+    [undefined, 'tablet', invalidProfile],
+    [undefined, 'toString', invalidProfile],
+    [undefined, 'constructor', invalidProfile],
+    [undefined, '__proto__', invalidProfile],
     ['firefox', 'mobile', /Set E2E_BROWSER or E2E_PROFILE, not both/],
     ['firefox', 'chromium', /Set E2E_BROWSER or E2E_PROFILE, not both/],
   ]) {
     await assert.rejects(listTests(t, browser, profile), (error) => {
       assert.match(error.stdout + error.stderr, message);
+      assert.doesNotMatch(error.stdout + error.stderr, /TypeError/);
       return true;
     });
   }
@@ -275,11 +277,14 @@ for (const browser of ['chromium', 'firefox', 'webkit']) {
   });
 }
 
-test('an unknown E2E_BROWSER is refused instead of running another suite', async (t) => {
-  await assert.rejects(listTests(t, 'safari'), (error) => {
-    assert.match(error.stdout + error.stderr, /E2E_BROWSER must be one of chromium, firefox/);
-    return true;
-  });
+test('an unknown or inherited E2E_BROWSER is refused instead of running another suite', async (t) => {
+  for (const browser of ['safari', 'toString', 'constructor']) {
+    await assert.rejects(listTests(t, browser), (error) => {
+      assert.match(error.stdout + error.stderr, /E2E_BROWSER must be one of chromium, firefox/);
+      assert.doesNotMatch(error.stdout + error.stderr, /TypeError/);
+      return true;
+    });
+  }
 });
 
 test('AdminApi batches identical bottles, skips unused sections and isolates instances', async (t) => {

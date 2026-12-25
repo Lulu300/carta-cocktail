@@ -285,8 +285,23 @@ for (const [label, extra, message] of [
     /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
   ],
   [
+    'inherited key in E2E_PROFILE (toString)',
+    { E2E_PROFILE: 'toString' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
+    'inherited key in E2E_PROFILE (constructor)',
+    { E2E_PROFILE: 'constructor' },
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+  ],
+  [
     'unknown E2E_BROWSER',
     { E2E_PROFILE: '', E2E_BROWSER: 'safari' },
+    /E2E_BROWSER must be one of chromium, firefox, webkit/,
+  ],
+  [
+    'inherited key in E2E_BROWSER (toString)',
+    { E2E_PROFILE: '', E2E_BROWSER: 'toString' },
     /E2E_BROWSER must be one of chromium, firefox, webkit/,
   ],
   [
@@ -305,6 +320,7 @@ for (const [label, extra, message] of [
     const { status, stderr, calls } = run(undefined, extra);
     assert.equal(status, 1);
     assert.match(stderr, message);
+    assert.doesNotMatch(stderr, /TypeError/);
     assert.deepEqual(calls, []);
   });
 }

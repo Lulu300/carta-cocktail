@@ -52,7 +52,11 @@ const PROFILE_GROUPS: Record<string, string[]> = {
  * so every launch stays well below the 600 req/min API limit (D-68, D-83).
  */
 function mainSuite(profile?: string) {
-  const wanted = profile ? (PROFILE_GROUPS[profile] ?? [profile]) : undefined;
+  const wanted = profile
+    ? Object.hasOwn(PROFILE_GROUPS, profile)
+      ? PROFILE_GROUPS[profile]
+      : [profile]
+    : undefined;
   const picked = profiles.filter(({ name }) => !wanted || wanted.includes(name));
   if (!picked.length) {
     const allowed = [...Object.keys(PROFILE_GROUPS), ...profiles.map(({ name }) => name)];
