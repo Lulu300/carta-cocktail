@@ -56,7 +56,7 @@ these consumers. The CLI reads configs as source without installing their plugin
 
 | Consumer | Reason |
 | --- | --- |
-| Backend process, Docker, upgrade checks and contract generation | The server, seed, migration state, integrity check, contract generator and Docker scripts run independently. The MCP sandbox starts `sandboxWorker.ts` by a computed path. |
+| Backend process, Docker, upgrade checks and contract generation | The server, seed, migration state, integrity check, offline photo cleanup, contract generator and Docker scripts run independently. The MCP sandbox starts `sandboxWorker.ts` by a computed path. |
 | Frontend HTML and Workbox | The HTML starts `main.tsx` and `theme-init.js`. Workbox imports `sw-frame-navigations.js` at runtime. |
 | Vitest, Playwright and config loaders | Test files, setup modules and configs serve as roots. Loaders consume config exports, Vitest global hooks and the virtual PWA stub by convention. |
 | Generated and ambient code | Prisma owns `src/generated/`. API contracts own `src/types/generated.ts`. Ambient `*.d.ts` files can be used without imports. Change their inputs or declarations manually. |

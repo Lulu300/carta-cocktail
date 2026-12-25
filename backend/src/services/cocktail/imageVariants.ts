@@ -5,7 +5,7 @@ import sharp, { type Channels, type OutputInfo } from 'sharp';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { config } from '../../config';
 import { BadRequestError } from '../../errors';
-import { describeError } from '../uploadsCheck';
+import { describeError } from '../../utils/describeError';
 import { tryWrite } from '../maintenance';
 
 /**
@@ -109,6 +109,22 @@ export async function canDecodeStoredPhoto(content: Buffer): Promise<boolean> {
   try {
     await decodeUpright(content);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Offline cleanup accepts only the formats and bounds the upload writer produces. */
+export async function matchesStoredVariant(original: string, name: string, content: Buffer) {
+  const variant = [MAIN_IMAGE, ...DERIVED_VARIANTS].find(
+    (item) => variantName(original, item) === name,
+  );
+  if (!variant) return false;
+  try {
+    const metadata = await sharp(content, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    if (metadata.format !== variant.format || metadata.width > variant.width) return false;
+    if (metadata.exif || metadata.xmp || metadata.icc || metadata.pages) return false;
+    return canDecodeStoredPhoto(content);
   } catch {
     return false;
   }

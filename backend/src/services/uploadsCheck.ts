@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { PrismaClient } from '../generated/prisma/client';
+import { describeError } from '../utils/describeError';
+import { scanPhotos, type UploadsCheckDb } from './photoInventory';
 
 /**
  * Startup check of the folder that holds the cocktail photos.
@@ -10,9 +11,6 @@ import { PrismaClient } from '../generated/prisma/client';
  * without error, serves no photo, and loses every new upload at the next
  * container recreation. This check finds both symptoms so the admin is warned.
  */
-
-/** Only the cocktail table is read: any client or transaction client fits. */
-export type UploadsCheckDb = Pick<PrismaClient, 'cocktail'>;
 
 export interface UploadsCheckOptions {
   uploadDir: string;
@@ -35,6 +33,8 @@ export interface UploadsCheckResult {
   referencedPhotos: number;
   /** Referenced photos whose file is not in the folder. */
   missingPhotos: number;
+  possibleOrphans: number;
+  orphanBytes: number;
 }
 
 const DEFAULT_MOUNT_INFO_PATH = '/proc/self/mountinfo';
@@ -90,29 +90,6 @@ function readMountPoints(mountInfoPath: string): string[] | null {
   }
 }
 
-/** One name per cocktail. Older backups can lack every column added since the first uploads. */
-export async function referencedPhotos(db: UploadsCheckDb): Promise<string[]> {
-  const cocktails = await db.cocktail.findMany({
-    where: { imagePath: { not: null } },
-    select: { imagePath: true },
-  });
-  return cocktails
-    .map((cocktail) => cocktail.imagePath)
-    .filter((imagePath): imagePath is string => Boolean(imagePath));
-}
-
-/** Backups check the archive or staging area, never photos on the live instance. */
-export function countMissingPhotos(
-  references: Iterable<string>,
-  hasPhoto: (name: string) => boolean,
-): number {
-  let missing = 0;
-  for (const name of references) {
-    if (!hasPhoto(name)) missing++;
-  }
-  return missing;
-}
-
 /**
  * Checks where the photos are stored and whether the referenced ones exist.
  * Read-only, and returns counts only: callers never get file or cocktail names.
@@ -129,13 +106,15 @@ export async function checkUploads(
   const inContainer = containerMarkers.some((marker) => fs.existsSync(marker));
   const mountPoints = readMountPoints(mountInfoPath);
   const onMount = mountPoints === null ? null : isOnMount(realPathOrSelf(uploadDir), mountPoints);
-  const photos = await referencedPhotos(db);
+  const { references, missingPhotos, candidates } = await scanPhotos(db, uploadDir);
   return {
     uploadDir,
     inContainer,
     onMount,
-    referencedPhotos: photos.length,
-    missingPhotos: countMissingPhotos(photos, (name) => fs.existsSync(path.join(uploadDir, name))),
+    referencedPhotos: references.length,
+    missingPhotos,
+    possibleOrphans: candidates.length,
+    orphanBytes: candidates.reduce((sum, file) => sum + file.size, 0),
   };
 }
 
@@ -160,26 +139,13 @@ export function formatUploadsWarnings(result: UploadsCheckResult): string[] {
         `If they are in another folder or volume, mount it on ${result.uploadDir}: see ${MOVE_MOUNT_GUIDE}.`,
     );
   }
+  if (result.possibleOrphans) {
+    warnings.push(
+      `[uploads] WARNING: ${result.possibleOrphans} possible orphan photo files (${result.orphanBytes} bytes). ` +
+        'Check with cleanup-photos.js offline before considering removal. See docs/operations.md.',
+    );
+  }
   return warnings;
-}
-
-/**
- * Short reason for a failed check. Prisma messages span several lines (source
- * excerpt, file paths), so a Prisma error code wins, then the first line.
- */
-export function describeError(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return String(error);
-  }
-  const code = (error as { code?: unknown }).code;
-  if (typeof code === 'string') {
-    return `${error.name} ${code}`;
-  }
-  const firstLine = error.message
-    .split('\n')
-    .map((line) => line.trim())
-    .find(Boolean);
-  return firstLine ?? error.name;
 }
 
 /**

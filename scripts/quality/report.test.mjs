@@ -22,6 +22,7 @@ test('compare commits including TypeScript, TSX, existing debt, test code and in
   write('backend/package.json', '{"name":"backend"}');
   write('backend/src/index.ts', '');
   write('backend/src/scripts/migration-state.ts', '');
+  write('backend/src/scripts/cleanup-photos.ts', '');
   write('backend/src/mcp/sandboxWorker.ts', "import './guest'");
   write('backend/src/mcp/guest.ts', '');
   write('backend/src/generated/prisma/client.ts', block);
@@ -81,7 +82,7 @@ test('compare commits including TypeScript, TSX, existing debt, test code and in
   assert.equal(result.match(/exact clone/g)?.length, 2);
   assert.doesNotMatch(
     result,
-    /sandboxWorker|guest.ts|migration-state|sw-frame|generated|lazy.ts|stale|old.ts/,
+    /sandboxWorker|guest.ts|migration-state|cleanup-photos|sw-frame|generated|lazy.ts|stale|old.ts/,
   );
   assert.equal(git('status', '--porcelain'), '');
   git('mv', 'frontend/src/copy.tsx', 'frontend/src/z copy.tsx');

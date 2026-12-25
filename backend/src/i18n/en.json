@@ -1,4 +1,19 @@
 {
+  "cleanup": {
+    "preview": "Preview only. Stop the backend and all other writers. Verify each file against a cold backup before selecting it.",
+    "missing": "Missing originals",
+    "unknown": "Unknown or excluded entries",
+    "candidates": "Candidates",
+    "bytes": "Bytes",
+    "original": "Original",
+    "copy": "Copy",
+    "usage": "Preview with no arguments. To remove selected files, use --delete name@digest [...] --confirm-offline.",
+    "paths": "Set DATABASE_URL to an existing SQLite file and UPLOAD_DIR to its photo folder.",
+    "refused": "Selection invalid, repeated, changed or in use. Run the preview again.",
+    "failed": "Could not verify the installation, check references, read or remove a file. Check paths, permissions and links before retrying.",
+    "removed": "Removed",
+    "partial": "Partial removal. The listed files are already gone. Check the backup and run the preview again."
+  },
   "errors": {
     "notFound": "Resource not found",
     "unauthorized": "Unauthorized",
@@ -23,6 +38,7 @@
     "backupExtractedTooLarge": "This backup exceeds the restore limit of 500 MiB after extraction. See docs/operations.md for volume backup and recovery.",
     "backupZipTooLarge": "The ZIP exceeds the restore limit of 200 MiB. See docs/operations.md for volume backup and recovery.",
     "backupMissingPhotos": "Incomplete backup. Missing main photos: {{missingPhotos}}. No data was replaced. If photos changed during export, try exporting again. See docs/operations.md for recovery.",
+    "backupUnsupportedUpload": "The photos folder contains an unsupported file type. Check the folder before exporting again.",
     "backupUploadsChanged": "A file disappeared from the photos folder during export. Wait until photo changes finish and export again.",
     "backupPhotoNameCollision": "Two photo names refer to the same file on this volume. No data was replaced. Restore on a volume that distinguishes both names. See docs/operations.md for recovery.",
     "backupSchemaTooNew": "This backup comes from a newer version of Carta Cocktail: update the application before restoring it",

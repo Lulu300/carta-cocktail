@@ -357,6 +357,27 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Examiner et retirer des photos orphelines
+
+Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens, puis ignorés à la restauration.
+
+1. **Réservez un arrêt complet.** Suspendez scripts, cron et autres accès aux volumes. Attendez la fin des envois, régénérations, exports et restaurations. Faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes), vérifiez la ligne `Copy checked` et laissez le backend arrêté. Vérifiez le projet, les montages et la version de l’image. Une installation en cours de récupération doit d’abord être remise en état.
+2. Depuis le dossier Compose habituel, avec le même fichier et le même projet (ajoutez le même `-p` si nécessaire), lancez **l’aperçu local**. Cette commande utilise la base et le dossier des photos du service, sans démarrer le serveur ni lancer de migration. Elle n’est accessible ni par HTTP ni par MCP.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml run --rm --no-deps -e LANG=fr --entrypoint node carta-cocktail-backend dist/scripts/cleanup-photos.js
+   ```
+
+3. Vérifiez les originaux manquants et le nombre d’entrées exclues. Pour chaque candidat, lisez le type, la taille en octets et le champ entier `nom@empreinte`. La commande examine uniquement les fichiers ordinaires à la racine, sans lien supplémentaire, de 5 Mio au plus. Elle reconnaît les noms modernes en minuscules (`<uuid-v4>.webp`, copies `-960.webp`, `-480.webp` et `-og.jpg`), vérifie le format et la largeur, puis décode les pixels. Elle protège les noms référencés et leurs copies, y compris celles d’une ancienne photo ou d’un original manquant. Les sous-dossiers, liens et fichiers inconnus restent en place. **Un fichier ajouté à la main peut ressembler à une photo de l’application.** Examinez la copie à froid et écartez tout fichier dont la provenance ou l’utilité reste incertaine. Pour annuler, passez directement au redémarrage.
+4. **Attention, suppression définitive.** Remplacez chaque exemple entre guillemets par le champ complet d’un seul fichier choisi. Retirez le deuxième argument si vous ne voulez supprimer qu’un fichier. Aucune copie n’est sélectionnée automatiquement. `--confirm-offline` confirme la suppression et atteste que vous avez l’accès exclusif aux volumes. La commande ne peut pas vérifier l’arrêt des autres processus. Le verrou de restauration du serveur ne coordonne pas cette commande.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml run --rm --no-deps -e LANG=fr --entrypoint node carta-cocktail-backend dist/scripts/cleanup-photos.js --delete 'nom1@empreinte1' 'nom2@empreinte2' --confirm-offline
+   ```
+
+5. Contrôlez la liste des fichiers effectivement retirés. La sélection est vérifiée en entier, puis la commande relit les références et vérifie l’identité et le contenu avant chaque suppression. Elle s’arrête au premier échec. Le code de sortie vaut 0 en cas de succès, 1 pour une sélection refusée et 2 en cas d’erreur de commande, de contrôle ou de suppression. **Une suppression partielle ne s’annule pas.** Conservez le bilan, vérifiez les deux volumes et la copie à froid, puis relancez l’aperçu avant toute nouvelle sélection. En cas d’interruption, comparez aussi les fichiers à la copie. Si nécessaire, [rétablissez les volumes](#restauration-à-froid-des-volumes).
+6. Une fois les contrôles terminés, redémarrez le backend avec la commande affichée par le script de copie à froid. Vérifiez les journaux, les photos et un nouvel export avant de réactiver les scripts.
+
 ### Limites et récupération
 
 Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs indiquées sont incluses.

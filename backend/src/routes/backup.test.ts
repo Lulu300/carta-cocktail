@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import crypto from 'crypto';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -568,6 +569,33 @@ describe('shared backup limits', () => {
     expect(uploadEntries(archive)).toEqual(
       [source, ...derivedVariantNames(source)].map((name) => `uploads/${name}`).sort(),
     );
+  });
+
+  it('counts every orphan against the entry limit and still requires the live original', async () => {
+    const orphan = await storeUploadedImage(await testImage());
+    const live = await storeUploadedImage(await testImage());
+    await seedCocktail({ imagePath: live });
+    await writeStoredPhoto('manual.jpg', await testImage());
+    const before = uploadDirContent();
+    const archived = [live, orphan, ...derivedVariantNames(orphan), 'manual.jpg'];
+    BACKUP_LIMITS.entries = archived.length + 2;
+    expect(uploadEntries(await exportBackup())).toEqual(
+      archived.map((name) => 'uploads/' + name).sort(),
+    );
+    BACKUP_LIMITS.entries--;
+    expect((await requestExport()).status).toBe(400);
+    expect(uploadDirContent()).toEqual(before);
+    fs.unlinkSync(uploadedFile(live));
+    const refused = await requestExport();
+    expect(JSON.parse(String(refused.body)).details).toEqual({ missingPhotos: 1 });
+  });
+
+  it('refuses a special file instead of silently omitting it or opening a pipe', async () => {
+    execFileSync('mkfifo', [uploadedFile('pipe')]);
+    const refused = await requestExport({ 'Accept-Language': 'fr' });
+    expect(refused.status).toBe(409);
+    expect(JSON.parse(String(refused.body)).error).toContain('type de fichier');
+    expect(fs.lstatSync(uploadedFile('pipe')).isFIFO()).toBe(true);
   });
 
   it('keeps a referenced copy and orphan copies whose source is not referenced', async () => {

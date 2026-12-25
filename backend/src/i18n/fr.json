@@ -1,4 +1,19 @@
 {
+  "cleanup": {
+    "preview": "Aperçu seul. Arrêtez le backend et les autres processus qui écrivent. Vérifiez chaque fichier avec une copie à froid avant de le sélectionner.",
+    "missing": "Originaux manquants",
+    "unknown": "Entrées inconnues ou exclues",
+    "candidates": "Candidats",
+    "bytes": "Octets",
+    "original": "Original",
+    "copy": "Copie",
+    "usage": "Sans argument pour un aperçu. Pour supprimer les fichiers choisis, utilisez --delete nom@empreinte [...] --confirm-offline.",
+    "paths": "Indiquez une base SQLite existante dans DATABASE_URL et son dossier de photos dans UPLOAD_DIR.",
+    "refused": "Sélection invalide, répétée, modifiée ou utilisée. Relancez l’aperçu.",
+    "failed": "Impossible de vérifier l’installation ou les références, de lire ou de supprimer un fichier. Vérifiez les chemins, les permissions et les liens avant de réessayer.",
+    "removed": "Fichiers supprimés",
+    "partial": "Suppression partielle. Les fichiers indiqués ont déjà été retirés. Vérifiez la sauvegarde et relancez l’aperçu."
+  },
   "errors": {
     "notFound": "Ressource introuvable",
     "unauthorized": "Non autorisé",
@@ -23,6 +38,7 @@
     "backupExtractedTooLarge": "Cette sauvegarde dépasse la limite de restauration de 500 Mio après extraction. Consultez docs/operations.md pour sauvegarder et récupérer les volumes.",
     "backupZipTooLarge": "Le ZIP dépasse la limite de restauration de 200 Mio. Consultez docs/operations.md pour sauvegarder et récupérer les volumes.",
     "backupMissingPhotos": "Sauvegarde incomplète. Nombre de photos principales manquantes : {{missingPhotos}}. Aucune donnée remplacée. Si les photos ont changé pendant l’export, relancez-le. Consultez docs/operations.md pour la récupération.",
+    "backupUnsupportedUpload": "Le dossier des photos contient un type de fichier non pris en charge. Vérifiez le dossier avant de relancer l’export.",
     "backupUploadsChanged": "Un fichier du dossier des photos a disparu pendant l’export. Attendez la fin des modifications de photos et relancez l’export.",
     "backupPhotoNameCollision": "Deux noms de photos désignent le même fichier sur ce volume. Aucune donnée remplacée. Restaurez sur un volume qui distingue les deux noms. Consultez docs/operations.md pour la récupération.",
     "backupSchemaTooNew": "Cette sauvegarde vient d’une version plus récente de Carta Cocktail : mettez l’application à jour avant de la restaurer",
