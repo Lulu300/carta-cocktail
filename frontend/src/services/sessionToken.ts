@@ -27,20 +27,27 @@ export function storeSessionToken(value: string, previous = token): void {
   token = value;
 }
 
+function isAbsent(value: string | null): boolean {
+  return value === null || value === '';
+}
+
 function eraseStoredToken(expected: string | null): boolean {
   try {
     const storage = window.localStorage;
-    // This document may be using memory while another tab has signed in.
+    // Another tab may already have signed out. Keep persistence for the next login.
+    const stored = storage.getItem('token');
+    if (isAbsent(stored)) return true;
     // Web Storage has no atomic compare-and-remove. Check before each mutation.
-    if (storage.getItem('token') !== expected) return false;
-    if (expected === null) return true;
+    if (stored !== expected) return false;
     try {
       storage.removeItem('token');
     } catch {
-      if (storage.getItem('token') !== expected) return false;
+      const remaining = storage.getItem('token');
+      if (isAbsent(remaining)) return true;
+      if (remaining !== expected) return false;
       storage.setItem('token', '');
     }
-    return !storage.getItem('token');
+    return isAbsent(storage.getItem('token'));
   } catch {
     return false;
   }
