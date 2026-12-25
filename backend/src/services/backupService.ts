@@ -5,7 +5,6 @@ import { once } from 'events';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { ZipArchive } from 'archiver';
-import { z } from 'zod';
 import AdmZip from 'adm-zip';
 import type { AppState, PrismaClient } from '../generated/prisma/client';
 import { appVersion, config } from '../config';
@@ -15,15 +14,18 @@ import { BadRequestError, ConflictError } from '../errors';
 import { beginSwitch, requireRecovery, withRestore, writesPaused } from './maintenance';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
-import { countMissingPhotos, referencedPhotos } from './uploadsCheck';
+import {
+  UPLOADS_STAGING_PREFIX,
+  UPLOADS_ASIDE_PREFIX,
+  isRestoreFolder,
+  countMissingPhotos,
+  referencedPhotos,
+  photoReferences,
+} from './photoInventory';
 import { APP_STATE_ID } from './upgradeNoticeService';
 import { BACKUP_LIMITS, BackupBudget } from '../validation/backup';
 import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
-import {
-  backfillImageVariants,
-  canDecodeStoredPhoto,
-  derivedVariantNames,
-} from './cocktail/imageVariants';
+import { backfillImageVariants, canDecodeStoredPhoto } from './cocktail/imageVariants';
 
 /** Format of the backup archive, written to metadata.json. Every published version wrote 1. */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -80,22 +82,6 @@ async function removeApiTokens(client: PrismaClient): Promise<void> {
   // The pragma returns a row, so it needs $queryRaw rather than $executeRaw
   await client.$queryRawUnsafe('PRAGMA secure_delete = ON');
   await client.$executeRawUnsafe('DELETE FROM "ApiToken"');
-}
-
-/**
- * Only modern uploads have an unambiguous UUID.webp name. Keep every other file,
- * including old originals and any copy that is itself a referenced photo.
- */
-function modernPhotoCopies(originals: ReadonlySet<string>): Map<string, string> {
-  const copies = new Map<string, string>();
-  const uuid = z.uuidv4();
-  for (const name of originals) {
-    if (!name.endsWith('.webp') || !uuid.safeParse(name.slice(0, -5)).success) continue;
-    for (const copy of derivedVariantNames(name)) {
-      if (!originals.has(copy)) copies.set(copy, name);
-    }
-  }
-  return copies;
 }
 
 /** VACUUM INTO includes the WAL and reads one consistent transaction snapshot. */
@@ -369,9 +355,6 @@ function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<s
   return skippedFiles;
 }
 
-const UPLOADS_STAGING_PREFIX = '.restore-';
-const UPLOADS_ASIDE_PREFIX = '.pre-restore-';
-
 // Count actual bytes passing through the stream. Neither file stats nor a sum of
 // the photo sizes accounts for compression, ZIP headers and the central directory.
 function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
@@ -396,8 +379,7 @@ async function writeEntries(
   signal: AbortSignal,
 ): Promise<void> {
   const archived = new Set<string>();
-  const copies = modernPhotoCopies(originals);
-  const sources = new Set(copies.values());
+  const { exclusiveCopies, sources } = photoReferences(originals);
   const decodable = new Set<string>();
 
   // Only capture the actual bytes sent to the archive, one source at a time.
@@ -435,38 +417,44 @@ async function writeEntries(
   }
 
   const deferred = new Map<string, string>();
+  async function addUpload(file: string, name: string, rootName?: string) {
+    if (!rootName) return addFile(file, name);
+    const original = exclusiveCopies.get(rootName);
+    if (original) {
+      deferred.set(rootName, original);
+      return;
+    }
+    await addFile(file, name, sources.has(rootName) ? rootName : undefined);
+    if (isRestorablePhoto(rootName)) archived.add(rootName);
+  }
+
+  async function addLink(dir: string, file: string, name: string) {
+    // Archive the link itself, never a file outside the uploads directory.
+    const link = await fs.promises.readlink(file);
+    const target = path.relative(dir, path.resolve(dir, link)) || '.';
+    budget.addEntry(Buffer.byteLength(target));
+    archive.symlink(name, target);
+    await once(archive, 'entry', { signal });
+  }
+
   async function addUploads(dir: string, prefix: string) {
+    const root = dir === config.uploadDir;
     for await (const entry of await fs.promises.opendir(dir)) {
       signal.throwIfAborted();
       const file = path.join(dir, entry.name);
       const name = `${prefix}/${entry.name}`;
       if (entry.isDirectory()) {
-        // Only a restore's own top-level work folders are excluded.
-        if (
-          dir === config.uploadDir &&
-          (entry.name.startsWith(UPLOADS_STAGING_PREFIX) ||
-            entry.name.startsWith(UPLOADS_ASIDE_PREFIX))
-        )
-          continue;
+        if (root && isRestoreFolder(entry.name)) continue;
         budget.addEntry();
         archive.append('', { name, type: 'directory' });
         await once(archive, 'entry', { signal });
         await addUploads(file, name);
       } else if (entry.isSymbolicLink()) {
-        // Archive the link itself, never a file outside the uploads directory.
-        const link = await fs.promises.readlink(file);
-        const target = path.relative(dir, path.resolve(dir, link)) || '.';
-        budget.addEntry(Buffer.byteLength(target));
-        archive.symlink(name, target);
-        await once(archive, 'entry', { signal });
+        await addLink(dir, file, name);
       } else if (entry.isFile()) {
-        const original = dir === config.uploadDir && copies.get(entry.name);
-        if (original) deferred.set(entry.name, original);
-        else {
-          const verify = dir === config.uploadDir && sources.has(entry.name);
-          await addFile(file, name, verify ? entry.name : undefined);
-          if (dir === config.uploadDir && isRestorablePhoto(entry.name)) archived.add(entry.name);
-        }
+        await addUpload(file, name, root ? entry.name : undefined);
+      } else {
+        throw new ConflictError('errors.backupUnsupportedUpload');
       }
     }
   }
@@ -476,7 +464,8 @@ async function writeEntries(
   await once(archive, 'entry', { signal });
   await addFile(snapshotPath, 'database.db');
   try {
-    if (fs.existsSync(config.uploadDir)) await addUploads(config.uploadDir, 'uploads');
+    if (fs.statSync(config.uploadDir, { throwIfNoEntry: false }))
+      await addUploads(config.uploadDir, 'uploads');
     requireOriginals(originals, archived);
     // Without a decodable original, these could be the last usable photos.
     for (const [name, original] of deferred) {

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -9,6 +10,8 @@ import {
   seedRequiredData,
   prisma,
 } from '../test/helpers';
+import { derivedVariantNames } from './cocktail/imageVariants';
+import { testImage } from '../test/images';
 import {
   checkUploads,
   formatUploadsWarnings,
@@ -105,6 +108,8 @@ describe('checkUploads', () => {
       onMount: false,
       referencedPhotos: 0,
       missingPhotos: 0,
+      possibleOrphans: 0,
+      orphanBytes: 0,
     });
   });
 
@@ -147,6 +152,48 @@ describe('checkUploads', () => {
     expect(result.missingPhotos).toBe(2);
   });
 
+  it('reports the missing originals even when the folder is absent', async () => {
+    fs.rmdirSync(uploadDir);
+    await seedCocktailWithPhoto('Lost', 'lost.jpg');
+    expect(await checkUploads(prisma, options())).toMatchObject({
+      missingPhotos: 1,
+      possibleOrphans: 0,
+    });
+  });
+
+  it('warns about potential orphans by count and bytes without disclosing names or deleting files', async () => {
+    const active = `${crypto.randomUUID()}.webp`;
+    const orphan = `${crypto.randomUUID()}.webp`;
+    const missing = `${crypto.randomUUID()}.webp`;
+    await seedCocktailWithPhoto('Active', active);
+    await seedCocktailWithPhoto('Lost', missing);
+    const image = await testImage({ format: 'webp' });
+    for (const name of [
+      active,
+      ...derivedVariantNames(active),
+      orphan,
+      ...derivedVariantNames(orphan),
+      ...derivedVariantNames(missing),
+      'manual.webp',
+    ]) {
+      fs.writeFileSync(path.join(uploadDir, name), image);
+    }
+    fs.mkdirSync(path.join(uploadDir, '.restore-work'));
+    fs.symlinkSync(active, path.join(uploadDir, `${crypto.randomUUID()}.webp`));
+    const before = fs.readdirSync(uploadDir);
+    const logger = { warn: vi.fn() };
+    const result = await reportUploadsCheck(prisma, options(), logger);
+    expect(result).toMatchObject({
+      possibleOrphans: 4,
+      orphanBytes: 4 * image.length,
+      missingPhotos: 1,
+    });
+    const output = logger.warn.mock.calls.flat().join(' ');
+    expect(output).toContain(`4 possible orphan photo files (${4 * image.length} bytes)`);
+    expect(output).not.toContain(orphan);
+    expect(fs.readdirSync(uploadDir)).toEqual(before);
+  });
+
   it('counts nothing when all referenced photos are present', async () => {
     fs.writeFileSync(path.join(uploadDir, 'present.jpg'), '');
     await seedCocktailWithPhoto('With photo', 'present.jpg');
@@ -165,6 +212,8 @@ describe('formatUploadsWarnings', () => {
     onMount: true,
     referencedPhotos: 42,
     missingPhotos: 0,
+    possibleOrphans: 0,
+    orphanBytes: 0,
   };
 
   it('returns nothing when everything is fine', () => {
@@ -222,6 +271,31 @@ describe('reportUploadsCheck', () => {
     expect(logged).not.toContain('secret-photo');
     expect(logged).not.toContain('Secret Cocktail');
   });
+
+  it.each([true, false])(
+    'keeps the mount diagnosis when readdir fails (mounted: %s)',
+    async (mounted) => {
+      const logger = { warn: vi.fn() };
+      markAsContainer();
+      writeMountInfo(mounted ? uploadDir : '/uploads');
+      await seedCocktailWithPhoto('Unverified', 'missing.jpg');
+      const read = vi.spyOn(fs, 'readdirSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      });
+      try {
+        expect(await reportUploadsCheck(prisma, options(), logger)).toBeNull();
+        const warnings = logger.warn.mock.calls.flat();
+        expect(warnings).toHaveLength(mounted ? 1 : 2);
+        expect(warnings.filter((line) => line.includes('not a mounted volume'))).toHaveLength(
+          mounted ? 0 : 1,
+        );
+        expect(warnings).toContainEqual(expect.stringContaining('skipped: Error EACCES'));
+        expect(warnings.join(' ')).not.toMatch(/missing from|possible orphan/);
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
 
   it('logs a warning instead of throwing when the check fails', async () => {
     const logger = { warn: vi.fn() };

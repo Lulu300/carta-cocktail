@@ -10,7 +10,7 @@ import { assertionFindings } from './assertions.mjs';
 const entries = {
   backend: [
     'src/index.ts',
-    'src/scripts/{seed,migration-state,check-integrity}.ts',
+    'src/scripts/{seed,migration-state,check-integrity,cleanup-photos}.ts',
     'src/contracts/generateFrontendTypes.ts',
     'src/mcp/sandboxWorker.ts',
     'docker/{prisma.config.js,prune-unused-deps.mjs}',
