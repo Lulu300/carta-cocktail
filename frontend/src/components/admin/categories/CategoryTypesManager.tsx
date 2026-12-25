@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CategoryTypeListItem } from '../../../types';
 import { CATEGORY_TYPE_COLORS, getDotClasses } from '../../../utils/colors';
@@ -45,6 +46,11 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
   const confirmDelete = useConfirmDelete();
   const typeForm = useCategoryTypeForm();
   const { form, setField, editing } = typeForm;
+  // A previous update can still disable Save when a deletion is refused.
+  // A stored colour may not be in the palette.
+  const colorButton = useRef<HTMLButtonElement>(null);
+  const focusColor =
+    CATEGORY_TYPE_COLORS.find((color) => color === form.color) ?? CATEGORY_TYPE_COLORS[0];
 
   const handleDelete = async (categoryType: CategoryTypeListItem) => {
     if (await confirmDelete({ kind: 'categoryType', name: localizedName(categoryType) })) {
@@ -97,6 +103,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
         </h3>
         <Field label={t('categoryTypes.name')} required={!editing}>
           <Input
+            autoFocus={!editing && typeForm.formKey > 0}
             value={form.name}
             onChange={(event) => setField('name', event.target.value)}
             disabled={Boolean(editing)}
@@ -110,6 +117,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
             {CATEGORY_TYPE_COLORS.map((color) => (
               <button
                 key={color}
+                ref={color === focusColor ? colorButton : undefined}
                 type="button"
                 onClick={() => setField('color', color)}
                 aria-pressed={form.color === color}
@@ -134,7 +142,11 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           defaultOpen={Boolean(editing)}
         />
         {/* Changing the draft detaches its save, never the manager's deletion. */}
-        <FormError mutation={typeForm.mutation} detach={typeForm.detach} />
+        <FormError
+          mutation={typeForm.mutation}
+          detach={typeForm.detach}
+          fallbackFocus={colorButton}
+        />
         <div className="flex justify-end gap-3">
           {editing && (
             <Button variant="ghost" onClick={typeForm.resetForm}>

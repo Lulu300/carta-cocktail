@@ -833,6 +833,87 @@ describe('CategoriesPage', () => {
     }
 
     it.each([
+      [200, 'red', 'Red'],
+      [409, 'red', 'Red'],
+      [409, 'custom', 'Blue'],
+    ] as const)(
+      'keeps keyboard focus on dismissal while the earlier type update awaits HTTP %i with colour %s',
+      async (status, colorValue, focusLabel) => {
+        const user = userEvent.setup();
+        const client = createTestQueryClient();
+        if (colorValue === 'custom') {
+          mockApiResponse('get', '/api/category-types', [
+            { ...spirit, color: colorValue },
+            syrup,
+            garnish,
+          ]);
+        }
+        const spiritPath = '/api/category-types/SPIRIT';
+        const releaseUpdate = holdApiResponse(
+          'put',
+          spiritPath,
+          status === 409 ? { error: 'Old refusal' } : spirit,
+          status,
+        );
+        const updates = captureRequest('put', spiritPath);
+        const releaseDeletion = holdApiResponse(
+          'delete',
+          '/api/category-types/GARNISH',
+          { error: 'Type in use' },
+          409,
+        );
+        renderWithFeedback(<CategoriesPage />, { queryClient: client });
+        await screen.findByText('Vodka');
+        const first = within(await openTypesManager(user));
+        await user.click(first.getAllByRole('button', { name: 'Edit' })[0]!);
+        await user.click(first.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(updates.count()).toBe(1));
+        await user.click(first.getByRole('button', { name: 'Close' }));
+
+        const panel = within(await openTypesManager(user));
+        await confirmTypeDeletion(user, panel.getByRole('button', { name: 'Delete' }));
+        await waitFor(() => expect(client.isMutating()).toBe(2));
+        await user.click(panel.getAllByRole('button', { name: 'Edit' })[0]!);
+        const draft = panel.getByLabelText('Français');
+        await user.type(draft, 'Spiritueux');
+        const color = panel.getByRole('button', { name: focusLabel });
+        if (colorValue === 'red') await user.click(color);
+        const activate = vi.fn();
+        color.addEventListener('click', activate);
+        releaseDeletion();
+        await panel.findByText('Type in use');
+        const save = panel.getByRole('button', { name: /Save$/ });
+        expect(save).toBeDisabled();
+        expect(panel.getByRole('button', { name: 'Dismiss error' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+        await waitFor(() => expect(panel.getByRole('alert')).toBeEmptyDOMElement());
+        expect(color).toHaveFocus();
+        expect(color).toBeVisible();
+        expect(color).toBeEnabled();
+        expect(activate).not.toHaveBeenCalled();
+        expect(save).toBeDisabled();
+        expect(draft).toHaveValue('Spiritueux');
+        expect(updates.count()).toBe(1);
+
+        releaseUpdate();
+        await waitFor(() => expect(save).toBeEnabled());
+        expect(color).toHaveFocus();
+        expect(screen.queryByText('Old refusal')).not.toBeInTheDocument();
+        mockApiResponse('put', spiritPath, spirit);
+        const correction = captureRequest('put', spiritPath);
+        await user.click(draft);
+        await user.keyboard('{Enter}');
+        await waitFor(() => expect(correction.count()).toBe(1));
+        expect(await correction.body).toEqual({
+          color: colorValue,
+          nameTranslations: { fr: 'Spiritueux' },
+        });
+        await panel.findByText('Add Type');
+        expect(panel.getByRole('textbox')).toHaveFocus();
+      },
+    );
+
+    it.each([
       ['Edit', 409],
       ['Cancel', 409],
       ['Edit', 200],

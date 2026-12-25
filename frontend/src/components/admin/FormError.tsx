@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import IconButton from '../ui/IconButton';
 import { errorMessage } from '../ui/ToastStore';
@@ -17,9 +17,11 @@ export interface FormMutation extends Refusal {
 export default function FormError({
   mutation,
   detach = mutation.reset,
+  fallbackFocus,
 }: {
   mutation: Refusal;
   detach?: () => void;
+  fallbackFocus?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation();
   const { error, isError, reset } = mutation;
@@ -37,7 +39,10 @@ export default function FormError({
   }, [isError, error]);
 
   const acknowledge = () => {
-    dismiss.current?.form?.querySelector<HTMLElement>('button[type="submit"]')?.focus();
+    const submit = dismiss.current?.form?.querySelector<HTMLButtonElement>(
+      'button[type="submit"]:enabled',
+    );
+    (submit ?? fallbackFocus?.current)?.focus();
     reset();
   };
 
