@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [frontend/vite.config.ts, frontend/src/pwa/registerServiceWorker.ts, frontend/src/pwa/menuRefresh.ts, frontend/src/queries/public.ts, frontend/src/queries/public.test.tsx, frontend/src/queries/keys.ts, e2e/tests/offline.public.spec.ts]
 sources: ["14-audit.md §Réseau", "14-audit.md §Accords"]
-branch:
-pr:
+branch: feature/E-115-slow-menu-refresh
+pr: "#435"
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Instrumenter une réponse volontairement tardive puis propager la nouvelle carte
 
 ## Critères d'acceptation
 
-- [ ] Sur réseau lent, la carte connue apparaît après le délai prévu, puis la nouvelle réponse remplace la vue sans attendre cinq minutes.
-- [ ] Une absence confirmée ne ressuscite pas une carte retirée. Une erreur passagère laisse le secours utilisable.
-- [ ] Aucune donnée privée dans le cache invité, aucune boucle de requêtes ni mise à jour d’une autre carte.
+- [x] Sur réseau lent, la carte connue apparaît après le délai prévu, puis la nouvelle réponse remplace la vue sans attendre cinq minutes.
+- [x] Une absence confirmée ne ressuscite pas une carte retirée. Une erreur passagère laisse le secours utilisable.
+- [x] Aucune donnée privée dans le cache invité, aucune boucle de requêtes ni mise à jour d’une autre carte.
 
 ## Tests à ajouter ou adapter
 
@@ -68,3 +68,8 @@ Ne pas invalider toutes les requêtes à chaque navigation. Conserver les garant
     - Couverture paquet `frontend` (166 fichiers, 2 498 tests) : lignes `99,68 %`, branches `96,04 %`, fonctions `98,71 %`, instructions `99,19 %`. Couverture différentielle : `frontend` **`100 %`** (`142/142` : `keys.ts` 18/18, `public.ts` 45/45, `menuRefresh.ts` 79/79) ; `backend` non modifié (N/A).
     - Tailles et scores ESLint `complexity` (seuil indicatif 10) : `frontend/src/queries/keys.ts` 97 lignes (max 10 sur `publicGuestQueryForPath`) ; `frontend/src/pwa/menuRefresh.ts` 200 lignes (max 9 sur `applyPublicRefreshMessage`, borne 200 lignes respectée, fonctions découpées pour garder la validation d’origine, d’identité et le suivi de secours lisibles) ; `frontend/src/queries/public.ts` 202 lignes (max 5 sur `finishGuestRead` et `guestAwareStaleTime`, +2 lignes au-delà de 200 liées aux commentaires JSDoc et au branchement invité) ; `frontend/vite.config.ts` 289 lignes (`cacheDidUpdate` à **14** : dépassement justifié parce que `workbox-build` sérialise chaque callback de plugin isolément par `.toString()` sans pouvoir appeler de fonction auxiliaire externe, et ce callback regroupe les gardes `usedFallback`, `!Authorization`, `clientId`, statut 200/404, existence du client et contrôle anti-désordre post-JSON) ; `e2e/tests/offline.public.spec.ts` 258 lignes.
     - Limites : essais navigateur exécutés sur Chromium (bureau et Pixel 7 émulé) ; Safari 16 physique et Firefox vérifiés par compatibilité d’API uniquement (`clients.get`, `postMessage`, `WeakMap`, `Map`, `Set`, `URL`, cible Vite `safari16`, 0 syntaxe range CSS). La sonde de latence injecte un délai artificiel côté service worker sans simuler une congestion TCP complète.
+  - **Vérification ciblée sous garde** sur le commit propre `f519eb9a1d1cfaafaf1e8b47bf972419c1ab0fb7` (`base: b1ebdf6d08884449759d23b7e43732db0b1d9629`, PR `#435`) : `node scripts/workflow/verify.mjs E-115 --targeted --frontend-workers 3 --json` → `status: passed`, `dirty: false`, `complete: false` (mode ciblé, `--full` différé après #434), 23/23 commandes vertes dont `compose-parity.test.mjs`, Smoke (`carta-smoke-ad044162d9403818`) et E2E sur piles isolées (plafond 600 req/min, zéro 429, zéro sans réponse, marge calculée sur le total) :
+    - `chromium-main` (`carta-e2e-a0987b621089b6b8`) : 34/34, total 483 req, **117 libres**.
+    - `chromium-public` (`carta-e2e-ee7939b114d3d356`) : 20/20, total 297 req (base 241), **303 libres** ; coûts ajoutés : 42 req (réseau lent/désordre/404/503/isolation) et 12 req (coupure/reconnexion) ; F-12 inchangé à 11 req.
+    - `mobile` Pixel 7 (`carta-e2e-35849f0423f5a01a`) : 20/20, total 295 req, **305 libres**.
+    - Toutes les piles d’E-115 ont été retirées et contrôlées par inventaire. Preuves dans `/private/tmp/oacp-501/847dbf64/run-z4uSGQ/carta.hGF15c`.
