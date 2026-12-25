@@ -55,10 +55,11 @@ An HTML comment in the release body records the run ID, commit and both OCI inde
 digests from the image jobs. The Ubuntu job requires a successful publication
 from this repository and one matching comment. Since editors can change the
 announcement, Buildx checks both digests against the full version in GHCR
-before the native runner pulls anything. If either check fails, the workflow
-reports missing evidence. Cross-check the pair against the corresponding
-`promote` log before using a result for D-79. Never infer digests from a moving
-alias.
+before the native runner pulls anything. Both inspections must exit successfully.
+If either one fails, even after printing a matching digest, the workflow
+withholds both outputs and reports missing evidence. Cross-check the pair
+against the corresponding `promote` log before using a result for D-79.
+Never infer digests from a moving alias.
 
 The native job checks out the **default branch commit of the smoke run**.
 This tests the current `docker-compose.prod.yml` against the published pair.
@@ -132,9 +133,11 @@ runner and tool versions, queue and execution times, last stage, outcome and
 cleanup status. Separate application failures from missing candidates, failed
 isolation, cleanup errors, cancellation and infrastructure failures. A failed
 or deleted release skips the test. The first Ubuntu summary records the
-request even if the native job remains queued. The final Ubuntu job accounts
-for a missing verdict once the native job ends. A job timeout covers execution
-only. If the run never starts or no report arrives, record that gap explicitly
+request even if the native job remains queued. Count a pass only when the
+launcher reports `Passed` and the native job finishes with `success`. The final
+Ubuntu job identifies missing verdicts, cancellations and failures after a
+successful smoke step. A job timeout covers execution only. If the run never
+starts or no report arrives, record that gap explicitly
 and check runner availability. Retain the original observations on retries.
 Do not upload credentials, container logs or rendered configurations.
 Review the frequency, causes and repeatability of failures with the owner.

@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Identify the published pair
         id: pair
+        # Enable pipefail so awk cannot hide a failed Buildx inspection.
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ github.event.workflow_run.id }}
@@ -108,6 +110,12 @@ jobs:
             verdict="Candidate evidence unavailable"
           elif [[ -z $REQUESTED ]]; then
             verdict="Skipped"
+          elif [[ $VERDICT == Passed && $NATIVE != success ]]; then
+            verdict="Native job ended with status $NATIVE after a successful smoke step"
+          elif [[ $NATIVE == cancelled ]]; then
+            verdict="Native job cancelled${VERDICT:+ ($VERDICT)}"
+          elif [[ -z $VERDICT && $NATIVE == success ]]; then
+            verdict="Missing smoke verdict"
           elif [[ -z $VERDICT ]]; then
             verdict="Host unavailable or interrupted ($NATIVE)"
           else

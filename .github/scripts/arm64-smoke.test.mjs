@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempDisposableSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempDisposableSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -555,6 +555,7 @@ test(
     );
     const { native, candidates, report } = arm.jobs;
     assert.equal(candidates['runs-on'], 'ubuntu-latest');
+    assert.equal(candidates.steps[0].shell, 'bash');
     assert.equal(native['runs-on'], 'ubuntu-24.04-arm');
     assert.equal(native.needs, 'candidates');
     assert.equal(native.if, "needs.candidates.outputs.version != ''");
@@ -563,13 +564,21 @@ test(
     assert.equal(report.if, 'always()');
     assert.deepEqual(report.permissions, {});
     assert.equal(report['runs-on'], 'ubuntu-latest');
+    assert.equal(report.steps[0].env.NATIVE, '${{ needs.native.result }}');
+    assert.equal(report.steps[0].env.VERDICT, '${{ needs.native.outputs.verdict }}');
   },
 );
 
-function shell(script, env) {
+function shell(step, env, doubles = '') {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'carta.'));
   const paths = outputs(dir.path);
-  const result = spawnSync('/bin/bash', ['-eo', 'pipefail', '-c', script], {
+  // Actions uses -e alone on Linux unless the step explicitly requests bash.
+  assert([undefined, 'bash'].includes(step.shell));
+  const options =
+    step.shell === 'bash' ? ['--noprofile', '--norc', '-e', '-o', 'pipefail'] : ['-e'];
+  const file = join(dir.path, 'step.sh');
+  writeFileSync(file, doubles + step.run);
+  const result = spawnSync('/bin/bash', [...options, file], {
     env: { PATH: process.env.PATH, ...paths, ...env },
     encoding: 'utf8',
   });
@@ -580,8 +589,8 @@ function shell(script, env) {
 test(
   'only the exact release run and revision can supply both digests',
   { skip: skip || skipWithout('jq', required) },
-  () => {
-    const script = workflow('arm64-smoke').jobs.candidates.steps[0].run;
+  async (t) => {
+    const step = workflow('arm64-smoke').jobs.candidates.steps[0];
     const pair =
       '<!-- carta-images 42 ' +
       input.REVISION +
@@ -601,18 +610,23 @@ test(
             echo "Digest:  ${input.FRONTEND}" ;;
           *) exit 1 ;;
         esac
+        if [[ $4 == *"/$FAIL_SERVICE:"* ]]; then return 42; fi
       }
     `;
     function run(overrides) {
-      return shell(tools + script, {
-        GH_TOKEN: 'leaked',
-        PUBLISHED: 'true',
-        TITLE: 'Release v1.24.0-rc.2',
-        RELEASE_ID: '42',
-        REVISION: input.REVISION,
-        PAIR: 'Release notes\r\n' + pair + '\r\n',
-        ...overrides,
-      });
+      return shell(
+        step,
+        {
+          GH_TOKEN: 'leaked',
+          PUBLISHED: 'true',
+          TITLE: 'Release v1.24.0-rc.2',
+          RELEASE_ID: '42',
+          REVISION: input.REVISION,
+          PAIR: 'Release notes\r\n' + pair + '\r\n',
+          ...overrides,
+        },
+        tools,
+      );
     }
     const ok = run({});
     assert.equal(ok.status, 0, ok.stderr);
@@ -623,6 +637,14 @@ test(
     assert.match(ok.summary, /record host unavailable/);
     assert.match(run({ PUBLISHED: 'false' }).summary, /Skipped/);
     assert.match(run({ TITLE: 'Deleted v1.24.0' }).summary, /Skipped/);
+    for (const service of ['backend', 'frontend']) {
+      await t.test(`rejects a matching ${service} digest followed by Buildx failure`, () => {
+        const failed = run({ FAIL_SERVICE: service });
+        assert.equal(failed.status, 42);
+        assert.equal(failed.output, '');
+        assert.doesNotMatch(failed.summary, /ARM64 requested|backend=|frontend=/);
+      });
+    }
     for (const overrides of [
       { TITLE: 'Release v1; exit 0' },
       { TITLE: 'Release v1.24.1' },
@@ -645,18 +667,41 @@ test(
   },
 );
 
-test(
-  'an unassigned runner has no native verdict and cannot pass as a skipped test',
-  { skip },
-  () => {
-    const script = workflow('arm64-smoke').jobs.report.steps[0].run;
-    const result = (NATIVE, VERDICT = '', REQUESTED = '1.24.0') =>
-      shell(script, { PAIR: 'success', NATIVE, VERDICT, REQUESTED }).summary;
-    assert.match(result('skipped', '', ''), /Skipped/);
-    assert.match(result('skipped'), /Host unavailable/);
-    assert.match(result('failure'), /Host unavailable/);
-    assert.match(result('cancelled'), /interrupted/);
-    assert.match(result('failure', 'Application check failed'), /Application check failed/);
-    assert.match(result('success', 'Passed'), /Passed/);
-  },
-);
+function summary(NATIVE, VERDICT = '', REQUESTED = '1.24.0', PAIR = 'success') {
+  const step = workflow('arm64-smoke').jobs.report.steps[0];
+  const result = shell(step, { PAIR, NATIVE, VERDICT, REQUESTED });
+  assert.equal(result.status, 0, result.stderr);
+  return result.summary.trim();
+}
+
+test('distinguishes unavailable evidence, skipped tests and unavailable runners', { skip }, () => {
+  assert.match(summary('skipped', '', '', 'failure'), /Candidate evidence unavailable/);
+  assert.match(summary('skipped', '', ''), /Skipped/);
+  assert.match(summary('skipped'), /Host unavailable/);
+  assert.match(summary('failure'), /Host unavailable/);
+  assert.match(summary('cancelled'), /cancelled/);
+  assert.match(summary('success'), /Missing smoke verdict/);
+  assert.match(summary('cancelled', 'Cleanup failed'), /cancelled.*Cleanup failed/);
+});
+
+test('keeps failure diagnostics and reports a confirmed pass', { skip }, () => {
+  for (const verdict of [
+    'Application check failed',
+    'Cleanup failed',
+    'Isolation failed',
+    'Host unavailable',
+    'Candidate unavailable or invalid',
+    'Interrupted',
+  ]) {
+    assert.equal(summary('failure', verdict), '### Informational ARM64 result — ' + verdict);
+  }
+  assert.equal(summary('success', 'Passed'), '### Informational ARM64 result — Passed');
+});
+
+for (const status of ['cancelled', 'failure', 'skipped']) {
+  test(`rejects an apparent smoke pass when the job ends with status ${status}`, { skip }, () => {
+    const result = summary(status, 'Passed');
+    assert.doesNotMatch(result, /Passed/);
+    assert.match(result, new RegExp(status + ' after a successful smoke step'));
+  });
+}
