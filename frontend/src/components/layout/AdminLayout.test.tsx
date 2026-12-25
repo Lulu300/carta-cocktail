@@ -5,6 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import { AppProviders } from '../../test/appProviders';
+import { clearToasts } from '../../test/feedback';
+import { useConfirm } from '../../contexts/ConfirmContext';
+import { toast } from '../ui/ToastStore';
 import { buildShortage, buildSiteSettings } from '../../test/factories';
 import { ADMIN_USER } from '../../test/msw/handlers';
 import {
@@ -347,15 +350,14 @@ describe('AdminLayout page error', () => {
     window.history.pushState({}, '', path);
     const { container } = renderLayoutWithBrokenPages();
 
-    const alert = await screen.findByRole('alert');
+    const main = screen.getByRole('main');
+    const alert = await within(main).findByRole('alert');
     expect(alert).toHaveTextContent('This page could not be displayed');
     expect(alert).toHaveFocus();
     expect(screen.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Logout' })).toBeInTheDocument();
-    expect(screen.getByRole('main')).toContainElement(alert);
-    expect(
-      within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' }),
-    ).toHaveAttribute('href', '/admin');
+    expect(main).toContainElement(alert);
+    expect(within(main).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/admin');
     // The site name of the sidebar is empty until the settings arrive
     await screen.findByRole('link', { name: /Chez Lulu/ });
     expect(await axe(container)).toHaveNoViolations();
@@ -364,7 +366,8 @@ describe('AdminLayout page error', () => {
   it('goes on with another page from the sidebar, without reloading', async () => {
     window.history.pushState({}, '', '/admin/categories');
     renderLayoutWithBrokenPages();
-    await screen.findByRole('alert');
+    const main = screen.getByRole('main');
+    await within(main).findByRole('alert');
 
     await userEvent.click(
       within(screen.getByRole('navigation', { name: 'Administration' })).getByRole('link', {
@@ -373,19 +376,110 @@ describe('AdminLayout page error', () => {
     );
 
     expect(await screen.findByText('units page')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(main).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('returns to the dashboard with the link of the error screen', async () => {
     window.history.pushState({}, '', '/admin/categories');
     renderLayoutWithBrokenPages();
-    await screen.findByRole('alert');
+    const main = screen.getByRole('main');
+    await within(main).findByRole('alert');
 
-    await userEvent.click(
-      within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' }),
-    );
+    await userEvent.click(within(main).getByRole('link', { name: 'Dashboard' }));
 
     expect(await screen.findByText('dashboard page')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(main).queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+function FeedbackPage() {
+  const confirm = useConfirm();
+  return (
+    <div>
+      <button type="button" onClick={() => void confirm({ title: 'Confirm action?' })}>
+        Ask confirm
+      </button>
+      <button type="button" onClick={() => toast.success('Saved across route')}>
+        Notify
+      </button>
+    </div>
+  );
+}
+
+describe('AdminLayout feedback layer', () => {
+  afterEach(() => {
+    clearToasts();
+  });
+
+  it('provides confirmation dialogs on direct links and keeps toasts across admin route changes', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/admin/categories');
+    render(
+      <AppProviders>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="categories" element={<FeedbackPage />} />
+            <Route path="units" element={<p>units page</p>} />
+          </Route>
+        </Routes>
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Ask confirm' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Confirm action?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Notify' }));
+    expect(await screen.findByText('Saved across route')).toBeInTheDocument();
+
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Administration' })).getByRole('link', {
+        name: /Units/,
+      }),
+    );
+
+    expect(await screen.findByText('units page')).toBeInTheDocument();
+    expect(screen.getByText('Saved across route')).toBeInTheDocument();
+  });
+
+  it('cancels an open confirmation dialog when leaving /admin on logout', async () => {
+    const user = userEvent.setup();
+    let pending: Promise<boolean> | undefined;
+    function PendingConfirmPage() {
+      const confirm = useConfirm();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            pending = confirm({ title: 'Delete item?' });
+          }}
+        >
+          Open dialog
+        </button>
+      );
+    }
+
+    window.history.pushState({}, '', '/admin/categories');
+    render(
+      <AppProviders>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="categories" element={<PendingConfirmPage />} />
+          </Route>
+          <Route path="/login" element={<p>login page</p>} />
+        </Routes>
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open dialog' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Delete item?' })).toBeInTheDocument();
+
+    // Logging out unmounts AdminLayout and its ConfirmProvider, cancelling the pending dialog.
+    await user.click(screen.getByRole('button', { name: 'Logout' }));
+
+    expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await expect(pending).resolves.toBe(false);
   });
 });

@@ -816,6 +816,9 @@
   },
   "common": {
     "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "error": "An error occurred",
     "delete": "Delete",
     "edit": "Edit",
     "create": "Create",

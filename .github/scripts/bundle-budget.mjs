@@ -7,8 +7,9 @@
  * public menu opened from a QR code), the entry script of index.html plus its
  * <link rel="modulepreload"> chunks; then, in the background, the precache of
  * the service worker (sw.js, vite-plugin-pwa). Fails when:
- *   - one of these chunks contains admin, login or import wizard code, the admin
- *     messages, jszip, or the OpenAPI viewer of the API page (Scalar);
+ *   - one of these chunks contains admin, login, import wizard, admin API,
+ *     import error or admin feedback code, the admin messages, jszip, or the
+ *     OpenAPI viewer of the API page (Scalar);
  *   - one of these chunks contains the text "JSZip" (safety net);
  *   - the total gzip size of the first load exceeds the budget;
  *   - the precache misses index.html, the web manifest or a chunk of the first
@@ -42,8 +43,16 @@ import { gzipSync } from 'node:zlib';
 const FORBIDDEN_MODULES = [
   'src/pages/admin/',
   'src/pages/auth/',
+  'src/components/admin/',
   'src/components/layout/AdminLayout.tsx',
   'src/components/import/',
+  'src/services/api.ts',
+  'src/services/importErrors.ts',
+  'src/utils/downloadBlob.ts',
+  'src/contexts/ConfirmContext.tsx',
+  'src/components/ui/ConfirmDialog.tsx',
+  'src/components/ui/Toaster.tsx',
+  'src/components/ui/ToastStore.ts',
   'src/i18n/admin.ts',
   'src/i18n/locales/admin/',
   'node_modules/jszip/',

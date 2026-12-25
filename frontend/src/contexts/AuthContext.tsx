@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, auth as authApi, setUnauthorizedHandler } from '../services/api';
+import { ApiError, authSession as authApi, setUnauthorizedHandler } from '../services/http';
 import type { User } from '../types';
 
 interface AuthContextType {

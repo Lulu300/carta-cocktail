@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import i18n from '../i18n';
 import { mockDownload } from '../test/download';
+import {
+  readForeignPreferences,
+  readMissingExportSources,
+  readUnknownReferences,
+  readUnresolvedReferences,
+  readUnsettledPreferences,
+  readValidationIssues,
+} from './importErrors';
 
 // We test the request helper behavior by importing the module and mocking fetch
 const mockFetch = vi.fn();
@@ -198,7 +206,7 @@ describe('API request helper', () => {
       });
 
       expect(error.message).toBe('Validation error');
-      expect(error.validationIssues()).toEqual([
+      expect(readValidationIssues(error)).toEqual([
         { path: 'body.ingredients.1.quantity', code: 'too_small' },
         { path: 'body.name', code: 'too_small' },
       ]);
@@ -206,7 +214,7 @@ describe('API request helper', () => {
 
     it('is empty for a 400 without details', async () => {
       const error = await failedRequest(400, { error: 'Validation error' });
-      expect(error.validationIssues()).toEqual([]);
+      expect(readValidationIssues(error)).toEqual([]);
     });
 
     it('leaves out details of another shape, such as the unresolved references of an import', async () => {
@@ -219,7 +227,7 @@ describe('API request helper', () => {
           { path: 'body.name', code: 3 },
         ],
       });
-      expect(error.validationIssues()).toEqual([]);
+      expect(readValidationIssues(error)).toEqual([]);
     });
 
     it('is empty when details is not a list, such as the code of an import parse error', async () => {
@@ -227,7 +235,7 @@ describe('API request helper', () => {
         error: 'Too many rows',
         details: { code: 'tooManyRows', max: 2000 },
       });
-      expect(error.validationIssues()).toEqual([]);
+      expect(readValidationIssues(error)).toEqual([]);
     });
 
     it('is empty for a 400 whose body is not JSON', async () => {
@@ -240,7 +248,7 @@ describe('API request helper', () => {
       >;
 
       expect(error.status).toBe(400);
-      expect(error.validationIssues()).toEqual([]);
+      expect(readValidationIssues(error)).toEqual([]);
     });
 
     it('is empty for another status, even with details', async () => {
@@ -248,7 +256,17 @@ describe('API request helper', () => {
         error: 'In use',
         details: [{ path: 'body.name', code: 'custom' }],
       });
-      expect(error.validationIssues()).toEqual([]);
+      expect(readValidationIssues(error)).toEqual([]);
+    });
+
+    it('is empty for non-ApiError values', () => {
+      const plain = new Error('Boom');
+      expect(readValidationIssues(plain)).toEqual([]);
+      expect(readUnresolvedReferences(plain)).toEqual([]);
+      expect(readUnknownReferences(plain)).toEqual([]);
+      expect(readForeignPreferences(plain)).toEqual([]);
+      expect(readUnsettledPreferences(plain)).toEqual([]);
+      expect(readMissingExportSources(plain)).toBeNull();
     });
 
     it('lists the unresolved references of an import, and only those', async () => {
@@ -264,12 +282,12 @@ describe('API request helper', () => {
           null,
         ],
       });
-      expect(error.unresolvedReferences()).toEqual([
+      expect(readUnresolvedReferences(error)).toEqual([
         { line: 1, kind: 'unit', name: 'cl' },
         { line: 0, kind: 'unit', name: null },
       ]);
-      expect(error.unknownReferences()).toEqual([{ line: 2, field: 'unitId', id: 4 }]);
-      expect(error.validationIssues()).toEqual([]);
+      expect(readUnknownReferences(error)).toEqual([{ line: 2, field: 'unitId', id: 4 }]);
+      expect(readValidationIssues(error)).toEqual([]);
     });
 
     it('lists the unknown references of a recipe, and leaves out a malformed one', async () => {
@@ -281,7 +299,7 @@ describe('API request helper', () => {
           { line: 0, field: 'unitId' },
         ],
       });
-      expect(error.unknownReferences()).toEqual([{ line: 2, field: 'ingredientId', id: 7 }]);
+      expect(readUnknownReferences(error)).toEqual([{ line: 2, field: 'ingredientId', id: 7 }]);
     });
 
     it('lists the foreign preferences of a recipe, and only those', async () => {
@@ -295,14 +313,16 @@ describe('API request helper', () => {
         null,
       ];
       const error = await failedRequest(400, { error: 'Refused', details });
-      expect(error.foreignPreferences()).toEqual([
+      expect(readForeignPreferences(error)).toEqual([
         { line: 1, categoryId: 1, bottleId: 2 },
         { line: 3, categoryId: 1, bottleId: 4 },
       ]);
-      expect(error.unknownReferences()).toEqual([{ line: 2, field: 'preferredBottleIds', id: 4 }]);
-      expect((await failedRequest(409, { error: 'In use', details })).foreignPreferences()).toEqual(
-        [],
-      );
+      expect(readUnknownReferences(error)).toEqual([
+        { line: 2, field: 'preferredBottleIds', id: 4 },
+      ]);
+      expect(
+        readForeignPreferences(await failedRequest(409, { error: 'In use', details })),
+      ).toEqual([]);
     });
 
     it('lists the preferences an import leaves unsettled, and only those', async () => {
@@ -315,13 +335,15 @@ describe('API request helper', () => {
         null,
       ];
       const error = await failedRequest(400, { error: 'Refused', details });
-      expect(error.unsettledPreferences()).toEqual([
+      expect(readUnsettledPreferences(error)).toEqual([
         { line: 1, preferredIndex: 0, name: 'Havana' },
       ]);
-      expect(error.unresolvedReferences()).toEqual([{ line: 0, kind: 'bottle', name: 'Clairin' }]);
-      expect(error.foreignPreferences()).toEqual([]);
+      expect(readUnresolvedReferences(error)).toEqual([
+        { line: 0, kind: 'bottle', name: 'Clairin' },
+      ]);
+      expect(readForeignPreferences(error)).toEqual([]);
       const conflict = await failedRequest(409, { error: 'In use', details });
-      expect(conflict.unsettledPreferences()).toEqual([]);
+      expect(readUnsettledPreferences(conflict)).toEqual([]);
     });
 
     it('reads the recipe lines that block an export, from a 409 only', async () => {
@@ -335,10 +357,10 @@ describe('API request helper', () => {
         ],
       };
       const blocked = await failedRequest(409, { error: 'Not possible', details });
-      expect(blocked.missingExportSources()).toEqual(details);
+      expect(readMissingExportSources(blocked)).toEqual(details);
 
       const badRequest = await failedRequest(400, { error: 'Validation error', details });
-      expect(badRequest.missingExportSources()).toBeNull();
+      expect(readMissingExportSources(badRequest)).toBeNull();
     });
 
     it.each([
@@ -347,7 +369,7 @@ describe('API request helper', () => {
       ['the impact of a deletion', { cocktails: [{ id: 4, name: 'Mojito', removedLines: 1 }] }],
     ])('reads no blocking line from a 409 with %s', async (_case, details) => {
       const error = await failedRequest(409, { error: 'Conflict', details });
-      expect(error.missingExportSources()).toBeNull();
+      expect(readMissingExportSources(error)).toBeNull();
     });
 
     it('reads no references for another status', async () => {
@@ -355,8 +377,8 @@ describe('API request helper', () => {
         error: 'In use',
         details: [{ line: 0, field: 'unitId', id: 4 }],
       });
-      expect(error.unknownReferences()).toEqual([]);
-      expect(error.unresolvedReferences()).toEqual([]);
+      expect(readUnknownReferences(error)).toEqual([]);
+      expect(readUnresolvedReferences(error)).toEqual([]);
     });
   });
 
@@ -1128,8 +1150,10 @@ describe('settings API', () => {
   it('should call all endpoints', async () => {
     const api = await getApi();
     mockOk({ siteName: 'Bar', siteIcon: '' });
-    await api.settings.get();
+    const { signal } = new AbortController();
+    await api.settings.get(signal);
     expect(mockFetch.mock.calls[0]![0]!).toBe('/api/settings');
+    expect(mockFetch.mock.calls[0]![1]!.signal).toBe(signal);
 
     mockOk({});
     await api.settings.update({ siteName: 'New', siteIcon: '🍸' });

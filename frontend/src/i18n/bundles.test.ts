@@ -164,11 +164,20 @@ describe('public bundle', () => {
       expect.arrayContaining([
         '/src/App.tsx',
         '/src/pages/public/MenuPublicPage.tsx',
-        '/src/components/ui/Toaster.tsx',
+        '/src/components/layout/PublicLayout.tsx',
+        '/src/services/http.ts',
       ]),
     );
     expect(files).not.toContain('/src/pages/auth/LoginPage.tsx');
     expect(files).not.toContain('/src/components/layout/AdminLayout.tsx');
+    expect(files).not.toContain('/src/components/admin/AdminFeedback.tsx');
+    expect(files).not.toContain('/src/services/api.ts');
+    expect(files).not.toContain('/src/services/importErrors.ts');
+    expect(files).not.toContain('/src/utils/downloadBlob.ts');
+    expect(files).not.toContain('/src/contexts/ConfirmContext.tsx');
+    expect(files).not.toContain('/src/components/ui/ConfirmDialog.tsx');
+    expect(files).not.toContain('/src/components/ui/Toaster.tsx');
+    expect(files).not.toContain('/src/components/ui/ToastStore.ts');
     expect(files).not.toContain('/src/i18n/admin.ts');
   });
 

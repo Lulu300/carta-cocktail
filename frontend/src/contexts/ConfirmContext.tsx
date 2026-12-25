@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import ConfirmDialog, { type ConfirmTone } from '../components/ui/ConfirmDialog';
 
 export interface ConfirmOptions {
@@ -46,6 +54,15 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Unmounting while a question is open (for instance leaving a public recipe page) cancels it.
+  useEffect(
+    () => () => {
+      resolveRef.current?.(false);
+      resolveRef.current = null;
+    },
+    [],
+  );
+
   const { options } = question;
 
   return (
@@ -67,6 +84,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       </CancelContext.Provider>
     </ConfirmContext.Provider>
   );
+}
+
+/** True when rendered inside a ConfirmProvider, used to avoid nesting a second feedback layer. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useHasConfirmProvider(): boolean {
+  return useContext(ConfirmContext) !== null;
 }
 
 /** Asks a question in a dialog; the promise resolves to true only on "Confirm". */

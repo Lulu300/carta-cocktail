@@ -163,6 +163,19 @@ describe('ConfirmProvider and useConfirm', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
   });
 
+  it('cancels a pending question when the provider unmounts', async () => {
+    const { result, unmount } = renderPlainHook(() => useConfirm(), { wrapper: ConfirmProvider });
+
+    let pending: Promise<boolean> | undefined;
+    act(() => {
+      pending = result.current({ title: 'Leave page?' });
+    });
+
+    unmount();
+
+    await expect(pending).resolves.toBe(false);
+  });
+
   it('throws when used outside a ConfirmProvider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => renderHook(() => useConfirm())).toThrow(

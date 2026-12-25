@@ -9,7 +9,7 @@ import { act, render } from './test-utils';
 
 /**
  * Renders a page with the confirmation dialog and the toasts it relies on, as
- * mounted by main.tsx. Pair it with `afterEach(clearToasts)`: toasts live in a
+ * mounted by AdminFeedback. Pair it with `afterEach(clearToasts)`: toasts live in a
  * module-level store that outlives the test.
  */
 export function renderWithFeedback(ui: ReactElement, options?: Parameters<typeof render>[1]) {

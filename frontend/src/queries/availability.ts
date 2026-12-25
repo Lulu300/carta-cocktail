@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { availability as availabilityApi } from '../services/api';
+import { availability as availabilityApi } from '../services/http';
 import type { CocktailAvailability } from '../types';
 import { qk } from './keys';
 
