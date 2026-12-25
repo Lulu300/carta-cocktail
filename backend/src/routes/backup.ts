@@ -3,6 +3,7 @@ import { pipeline } from 'stream/promises';
 import fs from 'fs';
 import os from 'os';
 import multer from 'multer';
+import { finishRequest } from '../middleware/maintenance';
 import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, PayloadTooLargeError } from '../errors';
 import {
@@ -102,6 +103,9 @@ router.post(
     if (!req.file) throw new BadRequestError('errors.noFileUploaded');
 
     try {
+      // Hand off from the authenticated upload to the exclusive restore in
+      // the same turn. Otherwise the restore would wait for its own request.
+      finishRequest(req);
       const { skippedFiles, restartRecommended } = await restoreBackup(req.file.path);
       res.json({ message: req.t('backup.restored'), skippedFiles, restartRecommended });
     } finally {
