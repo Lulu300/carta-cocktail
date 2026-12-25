@@ -34,6 +34,7 @@ function withoutSection<T extends { menuSectionId: number | null }>(items: T[], 
 export function useMenuSections(menuId: number): MenuSectionsMutations {
   const create = useMenuMutation<string, MenuSection>({
     menuId,
+    errorFeedback: 'dialog',
     // Not shown before the server answers: the new section needs its id.
     mutationFn: (name) => menuSectionsApi.create(menuId, { name }),
     applyConfirmed: (state, _name, section) =>

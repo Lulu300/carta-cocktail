@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { server } from '../../test/msw/server';
 import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { qk } from '../../queries/keys';
@@ -13,11 +15,15 @@ import {
 } from '../../test/factories';
 import {
   captureRequest,
+  errorResponse,
+  holdApiResponse,
+  readJsonObject,
   mockApiError,
   mockApiPending,
   mockApiResponse,
   mockItemInUse,
   mockNetworkError,
+  mockValidationError,
 } from '../../test/msw/utils';
 import type { Bottle } from '../../types';
 import {
@@ -512,6 +518,65 @@ describe('BottlesPage', () => {
       expect((nameInput() as HTMLInputElement).validity.valueMissing).toBe(true);
     });
 
+    it.each([
+      [
+        'en',
+        'Add Bottle',
+        'Name (brand)',
+        'Save and duplicate',
+        'Name: required',
+        'Bottle created',
+      ],
+      [
+        'fr',
+        'Ajouter une bouteille',
+        'Nom (marque)',
+        'Enregistrer et dupliquer',
+        'Nom : obligatoire',
+        'Bouteille créée',
+      ],
+    ])(
+      'clears the refusal on a successful duplicate without closing the form in %s',
+      async (language, add, label, duplicate, error, success) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        mockValidationError('post', '/api/bottles', [{ path: 'body.name', code: 'too_small' }]);
+        await renderLoadedPage();
+        await user.click(screen.getByRole('button', { name: add }));
+        const modal = within(dialog());
+        const name = modal.getByRole('textbox', { name: label });
+        await user.type(name, '   ');
+        const submit = modal.getByRole('button', { name: duplicate });
+        await user.click(submit);
+        await modal.findByText(error);
+        expect(screen.getAllByText(error)).toHaveLength(1);
+        expect(name).toHaveValue('   ');
+        mockApiResponse('post', '/api/bottles', absolut, 201);
+        await user.clear(name);
+        await user.type(name, 'Absolut');
+        expect(modal.getByRole('alert')).toHaveTextContent(error);
+        await user.click(submit);
+        await screen.findByText(success);
+        expect(modal.getByRole('alert')).toBeEmptyDOMElement();
+        expect(name).toHaveValue('Absolut');
+      },
+    );
+
+    it('keeps a refused bottle edit and restores focus after dismissal', async () => {
+      const user = userEvent.setup();
+      mockApiError('put', '/api/bottles/:id', 409, 'Conflict');
+      await renderLoadedPage();
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      await user.type(nameInput(), ' Gold{Enter}');
+      const modal = within(dialog());
+      const dismiss = await modal.findByRole('button', { name: 'Dismiss error' });
+      expect(dismiss).toHaveFocus();
+      expect(modal.getByRole('alert')).toHaveTextContent('Conflict');
+      await user.click(dismiss);
+      expect(modal.getByRole('button', { name: 'Save' })).toHaveFocus();
+      expect(nameInput()).toHaveValue('Absolut Gold');
+    });
+
     it('creates the bottle and keeps the form open on "save and duplicate"', async () => {
       const user = userEvent.setup();
       await renderLoadedPage();
@@ -557,6 +622,80 @@ describe('BottlesPage', () => {
       expect(
         within(dialog()).queryByRole('button', { name: 'Save and duplicate' }),
       ).not.toBeInTheDocument();
+    });
+
+    it.each([200, 409])(
+      'protects the reopened bottle while the first PUT awaits HTTP %i',
+      async (status) => {
+        const user = userEvent.setup();
+        const client = createTestQueryClient();
+        const writes: number[] = [];
+        const requests: number[] = [];
+        let release = () => {};
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        server.use(
+          http.put('/api/bottles/1', async ({ request }) => {
+            const remaining = Number((await readJsonObject(request)).remainingPercent);
+            requests.push(remaining);
+            if (remaining === 60) {
+              await pending;
+              if (status === 409) return errorResponse(409, 'Old refusal');
+            }
+            writes.push(remaining);
+            return HttpResponse.json({ ...absolut, remainingPercent: remaining });
+          }),
+        );
+        renderWithFeedback(<BottlesPage />, { queryClient: client });
+        await screen.findByText('Absolut');
+        const edit = async (value: number) => {
+          await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+          fireEvent.change(within(dialog()).getByRole('slider'), { target: { value } });
+          return within(dialog()).getByRole('button', { name: /Save$/ });
+        };
+        await user.click(await edit(60));
+        await waitFor(() => expect(requests).toEqual([60]));
+        await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+        const save = await edit(30);
+        expect.soft(save).toBeDisabled();
+        expect.soft(save).toHaveAttribute('aria-busy', 'true');
+        await user.click(save);
+        await waitFor(() => expect(client.isMutating()).toBe(1));
+        expect.soft(requests).toEqual([60]);
+        release();
+        await waitFor(() => expect(client.isMutating()).toBe(0));
+        expect(writes).toEqual(status === 200 ? [60] : []);
+        await waitFor(() => expect(save).toBeEnabled());
+        expect(within(dialog()).getByRole('slider')).toHaveValue('30');
+        expect(within(dialog()).getByRole('alert')).toBeEmptyDOMElement();
+        expect(screen.queryByText('Old refusal')).not.toBeInTheDocument();
+        await user.click(save);
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(requests).toEqual([60, 30]);
+        expect(writes).toEqual(status === 200 ? [60, 30] : [30]);
+      },
+    );
+
+    it('lets another bottle save while the first update is detached', async () => {
+      const user = userEvent.setup();
+      const client = createTestQueryClient();
+      const release = holdApiResponse('put', '/api/bottles/1', { error: 'Old refusal' }, 409);
+      const second = captureRequest('put', '/api/bottles/2');
+      renderWithFeedback(<BottlesPage />, { queryClient: client });
+      await screen.findByText('Absolut');
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(client.isMutating()).toBe(1));
+      await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
+      await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(second.count()).toBe(1);
+      expect(client.isMutating()).toBe(1);
+      release();
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(screen.queryByText('Old refusal')).not.toBeInTheDocument();
     });
 
     it('updates a bottle without a quantity and confirms with a toast', async () => {

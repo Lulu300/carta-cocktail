@@ -7,6 +7,7 @@ import Field from '../../ui/Field';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
+import FormError from '../FormError';
 import { useConfirmDelete } from '../useConfirmDelete';
 import { moveItem } from './moveItem';
 import ReorderButtons from './ReorderButtons';
@@ -89,7 +90,7 @@ export default function MenuSectionsManager({
         title={t('menus.sections.create')}
       >
         <SectionForm
-          isSaving={mutations.create.isPending}
+          mutation={mutations.create}
           onCancel={() => setIsCreating(false)}
           onSubmit={(name) =>
             mutations.create.mutate(name, { onSuccess: () => setIsCreating(false) })
@@ -170,13 +171,13 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
 }
 
 interface SectionFormProps {
-  isSaving: boolean;
+  mutation: MenuSectionsMutations['create'];
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }
 
 /** Mounted with the modal content: the field starts empty on every opening. */
-function SectionForm({ isSaving, onCancel, onSubmit }: SectionFormProps) {
+function SectionForm({ mutation, onCancel, onSubmit }: SectionFormProps) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
 
@@ -190,11 +191,12 @@ function SectionForm({ isSaving, onCancel, onSubmit }: SectionFormProps) {
       <Field label={t('menus.sections.name')} required>
         <Input value={name} onChange={(event) => setName(event.target.value)} autoFocus />
       </Field>
+      <FormError mutation={mutation} />
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" loading={isSaving}>
+        <Button type="submit" loading={mutation.isPending}>
           {t('common.create')}
         </Button>
       </div>

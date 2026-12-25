@@ -47,11 +47,14 @@ export default function BottlesPage() {
   const bottlesQuery = useBottles();
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
+  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
   const {
     create,
     update,
     remove: deleteBottle,
   } = useForcedDeleteCrudMutations<BottleInput>({
+    formErrorFeedback: 'dialog',
+    editingId: bottleForm.editing?.id,
     key: qk.bottles,
     api: bottlesApi,
     invalidates: BOTTLE_DEPENDENT_KEYS,
@@ -61,7 +64,6 @@ export default function BottlesPage() {
       deleted: 'bottles.deleted',
     },
   });
-  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
   useOpenBottleFromLink({
     bottles: bottlesQuery.data,
     categories: categoriesQuery.data,
@@ -136,7 +138,7 @@ export default function BottlesPage() {
     <PageContainer width="list">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <PageTitle>{t('bottles.title')}</PageTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
             {t('bottles.import')}
           </Button>
@@ -198,7 +200,7 @@ export default function BottlesPage() {
       <BottleFormModal
         entityForm={bottleForm}
         categories={categories}
-        isSaving={create.isPending || update.isPending}
+        mutation={bottleForm.editing ? update : create}
         onSubmit={handleSubmit}
       />
       {showImportWizard && (
