@@ -58,6 +58,9 @@ describe('public menu history', () => {
         vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
         vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
         vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+        // localStorage is a separate double, unlike jsdom's sessionStorage.
+        vi.mocked(window.localStorage.getItem).mockImplementation(blocked);
+        vi.mocked(window.localStorage.setItem).mockImplementation(blocked);
       }
       // The filter alone narrows the menu there: restored too late, it would leave both recipes
       const availableOnly = scenario === 'available only';

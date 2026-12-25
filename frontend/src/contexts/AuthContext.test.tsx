@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
-import { ApiError, auth } from '../services/api';
+import { ApiError, auth, publicApi } from '../services/api';
 import { toast, toastStore } from '../components/ui/ToastStore';
 import { server } from '../test/msw/server';
 import {
@@ -208,27 +208,56 @@ describe('AuthContext', () => {
       expect(result.current.sessionError).toBeNull();
       expect(localStorage.getItem('token')).toBeNull();
     });
+  });
 
-    it('should sign out without a request when the token was removed before the retry', async () => {
-      localStorage.setItem('token', 'stored-token');
-      mockNetworkError('get', '/api/auth/me');
-      const { result } = renderHook(() => useAuth(), { wrapper });
-      await waitFor(() => {
-        expect(result.current.sessionError).not.toBeNull();
-      });
-      const me = captureRequest('get', '/api/auth/me');
+  it.each([
+    ['retry', 'removed'],
+    ['retry', 'empty'],
+    ['logout', 'removed'],
+    ['logout', 'empty'],
+  ])('persists the next login after %s with a key another tab left %s', async (action, key) => {
+    localStorage.setItem('token', 'stored-token');
+    if (action === 'retry') mockNetworkError('get', '/api/auth/me');
+    else mockSession();
+    const { result, unmount } = renderHook(useAuth, { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    if (action === 'retry') expect(result.current.sessionError).not.toBeNull();
+    else expect(result.current.user).toEqual(admin);
 
-      // Another tab signed out
-      localStorage.removeItem('token');
-      act(() => {
-        result.current.retrySession();
-      });
+    if (key === 'removed') localStorage.removeItem('token');
+    else localStorage.setItem('token', '');
+    vi.mocked(localStorage.setItem).mockClear();
+    vi.mocked(localStorage.removeItem).mockClear();
+    mockSession();
+    const me = captureRequest('get', '/api/auth/me');
+    act(action === 'retry' ? result.current.retrySession : result.current.logout);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.user).toBeNull();
+    expect(result.current.token === null).toBe(true);
+    expect(result.current.sessionError).toBeNull();
+    expect(vi.mocked(localStorage.setItem).mock.calls.length).toBe(0);
+    expect(vi.mocked(localStorage.removeItem).mock.calls.length).toBe(0);
 
-      expect(me.count()).toBe(0);
-      expect(result.current.isLoading).toBe(false);
-      expect(result.current.token).toBeNull();
-      expect(result.current.sessionError).toBeNull();
-    });
+    let anonymous = false;
+    server.use(
+      http.get('/api/public/menus', ({ request }) => {
+        anonymous = !request.headers.has('authorization');
+      }),
+    );
+    await publicApi.listMenus();
+    expect(anonymous).toBe(true);
+
+    await act(() => result.current.login(admin.email, 'password'));
+    expect(me.count()).toBe(0);
+    const next = result.current.token;
+    expect(Boolean(next) && localStorage.getItem('token') === next).toBe(true);
+    unmount();
+    vi.mocked(localStorage.getItem).mockClear();
+    const restored = renderHook(useAuth, { wrapper });
+    await waitFor(() => expect(restored.result.current.user).toEqual(admin));
+    expect(vi.mocked(localStorage.getItem).mock.calls.length).toBeGreaterThan(0);
+    expect(restored.result.current.token === next).toBe(true);
+    expect(me.count()).toBe(1);
   });
 
   it('should login and set user/token without calling /auth/me', async () => {

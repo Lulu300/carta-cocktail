@@ -1,5 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { settings } from '../services/api';
+import { readSessionToken } from '../services/sessionToken';
 import type { AdminSiteSettings } from '../types';
 import { qk } from './keys';
 
@@ -9,9 +10,9 @@ export function useInitialSettings(): UseQueryResult<AdminSiteSettings, Error> {
     queryKey: qk.initialSettings,
     queryFn: async ({ signal }) => {
       // A password change or a sign-in in another tab can replace the token without unmounting.
-      const token = localStorage.getItem('token');
+      const token = readSessionToken();
       const data = await settings.get(signal);
-      if (token !== localStorage.getItem('token')) throw new Error('Session changed');
+      if (token !== readSessionToken()) throw new Error('Session changed');
       return data;
     },
     refetchOnMount: 'always',

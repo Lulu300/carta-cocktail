@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 import i18n from '../i18n';
 import '../i18n/admin';
+import { clearSessionToken } from '../services/sessionToken';
 import { resetFactories } from './factories';
 import { collectMissingKeys, takeMissingKeys } from './missingKeys';
 import { resetCreatedIds } from './msw/handlers';
@@ -25,7 +26,10 @@ const localStorageMock = {
   },
   key: vi.fn((index: number) => Object.keys(store)[index] ?? null),
 };
-Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, writable: true });
+Object.defineProperty(globalThis, 'localStorage', {
+  get: () => localStorageMock,
+  configurable: true,
+});
 
 // jsdom's Blob has no stream(). Node's fetch sizes a multipart body from the file but reads its
 // bytes through stream(): msw 3 then fails on the length mismatch when a handler reads an upload.
@@ -91,7 +95,15 @@ afterEach(async () => {
   server.resetHandlers();
   resetCreatedIds();
   resetFactories();
-  localStorage.clear();
+  // Start the next test with working, empty storage and no memory-only session.
+  localStorageMock.getItem.mockReset();
+  localStorageMock.setItem.mockReset();
+  localStorageMock.removeItem.mockReset();
+  localStorageMock.clear();
+  clearSessionToken(null);
+  localStorageMock.getItem.mockClear();
+  localStorageMock.clear.mockClear();
+  localStorageMock.key.mockClear();
   const absentKeys = takeMissingKeys();
   const unexpected = unhandledRequests.splice(0);
   if (absentKeys.length > 0) {
