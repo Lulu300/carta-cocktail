@@ -815,6 +815,7 @@
     "noIcon": "No icon"
   },
   "common": {
+    "dismissError": "Dismiss error",
     "save": "Save",
     "cancel": "Cancel",
     "confirm": "Confirm",

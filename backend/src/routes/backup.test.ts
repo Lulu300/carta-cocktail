@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
-import type { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
 import AdmZip from 'adm-zip';
@@ -20,6 +19,7 @@ import {
   authHeader,
   getAuthToken,
   listenWithShortTimeouts,
+  listenOnLoopback,
   seedAppState,
   expectContract,
   seedApiToken,
@@ -37,6 +37,7 @@ import {
   restoreBackup,
   withBackupArchive,
 } from '../services/backupService';
+import { ApiError } from '../validation/errors';
 import { BACKUP_LIMITS, BackupBudget, BackupRestoreResult } from '../validation/backup';
 import {
   applySessionFloor,
@@ -49,6 +50,8 @@ import {
   derivedVariantNames,
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
+import { gate, type Hold } from '../test/gate';
+import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
 
@@ -976,7 +979,7 @@ describe('backup restore', () => {
         'uploads/restored-1.jpg': 'restored bytes',
         'uploads/restored-2.jpg': 'restored bytes',
       });
-      await seedCocktail({ name: 'Kept' });
+      await seedCocktail({ name: 'Kept', imagePath: 'kept.jpg' });
       fs.writeFileSync(path.join(config.uploadDir, 'kept.jpg'), 'kept bytes');
       fs.mkdirSync(path.join(config.uploadDir, 'cocktails'));
       fs.writeFileSync(path.join(config.uploadDir, 'cocktails', 'nested.jpg'), 'nested bytes');
@@ -990,11 +993,24 @@ describe('backup restore', () => {
       expect(res.status).toBe(500);
       expect(await cocktailNames()).toEqual(['Kept']);
       expect((await request.get('/api/cocktails').set(authHeader())).status).toBe(200);
+      expect((await prisma.cocktail.findFirstOrThrow()).imagePath).toBe('kept.jpg');
       expect(uploadDirContent()).toEqual(['cocktails', 'kept.jpg']);
       expect(fs.readFileSync(path.join(config.uploadDir, 'kept.jpg'), 'utf8')).toBe('kept bytes');
       expect(fs.readdirSync(path.join(config.uploadDir, 'cocktails'))).toEqual(['nested.jpg']);
       expect(restoreLeftovers()).toEqual([]);
     }
+
+    it('reconnects to the live database when its replacement cannot be renamed', async () => {
+      const reconnect = vi.spyOn(prisma, '$connect');
+      const rename = fs.renameSync;
+      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (to === dbPath) throw new Error('rename failed');
+        rename(from, to);
+      });
+      const result = await importBackup(backup);
+      expect(reconnect).toHaveBeenCalledOnce();
+      await expectPreviousStateBack(result);
+    });
 
     it('should put the previous database and uploads back when moving the restored files fails', async () => {
       const renameSync = fs.renameSync;
@@ -1010,9 +1026,34 @@ describe('backup restore', () => {
     });
 
     it('should put the previous database and uploads back when reconnecting fails', async () => {
-      vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
-
-      await expectPreviousStateBack(await importBackup(backup));
+      const reconnect = prisma.$connect.bind(prisma);
+      const rollback = gate();
+      vi.spyOn(prisma, '$connect')
+        .mockRejectedValueOnce(new Error('connect failed'))
+        .mockImplementationOnce(async () => {
+          await rollback.wait();
+          await reconnect();
+        });
+      const restoring = importBackup(backup);
+      try {
+        await rollback.held;
+        await request.get('/uploads/kept.jpg').expect(503);
+        await request.get('/api/public/menus').expect(503);
+        await request
+          .put('/api/settings')
+          .set(authHeader())
+          .send({ siteName: 'During recovery' })
+          .expect(503);
+      } finally {
+        rollback.release();
+        await expectPreviousStateBack(await restoring);
+      }
+      await request.get('/uploads/kept.jpg').expect(200);
+      await request
+        .put('/api/settings')
+        .set(authHeader())
+        .send({ siteName: 'Recovered' })
+        .expect(200);
     });
   });
 });
@@ -1098,37 +1139,10 @@ describe('concurrent backup restores and exports', () => {
     'A backup is being exported: wait for its download to finish, then start the restore again';
   const EXPORT_IN_PROGRESS_FR =
     'Une sauvegarde est en cours d’export : attendez la fin de son téléchargement, puis relancez la restauration';
-  // multer's default file name in its `dest` folder
-  const MULTER_FILE_NAME = /^[0-9a-f]{32}$/;
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
-
-  interface Hold {
-    held: Promise<void>;
-    release: () => void;
-  }
-
-  /** `held` resolves once `wait()` is called; `wait()` resolves once `release()` is called. */
-  function gate(): Hold & { wait: () => Promise<void> } {
-    let markHeld!: () => void;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      markHeld = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return {
-      held,
-      release,
-      wait: () => {
-        markHeld();
-        return released;
-      },
-    };
-  }
 
   /**
    * Holds the next restore right before it closes the live database (after its
@@ -1143,6 +1157,124 @@ describe('concurrent backup restores and exports', () => {
     });
     return { held, release };
   }
+
+  it('refuses writes and photo replacements during the switch', async () => {
+    const imagePath = await storeUploadedImage(await testImage());
+    const cocktail = await seedCocktail({ imagePath });
+    const bytes = fs.readFileSync(uploadedFile(imagePath));
+    const backup = await exportBackup();
+    const headers = await currentSessionHeader();
+    const restore = holdNextRestore();
+    const restoring = importBackup(backup);
+    try {
+      await restore.held;
+      const user = vi.spyOn(prisma.user, 'findUnique');
+      const health = vi.spyOn(prisma, '$queryRaw');
+      const put = await request.put('/api/settings').set(headers).send({ siteName: 'Concurrent' });
+      const photo = await request
+        .post(`/api/cocktails/${cocktail.id}/image`)
+        .set(headers)
+        .attach('image', await testImage(), 'new.jpg');
+      expect([put.status, photo.status]).toEqual([503, 503]);
+      expectContract(ApiError, put.body);
+      await request.get('/api/public/menus').expect(503);
+      await request.get('/api/settings').set(headers).expect(503);
+      await request.options('/api/settings').set(headers).expect(503);
+      await request.post('/api/mcp').set(headers).send({}).expect(503);
+      await request.get('/api/health').expect(503, { status: 'unavailable' });
+      await request.get(`/uploads/${imagePath}`).expect(503);
+      await request.head(`/uploads/${imagePath}`).expect(503);
+      expect(user).not.toHaveBeenCalled();
+      expect(health).not.toHaveBeenCalled();
+    } finally {
+      restore.release();
+      expect((await restoring).status).toBe(200);
+    }
+    await request.get('/api/health').expect(200);
+    await request.get('/api/settings').set(headers).expect(401);
+    await request
+      .put('/api/settings')
+      .set(await currentSessionHeader())
+      .send({ siteName: 'New' })
+      .expect(200);
+    const restored = await prisma.cocktail.findUniqueOrThrow({ where: { id: cocktail.id } });
+    expect(restored.imagePath).toBe(imagePath);
+    expect((await request.get(`/uploads/${imagePath}`).expect(200)).body).toEqual(bytes);
+    await backfillImageVariants(prisma);
+  });
+
+  it('keeps the switch closed after the restoring client disconnects', async () => {
+    await seedCocktail({ name: 'Recovered' });
+    const archive = await exportBackup();
+    await prisma.cocktail.deleteMany();
+    const server = http.createServer(app);
+    const listener = await listenOnLoopback(server);
+    const closed = new Promise<void>((resolve) => {
+      server.once('request', (_req, res: http.ServerResponse) => res.once('close', resolve));
+    });
+    const body = new FormData();
+    body.append('backup', new Blob([new Uint8Array(archive)]), 'backup.zip');
+    const controller = new AbortController();
+    const restore = holdNextRestore();
+    const client = fetch(`http://127.0.0.1:${listener.port}/api/backup/import`, {
+      method: 'POST',
+      headers: authHeader(),
+      body,
+      signal: controller.signal,
+    });
+    try {
+      await restore.held;
+      controller.abort();
+      await expect(client).rejects.toMatchObject({ name: 'AbortError' });
+      await closed;
+      await request.get('/api/public/menus').expect(503);
+      await request
+        .put('/api/settings')
+        .set(authHeader())
+        .send({ siteName: 'Too early' })
+        .expect(503);
+    } finally {
+      restore.release();
+      listener.close();
+      await vi.waitFor(async () => {
+        await request.get('/api/health').expect(200);
+      });
+    }
+    expect(await cocktailNames()).toEqual(['Recovered']);
+    expect(restoreLeftovers()).toEqual([]);
+  });
+
+  it.each(['get', 'options'] as const)(
+    'waits for %s already in authentication before checkpointing',
+    async (method) => {
+      await withBackupFile(async (zipPath) => {
+        // Neither validation failures nor unmatched paths reach a handler.
+        await request.put('/api/settings').set(authHeader()).send({ siteName: 42 }).expect(400);
+        await request.get('/api/settings').expect(401);
+        await request.get('/api/unmatched').expect(404);
+        await request.options('/api/public/menus').expect(200);
+        const reading = holdNextAuthentication();
+        const response = request[method]('/api/settings')
+          .set(authHeader())
+          .then((res) => res);
+        await reading.held;
+        const checkpoint = vi.spyOn(prisma, '$queryRawUnsafe');
+        const restore = restoreBackup(zipPath);
+        try {
+          await vi.waitFor(async () => {
+            await request.get('/api/public/menus').expect(503);
+          });
+          expect(checkpoint).not.toHaveBeenCalled();
+        } finally {
+          reading.release();
+          await restore;
+        }
+        expect((await response).status).toBe(200);
+        expect(checkpoint).toHaveBeenCalledWith('PRAGMA wal_checkpoint(TRUNCATE);');
+        await request.get('/api/public/menus').expect(200);
+      });
+    },
+  );
 
   /** Pause just before or just after SQLite writes the snapshot, before any photo lookup. */
   function holdNextSnapshot(when: 'before' | 'after' = 'before'): Hold {
@@ -1160,30 +1292,20 @@ describe('concurrent backup restores and exports', () => {
     return { held, release };
   }
 
-  /** Holds the next request in authMiddleware, while it reads the user: before the route handler runs. */
-  function holdNextAuthentication(): Hold {
-    const { held, release, wait } = gate();
-    const findUnique = prisma.user.findUnique.bind(prisma.user);
-    vi.spyOn(prisma.user, 'findUnique').mockImplementationOnce(
-      (args) => wait().then(() => findUnique(args)) as ReturnType<typeof findUnique>,
-    );
-    return { held, release };
-  }
-
   /**
-   * Starts an export on a server of its own, through a client that reads nothing:
+   * Starts a download on a server of its own, through a client that reads nothing:
    * `closed` resolves when the server side of the response closes.
    */
-  async function startUnreadExport() {
+  async function startUnreadDownload(downloadPath = '/api/backup/export') {
     const server = http.createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const listener = await listenOnLoopback(server);
     const closed = new Promise<void>((resolve) => {
       server.on('request', (_req, res: http.ServerResponse) => res.on('close', resolve));
     });
     const client = http.get({
       host: '127.0.0.1',
-      port: (server.address() as AddressInfo).port,
-      path: '/api/backup/export',
+      port: listener.port,
+      path: downloadPath,
       headers: await currentSessionHeader(),
     });
     // The test destroys the request on purpose
@@ -1196,11 +1318,36 @@ describe('concurrent backup restores and exports', () => {
     );
     const stop = () => {
       client.destroy();
-      server.closeAllConnections();
-      server.close();
+      listener.close();
     };
     return { response, closed, stop, leave: () => client.destroy() };
   }
+
+  it('drains an open photo stream before the switch and releases it on disconnect', async () => {
+    await withBackupFile(async (zipPath) => {
+      // Larger than the socket buffers: express.static is still streaming.
+      fs.writeFileSync(uploadedFile('large.jpg'), Buffer.alloc(16 * 1024 * 1024));
+      const download = await startUnreadDownload('/uploads/large.jpg');
+      try {
+        expect((await download.response).statusCode).toBe(200);
+        const checkpoint = vi.spyOn(prisma, '$queryRawUnsafe');
+        const restore = restoreBackup(zipPath);
+        try {
+          await vi.waitFor(async () => {
+            await request.get('/api/public/menus').expect(503);
+          });
+          expect(checkpoint).not.toHaveBeenCalled();
+        } finally {
+          download.leave();
+          await download.closed;
+          await restore;
+        }
+        await request.get('/uploads/large.jpg').expect(404);
+      } finally {
+        download.stop();
+      }
+    });
+  });
 
   /** Every file a restore writes or moves: the uploads, the copies of the database, the files next to it. */
   function restoreFiles() {
@@ -1266,7 +1413,7 @@ describe('concurrent backup restores and exports', () => {
     try {
       await held;
       const filesWhileHeld = restoreFiles();
-      const rmSync = vi.spyOn(fs, 'rmSync');
+      const write = vi.spyOn(fs, 'createWriteStream');
 
       const second = await importBackup(secondBackup);
       const secondInFrench = await request
@@ -1281,12 +1428,8 @@ describe('concurrent backup restores and exports', () => {
       expect(secondInFrench.body).toEqual({ error: IN_PROGRESS_FR });
       expect(restoreFiles()).toEqual(filesWhileHeld);
       expect(await cocktailNames()).toEqual(['Live']);
-      // The archives of the refused requests are deleted all the same
-      const uploadedArchives = rmSync.mock.calls
-        .map(([target]) => String(target))
-        .filter((target) => MULTER_FILE_NAME.test(path.basename(target)));
-      expect(uploadedArchives).toHaveLength(2);
-      for (const archive of uploadedArchives) expect(fs.existsSync(archive)).toBe(false);
+      // Refused before multer opens a temporary archive.
+      expect(write).not.toHaveBeenCalled();
     } finally {
       // Even after a failed assertion: the next test must not start while this restore runs
       release();
@@ -1350,7 +1493,7 @@ describe('concurrent backup restores and exports', () => {
     );
     const snapshot = holdNextSnapshot();
     const createDir = vi.spyOn(fs, 'mkdtempSync');
-    const unreadExport = await startUnreadExport();
+    const unreadExport = await startUnreadDownload();
 
     try {
       await snapshot.held;
@@ -1384,7 +1527,7 @@ describe('concurrent backup restores and exports', () => {
     const backup = await exportBackup();
     const snapshot = holdNextSnapshot();
     const createDir = vi.spyOn(fs, 'mkdtempSync');
-    const unreadExport = await startUnreadExport();
+    const unreadExport = await startUnreadDownload();
     try {
       await snapshot.held;
       const dir = createDir.mock.results[0].value;
@@ -1400,11 +1543,38 @@ describe('concurrent backup restores and exports', () => {
     }
   });
 
+  it('keeps the export lock until a pending photo read settles after cancellation', async () => {
+    const backup = await exportBackup();
+    const photo = await writeStoredPhoto('pending.jpg');
+    const reading = gate();
+    const open = fs.promises.open;
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      if (args[0] === uploadedFile('pending.jpg')) await reading.wait();
+      return open(...args);
+    });
+    const writing = vi.spyOn(fs, 'createWriteStream');
+    const download = await startUnreadDownload();
+    try {
+      await reading.held;
+      const output = writing.mock.results[0].value;
+      const closed = new Promise<void>((resolve) => output.once('close', resolve));
+      download.leave();
+      await closed;
+      expect((await importBackup(backup)).status).toBe(409);
+      expect(fs.readFileSync(uploadedFile('pending.jpg'))).toEqual(photo);
+    } finally {
+      reading.release();
+      download.stop();
+    }
+    await vi.waitFor(() => expect(fs.existsSync(writing.mock.calls[0][0])).toBe(false));
+    expect((await importBackup(backup)).status).toBe(200);
+  });
+
   it('discards the partial ZIP when the connection closes during compression', async () => {
     const backup = await exportBackup();
     fs.writeFileSync(uploadedFile('large.jpg'), crypto.randomBytes(1024 * 1024));
     const createDir = vi.spyOn(fs, 'mkdtempSync');
-    const unreadExport = await startUnreadExport();
+    const unreadExport = await startUnreadDownload();
     const addZipBytes = BackupBudget.prototype.addZipBytes;
     const writing = vi
       .spyOn(BackupBudget.prototype, 'addZipBytes')
@@ -1426,7 +1596,7 @@ describe('concurrent backup restores and exports', () => {
   it('should end an export whose client left before the handler ran, and keep no copy of the database', async () => {
     const backup = await exportBackup();
     const authentication = holdNextAuthentication();
-    const unreadExport = await startUnreadExport();
+    const unreadExport = await startUnreadDownload();
     const createDir = vi.spyOn(fs, 'mkdtempSync');
 
     try {

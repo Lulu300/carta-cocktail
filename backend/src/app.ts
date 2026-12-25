@@ -7,6 +7,7 @@ import { i18nMiddleware } from './i18n';
 import { authMiddleware, protocolAuthMiddleware, refuseApiTokens } from './middleware/auth';
 import { apiNotFoundHandler, errorHandler } from './middleware/errorHandler';
 import { createRateLimiter } from './middleware/rateLimit';
+import { maintenance, photoAccess, trackHandlers } from './middleware/maintenance';
 import { rememberMountPaths } from './openapi/mounts';
 import authRoutes from './routes/auth';
 import categoryRoutes from './routes/categories';
@@ -103,7 +104,9 @@ const loginLimiter = createRateLimiter({
 app.use('/api/auth/login', loginLimiter);
 
 // Static files for uploads
-app.use('/uploads', express.static(config.uploadDir));
+app.use('/uploads', photoAccess, express.static(config.uploadDir));
+
+app.use('/api', maintenance);
 
 // Public routes (no auth)
 app.use('/api/auth', authRoutes);
@@ -142,6 +145,7 @@ const backupLimiter = createRateLimiter({
 });
 app.use('/api/backup', authMiddleware, backupLimiter, backupRoutes);
 
+trackHandlers(app);
 // Unknown API paths answer JSON, not Express's HTML page
 app.use('/api', apiNotFoundHandler);
 // Must stay last: receives every error thrown or rejected by the routes above

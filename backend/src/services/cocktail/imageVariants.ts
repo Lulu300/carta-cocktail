@@ -6,6 +6,7 @@ import type { PrismaClient } from '../../generated/prisma/client';
 import { config } from '../../config';
 import { BadRequestError } from '../../errors';
 import { describeError } from '../uploadsCheck';
+import { tryWrite } from '../maintenance';
 
 /**
  * Smaller copies of a cocktail photo, named after the photo itself: the
@@ -163,7 +164,9 @@ export async function storeUploadedImage(upload: Buffer): Promise<string> {
       await writeFileAtomically(fileName, encoded[index]);
     }
   } catch (error) {
-    await Promise.all(
+    // Even if one removal fails, no sibling may outlive this upload and
+    // remove a file of the same name after a restore.
+    await Promise.allSettled(
       fileNames.map((name) => fs.promises.rm(path.join(config.uploadDir, name), { force: true })),
     );
     throw error;
@@ -241,6 +244,11 @@ export function backfillImageVariants(db: ImageVariantsDb): Promise<BackfillResu
       return null;
     }
   };
-  lastBackfill = lastBackfill.then(run);
+  // Register before queuing: even work that has not started yet belongs to
+  // the current database. A successful restore queues a fresh pass.
+  const previous = lastBackfill;
+  const queued = tryWrite(() => previous.then(run));
+  if (!queued) return Promise.resolve(null);
+  lastBackfill = queued;
   return lastBackfill;
 }

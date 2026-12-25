@@ -12,8 +12,7 @@ import {
   mockNetworkError,
   mockValidationError,
 } from '../../test/msw/utils';
-// Registers the admin messages, and with them the names of the fields a validation 400 refuses
-import '../../i18n/admin';
+import i18n from '../../i18n';
 import UnitsPage from './UnitsPage';
 
 const centiliter = buildUnitListItem({
@@ -170,24 +169,32 @@ describe('UnitsPage', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('This unit already exists'),
+      expect(within(dialog()).getByRole('alert')).toHaveTextContent('This unit already exists'),
     );
     expect(dialog()).toBeInTheDocument();
   });
 
   // A name of spaces passes the `required` of the form, then the backend refuses it.
-  it('names the refused field when the backend refuses a name of spaces', async () => {
-    const user = userEvent.setup();
-    mockValidationError('post', '/api/units', [{ path: 'body.name', code: 'too_small' }]);
-    await renderLoadedPage();
-    await fillCreateForm(user, '   ', 'cl');
-
-    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Name: required'));
-    expect(screen.getByRole('alert')).not.toHaveTextContent('Validation error');
-    expect(dialog()).toBeInTheDocument();
-  });
+  it.each([
+    ['en', 'Add Unit', /^Name/, /^Abbreviation/, 'Save', 'Name: required'],
+    ['fr', 'Ajouter une unité', /^Nom/, /^Abréviation/, 'Enregistrer', 'Nom : obligatoire'],
+  ] as const)(
+    'names the refused unit field once in %s',
+    async (language, add, name, abbreviation, save, message) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      mockValidationError('post', '/api/units', [{ path: 'body.name', code: 'too_small' }]);
+      await renderLoadedPage();
+      await user.click(screen.getByRole('button', { name: add }));
+      const modal = within(dialog());
+      await user.type(modal.getByRole('textbox', { name }), '   ');
+      await user.type(modal.getByRole('textbox', { name: abbreviation }), 'cl');
+      await user.click(modal.getByRole('button', { name: save }));
+      await waitFor(() => expect(modal.getByRole('alert')).toHaveTextContent(message));
+      expect(screen.getAllByText(message)).toHaveLength(1);
+      expect(screen.queryByText('Validation error')).not.toBeInTheDocument();
+    },
+  );
 
   it('opens the edit modal filled with the unit, an empty factor for a piece unit', async () => {
     const user = userEvent.setup();
