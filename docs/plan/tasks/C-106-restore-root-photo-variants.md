@@ -43,3 +43,23 @@ Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts), partir du cas
 Préserver l’extraction confinée, le retour arrière et l’aplatissement de [C-05](C-05-backup-robust.md), les trois limites inclusives de [C-69](C-69-backup-restore-limits.md), les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), ainsi que l’isolation de la bascule de [C-97](C-97-restore-maintenance.md). Ne jamais écrire à partir d’un chemin de la base ni suivre un lien de l’archive. Travailler sur des données synthétiques isolées.
 
 ## Journal
+
+### 2026-12-25 · Première phase, sans Docker
+
+Base `b1ebdf6d`, branche `feature/C-106-restore-root-photo-variants`, Node 26.15.0. Le périmètre reste celui de `touches`.
+
+**Correction.** À l’extraction, l’entrée racine ordinaire d’une copie dérivée d’une photo référencée l’emporte sur ses homonymes imbriqués, quel que soit l’ordre. Les noms viennent de `derivedVariantNames` et des références lues par `referencedPhotos`. Ils sont comparés à l’identique, et non en minuscules comme dans `photoReferences`, pour que la création exclusive continue de refuser les collisions de casse et de normalisation. Une entrée racine qui est un lien ne donne aucune priorité.
+
+**Avant et après.** Sur le code de la base, 2 des 14 nouveaux cas échouent : sous-dossier avant la racine, avec un original puis deux originaux. Après correction, les 115 tests de `backup.test.ts` passent. Trois variantes volontairement fausses de la correction (priorité à tout nom racine, priorité aux liens, homonymes imbriqués toujours écartés) sont chacune détectées.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check` et 2673 tests dans 105 fichiers passent. Couverture : lignes 99,62 % (4249/4265), branches 96,43 % (2462/2553), fonctions 99,48 % (1159/1165), instructions 99,09 % (4829/4873). Lignes modifiées : 14/14, soit 100 %. Le frontend ne change pas et n’a pas de mesure différentielle.
+
+**Tailles et scores ESLint (lignes / score).** `extractUploads` passe de 29 / 11 à 28 / 10. Nouvelles fonctions : `isRestorableEntry` 4 / 2, `isRootUpload` 3 / 1, `rootOnlyNames` 8 / 1. Aucun score ne dépasse 10. Le diff dépasse 200 lignes à cause des tests (240 lignes) : les critères demandent de croiser les deux ordres avec un ou deux originaux, les liens, les doublons ordinaires, l’original manquant et les collisions. Le rapport qualité local ne relève aucun constat nouveau (production 90 → 89, tests 21 → 21).
+
+**Limites.**
+
+- Sur ce poste (APFS, insensible à la casse), les collisions sont réelles. La branche qui les simule sur un volume sensible à la casse ne sera exercée qu’en CI Linux.
+- D’après le code, une copie racine corrompue précédée d’un homonyme imbriqué fait maintenant refuser l’archive (400), comme c’était déjà le cas dans l’autre ordre.
+- **Hors périmètre, à traiter à part.** L’export omet les copies régénérables d’un original moderne seul. Si un fichier de même nom existe dans un sous-dossier, le ZIP ne contient que celui-ci : la restauration le place sous le nom de la copie et le rattrapage le conserve. Une sonde temporaire l’a reproduit (export puis import, `skippedFiles = 0`). L’application n’écrit pas dans les sous-dossiers, il faut donc un fichier déposé à la main.
+
+Restent pour la seconde phase : `verify --targeted` sur un moteur Docker privé, parcours isolés, PR, clôture de la fiche et `verify --full`.
