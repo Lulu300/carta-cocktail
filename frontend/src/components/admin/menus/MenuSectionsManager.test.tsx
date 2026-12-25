@@ -6,6 +6,7 @@ import { qk } from '../../../queries/keys';
 import { buildMenu, buildMenuCocktail, buildMenuSection } from '../../../test/factories';
 import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
 import type { MenuDetail, MenuSection } from '../../../types';
+import i18n from '../../../i18n';
 import MenuSectionsManager from './MenuSectionsManager';
 import type { SectionContent } from './sectionContents';
 
@@ -123,6 +124,31 @@ describe('MenuSectionsManager', () => {
     expect(await created.body).toEqual({ name: 'Tiki' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+
+  it.each([
+    ['en', 'Add a section', 'Create', 'Cancel'],
+    ['fr', 'Ajouter une section', 'Créer', 'Annuler'],
+  ])(
+    'reports refused creation in the section dialog and invalidates the menu in %s',
+    async (language, add, create, cancel) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      mockApiError('post', '/api/menu-sections/menu/:menuId/sections', 409, 'Conflict');
+      const client = renderManager();
+      const open = screen.getByRole('button', { name: add });
+      await user.click(open);
+      const modal = within(screen.getByRole('dialog'));
+      await user.type(modal.getByRole('textbox'), 'Tiki');
+      await user.click(modal.getByRole('button', { name: create }));
+      await modal.findByText('Conflict');
+      expect(screen.getAllByText('Conflict')).toHaveLength(1);
+      expect(modal.getByRole('textbox')).toHaveValue('Tiki');
+      expect(client.getQueryState(qk.menu(3))?.isInvalidated).toBe(true);
+      await user.click(modal.getByRole('button', { name: cancel }));
+      await user.click(open);
+      expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeEmptyDOMElement();
+    },
+  );
 
   it('renames a section', async () => {
     const user = userEvent.setup();

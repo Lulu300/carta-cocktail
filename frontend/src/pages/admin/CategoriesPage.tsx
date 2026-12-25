@@ -48,6 +48,7 @@ export default function CategoriesPage() {
     update,
     remove: deleteCategory,
   } = useForcedDeleteCrudMutations<CategoryInput>({
+    formErrorFeedback: 'dialog',
     key: qk.categories,
     api: categoriesApi,
     invalidates: refreshedKeys,
@@ -205,7 +206,7 @@ export default function CategoriesPage() {
       <CategoryFormModal
         entityForm={categoryForm}
         categoryTypes={categoryTypes}
-        isSaving={create.isPending || update.isPending}
+        mutation={categoryForm.editing ? update : create}
         onSubmit={handleSubmit}
       />
       <CategoryTypesManager

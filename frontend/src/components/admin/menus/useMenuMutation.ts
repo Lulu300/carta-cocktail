@@ -26,6 +26,7 @@ interface MenuMutationOptions<Variables, Data> {
   applyConfirmed?: (state: MenuState, variables: Variables, data: Data) => MenuState;
   /** i18n key of a success toast. */
   successMessage?: string;
+  errorFeedback?: 'toast' | 'dialog';
 }
 
 export type MenuMutation<Variables, Data = unknown> = UseMutationResult<
@@ -94,8 +95,7 @@ export function updateExclusions(
 /**
  * A change to a menu, saved at once: the screen shows it before the server
  * answers. The changes of one menu reach the server one at a time, in click
- * order; a refused change disappears from the screen with a toast, and the
- * later ones are still saved. The last change to settle refetches the menu.
+ * order. A refusal rolls back only that change. The last change to settle refetches the menu.
  */
 export function useMenuMutation<Variables, Data = unknown>({
   menuId,
@@ -103,6 +103,7 @@ export function useMenuMutation<Variables, Data = unknown>({
   applyOptimistic,
   applyConfirmed = applyOptimistic,
   successMessage,
+  errorFeedback,
 }: MenuMutationOptions<Variables, Data>): MenuMutation<Variables, Data> {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -141,7 +142,7 @@ export function useMenuMutation<Variables, Data = unknown>({
       if (successMessage) toast.success(t(successMessage));
     },
     onError: (error) => {
-      toast.error(describeMutationError(error, t));
+      if (errorFeedback !== 'dialog') toast.error(describeMutationError(error, t));
     },
     onSettled: async (_data, _error, _variables, change) => {
       const queue = queueOf();

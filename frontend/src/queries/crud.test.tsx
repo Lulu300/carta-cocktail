@@ -139,6 +139,54 @@ describe('useEntityMutation', () => {
     expect(mutationFn).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the new form locked when a detached request settles and still refreshes stale data', async () => {
+    let finishFirst: () => void = () => {};
+    let refuseSecond: (error: Error) => void = () => {};
+    const mutationFn = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            refuseSecond = reject;
+          }),
+      );
+    const settled = vi.fn();
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(
+      () =>
+        useEntityMutation<number>({
+          mutationFn,
+          invalidates: [qk.units],
+          invalidatesOnError: () => [qk.availability],
+          ignoreWhilePending: true,
+          errorFeedback: 'dialog',
+        }),
+      { queryClient },
+    );
+
+    act(() => result.current.mutate(1, { onSettled: settled }));
+    act(() => result.current.reset());
+    act(() => result.current.mutate(2, { onSettled: settled }));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    finishFirst();
+    await waitFor(() => expect(invalidatedKeys(invalidate)).toEqual([qk.units]));
+    act(() => result.current.mutate(3));
+    expect(settled).not.toHaveBeenCalled();
+    refuseSecond(new Error('Refused'));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(mutationFn).toHaveBeenCalledTimes(2);
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(invalidatedKeys(invalidate)).toEqual([qk.units, qk.availability]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('runs overlapping calls by default, e.g. toggles on several items', async () => {
     const mutationFn = vi.fn(() => new Promise(() => {}));
     const { result } = renderHook(() =>

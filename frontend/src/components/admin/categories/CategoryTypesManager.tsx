@@ -7,6 +7,7 @@ import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import { cx } from '../../ui/classNames';
+import FormError from '../FormError';
 import TranslationFields from '../TranslationFields';
 import { useConfirmDelete } from '../useConfirmDelete';
 import { useCategoryTypeForm } from './useCategoryTypeForm';
@@ -77,7 +78,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
                   icon="delete"
                   variant="danger"
                   label={isUsed ? t('categoryTypes.cannotDelete') : t('common.delete')}
-                  disabled={isUsed}
+                  disabled={isUsed || typeForm.mutation.isPending}
                   onClick={() => handleDelete(categoryType)}
                 />
               </div>
@@ -132,13 +133,14 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           placeholder={form.name}
           defaultOpen={Boolean(editing)}
         />
+        <FormError mutation={typeForm.mutation} />
         <div className="flex justify-end gap-3">
           {editing && (
             <Button variant="ghost" onClick={typeForm.resetForm}>
               {t('common.cancel')}
             </Button>
           )}
-          <Button type="submit" loading={typeForm.isSaving}>
+          <Button type="submit" loading={typeForm.mutation.isPending}>
             {editing ? t('common.save') : t('common.create')}
           </Button>
         </div>

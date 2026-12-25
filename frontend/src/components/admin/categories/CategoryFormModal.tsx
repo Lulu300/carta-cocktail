@@ -7,6 +7,7 @@ import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import Select from '../../ui/Select';
 import TranslationFields from '../TranslationFields';
+import FormError, { type FormMutation } from '../FormError';
 import type { EntityForm } from '../useEntityForm';
 import { OTHER_TYPE, toCategoryInput, type CategoryForm, type CategoryInput } from './categoryForm';
 import { useCategoryTypeName } from '../../../hooks/useCategoryTypeName';
@@ -15,14 +16,14 @@ import { useStockWording } from '../shortages/useStockWording';
 interface CategoryFormModalProps {
   entityForm: EntityForm<CategoryListItem, CategoryForm>;
   categoryTypes: CategoryType[];
-  isSaving: boolean;
+  mutation: FormMutation;
   onSubmit: (data: CategoryInput) => void;
 }
 
 export default function CategoryFormModal({
   entityForm,
   categoryTypes,
-  isSaving,
+  mutation,
   onSubmit,
 }: CategoryFormModalProps) {
   const { t } = useTranslation();
@@ -135,11 +136,12 @@ export default function CategoryFormModal({
             {thresholdHint(form.desiredStock, form.minimumPercent)}
           </p>
         </div>
-        <div className="flex justify-end gap-3 pt-2">
+        <FormError mutation={mutation} />
+        <div className="flex flex-wrap justify-end gap-3 pt-2">
           <Button variant="ghost" onClick={handleClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" loading={isSaving}>
+          <Button type="submit" loading={mutation.isPending}>
             {t('common.save')}
           </Button>
         </div>

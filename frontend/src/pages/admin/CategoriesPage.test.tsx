@@ -12,11 +12,13 @@ import {
 import type { CategoryType } from '../../types';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
   mockItemInUse,
 } from '../../test/msw/utils';
+import i18n from '../../i18n';
 import CategoriesPage from './CategoriesPage';
 
 const spirit = buildCategoryTypeListItem({
@@ -421,6 +423,27 @@ describe('CategoriesPage', () => {
       await waitFor(() => expect(save).toBeDisabled());
       expect(created.count()).toBe(1);
     });
+
+    it.each([
+      ['en', 'Edit', 'Save', 'Dismiss error'],
+      ['fr', 'Modifier', 'Enregistrer', 'Masquer l’erreur'],
+    ])(
+      'keeps a refused category edit in the dialog in %s',
+      async (language, edit, save, dismiss) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        mockApiError('put', '/api/categories/:id', 409, 'Conflict');
+        await renderLoadedPage();
+        await user.click(screen.getAllByRole('button', { name: edit })[0]!);
+        const modal = within(categoryDialog());
+        await user.type(modal.getByDisplayValue('Vodka'), ' Gold');
+        await user.click(modal.getByRole('button', { name: save }));
+        expect(await modal.findByRole('button', { name: dismiss })).toHaveFocus();
+        expect(modal.getByRole('alert')).toHaveTextContent('Conflict');
+        expect(modal.getByDisplayValue('Vodka Gold')).toBeInTheDocument();
+        expect(screen.getAllByText('Conflict')).toHaveLength(1);
+      },
+    );
 
     it('updates a category and confirms with a toast', async () => {
       const user = userEvent.setup();
@@ -901,6 +924,29 @@ describe('CategoriesPage', () => {
       expect(within(manager).queryByLabelText('Français')).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['en', 'Manage Types', 'Create', 'Edit', 'Cancel'],
+      ['fr', 'Gérer les types', 'Créer', 'Modifier', 'Annuler'],
+    ])(
+      'clears a refused type when switching forms in %s',
+      async (language, manage, create, edit, cancel) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        mockApiError('post', '/api/category-types', 409, 'Conflict');
+        await renderLoadedPage();
+        await user.click(screen.getByRole('button', { name: manage }));
+        const panel = within(screen.getByRole('dialog'));
+        await user.type(panel.getByRole('textbox'), 'bitter');
+        await user.click(panel.getByRole('button', { name: create }));
+        await panel.findByText('Conflict');
+        expect(panel.getByRole('textbox')).toHaveValue('bitter');
+        expect(screen.getAllByText('Conflict')).toHaveLength(1);
+        await user.click(panel.getAllByRole('button', { name: edit })[0]!);
+        await user.click(panel.getByRole('button', { name: cancel }));
+        expect(panel.getByRole('alert')).toBeEmptyDOMElement();
+      },
+    );
+
     it('sends the color picked for a new type', async () => {
       const user = userEvent.setup();
       await renderLoadedPage();
@@ -1094,7 +1140,7 @@ describe('CategoriesPage', () => {
       });
     });
 
-    it('shows the backend message in a toast when a type cannot be deleted', async () => {
+    it('shows a refused deletion in the still open types manager', async () => {
       const user = userEvent.setup();
       mockApiError(
         'delete',
@@ -1111,10 +1157,38 @@ describe('CategoriesPage', () => {
       );
 
       await waitFor(() =>
-        expect(screen.getByRole('alert')).toHaveTextContent(
+        expect(within(manager).getByRole('alert')).toHaveTextContent(
           'Cannot delete: categories still use this type',
         ),
       );
+    });
+
+    it('keeps the result of a retried deletion after an earlier refusal', async () => {
+      const user = userEvent.setup();
+      mockApiError('delete', '/api/category-types/:name', 409, 'In use');
+      await renderLoadedPage();
+      const panel = within(await openTypesManager(user));
+      const remove = panel.getByRole('button', { name: 'Delete' });
+      const confirmRemoval = async () => {
+        await user.click(remove);
+        await user.click(
+          within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+        );
+      };
+      await confirmRemoval();
+      await panel.findByText('In use');
+      const release = holdApiResponse(
+        'delete',
+        '/api/category-types/:name',
+        { error: 'Offline' },
+        503,
+      );
+      await confirmRemoval();
+      await waitFor(() => expect(remove).toBeDisabled());
+      release();
+      await panel.findByText('Offline');
+      expect(screen.queryByText('In use')).not.toBeInTheDocument();
+      expect(remove).toBeEnabled();
     });
 
     it('disables the deletion of a type used by categories', async () => {

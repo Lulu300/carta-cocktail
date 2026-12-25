@@ -46,26 +46,32 @@ export function useCategoryTypeForm() {
   const create = useEntityMutation<CategoryTypeChanges & { name: string }>({
     mutationFn: (data) => categoryTypesApi.create(data),
     invalidates: REFRESHED_KEYS,
+    errorFeedback: 'dialog',
     successMessage: 'categoryTypes.created',
     ignoreWhilePending: true,
   });
   const update = useEntityMutation<CategoryTypeChanges & { name: string }>({
     mutationFn: ({ name, ...changes }) => categoryTypesApi.update(name, changes),
     invalidates: REFRESHED_KEYS,
+    errorFeedback: 'dialog',
     successMessage: 'categoryTypes.updated',
     ignoreWhilePending: true,
   });
   const remove = useEntityMutation<string>({
     mutationFn: (name) => categoryTypesApi.delete(name),
     invalidates: REFRESHED_KEYS,
+    errorFeedback: 'dialog',
     successMessage: 'categoryTypes.deleted',
   });
+
+  const save = editing ? update : create;
 
   // Back to an empty "add a type" form once the type is saved.
   const resetForm = () => typeForm.open();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (remove.isError) remove.reset();
     const changes = {
       color: form.color,
       nameTranslations: buildNameTranslations(form.translations),
@@ -91,6 +97,7 @@ export function useCategoryTypeForm() {
           if (editing?.name === name) resetForm();
         },
       }),
-    isSaving: create.isPending || update.isPending,
+    // After confirmation the manager is still modal, including for a failed deletion.
+    mutation: remove.isPending || remove.isError ? remove : save,
   };
 }

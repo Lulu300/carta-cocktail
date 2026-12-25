@@ -9,6 +9,7 @@ import Field from '../../ui/Field';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import Select from '../../ui/Select';
+import FormError, { type FormMutation } from '../FormError';
 import type { EntityForm } from '../useEntityForm';
 import { clampQuantity, toBottleInput, type BottleForm, type BottleInput } from './bottleForm';
 
@@ -44,7 +45,7 @@ function UsageCheckbox({ label, hint, checked, onChange }: UsageCheckboxProps) {
 interface BottleFormModalProps {
   entityForm: EntityForm<Bottle, BottleForm>;
   categories: CategoryListItem[];
-  isSaving: boolean;
+  mutation: FormMutation;
   /** `duplicate` asks to keep the form open with the same values, for the next identical bottle. */
   onSubmit: (data: BottleInput, duplicate: boolean) => void;
 }
@@ -52,7 +53,7 @@ interface BottleFormModalProps {
 export default function BottleFormModal({
   entityForm,
   categories,
-  isSaving,
+  mutation,
   onSubmit,
 }: BottleFormModalProps) {
   const { t } = useTranslation();
@@ -193,16 +194,21 @@ export default function BottleFormModal({
             />
           </Field>
         )}
-        <div className="flex justify-end gap-3 pt-2">
+        <FormError mutation={mutation} />
+        <div className="flex flex-wrap justify-end gap-3 pt-2">
           <Button variant="ghost" onClick={entityForm.close}>
             {t('common.cancel')}
           </Button>
           {!editing && (
-            <Button variant="secondary" onClick={handleSaveAndDuplicate} disabled={isSaving}>
+            <Button
+              variant="secondary"
+              onClick={handleSaveAndDuplicate}
+              disabled={mutation.isPending}
+            >
               {t('bottles.saveDuplicate')}
             </Button>
           )}
-          <Button type="submit" loading={isSaving}>
+          <Button type="submit" loading={mutation.isPending}>
             {t('common.save')}
           </Button>
         </div>

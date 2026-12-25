@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, type QueryKey, type UseMutationResult } from '@tanstack/react-query';
 import { toast } from '../components/ui/ToastStore';
@@ -21,6 +21,8 @@ interface EntityMutationOptions<Variables, Result> {
    * schedules after the event: a fast double click would otherwise send twice.
    */
   ignoreWhilePending?: boolean;
+  /** A modal shows the refusal itself because the page behind it is inert. */
+  errorFeedback?: 'toast' | 'dialog';
 }
 
 /** `Result` is what the request returns, e.g. the created entity. */
@@ -31,7 +33,7 @@ export type EntityMutation<Variables, Result = unknown> = UseMutationResult<
 >;
 
 /**
- * A mutation that refreshes the given queries and reports its outcome in a toast.
+ * A mutation that refreshes the given queries and reports its outcome in a toast by default.
  * Only `mutate` honours `ignoreWhilePending`: `mutateAsync` is TanStack Query's own.
  */
 export function useEntityMutation<Variables, Result = unknown>({
@@ -41,6 +43,7 @@ export function useEntityMutation<Variables, Result = unknown>({
   successMessage,
   inUseHint,
   ignoreWhilePending = false,
+  errorFeedback,
 }: EntityMutationOptions<Variables, Result>): EntityMutation<Variables, Result> {
   const { t } = useTranslation();
   const invalidateQueries = useInvalidateQueries();
@@ -53,21 +56,36 @@ export function useEntityMutation<Variables, Result = unknown>({
       invalidateQueries(invalidates);
     },
     onError: (error) => {
-      toast.error(describeMutationError(error, t, inUseHint && t(inUseHint)));
+      if (errorFeedback !== 'dialog')
+        toast.error(describeMutationError(error, t, inUseHint && t(inUseHint)));
       if (invalidatesOnError) invalidateQueries(invalidatesOnError(error));
-    },
-    onSettled: () => {
-      inFlight.current = false;
     },
   });
 
+  // Reset detaches this form from a pending request. Only the current request
+  // may unlock a new submission, so release the guard in its observer callback.
+  const resetMutation = mutation.reset;
+  const reset = useCallback(() => {
+    inFlight.current = false;
+    resetMutation();
+  }, [resetMutation]);
+
   const mutate: EntityMutation<Variables, Result>['mutate'] = (...args) => {
-    if (ignoreWhilePending && inFlight.current) return;
+    if (!ignoreWhilePending) return mutation.mutate(...args);
+    if (inFlight.current) return;
     inFlight.current = true;
+    const options = args[1];
+    args[1] = {
+      ...options,
+      onSettled: (...result) => {
+        inFlight.current = false;
+        options?.onSettled?.(...result);
+      },
+    };
     mutation.mutate(...args);
   };
 
-  return { ...mutation, mutate };
+  return { ...mutation, mutate, reset };
 }
 
 interface CrudApi<Input, Entity> {
@@ -82,6 +100,8 @@ export interface UpdateVariables<Input> {
 
 export interface CrudMutationsOptions<Input, Entity> {
   key: QueryKey;
+  /** Only the create/edit form is modal. Deletion still reports on the page. */
+  formErrorFeedback?: 'toast' | 'dialog';
   api: CrudApi<Input, Entity>;
   /** Other queries that show this entity, e.g. the cocktail availability. */
   invalidates?: QueryKey[];
@@ -95,7 +115,7 @@ export interface CreateUpdateMutations<Input, Entity> {
 
 /** Messages are the i18n keys of the success toasts; `updated` is left out when the page never updates. */
 export function useCreateUpdateMutations<Input, Entity>(
-  { key, api, invalidates = [] }: CrudMutationsOptions<Input, Entity>,
+  { key, api, invalidates = [], formErrorFeedback }: CrudMutationsOptions<Input, Entity>,
   messages: { created: string; updated?: string },
 ): CreateUpdateMutations<Input, Entity> {
   const refreshed = [key, ...invalidates];
@@ -105,12 +125,14 @@ export function useCreateUpdateMutations<Input, Entity>(
     invalidates: refreshed,
     successMessage: messages.created,
     ignoreWhilePending: true,
+    errorFeedback: formErrorFeedback,
   });
   const update = useEntityMutation<UpdateVariables<Input>>({
     mutationFn: ({ id, data }) => api.update(id, data),
     invalidates: refreshed,
     successMessage: messages.updated,
     ignoreWhilePending: true,
+    errorFeedback: formErrorFeedback,
   });
 
   return { create, update };

@@ -18,6 +18,7 @@ import {
   mockApiResponse,
   mockItemInUse,
   mockNetworkError,
+  mockValidationError,
 } from '../../test/msw/utils';
 import type { Bottle } from '../../types';
 import {
@@ -510,6 +511,65 @@ describe('BottlesPage', () => {
 
       expect(created.count()).toBe(0);
       expect((nameInput() as HTMLInputElement).validity.valueMissing).toBe(true);
+    });
+
+    it.each([
+      [
+        'en',
+        'Add Bottle',
+        'Name (brand)',
+        'Save and duplicate',
+        'Name: required',
+        'Bottle created',
+      ],
+      [
+        'fr',
+        'Ajouter une bouteille',
+        'Nom (marque)',
+        'Enregistrer et dupliquer',
+        'Nom : obligatoire',
+        'Bouteille créée',
+      ],
+    ])(
+      'clears the refusal on a successful duplicate without closing the form in %s',
+      async (language, add, label, duplicate, error, success) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        mockValidationError('post', '/api/bottles', [{ path: 'body.name', code: 'too_small' }]);
+        await renderLoadedPage();
+        await user.click(screen.getByRole('button', { name: add }));
+        const modal = within(dialog());
+        const name = modal.getByRole('textbox', { name: label });
+        await user.type(name, '   ');
+        const submit = modal.getByRole('button', { name: duplicate });
+        await user.click(submit);
+        await modal.findByText(error);
+        expect(screen.getAllByText(error)).toHaveLength(1);
+        expect(name).toHaveValue('   ');
+        mockApiResponse('post', '/api/bottles', absolut, 201);
+        await user.clear(name);
+        await user.type(name, 'Absolut');
+        expect(modal.getByRole('alert')).toHaveTextContent(error);
+        await user.click(submit);
+        await screen.findByText(success);
+        expect(modal.getByRole('alert')).toBeEmptyDOMElement();
+        expect(name).toHaveValue('Absolut');
+      },
+    );
+
+    it('keeps a refused bottle edit and restores focus after dismissal', async () => {
+      const user = userEvent.setup();
+      mockApiError('put', '/api/bottles/:id', 409, 'Conflict');
+      await renderLoadedPage();
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+      await user.type(nameInput(), ' Gold{Enter}');
+      const modal = within(dialog());
+      const dismiss = await modal.findByRole('button', { name: 'Dismiss error' });
+      expect(dismiss).toHaveFocus();
+      expect(modal.getByRole('alert')).toHaveTextContent('Conflict');
+      await user.click(dismiss);
+      expect(modal.getByRole('button', { name: 'Save' })).toHaveFocus();
+      expect(nameInput()).toHaveValue('Absolut Gold');
     });
 
     it('creates the bottle and keeps the form open on "save and duplicate"', async () => {
