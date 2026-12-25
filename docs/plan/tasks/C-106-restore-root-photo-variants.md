@@ -8,7 +8,7 @@ effort: M
 status: todo
 owner: agent
 depends_on: [C-100]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/plan/tasks/C-107-nested-namesake-regenerable-variant.md]
 sources: []
 branch:
 pr:
@@ -60,6 +60,6 @@ Base `b1ebdf6d`, branche `feature/C-106-restore-root-photo-variants`, Node 26.15
 
 - Sur ce poste (APFS, insensible à la casse), les collisions sont réelles. La branche qui les simule sur un volume sensible à la casse ne sera exercée qu’en CI Linux.
 - D’après le code, une copie racine corrompue précédée d’un homonyme imbriqué fait maintenant refuser l’archive (400), comme c’était déjà le cas dans l’autre ordre.
-- **Hors périmètre, à traiter à part.** L’export omet les copies régénérables d’un original moderne seul. Si un fichier de même nom existe dans un sous-dossier, le ZIP ne contient que celui-ci : la restauration le place sous le nom de la copie et le rattrapage le conserve. Une sonde temporaire l’a reproduit (export puis import, `skippedFiles = 0`). L’application n’écrit pas dans les sous-dossiers, il faut donc un fichier déposé à la main.
+- **Limite confiée à [C-107](C-107-nested-namesake-regenerable-variant.md).** L’export omet les copies régénérables d’un original moderne seul. Si un fichier de même nom existe dans un sous-dossier, le ZIP ne contient que celui-ci : la restauration répond 200 avec `skippedFiles = 0`, le place sous le nom de la copie et le rattrapage le conserve. Une sonde temporaire l’a reproduit. Le coordinateur a décidé que C-106 garde ce comportement quand aucune vraie copie racine ne figure dans l’archive. La fiche C-107 entre dans `touches` pour ce seul enregistrement, sans implémentation.
 
 Restent pour la seconde phase : `verify --targeted` sur un moteur Docker privé, parcours isolés, PR, clôture de la fiche et `verify --full`.
