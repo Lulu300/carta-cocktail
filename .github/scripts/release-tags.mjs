@@ -10,14 +10,14 @@
 //   minor    the tag is the highest final version of its minor: moves :X.Y
 // :X.Y.Z is always published. A pre-release moves nothing.
 
-import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 
 const FINAL_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 function parseFinal(tag) {
   const match = FINAL_TAG.exec(tag);
-  return match ? match.slice(1).map(Number) : null;
+  return match ? match.slice(1).map(BigInt) : null;
 }
 
 function compare(a, b) {
@@ -50,6 +50,38 @@ export function chooseTags(currentTag, existingTags) {
   };
 }
 
+export function aliasesFor(version) {
+  assert.equal(typeof version, 'string', 'Missing image version');
+  const match = FINAL_TAG.exec('v' + version);
+  if (!match) return {};
+  const [, major, minor] = match;
+  return { minor: major + '.' + minor, major, latest: 'latest' };
+}
+
+// Keep the commit for annotated tags, regardless of ls-remote line order.
+export function remoteCommits(remote) {
+  const refs = new Map();
+  for (const line of remote.trim().split('\n')) {
+    const match = /^([a-f0-9]{40})\trefs\/tags\/(v.+)$/.exec(line);
+    assert(match, 'Invalid ls-remote response');
+    const tag = match[2].replace(/\^\{\}$/, '');
+    if (!refs.has(tag) || tag !== match[2]) refs.set(tag, match[1]);
+  }
+  return refs;
+}
+
+// A retry may reuse outputs from before another release completed. Read the
+// remote under the publication lock and only narrow the previous decision.
+export function refreshTags(tag, revision, refs, limits) {
+  assert.equal(refs.get(tag), revision, 'Missing or moved Git tag');
+  const allowed = chooseTags(tag, [...refs.keys()]);
+  for (const key of Object.keys(allowed)) {
+    assert(['true', 'false'].includes(limits[key]), `Missing decision for ${key}`);
+    allowed[key] &&= limits[key] === 'true';
+  }
+  return allowed;
+}
+
 function main() {
   const [tag] = process.argv.slice(2);
   if (!tag) {
@@ -65,6 +97,6 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   main();
 }
