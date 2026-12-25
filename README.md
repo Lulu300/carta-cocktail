@@ -433,6 +433,8 @@ This project uses a **feature branch** workflow:
 
 **Smoke** (`.github/workflows/smoke.yml`) runs on every PR to `main`/`develop`, and in the Release workflow: it starts `docker-compose.yml` and checks login, photo upload, persistence after a backend recreation and backup export, then runs the backend under another uid.
 
+**[ARM64 production smoke](scripts/test-stack/README.md#native-arm64-production-smoke)** is informational. After a successful Release, a separate workflow runs the published pair by digest on a native ARM64 host with the current production Compose file. Open **Actions → ARM64 production smoke** and match the ID in its title to the Release run URL. The summary distinguishes application failures, missing evidence, unavailable hosts and skipped checks. Promotion and announcement never wait for this test.
+
 **Workflow lint** (`.github/workflows/workflow-lint.yml`) runs on PRs that change a workflow or a shell script, with pinned versions of actionlint and ShellCheck. It is not required. A new error fails it. New style diagnostics and those already in the base are only listed, separately, in the job summary. With both tools installed, run it on your commits with `node .github/scripts/workflow-lint.mjs origin/develop`.
 
 **E2E** (`.github/workflows/e2e.yml`) runs on every PR to `main`/`develop`: it drives the key journeys (sign-in, catalog, menus, public menu, offline, backup) with Playwright in Chromium (`e2e/`), first on a desktop, then the public pages on a phone. Each profile starts its own copy of the same stack, so its own API limit. It is not required yet. On demand and every week, an informational browser matrix replays the critical journeys in French on a 375 px screen, in Chromium, Firefox and WebKit.
