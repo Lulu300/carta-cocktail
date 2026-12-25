@@ -77,7 +77,7 @@ async function warnIfDefaultPassword(passwordHash: string): Promise<void> {
  * environment overrides it only when ADMIN_RESET_PASSWORD=true.
  */
 export async function ensureAdmin(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'user'>,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<EnsureAdminResult> {
   const existingAdmin = await prisma.user.findFirst();

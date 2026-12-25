@@ -64,6 +64,12 @@ Références :
 
 Le backend tourne sous l'uid 1000, le frontend (nginx) sous l'uid 101. Les volumes nommés n'ont besoin de rien. Pour des dossiers de l'hôte ou un partage réseau (SMB/NFS) à la place des volumes, voir [README › "Data folders and the node user"](../README.md#data-folders-and-the-node-user) et `SQLITE_WAL=false` dans [README › "Database files and network shares"](../README.md#database-files-and-network-shares).
 
+Au premier démarrage sur une base vide, le backend crée les unités et les types de catégorie par défaut en même temps que le compte administrateur, les cartes système et les réglages. Si cette initialisation est interrompue, la transaction est annulée et le prochain démarrage la reprend.
+
+Sur une base existante ou restaurée, le redémarrage conserve les unités et les types tels quels, même si vous avez vidé les deux listes. Vous pouvez aussi garder une unité `dash` inutilisée. La réinitialisation du mot de passe administrateur ne rétablit pas les valeurs supprimées.
+
+Une ancienne version pouvait s’arrêter après la création du seul compte administrateur. Dans ce cas, rien ne distingue les listes vides de listes volontairement effacées. Le démarrage conserve donc ces listes vides et crée les cartes système et les réglages manquants.
+
 ## Vérifier l'état
 
 ```bash

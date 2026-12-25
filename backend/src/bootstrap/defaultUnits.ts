@@ -1,7 +1,5 @@
 import type { z } from 'zod';
-import { PrismaClient } from '../generated/prisma/client';
 import type { UnitMenuDisplay } from '../validation/units';
-import { CaseInsensitiveIndex } from '../utils/uniqueness';
 
 interface DefaultUnit {
   abbreviation: string;
@@ -179,26 +177,4 @@ function unitData(unit: DefaultUnit) {
 /** The rows of the default units, as a new instance gets them. */
 export function defaultUnitRows() {
   return DEFAULT_UNITS.map(unitData);
-}
-
-/**
- * Creates the default units that are missing, and gives their translations to those that have none.
- * A unit is looked for by its abbreviation ignoring case, like the routes check it: an admin who
- * changed `cl` into `CL` keeps `CL`, and the seed does not add a second `cl` at the next start.
- * When older data holds several units that differ only by case ('CL' and 'Cl'), none exactly,
- * the seed leaves them as they are.
- */
-export async function ensureDefaultUnits(db: PrismaClient): Promise<void> {
-  const units = new CaseInsensitiveIndex(await db.unit.findMany(), (unit) => unit.abbreviation);
-  for (const data of defaultUnitRows()) {
-    const match = units.match(data.abbreviation);
-    if (match.status === 'none') {
-      await db.unit.create({ data });
-    } else if (match.status === 'found' && !match.row.nameTranslations) {
-      await db.unit.update({
-        where: { id: match.row.id },
-        data: { nameTranslations: data.nameTranslations },
-      });
-    }
-  }
 }
