@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useRef } from 'react';
+import { useState, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ApiError,
@@ -6,7 +6,7 @@ import {
   settings as settingsApi,
   backup as backupApi,
 } from '../../services/api';
-import type { BackupRestoreResult } from '../../types';
+import type { AdminSiteSettings, BackupRestoreResult } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -22,6 +22,8 @@ import {
   openSignInAfterRestore,
 } from '../../utils/signInAfterRestore';
 import Alert from '../../components/ui/Alert';
+import LoadError from '../../components/admin/LoadError';
+import { useInitialSettings } from '../../queries/settings';
 import EmbedMenuSettings from '../../components/admin/EmbedMenuSettings';
 import PageContainer from '../../components/admin/PageContainer';
 import ApiTokenSettings from '../../components/admin/ApiTokenSettings';
@@ -108,20 +110,88 @@ function RestoreReport({ result }: { result: BackupRestoreResult }) {
   );
 }
 
+function SiteSettingsForm({ initial }: { initial: AdminSiteSettings }) {
+  const { t } = useTranslation();
+  const { refresh: refreshSiteSettings } = useSiteSettings();
+  const [siteName, setSiteName] = useState(initial.siteName);
+  const [siteIcon, setSiteIcon] = useState(initial.siteIcon);
+  const [siteMessage, setSiteMessage] = useState('');
+  const [siteError, setSiteError] = useState('');
+  const siteIconHintId = useId();
+
+  const handleSiteSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSiteMessage('');
+    setSiteError('');
+    try {
+      await settingsApi.update({ siteName, siteIcon });
+      setSiteMessage(t('settings.siteUpdated'));
+      await refreshSiteSettings();
+    } catch (err: unknown) {
+      setSiteError(err instanceof Error ? err.message : t('common.error'));
+    }
+  };
+
+  return (
+    <form onSubmit={handleSiteSave} className="bg-surface border border-line rounded-card p-6 mb-8">
+      <h2 className="text-lg font-semibold text-fg mb-4">{t('settings.siteConfig')}</h2>
+
+      <div className="space-y-4">
+        <Field label={t('settings.siteName')} required>
+          <Input type="text" value={siteName} onChange={(e) => setSiteName(e.target.value)} />
+        </Field>
+
+        <fieldset aria-describedby={siteIconHintId}>
+          <legend className="block text-sm text-fg-muted mb-2">{t('settings.siteIcon')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {ICON_OPTIONS.map((icon) => (
+              <button
+                key={icon || '__none__'}
+                type="button"
+                onClick={() => setSiteIcon(icon)}
+                aria-pressed={siteIcon === icon}
+                aria-label={icon || t('settings.noIcon')}
+                className={cx(
+                  'w-10 h-10 rounded-control border-2 flex items-center justify-center text-xl transition-colors',
+                  siteIcon === icon
+                    ? 'border-accent bg-surface-2'
+                    : 'border-line-strong hover:border-fg-muted bg-surface',
+                )}
+              >
+                {icon || (
+                  <span aria-hidden="true" className="text-xs text-fg-muted">
+                    -
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <p id={siteIconHintId} className="text-xs text-fg-muted mt-2">
+            {t('settings.siteIconHint')}
+          </p>
+        </fieldset>
+      </div>
+
+      {siteMessage && <p className="mt-4 text-sm text-success">{siteMessage}</p>}
+      {siteError && <p className="mt-4 text-sm text-danger">{siteError}</p>}
+
+      <Button type="submit" className="mt-6">
+        {t('common.save')}
+      </Button>
+    </form>
+  );
+}
+
 export default function SettingsPage() {
   const { t } = useTranslation();
   const { user, updateSession, logout } = useAuth();
-  const { refresh: refreshSiteSettings } = useSiteSettings();
   const confirm = useConfirm();
 
-  // Site settings
-  const [siteName, setSiteName] = useState('');
-  const [siteIcon, setSiteIcon] = useState('');
-  const [embedOrigins, setEmbedOrigins] = useState<string[]>([]);
-  const [codeModeEnabled, setCodeModeEnabled] = useState(false);
-  const [siteLoading, setSiteLoading] = useState(true);
-  const [siteMessage, setSiteMessage] = useState('');
-  const [siteError, setSiteError] = useState('');
+  const siteQuery = useInitialSettings();
+  // A previous visit's cache can predate a save. Once open, keep the editors mounted
+  // even if a subsequent refresh fails, so a draft cannot be lost.
+  const [site, setSite] = useState<AdminSiteSettings>();
+  if (!site && siteQuery.isFetchedAfterMount && siteQuery.isSuccess) setSite(siteQuery.data);
 
   // Profile settings
   // What the admin typed; null while the field shows the email of the session.
@@ -150,33 +220,6 @@ export default function SettingsPage() {
   // to be refused. The export runs until its archive has been read in full (exportBackup).
   const backupBusy = backupExporting || backupImporting;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const siteIconHintId = useId();
-
-  useEffect(() => {
-    settingsApi
-      .get()
-      .then((data) => {
-        setSiteName(data.siteName);
-        setSiteIcon(data.siteIcon);
-        setEmbedOrigins(data.embedOrigins);
-        setCodeModeEnabled(data.codeModeEnabled);
-        setSiteLoading(false);
-      })
-      .catch(() => setSiteLoading(false));
-  }, []);
-
-  const handleSiteSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSiteMessage('');
-    setSiteError('');
-    try {
-      await settingsApi.update({ siteName, siteIcon });
-      setSiteMessage(t('settings.siteUpdated'));
-      await refreshSiteSettings();
-    } catch (err: unknown) {
-      setSiteError(err instanceof Error ? err.message : t('common.error'));
-    }
-  };
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -327,70 +370,24 @@ export default function SettingsPage() {
     }
   };
 
-  if (siteLoading) {
-    return (
-      <div role="status" className="text-fg-muted">
-        {t('common.loading')}
-      </div>
-    );
-  }
-
   return (
     <PageContainer width="form">
       <PageTitle className="mb-8">{t('settings.title')}</PageTitle>
 
-      {/* Site Settings */}
-      <form
-        onSubmit={handleSiteSave}
-        className="bg-surface border border-line rounded-card p-6 mb-8"
-      >
-        <h2 className="text-lg font-semibold text-fg mb-4">{t('settings.siteConfig')}</h2>
-
-        <div className="space-y-4">
-          <Field label={t('settings.siteName')} required>
-            <Input type="text" value={siteName} onChange={(e) => setSiteName(e.target.value)} />
-          </Field>
-
-          <fieldset aria-describedby={siteIconHintId}>
-            <legend className="block text-sm text-fg-muted mb-2">{t('settings.siteIcon')}</legend>
-            <div className="flex flex-wrap gap-2">
-              {ICON_OPTIONS.map((icon) => (
-                <button
-                  key={icon || '__none__'}
-                  type="button"
-                  onClick={() => setSiteIcon(icon)}
-                  aria-pressed={siteIcon === icon}
-                  aria-label={icon || t('settings.noIcon')}
-                  className={cx(
-                    'w-10 h-10 rounded-control border-2 flex items-center justify-center text-xl transition-colors',
-                    siteIcon === icon
-                      ? 'border-accent bg-surface-2'
-                      : 'border-line-strong hover:border-fg-muted bg-surface',
-                  )}
-                >
-                  {icon || (
-                    <span aria-hidden="true" className="text-xs text-fg-muted">
-                      -
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-            <p id={siteIconHintId} className="text-xs text-fg-muted mt-2">
-              {t('settings.siteIconHint')}
-            </p>
-          </fieldset>
+      {site ? (
+        <>
+          <SiteSettingsForm initial={site} />
+          <EmbedMenuSettings initialOrigins={site.embedOrigins} />
+        </>
+      ) : siteQuery.isError && !siteQuery.isFetching ? (
+        <div role="alert">
+          <LoadError onRetry={() => void siteQuery.refetch()} />
         </div>
-
-        {siteMessage && <p className="mt-4 text-sm text-success">{siteMessage}</p>}
-        {siteError && <p className="mt-4 text-sm text-danger">{siteError}</p>}
-
-        <Button type="submit" className="mt-6">
-          {t('common.save')}
-        </Button>
-      </form>
-
-      <EmbedMenuSettings initialOrigins={embedOrigins} />
+      ) : (
+        <div role="status" className="text-fg-muted">
+          {t('common.loading')}
+        </div>
+      )}
 
       {/* Profile Settings */}
       <form
@@ -462,7 +459,7 @@ export default function SettingsPage() {
 
       <McpConnectionSettings />
 
-      <CodeModeSettings initialEnabled={codeModeEnabled} />
+      {site && <CodeModeSettings initialEnabled={site.codeModeEnabled} />}
 
       {/* Backup & Restore */}
       <div className="bg-surface border border-line rounded-card p-6">

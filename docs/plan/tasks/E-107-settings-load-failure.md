@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: haute
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: []
-touches: [frontend/src/pages/admin/SettingsPage.tsx, frontend/src/pages/admin/SettingsPage.test.tsx, frontend/src/components/admin/EmbedMenuSettings.tsx, frontend/src/components/admin/CodeModeSettings.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/queries/settings.ts, frontend/src/queries/keys.ts, e2e/tests/settings.spec.ts]
+touches: [frontend/src/pages/admin/SettingsPage.tsx, frontend/src/pages/admin/SettingsPage.test.tsx, frontend/src/components/admin/EmbedMenuSettings.tsx, frontend/src/components/admin/CodeModeSettings.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/queries/settings.ts, frontend/src/queries/keys.ts, frontend/src/services/api.ts, e2e/tests/settings.spec.ts]
 sources: ["14-audit.md §V1", "14-audit.md §S2", "14-audit.md §S7", "14-audit.md §V9"]
-branch:
-pr:
+branch: fix/E-107-settings-load-failure
+pr: 418
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Isoler la lecture des réglages administratifs avec les outils de requête exist
 
 ## Critères d'acceptation
 
-- [ ] Aucune écriture des quatre réglages n’est possible pendant le chargement ou après un échec initial. Profil et sauvegarde restent utilisables.
-- [ ] Après « Réessayer », les deux origines, le nom, l’icône et le vrai état de Code Mode reviennent. L’ajout envoie trois origines et renommer conserve l’icône.
-- [ ] Une réponse tardive ne remplace ni une saisie en cours ni les réglages d’une autre session.
+- [x] Aucune écriture des quatre réglages n’est possible pendant le chargement ou après un échec initial. Profil et sauvegarde restent utilisables.
+- [x] Après « Réessayer », les deux origines, le nom, l’icône et le vrai état de Code Mode reviennent. L’ajout envoie trois origines et renommer conserve l’icône.
+- [x] Une réponse tardive ne remplace ni une saisie en cours ni les réglages d’une autre session.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,6 @@ Ne pas confondre la requête privée avec `SiteSettingsContext` (E-41). Ne pas a
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (V1, S2, S7, V9).
+- 2026-12-25 — Extension à `frontend/src/services/api.ts` pour transmettre le signal d’annulation de la requête privée à `fetch`. Une lecture en cours doit être abandonnée quand la page est démontée, notamment à la déconnexion. Les contrats d’écriture et la lecture publique restent inchangés. Extension coordonnée avec E-108.
+- 2026-12-25 — [PR #418](https://github.com/Lulu300/carta-cocktail/pull/418). Seule la première lecture privée réussie de la visite initialise les éditeurs. Une erreur laisse le profil et les sauvegardes disponibles. Une réponse d’une session remplacée est écartée. La normalisation des origines préserve une saisie plus récente.
+- 2026-12-25 — Vérification ciblée réussie sur les changements de `ccac36f4`. Les 2 363 tests frontend couvrent notamment les refus 429 et 500, la coupure réseau, le cache, les saisies, la liste vide et la reprise. Deux passages Smoke réussis. Playwright sur piles isolées, 31 tests ordinateur et 14 mobiles réussis, avec 103 et 399 requêtes de réserve. Le nouveau parcours consomme 12 requêtes. À 375 px, axe ne relève aucune violation grave ou critique après échec, le champ ZIP est masqué et la reprise suivie de l’ajout conserve les trois sites. Poids public local de 139 994 octets gzip pour 140 000 autorisés. Bilan complet sur la tête finale dans la PR.
