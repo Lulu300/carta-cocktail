@@ -6,12 +6,12 @@ import {
   PUBLIC_FALLBACK_MESSAGE,
   PUBLIC_UPDATED_MESSAGE,
   applyPublicRefreshMessage,
-  clearPublicFallbackPath,
   hasPublicFallbackPath,
   invalidateFallbackQueries,
   markPublicFallbackPath,
   parsePublicRefreshMessage,
-  publicFallbackVersion,
+  resolveGuestRead,
+  snapshotGuestRead,
   subscribePublicRefresh,
 } from './menuRefresh';
 
@@ -234,20 +234,53 @@ describe('applyPublicRefreshMessage and fallback invalidation', () => {
     expect(queryClient.getQueryData(qk.publicUnits)).toEqual([]);
   });
 
-  it('tracks fallback presence and monotonic versions per client and path', () => {
+  it('keeps the fallback marker when a late update payload is rejected', () => {
     const queryClient = createTestQueryClient();
     const path = '/api/public/menus/summer';
-
-    expect(hasPublicFallbackPath(queryClient, path)).toBe(false);
-    expect(publicFallbackVersion(queryClient, path)).toBe(0);
-
+    queryClient.setQueryData(qk.publicMenu('summer', 'guest'), summer);
     markPublicFallbackPath(queryClient, path);
-    expect(hasPublicFallbackPath(queryClient, path)).toBe(true);
-    expect(publicFallbackVersion(queryClient, path)).toBe(1);
 
-    clearPublicFallbackPath(queryClient, path);
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path,
+      status: 200,
+      data: winter,
+    });
+
+    expect(hasPublicFallbackPath(queryClient, path)).toBe(true);
+    expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(summer);
+  });
+
+  it('tracks fallback presence, snapshots versions, and resolves late updates over fallback reads', () => {
+    const queryClient = createTestQueryClient();
+    const path = '/api/public/menus/summer';
+    queryClient.setQueryData(qk.publicMenu('summer', 'guest'), summer);
+
     expect(hasPublicFallbackPath(queryClient, path)).toBe(false);
-    expect(publicFallbackVersion(queryClient, path)).toBe(1);
+    const before = snapshotGuestRead(queryClient, path);
+    expect(before).toEqual({ fallbackVersion: 0, updateVersion: 0 });
+
+    // Offline read marks fallback
+    expect(resolveGuestRead(queryClient, path, before, summer, false)).toEqual(summer);
+    expect(hasPublicFallbackPath(queryClient, path)).toBe(true);
+
+    // Online read with no fallback during the read clears the marker
+    const afterOffline = snapshotGuestRead(queryClient, path);
+    expect(afterOffline.fallbackVersion).toBe(1);
+    expect(resolveGuestRead(queryClient, path, afterOffline, updatedSummer, true)).toEqual(
+      updatedSummer,
+    );
+    expect(hasPublicFallbackPath(queryClient, path)).toBe(false);
+
+    // A late update arriving before resolveGuestRead wins over the older fallback body
+    const slowBefore = snapshotGuestRead(queryClient, path);
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path,
+      status: 200,
+      data: updatedSummer,
+    });
+    expect(resolveGuestRead(queryClient, path, slowBefore, summer, true)).toEqual(updatedSummer);
   });
 
   it('invalidates only recorded fallback paths on reconnect, and clears them once updated or invalidated', () => {
@@ -278,11 +311,14 @@ describe('applyPublicRefreshMessage and fallback invalidation', () => {
     markPublicFallbackPath(queryClient, '/api/public/menus/summer');
 
     invalidateFallbackQueries(queryClient);
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: qk.publicMenu('summer', 'guest'),
-      exact: true,
-      refetchType: 'active',
-    });
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(
+      {
+        queryKey: qk.publicMenu('summer', 'guest'),
+        exact: true,
+        refetchType: 'active',
+      },
+      { cancelRefetch: false },
+    );
 
     // A second reconnect without another fallback sends nothing
     invalidate.mockClear();
@@ -292,7 +328,7 @@ describe('applyPublicRefreshMessage and fallback invalidation', () => {
 });
 
 describe('subscribePublicRefresh', () => {
-  it('shares listeners across subscribers on one client and detaches on the last unsubscribe', () => {
+  it('shares listeners across subscribers on one client and detaches on the last unsubscribe', async () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(qk.publicMenu('summer', 'guest'), summer);
     const sw = new EventTarget();
@@ -306,18 +342,22 @@ describe('subscribePublicRefresh', () => {
     sw.dispatchEvent(new MessageEvent('message', { data: { type: 'unrelated' } }));
     expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(summer);
 
-    // Apply fallback then online reconnect
+    // Apply fallback then online reconnect (deferred by microtask so onlineManager updates first)
     sw.dispatchEvent(
       new MessageEvent('message', {
         data: { type: PUBLIC_FALLBACK_MESSAGE, path: '/api/public/menus/summer' },
       }),
     );
     win.dispatchEvent(new Event('online'));
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: qk.publicMenu('summer', 'guest'),
-      exact: true,
-      refetchType: 'active',
-    });
+    await Promise.resolve();
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(
+      {
+        queryKey: qk.publicMenu('summer', 'guest'),
+        exact: true,
+        refetchType: 'active',
+      },
+      { cancelRefetch: false },
+    );
 
     // Unsubscribing the first caller keeps listeners active (and double unsubscribe is idempotent)
     unsub1();
@@ -348,7 +388,7 @@ describe('subscribePublicRefresh', () => {
     expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(updatedSummer);
   });
 
-  it('works cleanly when serviceWorker is unavailable', () => {
+  it('works cleanly when serviceWorker is unavailable', async () => {
     const queryClient = createTestQueryClient();
     const win = new EventTarget();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
@@ -356,11 +396,45 @@ describe('subscribePublicRefresh', () => {
 
     markPublicFallbackPath(queryClient, '/api/public/menus');
     win.dispatchEvent(new Event('online'));
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: qk.publicMenus,
-      exact: true,
-      refetchType: 'active',
+    await Promise.resolve();
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(
+      {
+        queryKey: qk.publicMenus,
+        exact: true,
+        refetchType: 'active',
+      },
+      { cancelRefetch: false },
+    );
+    unsub();
+  });
+
+  it('ignores messages when reading serviceWorker.controller throws', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(qk.publicMenu('summer', 'guest'), summer);
+    const sw = new EventTarget();
+    Object.defineProperty(sw, 'controller', {
+      get() {
+        throw new DOMException('Denied', 'SecurityError');
+      },
     });
+    const unsub = subscribePublicRefresh(queryClient, {
+      serviceWorker: sw as ServiceWorkerContainer,
+      window: new EventTarget(),
+      origin: 'https://menu.example',
+    });
+
+    sw.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'https://menu.example',
+        data: {
+          type: PUBLIC_UPDATED_MESSAGE,
+          path: '/api/public/menus/summer',
+          status: 200,
+          data: updatedSummer,
+        },
+      }),
+    );
+    expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(summer);
     unsub();
   });
 

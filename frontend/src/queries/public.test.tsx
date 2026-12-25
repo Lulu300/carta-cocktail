@@ -4,7 +4,13 @@ import { renderHook } from '@testing-library/react';
 import { ApiError } from '../services/api';
 import { AppProviders } from '../test/appProviders';
 import { buildPublicCocktail, buildPublicMenu, buildUnit } from '../test/factories';
-import { captureRequest, mockApiError, mockApiResponse, mockNetworkError } from '../test/msw/utils';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiError,
+  mockApiResponse,
+  mockNetworkError,
+} from '../test/msw/utils';
 import { act, createTestQueryClient, waitFor } from '../test/test-utils';
 import { PUBLIC_FALLBACK_MESSAGE, PUBLIC_UPDATED_MESSAGE } from '../pwa/menuRefresh';
 import { qk } from './keys';
@@ -391,5 +397,91 @@ describe('slow-network and reconnect refresh for guests', () => {
     expect(third.result.current.data).toEqual(fresh);
     expect(third.result.current.isFetching).toBe(false);
     expect(reopenRequests.count()).toBe(1);
+  });
+
+  it.each(['200', '404'] as const)(
+    'keeps a late %s update even if the page finishes reading the fallback response afterwards',
+    async (status) => {
+      const fresh = buildPublicMenu({ id: 1, name: 'Summer Late Winner', slug: 'summer' });
+      const release = holdApiResponse('get', '/api/public/menus/:slug', summer);
+      const requests = captureRequest('get', '/api/public/menus/:slug');
+      const queryClient = createTestQueryClient();
+      const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+
+      await requests.url;
+      act(() => {
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data:
+              status === '200'
+                ? {
+                    type: PUBLIC_UPDATED_MESSAGE,
+                    path: '/api/public/menus/summer',
+                    status: 200,
+                    data: fresh,
+                  }
+                : {
+                    type: PUBLIC_UPDATED_MESSAGE,
+                    path: '/api/public/menus/summer',
+                    status: 404,
+                  },
+          }),
+        );
+      });
+
+      release();
+      await waitFor(() => expect(result.current.fetchStatus).toBe('idle'));
+      expect(result.current.data).toEqual(status === '200' ? fresh : null);
+    },
+  );
+
+  it('keeps guest pages working when reading navigator.serviceWorker throws SecurityError', async () => {
+    vi.unstubAllGlobals();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      get() {
+        throw new DOMException('Service worker access denied', 'SecurityError');
+      },
+    });
+    try {
+      const queryClient = createTestQueryClient();
+      const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+      await waitFor(() => expect(result.current.data).toEqual(summer));
+    } finally {
+      if (originalDescriptor) Object.defineProperty(navigator, 'serviceWorker', originalDescriptor);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it('sends a single uncancelled request on reconnect even after SPA navigation and restores 5-minute freshness', async () => {
+    const fresh = buildPublicMenu({ id: 1, name: 'Summer Single Reconnect', slug: 'summer' });
+    const queryClient = createTestQueryClient();
+    onlineManager.setOnline(false);
+
+    // Load offline, unmount, remount (simulating SPA navigation so our online listener registers after TanStack's)
+    const first = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(first.result.current.data).toEqual(summer));
+    first.unmount();
+
+    const second = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    await waitFor(() => expect(second.result.current.fetchStatus).toBe('idle'));
+
+    mockApiResponse('get', '/api/public/menus/:slug', fresh);
+    const reconnectRequests = captureRequest('get', '/api/public/menus/:slug');
+    act(() => {
+      // Simulates real browser ordering: onlineManager listener runs on window 'online' alongside ours
+      window.dispatchEvent(new Event('online'));
+    });
+
+    await waitFor(() => expect(second.result.current.data).toEqual(fresh));
+    expect(reconnectRequests.count()).toBe(1);
+    second.unmount();
+
+    // Next visit within 5 minutes must reuse the fresh cache with zero extra request
+    const third = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+    expect(third.result.current.data).toEqual(fresh);
+    expect(third.result.current.isFetching).toBe(false);
+    expect(reconnectRequests.count()).toBe(1);
   });
 });

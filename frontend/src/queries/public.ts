@@ -9,10 +9,9 @@ import {
 } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  clearPublicFallbackPath,
   hasPublicFallbackPath,
-  markPublicFallbackPath,
-  publicFallbackVersion,
+  resolveGuestRead,
+  snapshotGuestRead,
   subscribePublicRefresh,
 } from '../pwa/menuRefresh';
 import { ApiError, publicReadApi as publicApi } from '../services/http';
@@ -65,21 +64,16 @@ function useGuestRefreshSync(viewer: PublicViewer): void {
   }, [queryClient, viewer]);
 }
 
-function finishGuestRead(
+async function runGuestRead<T>(
   queryClient: QueryClient,
   viewer: PublicViewer,
   path: string,
-  wasOffline: boolean,
-  fallbackBefore: number,
-): void {
-  if (viewer !== 'guest') return;
-  if (wasOffline || !onlineManager.isOnline()) {
-    markPublicFallbackPath(queryClient, path);
-    return;
-  }
-  if (publicFallbackVersion(queryClient, path) === fallbackBefore) {
-    clearPublicFallbackPath(queryClient, path);
-  }
+  load: () => Promise<T>,
+): Promise<T> {
+  if (viewer !== 'guest') return load();
+  const before = snapshotGuestRead(queryClient, path);
+  const result = await load();
+  return resolveGuestRead(queryClient, path, before, result, onlineManager.isOnline());
 }
 
 function guestAwareStaleTime(
@@ -99,13 +93,8 @@ export function usePublicMenus(): UseQueryResult<MenuSummary[], Error> {
   useGuestRefreshSync(viewer);
   return useQuery({
     queryKey: qk.publicMenus,
-    queryFn: async ({ signal }) => {
-      const wasOffline = !onlineManager.isOnline();
-      const fallbackBefore = publicFallbackVersion(queryClient, path);
-      const menus = await publicApi.listMenus(signal);
-      finishGuestRead(queryClient, viewer, path, wasOffline, fallbackBefore);
-      return menus;
-    },
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, () => publicApi.listMenus(signal)),
     staleTime: () => guestAwareStaleTime(queryClient, viewer, path),
     ...OFFLINE_FIRST,
   });
@@ -126,21 +115,15 @@ function usePublicDetail<T>(
   useGuestRefreshSync(viewer);
   return useQuery({
     queryKey,
-    queryFn: async ({ signal }) => {
-      const wasOffline = !onlineManager.isOnline();
-      const fallbackBefore = publicFallbackVersion(queryClient, path);
-      try {
-        const result = await load(signal);
-        finishGuestRead(queryClient, viewer, path, wasOffline, fallbackBefore);
-        return result;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          finishGuestRead(queryClient, viewer, path, wasOffline, fallbackBefore);
-          return null;
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, async () => {
+        try {
+          return await load(signal);
+        } catch (error) {
+          if (isNotFoundError(error)) return null;
+          throw error;
         }
-        throw error;
-      }
-    },
+      }),
     staleTime: ({ state }) => guestAwareStaleTime(queryClient, viewer, path, state.data === null),
     ...OFFLINE_FIRST,
   });
@@ -188,13 +171,8 @@ export function usePublicUnits(enabled: boolean): UseQueryResult<Unit[], Error> 
   useGuestRefreshSync(viewer);
   return useQuery({
     queryKey: qk.publicUnits,
-    queryFn: async ({ signal }) => {
-      const wasOffline = !onlineManager.isOnline();
-      const fallbackBefore = publicFallbackVersion(queryClient, path);
-      const units = await publicApi.listUnits(signal);
-      finishGuestRead(queryClient, viewer, path, wasOffline, fallbackBefore);
-      return units;
-    },
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, () => publicApi.listUnits(signal)),
     staleTime: () => guestAwareStaleTime(queryClient, viewer, path),
     enabled,
     ...OFFLINE_FIRST,

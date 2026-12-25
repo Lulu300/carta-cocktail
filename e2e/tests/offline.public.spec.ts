@@ -169,6 +169,19 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await page.getByRole('link', { name: otherMenuName }).click();
   await expect(page.getByText(otherCocktailName)).toBeVisible();
   await pendingDone;
+  // Wait until the service worker has actually updated Cache Storage before checking the active slug
+  await expect
+    .poll(() =>
+      page.evaluate(async (url) => {
+        const res = await caches.match(url);
+        const body =
+          res?.status === 200
+            ? ((await res.json()) as { cocktails?: { cocktail?: { name?: string } }[] })
+            : null;
+        return body?.cocktails?.map((item) => item.cocktail?.name) ?? [];
+      }, menuData),
+    )
+    .toEqual([oldName]);
   await expect(page.getByText(otherCocktailName)).toBeVisible();
   await expect(page.getByText(oldName)).toHaveCount(0);
   expect(swFetchCount).toBe(2);
@@ -178,11 +191,13 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
   await pendingDone;
+  // Give the SW time to run cacheWillUpdate (rejecting 503) and ensure the fallback remains intact
+  await page.waitForTimeout(200);
   await expect(page.getByText(oldName)).toBeVisible();
   await waitForCachedStatus(menuData, 200);
   expect(swFetchCount).toBe(3);
 
-  // 4. An older 200 finishing out of order after a newer 404 in another tab never revives the menu
+  // 4. An older 200 finishing out of order after a newer 404 in a second tab updates BOTH tabs and never revives the cache
   failStatus = null;
   holdNextResponse = true;
   await page.goto(`/menu/${menu.slug}`);
@@ -192,12 +207,22 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   const secondTab = await context.newPage();
   await secondTab.goto(`/menu/${menu.slug}`);
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  // First tab (which was showing the 3 s fallback) must also switch to Not Found immediately
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(page.getByText(oldName)).toHaveCount(0);
   await waitForCachedStatus(menuData, 404);
   releaseHeld();
   await heldDone;
+  // Wait for the SW to finish processing the released older 200, then verify offline reload stays 404
+  await page.waitForTimeout(200);
   await waitForCachedStatus(menuData, 404);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await context.setOffline(true);
+  await secondTab.reload();
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(secondTab.getByText(oldName)).toHaveCount(0);
+  await context.setOffline(false);
   await secondTab.close();
   expect(swFetchCount).toBe(5);
 
@@ -226,10 +251,11 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await admin.close();
 });
 
-test('reconnecting after a real outage refreshes the active fallback menu automatically', async ({
+test('reconnecting after a real outage refreshes once without cancellation and denied serviceWorker stays safe', async ({
   page,
   context,
   request,
+  browser,
 }) => {
   const api = new AdminApi(request);
   const beforeName = uniqueName('BeforeDrop');
@@ -252,7 +278,43 @@ test('reconnecting after a real outage refreshes the active fallback menu automa
   await expect(page.getByText(beforeName)).toBeVisible();
 
   await replaceMenuCocktails(request, menu.id, [afterCocktail.id]);
+  const reconnectPageRequests: string[] = [];
+  const reconnectFailed: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === menuData) reconnectPageRequests.push(req.url());
+  });
+  page.on('requestfailed', (req) => {
+    if (new URL(req.url()).pathname === menuData) reconnectFailed.push(req.url());
+  });
   await context.setOffline(false);
   await expect(page.getByText(afterName)).toBeVisible();
   await expect(page.getByText(beforeName)).toHaveCount(0);
+  expect(reconnectPageRequests).toHaveLength(1);
+  expect(reconnectFailed).toHaveLength(0);
+
+  // Returning within 5 minutes reuses the fresh cache without another request
+  await page.getByRole('banner').getByRole('link').first().click();
+  await page.getByRole('link', { name: menuName }).click();
+  await expect(page.getByText(afterName)).toBeVisible();
+  expect(reconnectPageRequests).toHaveLength(1);
+
+  // A browser denying navigator.serviceWorker access still loads the guest menu cleanly
+  const restricted = await browser.newContext();
+  const restrictedPage = await restricted.newPage();
+  let pageErrors = 0;
+  restrictedPage.on('pageerror', () => {
+    pageErrors += 1;
+  });
+  await restrictedPage.addInitScript(() => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      get() {
+        throw new DOMException('Service worker access denied', 'SecurityError');
+      },
+    });
+  });
+  await restrictedPage.goto(`/menu/${menu.slug}`);
+  await expect(restrictedPage.getByText(afterName)).toBeVisible();
+  expect(pageErrors).toBe(0);
+  await restricted.close();
 });
