@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: []
-touches: [frontend/src/pages/admin/SettingsPage.tsx, frontend/src/pages/admin/SettingsPage.test.tsx, frontend/src/components/admin/EmbedMenuSettings.tsx, frontend/src/components/admin/CodeModeSettings.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/queries/settings.ts, frontend/src/queries/keys.ts, e2e/tests/settings.spec.ts]
+touches: [frontend/src/pages/admin/SettingsPage.tsx, frontend/src/pages/admin/SettingsPage.test.tsx, frontend/src/components/admin/EmbedMenuSettings.tsx, frontend/src/components/admin/CodeModeSettings.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/queries/settings.ts, frontend/src/queries/keys.ts, frontend/src/services/api.ts, e2e/tests/settings.spec.ts]
 sources: ["14-audit.md §V1", "14-audit.md §S2", "14-audit.md §S7", "14-audit.md §V9"]
 branch:
 pr:
@@ -43,3 +43,4 @@ Ne pas confondre la requête privée avec `SiteSettingsContext` (E-41). Ne pas a
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (V1, S2, S7, V9).
+- 2026-12-25 — Extension à `frontend/src/services/api.ts` pour transmettre le signal d’annulation de la requête privée à `fetch`. Une lecture en cours doit être abandonnée quand la page est démontée, notamment à la déconnexion. Les contrats d’écriture et la lecture publique restent inchangés. Extension coordonnée avec E-108.

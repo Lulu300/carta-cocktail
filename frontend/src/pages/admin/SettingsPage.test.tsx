@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished, type Mock } from 'vitest';
-import { render, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
 import { act, fireEvent } from '@testing-library/react';
+import { http } from 'msw';
+import i18n from '../../i18n';
+import { server } from '../../test/msw/server';
+import { createQueryClient } from '../../queries/queryClient';
+import { qk } from '../../queries/keys';
+import { axe } from '../../test/axe';
 import SettingsPage from './SettingsPage';
 import { AppProviders } from '../../test/appProviders';
 import { ConfirmProvider } from '../../contexts/ConfirmContext';
@@ -14,7 +20,7 @@ import {
   captureRequest,
   holdApiResponse,
   mockApiError,
-  mockApiPending,
+  mockRateLimited,
   mockApiResponse,
   mockNetworkError,
   mockProxyError,
@@ -35,13 +41,14 @@ function mockRestore(result: BackupRestoreResult) {
 }
 
 /** The page inside the providers of main.tsx: the signed-in admin and the site settings. */
-function renderPage() {
+function renderPage(queryClient = createTestQueryClient()) {
   return render(
     <AppProviders>
       <ConfirmProvider>
         <SettingsPage />
       </ConfirmProvider>
     </AppProviders>,
+    { queryClient },
   );
 }
 
@@ -50,6 +57,15 @@ async function renderLoadedPage() {
   renderPage();
   expect(await screen.findByDisplayValue('My Bar')).toBeInTheDocument();
   expect(await screen.findByDisplayValue('admin@test.local')).toBeInTheDocument();
+}
+
+function expectSiteUnavailable() {
+  expect(screen.queryByLabelText(/Site Name/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Site Icon' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Allowed sites')).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Code Mode' })).not.toBeInTheDocument();
+  // Only the independent profile form can be saved.
+  expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
 }
 
 function siteSaveButton() {
@@ -218,14 +234,6 @@ afterEach(() => {
 });
 
 describe('SettingsPage', () => {
-  it('shows a loading state until the site settings arrive', async () => {
-    mockApiPending('get', '/api/settings');
-    renderPage();
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
-    // The providers still load the session and the public settings
-    await waitFor(() => expect(document.title).toBe('Carta'));
-  });
-
   it('renders the title, both forms and the backup section after loading', async () => {
     await renderLoadedPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
@@ -340,6 +348,24 @@ describe('SettingsPage', () => {
       expect(await saved.body).toEqual({ embedOrigins: ['https://WWW.Mon-Bar.fr/'] });
       expect(await screen.findByText('Allowed sites updated')).toBeInTheDocument();
       expect(originsField()).toHaveValue('https://www.mon-bar.fr');
+    });
+
+    it('preserves new input while a previous list is being normalized', async () => {
+      const user = userEvent.setup();
+      await renderLoadedPage();
+      const release = holdApiResponse(
+        'put',
+        '/api/settings',
+        buildAdminSiteSettings({ embedOrigins: ['https://one.example'] }),
+      );
+      await user.type(originsField(), 'https://ONE.example/');
+      await user.click(embedSaveButton());
+      await user.type(originsField(), '{Enter}https://two.example');
+      expect(embedSaveButton()).toBeDisabled();
+      release();
+      await waitFor(() => expect(embedSaveButton()).toBeEnabled());
+      expect(screen.queryByText('Allowed sites updated')).not.toBeInTheDocument();
+      expect(originsField()).toHaveValue('https://ONE.example/\nhttps://two.example');
     });
 
     it('shows why the server refused a site', async () => {
@@ -569,11 +595,221 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('An error occurred')).toBeInTheDocument();
   });
 
-  it('still renders the page when the site settings cannot be loaded', async () => {
-    mockApiError('get', '/api/settings', 500, 'Database unavailable');
+  it('keeps the profile and backup usable during a read and repeated failures, even with fresh cache', async () => {
+    const user = userEvent.setup();
+    const downloads = mockDownload();
+    const client = createQueryClient();
+    onTestFinished(() => client.clear());
+    client.setQueryData(qk.initialSettings, buildAdminSiteSettings({ siteName: 'Old name' }));
+    const release = holdApiResponse('get', '/api/settings', { error: 'Unavailable' }, 500);
+    const reads = captureRequest('get', '/api/settings');
+    const saved = captureRequest('put', '/api/settings');
+    const codeMode = captureRequest('put', '/api/settings/code-mode');
+    const profile = captureRequest('put', '/api/settings/profile');
+    renderPage(client);
+
+    const email = await screen.findByDisplayValue('admin@test.local');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
+    expectSiteUnavailable();
+    await user.type(email, '.test');
+    await user.type(screen.getByLabelText('Current Password'), 'old-password-1');
+    await user.click(exportButton());
+    expect(await screen.findByText('Backup exported successfully')).toBeInTheDocument();
+    expect(downloads).toEqual(['backup.zip']);
+    release();
+
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(reads.count()).toBe(1);
+    expectSiteUnavailable();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await profile.body).toEqual({
+      email: 'admin@test.local.test',
+      currentPassword: 'old-password-1',
+    });
+    expect(await screen.findByText('Profile updated')).toBeInTheDocument();
+    await user.click(retry);
+    await waitFor(() => expect(reads.count()).toBe(2));
+    expect(await screen.findByRole('alert')).toHaveTextContent('An error occurred');
+    expectSiteUnavailable();
+    await selectBackupFile();
+    expect(restoreButton()).toBeEnabled();
+    expect(saved.count()).toBe(0);
+    expect(codeMode.count()).toBe(0);
+  });
+
+  it('accepts a genuinely empty list after a rate limit and a network failure', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    mockRateLimited('get', '/api/settings', 60);
+    const saved = captureRequest('put', '/api/settings');
+    const codeMode = captureRequest('put', '/api/settings/code-mode');
     renderPage();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
-    expect(await screen.findByDisplayValue('admin@test.local')).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: 'Réessayer' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Une erreur est survenue');
+    expect(screen.queryByLabelText('Sites autorisés')).not.toBeInTheDocument();
+
+    mockNetworkError('get', '/api/settings');
+    const read = captureRequest('get', '/api/settings');
+    await user.click(retry);
+    await read.body;
+    expect(await screen.findByRole('alert')).toHaveTextContent('Une erreur est survenue');
+    expect(screen.queryByLabelText(/Nom du site/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Code Mode' })).not.toBeInTheDocument();
+
+    mockApiResponse(
+      'get',
+      '/api/settings',
+      buildAdminSiteSettings({ siteIcon: '', embedOrigins: [], codeModeEnabled: false }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    const origins = await screen.findByLabelText('Sites autorisés');
+    expect(origins).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Aucune icône' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('switch', { name: 'Code Mode' })).not.toBeChecked();
+    expect(saved.count()).toBe(0);
+    expect(codeMode.count()).toBe(0);
+    await user.type(origins, 'https://first.example');
+    await user.click(screen.getAllByRole('button', { name: 'Enregistrer' })[1]!);
+    expect(await saved.body).toEqual({ embedOrigins: ['https://first.example'] });
+    expect(await screen.findByText('Sites autorisés mis à jour')).toBeInTheDocument();
+  });
+
+  it('rejects a response if the session changed while settings were loading', async () => {
+    const release = holdApiResponse(
+      'get',
+      '/api/settings',
+      buildAdminSiteSettings({ siteName: 'Old session' }),
+    );
+    const read = captureRequest('get', '/api/settings');
+    renderPage();
+    await read.body;
+    localStorage.setItem('token', 'replacement');
+    release();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expectSiteUnavailable();
+    mockApiResponse('get', '/api/settings', buildAdminSiteSettings({ siteName: 'New session' }));
+    await userEvent.click(retry);
+    expect(await screen.findByLabelText(/Site Name/)).toHaveValue('New session');
+  });
+
+  it('cancels the previous session read and ignores its late response on the next visit', async () => {
+    const client = createTestQueryClient();
+    const release = holdApiResponse(
+      'get',
+      '/api/settings',
+      buildAdminSiteSettings({ siteName: 'Old session' }),
+    );
+    let signal: AbortSignal | undefined;
+    server.use(
+      http.get('/api/settings', ({ request }) => {
+        signal = request.signal;
+      }),
+    );
+    const first = renderPage(client);
+    await waitFor(() => expect(signal?.aborted).toBe(false));
+    first.unmount();
+    expect(signal?.aborted).toBe(true);
+    localStorage.setItem('token', 'replacement');
+    mockApiResponse(
+      'get',
+      '/api/settings',
+      buildAdminSiteSettings({ siteName: 'New session', codeModeEnabled: true }),
+    );
+    renderPage(client);
+    const name = await screen.findByLabelText(/Site Name/);
+    await userEvent.type(name, ' draft');
+    await act(async () => release());
+    expect(screen.getByLabelText(/Site Name/)).toHaveValue('New session draft');
+    expect(screen.getByRole('switch', { name: 'Code Mode' })).toBeChecked();
+    expect(client.getQueryData(qk.initialSettings)).toMatchObject({ siteName: 'New session' });
+  });
+
+  it('keeps drafts when another settings read finishes during editing', async () => {
+    const client = createTestQueryClient();
+    const user = userEvent.setup();
+    renderPage(client);
+    const name = await screen.findByDisplayValue('My Bar');
+    const release = holdApiResponse(
+      'get',
+      '/api/settings',
+      buildAdminSiteSettings({
+        siteName: 'Later',
+        siteIcon: '🍋',
+        embedOrigins: ['https://later.example'],
+        codeModeEnabled: true,
+      }),
+    );
+    const read = captureRequest('get', '/api/settings');
+    const refetch = client.refetchQueries({ queryKey: qk.initialSettings });
+    await read.body;
+    await user.clear(name);
+    await user.click(screen.getByRole('button', { name: 'No icon' }));
+    await user.type(screen.getByLabelText('Allowed sites'), 'https://draft.example');
+    await act(async () => {
+      release();
+      await refetch;
+    });
+    expect(client.getQueryData(qk.initialSettings)).toMatchObject({ siteName: 'Later' });
+    mockNetworkError('get', '/api/settings');
+    await act(() => client.refetchQueries({ queryKey: qk.initialSettings }));
+    expect(client.getQueryState(qk.initialSettings)?.status).toBe('error');
+    expect(screen.getByLabelText(/Site Name/)).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'No icon' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Allowed sites')).toHaveValue('https://draft.example');
+    expect(screen.getByRole('switch', { name: 'Code Mode' })).not.toBeChecked();
+  });
+
+  it('keeps site settings unavailable after a failed read and saves the values read on retry', async () => {
+    const user = userEvent.setup();
+    const embedOrigins = ['https://one.example', 'https://two.example'];
+    const settings = buildAdminSiteSettings({
+      siteName: 'Demo',
+      siteIcon: '🍋',
+      embedOrigins,
+      codeModeEnabled: true,
+    });
+    mockApiError('get', '/api/settings', 500, 'Database unavailable');
+    const saved = captureRequest('put', '/api/settings');
+    const codeMode = captureRequest('put', '/api/settings/code-mode');
+    renderPage();
+
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByRole('alert')).toHaveTextContent('An error occurred');
+    expectSiteUnavailable();
+    const email = await screen.findByDisplayValue('admin@test.local');
+    expect(await axe(screen.getByRole('alert'))).toHaveNoViolations();
+    await user.type(email, '.test');
+
+    const release = holdApiResponse('get', '/api/settings', settings);
+    await user.click(retry);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
+    expectSiteUnavailable();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    release();
+
+    const origins = await screen.findByLabelText('Allowed sites');
+    expect(origins).toHaveValue(embedOrigins.join('\n'));
+    expect(screen.getByLabelText(/Site Name/)).toHaveValue('Demo');
+    expect(screen.getByRole('button', { name: '🍋' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('switch', { name: 'Code Mode' })).toBeChecked();
+    expect(screen.getByLabelText(/Email Address/)).toHaveValue('admin@test.local.test');
+    expect(saved.count()).toBe(0);
+    expect(codeMode.count()).toBe(0);
+
+    await user.type(origins, '{End}{Enter}https://three.example');
+    await user.click(embedSaveButton());
+    expect(await saved.body).toEqual({ embedOrigins: [...embedOrigins, 'https://three.example'] });
+    expect(await screen.findByText('Allowed sites updated')).toBeInTheDocument();
+
+    const renamed = captureRequest('put', '/api/settings');
+    await user.type(screen.getByLabelText(/Site Name/), ' Bar');
+    await user.click(siteSaveButton());
+    expect(await renamed.body).toEqual({ siteName: 'Demo Bar', siteIcon: '🍋' });
+    expect(await screen.findByText('Site settings updated')).toBeInTheDocument();
+    expect(codeMode.count()).toBe(0);
   });
 
   // Backup section tests

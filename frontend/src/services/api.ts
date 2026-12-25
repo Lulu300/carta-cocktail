@@ -648,7 +648,7 @@ export const availability = {
 
 // Settings (admin)
 export const settings = {
-  get: () => request<AdminSiteSettings>('/settings'),
+  get: (signal?: AbortSignal) => request<AdminSiteSettings>('/settings', { signal }),
   update: (data: SiteSettingsInput) =>
     request<AdminSiteSettings>('/settings', { method: 'PUT', body: JSON.stringify(data) }),
   updateProfile: (data: ProfileInput) =>
