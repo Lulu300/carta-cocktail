@@ -207,7 +207,7 @@ npm run db:check      # exit 0: the migrations match schema.prisma
 `backend/docker-entrypoint.sh` runs before the API:
 
 1. The container runs as the `node` user (uid 1000), or as `CARTA_UID`:`CARTA_GID` when they are set. The entrypoint first checks that it can write to the database folder and the upload folder. Otherwise it stops and prints the `chown` command to run (see [Data folders and the node user](#data-folders-and-the-node-user)). A command given to the container (`docker compose run carta-cocktail-backend <command>`) runs instead of the steps below.
-2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It keeps the 10 most recent copies, and skips the copy when the database has not changed since the last one. It makes no copy while a migration is marked failed.
+2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It skips the copy when the database and WAL are unchanged or a migration is marked failed. Each normal publication keeps the 10 newest copies. If startup stops after the final rename or the rename takes effect but reports an error, more than 10 complete copies may remain. An unchanged restart skips rotation. The next normal publication restores the limit.
 3. It applies the pending migrations with `prisma migrate deploy`. A new database is created from scratch. If a migration fails, **it refuses to start** and names the migration and the newest backup candidate: see [Recovering from a failed migration](#recovering-from-a-failed-migration).
 4. A database created by `db push` (v1.5.0 and older) has no migration history. If its schema is exactly the one of the first migration, `0_init`, the entrypoint marks `0_init` as applied and continues. Otherwise **it refuses to start**: it prints the differences, leaves the database untouched, and the container exits.
 5. It runs the seed, then starts Node. Before listening, the backend records its version. After an upgrade, it logs the required actions of the versions in between, read from the release notes in the image, and the admin shows them in a banner until they are confirmed. A `dev` build records nothing.
@@ -253,7 +253,7 @@ To upgrade again, go back to the current compose file with the new image tags.
 
 To roll back an upgrade, go back to the previous version (see [Running a previous version](#running-a-previous-version)), then restore the copy made before the migration.
 
-1. Stop the backend and list the files. Compare dates on the `pre-migrate-<date>.db` files only. Ignore any `-wal` or `-shm` without a matching `.db`.
+1. Stop the backend and list the files. Compare the timestamps in the `pre-migrate-<date>.db` filenames. The modification times shown by `ls -l` come from the original files because the entrypoint uses `cp -p`. Ignore any `-wal` or `-shm` without a matching `.db`.
 
    ```bash
    docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
