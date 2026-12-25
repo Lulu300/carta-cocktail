@@ -77,6 +77,21 @@ async function submit(page: Page, path: string, action: () => Promise<void>, sta
   expect((await response).status()).toBe(status);
 }
 
+test('a type conflict fits the manager on a 320 px screen', async ({ page, labels }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/admin/categories');
+  await page.getByRole('button', { name: 'Manage Types' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Category Types' });
+  const name = dialog.getByRole('textbox');
+  // SPIRIT is a seeded type. Long type rows must not scroll the alert sideways.
+  await name.fill('SPIRIT');
+  await submit(page, '/api/category-types', () => name.press('Enter'), 409);
+  await expectRefusal(page, labels, labels.duplicateEntry);
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Create' })).toBeFocused();
+  await expect(name).toHaveValue('SPIRIT');
+});
+
 for (const viewport of [
   { width: 320, height: 568 },
   { width: 375, height: 667 },

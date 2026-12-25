@@ -172,8 +172,8 @@ export default function CategoriesPage() {
 
   return (
     <PageContainer width="list">
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <div className="flex flex-wrap items-center gap-4">
           <PageTitle>{t('categories.title')}</PageTitle>
           <Button
             variant="ghost"

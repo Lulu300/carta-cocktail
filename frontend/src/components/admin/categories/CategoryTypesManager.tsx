@@ -66,15 +66,15 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           return (
             <li
               key={categoryType.name}
-              className="flex items-center justify-between bg-surface-2 rounded-control px-4 py-2"
+              className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 rounded-control px-4 py-2"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 [overflow-wrap:anywhere]">
                 <div className={cx('w-4 h-4 rounded-full', getDotClasses(categoryType.color))} />
                 <span className="font-medium">{localizedName(categoryType)}</span>
                 <span className="text-xs text-fg-muted">{visibleName(categoryType.name)}</span>
                 <span className="text-xs text-fg-muted">({categoryCount(categoryType)})</span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1">
                 <IconButton
                   icon="edit"
                   label={t('common.edit')}
