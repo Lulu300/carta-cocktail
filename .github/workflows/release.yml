@@ -1,4 +1,5 @@
 name: Release
+run-name: ${{ github.event.deleted && 'Deleted' || 'Release' }} ${{ github.ref_name }}
 
 # Release model (see README.md "CI/CD" and UPGRADING.md):
 # - vX.Y.Z-rc.N: pre-release, tagged on develop. Publishes :X.Y.Z-rc.N images
@@ -353,6 +354,9 @@ jobs:
       - name: Build the release body
         env:
           GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
           NOTES: ${{ needs.verify.outputs.notes }}
           VERSION: ${{ needs.verify.outputs.version }}
           PREV_TAG: ${{ needs.verify.outputs.prev_tag }}
@@ -381,6 +385,8 @@ jobs:
             echo "docker pull $IMAGE_BASE/backend:$VERSION"
             echo "docker pull $IMAGE_BASE/frontend:$VERSION"
             echo '```'
+            # Pass the exact pair to the independent, read-only ARM64 workflow.
+            echo "<!-- carta-images $GITHUB_RUN_ID $REVISION $BACKEND $FRONTEND -->"
           } > "$RUNNER_TEMP/release-body.md"
           cat "$RUNNER_TEMP/release-body.md"
 
