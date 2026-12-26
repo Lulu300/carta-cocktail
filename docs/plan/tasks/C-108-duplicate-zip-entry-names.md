@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-107]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/plan/tasks/C-110-root-case-variant-other-copies.md, docs/plan/tasks/C-114-backup-read-error-invalid.md]
 sources: []
 branch:
 pr:
@@ -56,3 +56,13 @@ Ne pas envelopper toute la restauration dans un `catch` qui transformerait une e
 **Hors périmètre, à décider par le coordinateur.** Le même `catch` couvre depuis avant cette tâche la lecture du fichier reçu par `new AdmZip(zipPath)` : une erreur d'entrée ou de sortie à ce moment reçoit HTTP 400. Constat par lecture du code, non reproduit et non modifié ici.
 
 **Reste à faire.** Validation complète sous garde (`verify --full`, dont la parité Compose, les images Docker, Smoke et Playwright), PR, relecture indépendante et clôture.
+
+### 2026-12-26 · Décision de C-110 et limite restante
+
+**Extensions de `touches`.** La fiche [C-110](C-110-root-case-variant-other-copies.md) pour y transmettre la réponse du propriétaire, et la nouvelle fiche [C-114](C-114-backup-read-error-invalid.md). Aucun code n’est changé par ces deux ajouts.
+
+**Pas de nouvelle entrée ou sortie.** Lecture d’`adm-zip` 0.6.1 : `getEntries()` analyse le contenu déjà lu en mémoire par le constructeur, et son chemin d’analyse n’appelle pas le système de fichiers. `checkArchive` faisait déjà cet appel en premier. Seul le traitement de ses erreurs change.
+
+**Limite non corrigée ici.** Le `catch` d’`openArchive` couvre toujours la lecture du fichier par le constructeur, comme avant cette tâche : une erreur d’entrée ou de sortie à ce moment reçoit HTTP 400. Une sonde confirme que le constructeur lève `EACCES` sur un fichier sans droit de lecture. La réponse HTTP n’est pas reproduite. Le correctif relève de C-114, identifiant libre au moment de sa création.
+
+La fiche passe en `review` : la validation sous garde, la PR et la relecture restent à faire.

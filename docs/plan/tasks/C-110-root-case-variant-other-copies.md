@@ -1,14 +1,14 @@
 ---
 id: C-110
-title: "Décider du sort d’un fichier racine de casse différente à la place d’une copie de photo ancienne, partagée ou de plus de 5 Mio"
+title: "Refuser un fichier racine de casse différente à la place d’une copie recréable d’une photo ancienne, partagée ou de plus de 5 Mio"
 phase: C
 lane: backend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-109]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch:
 pr:
@@ -16,7 +16,7 @@ pr:
 
 ## Contexte
 
-[C-109](C-109-root-case-variant-takes-copy-slot.md) refuse la restauration quand un fichier à la racine du ZIP prend, sur le volume cible, la place d’une copie régénérable au sens de [C-107](C-107-nested-namesake-regenerable-variant.md) : un seul original moderne, qui se décode et tient dans 5 Mio. La décision du propriétaire porte sur cette seule classe.
+[C-109](C-109-root-case-variant-takes-copy-slot.md) refuse la restauration quand un fichier à la racine du ZIP prend, sur le volume cible, la place d’une copie régénérable au sens de [C-107](C-107-nested-namesake-regenerable-variant.md) : un seul original moderne, qui se décode et tient dans 5 Mio. La décision du propriétaire prise pour C-109 portait sur cette seule classe.
 
 ## Problème constaté
 
@@ -34,26 +34,45 @@ Le rattrapage sait recréer ces copies : il ne regarde ni l’âge de la photo, 
 
 ## Ce qu'il faut faire
 
-**Décision attendue du propriétaire.** Pour ces photos, quand elles se décodent :
+**Décision du propriétaire (2026-12-26).** « Étendre le refus HTTP 400 aux trois cas si la miniature peut être recréée, avant tout remplacement ».
 
-- refuser aussi la restauration (HTTP 400) avant toute bascule, comme C-109 ;
-- ou garder le comportement actuel, déjà décrit dans [docs/operations.md](../../operations.md).
+Les trois sortes de sources concernées :
 
-Le refus rejette des sauvegardes acceptées aujourd’hui. L’acceptation laisse le fichier renommé servi à la place de la copie, comme il l’est déjà sur une instance d’origine au volume insensible.
+- **ancienne** : une photo qui n’a pas la forme des envois actuels (UUID suivi de `.webp`) ;
+- **miniature partagée** : une copie que plusieurs photos référencées permettent de recréer, parce qu’elles ont le même radical ;
+- **plus de 5 Mio** : une photo qui dépasse la limite d’envoi.
+
+Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
+
+- Refuser toute la restauration (HTTP 400) avant toute bascule quand un fichier à la racine du ZIP, de casse différente, occupe effectivement sur le volume cible la place d’une copie régénérable absente sous son nom exact. La base, les photos et les sessions en place sont conservées. Le message existant `errors.backupPhotoNameCollision` convient.
+- Demander au volume si les deux noms se confondent. Quand ils peuvent coexister, ne rien exclure : restaurer, conserver le fichier et recréer la copie.
+- Une copie est régénérable quand le rattrapage peut réellement la recréer : au moins une de ses sources disponibles se décode. Pour une copie partagée, examiner toutes les sources disponibles. Une source lisible suffit, même à côté d’une source illisible.
+- Quand aucune source ne permet de recréer la copie, restaurer et préserver le fichier : il est peut-être la seule image utilisable.
+- Ne déduire le comportement ni de la seule taille ni de la seule extension. Une photo ancienne ou de plus de 5 Mio peut se décoder ou non.
 
 ## Critères d'acceptation
 
-- [ ] La décision du propriétaire est consignée.
-- [ ] Si le refus est choisi, les trois suffixes et les trois sortes de photos sont couverts sur les deux types de volumes, et les données en place sont conservées.
-- [ ] Une photo illisible reste restaurée avec ses fichiers dans tous les cas.
+- [x] La décision du propriétaire est consignée.
+- [ ] Sur un volume où les deux noms entrent en collision, les trois sortes de sources et les trois suffixes reçoivent 400 avant toute bascule, et la base, les photos et les sessions sont conservées.
+- [ ] Sur un volume où les deux noms coexistent, les mêmes cas sont restaurés, le fichier est conservé et la copie recréée.
+- [ ] Une copie partagée entre une source lisible et une source illisible est traitée comme régénérable.
+- [ ] Sans source capable de recréer la copie, le fichier est restauré et conservé sur les deux types de volumes.
+- [ ] `docs/operations.md` et `docs/agents/backend.md` décrivent la nouvelle portée à la place de la limite actuelle.
 
 ## Tests à ajouter ou adapter
 
-Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts), adapter le cas « still restores a root file alone in another case ».
+Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts) :
+
+- couvrir les trois sortes de sources avec les trois suffixes, sur un volume insensible à la casse (réel ou simulé par `foldSpelling`) et sur un volume sensible ;
+- pour le partage, couvrir des sources toutes lisibles, un mélange lisible et illisible, puis des sources toutes illisibles ;
+- adapter « still restores a root file alone in another case » : seul le cas sans source lisible reste restauré quand les noms se confondent.
 
 ## Points d'attention
 
-Ne rien écrire à partir d’un nom lu dans la base. Une photo ancienne peut porter un nom quelconque : ne pas en faire un chemin sans contrôle.
+- `canMakeCopies` refuse aujourd’hui les photos de plus de 5 Mio. Le rattrapage n’a pas cette limite : ce contrôle ne convient pas tel quel aux trois cas. La limite de l’export et les règles des sous-dossiers de [C-107](C-107-nested-namesake-regenerable-variant.md) ne changent pas, la décision porte sur un fichier de la racine.
+- Ne décoder que lorsqu’un fichier occupe la place d’une copie. Les plafonds de [C-69](C-69-backup-restore-limits.md) ne changent pas.
+- L’export garde les copies de ces trois sortes de photos. Le conseil de récupération de [docs/operations.md](../../operations.md), écrit pour les copies que l’export omet, est à adapter.
+- Ne rien écrire à partir d’un nom lu dans la base. Une photo ancienne peut porter un nom quelconque : ne pas en faire un chemin sans contrôle.
 
 ## Journal
 
@@ -64,3 +83,11 @@ Cas signalé comme possible par la relecture de C-107, puis reproduit pendant C-
 **Question à poser au propriétaire.** Sur un disque qui ne distingue pas les majuscules, faut-il refuser aussi la restauration (HTTP 400) quand le fichier renommé prend la place d’une miniature d’une photo ancienne, partagée ou de plus de 5 Mio, ou garder le comportement actuel ?
 
 **Reprise.** Quand le propriétaire a choisi, puis que [C-109](C-109-root-case-variant-takes-copy-slot.md) est intégrée.
+
+### 2026-12-26 · Décision reçue
+
+**Réponse du propriétaire à la question ci-dessus**, transmise par le coordinateur : « Étendre le refus HTTP 400 aux trois cas si la miniature peut être recréée, avant tout remplacement ».
+
+L’attente est levée : [C-109](C-109-root-case-variant-takes-copy-slot.md) est intégrée (PR [#441](https://github.com/Lulu300/carta-cocktail/pull/441)). La fiche passe en `todo`, `owner: agent`, et dépend de C-109. `docs/agents/backend.md` est ajouté à `touches` : il décrit la portée actuelle du contrôle. Aucun code n’est changé ici.
+
+**Reprise.** Sur une branche et une PR propres, après l’intégration de [C-108](C-108-duplicate-zip-entry-names.md), qui modifie les mêmes fichiers.
