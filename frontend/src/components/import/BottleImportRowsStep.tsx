@@ -53,6 +53,7 @@ export default function BottleImportRowsStep({
                 </span>
                 {/* The badges shrink before wrapping below: only a name too long for both takes its
                     own line. The high grow factor gives them their natural width up to max-w-fit
+                    (not max-w-max: WebKit 27.2 then keeps the group at its min-content width)
                     before the name gets the rest. */}
                 <div className="flex items-center gap-2 grow-9999 basis-[min-content] max-w-fit">
                   <span className="text-xs text-fg-muted">

@@ -1245,14 +1245,22 @@ describe('ImportBottlesWizard - long names without spaces', () => {
 
       const categoryName = within(categoriesSection).getByText(longName);
       expectWrapsWithoutClipping(categoryName, 'wrap-break-word');
-      expect(within(categoriesSection).getByText(labels.toCreate)).toBeInTheDocument();
+      const categoryBadge = within(categoriesSection).getByText(labels.toCreate);
+      const categoryBadgeGroup = categoryBadge.parentElement!;
+      expect(categoryBadgeGroup).not.toBe(categoryName.parentElement);
+      expect(categoryBadgeGroup).toHaveClass('basis-[min-content]', 'max-w-fit');
       expect(within(categoriesSection).getByLabelText(labels.nameLabel)).toHaveValue(longName);
 
       const bottleName = within(bottlesSection).getByText(longName);
       expectWrapsWithoutClipping(bottleName, 'wrap-break-word');
-      expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
-      expect(within(bottlesSection).getByText('×2')).toBeInTheDocument();
-      expect(within(bottlesSection).getByText(labels.duplicate)).toBeInTheDocument();
+      const capacity = within(bottlesSection).getByText('700 ml');
+      const quantity = within(bottlesSection).getByText('×2');
+      const duplicate = within(bottlesSection).getByText(labels.duplicate);
+      const bottleMetaGroup = capacity.parentElement!;
+      expect(quantity.parentElement).toBe(bottleMetaGroup);
+      expect(duplicate.parentElement).toBe(bottleMetaGroup);
+      expect(bottleMetaGroup).not.toBe(bottleName.parentElement);
+      expect(bottleMetaGroup).toHaveClass('basis-[min-content]', 'max-w-fit');
       expect(within(bottlesSection).getByLabelText(labels.categoryLabel)).toHaveDisplayValue(
         `${longName} (${labels.willCreate})`,
       );

@@ -72,7 +72,8 @@ export default function BottleImportCategoryStep({
                   </span>
                 </div>
                 {/* The badge shrinks before wrapping below; the high grow factor gives it its
-                    natural width first, up to max-w-fit, before the name takes the rest. */}
+                    natural width first, up to max-w-fit (not max-w-max: WebKit 27.2 then
+                    keeps the group at its min-content width), before the name takes the rest. */}
                 <div className="flex items-center grow-9999 basis-[min-content] max-w-fit">
                   <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
                 </div>
