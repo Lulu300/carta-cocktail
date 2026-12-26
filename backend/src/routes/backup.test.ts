@@ -58,6 +58,7 @@ import { gate, type Hold } from '../test/gate';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
+import { foldSpelling } from '../test/volume';
 
 const dbPath = resolveDatabasePath();
 const preRestoreDir = path.join(path.dirname(dbPath), 'backups');
@@ -1259,42 +1260,6 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       }
       expect(preRestoreCopies()).toEqual(copiesBefore);
       expect(restoreLeftovers()).toEqual([]);
-    }
-
-    /**
-     * On a volume that tells two spellings apart, makes it find a file or folder
-     * written under one through the other, as a case or Unicode insensitive one does:
-     * what is written keeps its spelling. Returns false when the volume already does.
-     */
-    function foldSpelling(spelling: string, name: string): boolean {
-      // In a folder of its own: either name may already be in uploads/
-      const probe = fs.mkdtempSync(uploadedFile('.fold-'));
-      fs.writeFileSync(path.join(probe, name), '');
-      const folds = fs.existsSync(path.join(probe, spelling));
-      fs.rmSync(probe, { recursive: true });
-      if (folds) return false;
-      const exists = fs.existsSync;
-      const fold = (file: unknown) => {
-        if (typeof file !== 'string') return file;
-        return file.split(path.sep).reduce((folder, part) => {
-          const asWritten = `${folder}${path.sep}${part}`;
-          if (part !== spelling && part !== name) return asWritten;
-          const other = `${folder}${path.sep}${part === spelling ? name : spelling}`;
-          return !exists(asWritten) && exists(other) ? other : asWritten;
-        });
-      };
-      for (const method of [
-        'existsSync',
-        'readFileSync',
-        'writeFileSync',
-        'mkdirSync',
-        'statSync',
-      ] as const) {
-        const real = fs[method] as (...args: unknown[]) => unknown;
-        vi.spyOn(fs, method).mockImplementation(((file: unknown, ...rest: unknown[]) =>
-          real(fold(file), ...rest)) as never);
-      }
-      return true;
     }
 
     // Raw names, of the same length as the placeholder they replace

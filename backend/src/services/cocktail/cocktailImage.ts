@@ -2,9 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import type { Cocktail } from '../../generated/prisma/client';
-import { config } from '../../config';
 import { prisma } from '../../lib/prisma';
 import { NotFoundError } from '../../errors';
+import { describeError } from '../../utils/describeError';
+import { referencedPhotos } from '../photoInventory';
 import { derivedVariantNames, safeUploadPath, storeUploadedImage } from './imageVariants';
 
 /** Accepted image extensions and the only MIME type each one may come with. */
@@ -51,14 +52,66 @@ async function deleteFileQuietly(filePath: string): Promise<void> {
   }
 }
 
-/** Deletes a stored photo and its smaller copies, if they are still there. Never throws. */
+/** Paths of these photos in the upload folder. A name that is not a bare file name has none. */
+function uploadPaths(imagePaths: string[]): string[] {
+  return imagePaths.map(safeUploadPath).filter((filePath) => filePath !== null);
+}
+
+function pathsWithCopies(imagePath: string): string[] {
+  // Checked first: `..` is no photo, but the names of its copies would pass
+  return safeUploadPath(imagePath)
+    ? uploadPaths([imagePath, ...derivedVariantNames(imagePath)])
+    : [];
+}
+
+/**
+ * Identity of the file the volume finds under a path, or undefined when there is none.
+ * Two spellings the volume takes for one name (case, Unicode) have the same identity.
+ */
+async function fileIdentity(filePath: string): Promise<string | undefined> {
+  try {
+    // bigint: a large inode number loses its last digits in a double
+    const { dev, ino } = await fs.promises.stat(filePath, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Files of a photo that no recipe uses as its own photo. While a recipe still has
+ * this very photo, its copies stay too. Throws when the database or the volume cannot tell.
+ */
+async function unusedFiles(imagePath: string): Promise<string[]> {
+  const filePaths = pathsWithCopies(imagePath);
+  if (filePaths.length === 0) return [];
+  const references = await referencedPhotos(prisma);
+  if (references.includes(imagePath)) return [];
+  const used = new Set(await Promise.all(uploadPaths(references).map(fileIdentity)));
+  const identities = await Promise.all(filePaths.map(fileIdentity));
+  const isUsed = (identity: string | undefined) => identity !== undefined && used.has(identity);
+  if (isUsed(identities[0])) return [];
+  return filePaths.filter((_, index) => identities[index] && !isUsed(identities[index]));
+}
+
+/**
+ * Deletes a photo that a recipe no longer has, and its smaller copies, except the files
+ * another recipe uses as its own photo. Never throws, and deletes nothing when the check
+ * fails: an extra file can be removed later, a lost photo cannot be brought back.
+ *
+ * Call it once the recipe is changed or deleted. No request gives a recipe the name of an
+ * existing photo, and a restore waits for this work to end: a reference can disappear
+ * during the check, never appear. The last of several recipes deletes the file they share.
+ */
 export async function removeImageFile(imagePath: string): Promise<void> {
-  const filePath = safeUploadPath(imagePath);
-  if (!filePath) return;
-  const variantPaths = derivedVariantNames(imagePath).map((name) =>
-    path.join(config.uploadDir, name),
-  );
-  await Promise.all([filePath, ...variantPaths].map(deleteFileQuietly));
+  try {
+    await Promise.all((await unusedFiles(imagePath)).map(deleteFileQuietly));
+  } catch (error) {
+    console.warn(
+      `[uploads] Kept ${imagePath} and its copies, their use was not checked: ${describeError(error)}`,
+    );
+  }
 }
 
 /**
@@ -76,7 +129,8 @@ export async function setImage(id: number, file: Express.Multer.File): Promise<C
       return { cocktail, previousImagePath: existing.imagePath };
     });
   } catch (error) {
-    await removeImageFile(imagePath);
+    // The name is new and no recipe got it: delete without a check that could fail as well
+    await Promise.all(pathsWithCopies(imagePath).map(deleteFileQuietly));
     throw error;
   }
   if (result.previousImagePath) await removeImageFile(result.previousImagePath);

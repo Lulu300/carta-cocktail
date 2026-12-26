@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import type { z } from 'zod';
@@ -25,9 +25,13 @@ import {
 import type { CocktailIngredient } from '../generated/prisma/client';
 import type { CocktailExportFile } from '../services/cocktail/cocktailExport';
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
-import { derivedVariantNames } from '../services/cocktail/imageVariants';
-import { jpegOfSize, testImage } from '../test/images';
+import { backfillImageVariants, derivedVariantNames } from '../services/cocktail/imageVariants';
+import { restoreBackup, withBackupArchive } from '../services/backupService';
+import { gate } from '../test/gate';
+import { jpegOfSize, testImage, uploadedFile, writeStoredPhoto } from '../test/images';
+import { setupRestoreTests } from '../test/restore';
 import { isSuiteUploadDir, removeSuiteUploadDir } from '../test/uploadDir';
+import { foldSpelling, volumeFolds } from '../test/volume';
 import { MAX_EXPORT_BATCH, SOURCE_TYPES } from '../validation/cocktails';
 import { ImportPreviewResponse, type MissingExportSources } from '../validation/cocktailImport';
 
@@ -2254,6 +2258,319 @@ describe('DELETE /api/cocktails/:id - image file', () => {
     } finally {
       fs.rmSync(witness, { force: true });
     }
+  });
+});
+
+describe('photos of the other recipes when one is deleted or gets a new photo (C-117)', () => {
+  setupRestoreTests();
+
+  type Operation = 'deletion' | 'replacement';
+  const OPERATIONS: Operation[] = ['deletion', 'replacement'];
+  type Recipe = { id: number; imagePath: string | null };
+
+  /** The operation through its route, which answers 200 whatever becomes of the old files. */
+  async function run(operation: Operation, { id }: Recipe): Promise<string[]> {
+    const res =
+      operation === 'deletion'
+        ? await request.delete(`/api/cocktails/${id}`).set(authHeader())
+        : await uploadImage(id, 'new.jpg', 'image/jpeg');
+    expect(res.status).toBe(200);
+    // The files the operation adds
+    return operation === 'deletion' ? [] : storedFiles(res.body.imagePath);
+  }
+
+  /** One recipe per name, written to the database by hand, each photo with its own pixels. */
+  async function storePhotos(names: string[]): Promise<Recipe[]> {
+    const recipes: Recipe[] = [];
+    for (const [index, imagePath] of names.entries()) {
+      if (names.indexOf(imagePath) === index)
+        await writeStoredPhoto(imagePath, await testImage({ width: 40 + index }));
+      recipes.push(await seedCocktail({ name: `Recipe ${index}`, imagePath }));
+    }
+    return recipes;
+  }
+
+  const readPhoto = (name: string) => fs.readFileSync(uploadedFile(name));
+
+  /** Checks the recipe, its photo and the whole folder, then again once exported and restored. */
+  async function expectKept({ id, imagePath }: Recipe, photo: Buffer, files: string[]) {
+    const expectPhoto = async () => {
+      const recipe = await prisma.cocktail.findUniqueOrThrow({ where: { id } });
+      expect(recipe.imagePath).toBe(imagePath);
+      expect(readPhoto(imagePath!)).toEqual(photo);
+    };
+    await expectPhoto();
+    expect(uploadedFiles()).toEqual([...files].sort());
+    await withBackupArchive(new AbortController().signal, async (zipPath) => {
+      await prisma.cocktail.deleteMany();
+      emptyUploadDir();
+      fs.mkdirSync(config.uploadDir);
+      expect((await restoreBackup(zipPath)).skippedFiles).toBe(0);
+    });
+    await backfillImageVariants(prisma);
+    await expectPhoto();
+  }
+
+  const forEachOperation = <Case extends unknown[]>(cases: Case[]) =>
+    OPERATIONS.flatMap((operation) =>
+      cases.map((values): [Operation, ...Case] => [operation, ...values]),
+    );
+
+  describe('uploaded by the application', () => {
+    it.each(OPERATIONS)('a %s removes the photo and its copies only', async (operation) => {
+      const [first, second] = [await seedCocktail(), await seedCocktail()];
+      await uploadImage(first.id, 'first.jpg', 'image/jpeg');
+      const { imagePath } = (await uploadImage(second.id, 'second.png', 'image/png')).body;
+      const photo = readPhoto(imagePath);
+      const copies = derivedVariantNames(imagePath).map(readPhoto);
+
+      const added = await run(operation, first);
+
+      expect(derivedVariantNames(imagePath).map(readPhoto)).toEqual(copies);
+      await expectKept({ id: second.id, imagePath }, photo, [...storedFiles(imagePath), ...added]);
+    });
+
+    it('removes a failed upload even when the references cannot be read', async () => {
+      const [recipe] = await storePhotos(['old.jpg']);
+      const before = uploadedFiles();
+      vi.spyOn(prisma.cocktail, 'findMany').mockRejectedValue(new Error('database is locked'));
+
+      expect((await uploadImage(recipe.id + 1, 'new.jpg', 'image/jpeg')).status).toBe(404);
+
+      expect(uploadedFiles()).toEqual(before);
+    });
+  });
+
+  describe('named by hand in the database', () => {
+    const NFC = 'caf\u00e9';
+    const NFD = 'cafe\u0301';
+
+    /** The photo handled, then the photo of another recipe that has the name of one of its copies. */
+    const NAMESAKES: [string, string][] = [
+      ['old.jpg', 'old-960.webp'],
+      ['old.jpg', 'old-480.webp'],
+      ['old.jpg', 'old-og.jpg'],
+    ];
+    const OTHER_CASE = NAMESAKES.map(([photo, other]): [string, string] => [
+      photo,
+      other.toUpperCase(),
+    ]);
+    const OTHER_FORM: [string, string] = [`${NFC}.jpg`, `${NFD}-480.webp`];
+
+    it.each(forEachOperation(NAMESAKES))(
+      'a %s of %s keeps the photo %s',
+      async (operation, name, otherName) => {
+        const [recipe, other] = await storePhotos([name, otherName]);
+        await backfillImageVariants(prisma);
+        const photo = readPhoto(otherName);
+
+        const added = await run(operation, recipe);
+
+        await expectKept(other, photo, [...storedFiles(otherName), ...added]);
+      },
+    );
+
+    it.each(forEachOperation([...OTHER_CASE, OTHER_FORM]))(
+      'a %s of %s keeps the photo %s on a volume that takes it for a copy',
+      async (operation, name, otherName) => {
+        const [recipe, other] = await storePhotos([name, otherName]);
+        const copy = derivedVariantNames(name).find(
+          (candidate) =>
+            candidate.normalize().toLowerCase() === otherName.normalize().toLowerCase(),
+        )!;
+        foldSpelling(copy, otherName);
+        await backfillImageVariants(prisma);
+        expect(uploadedFiles()).not.toContain(copy);
+        const photo = readPhoto(otherName);
+
+        const added = await run(operation, recipe);
+
+        await expectKept(other, photo, [...storedFiles(otherName), ...added]);
+      },
+    );
+
+    // Needs the volume itself: a case-insensitive one cannot hold both files
+    it.skipIf(volumeFolds('A', 'a')).each(forEachOperation(OTHER_CASE))(
+      'a %s of %s removes its copy beside the photo %s on a volume that tells them apart',
+      async (operation, name, otherName) => {
+        const [recipe, other] = await storePhotos([name, otherName]);
+        await backfillImageVariants(prisma);
+        expect(uploadedFiles()).toEqual([...storedFiles(name), ...storedFiles(otherName)].sort());
+        const photo = readPhoto(otherName);
+
+        const added = await run(operation, recipe);
+
+        await expectKept(other, photo, [...storedFiles(otherName), ...added]);
+      },
+    );
+
+    it.each(OPERATIONS)('a %s of old-480.webp keeps the photo old.jpg', async (operation) => {
+      const [recipe, other] = await storePhotos(['old-480.webp', 'old.jpg']);
+      await backfillImageVariants(prisma);
+      const photo = readPhoto('old.jpg');
+
+      const added = await run(operation, recipe);
+
+      await expectKept(other, photo, ['old.jpg', 'old-960.webp', 'old-og.jpg', ...added]);
+    });
+
+    it.each(OPERATIONS)('a %s keeps a photo until its last recipe', async (operation) => {
+      const [first, last] = await storePhotos(['old.jpg', 'old.jpg']);
+      await backfillImageVariants(prisma);
+      const photo = readPhoto('old.jpg');
+      const added = await run(operation, first);
+      expect(uploadedFiles()).toEqual([...storedFiles('old.jpg'), ...added].sort());
+      expect(readPhoto('old.jpg')).toEqual(photo);
+
+      added.push(...(await run(operation, last)));
+
+      expect(uploadedFiles()).toEqual(added.sort());
+    });
+
+    it.each(OPERATIONS)('a %s keeps the photo another recipe shares', async (operation) => {
+      const [recipe, other] = await storePhotos(['old.jpg', 'old.jpg']);
+      await backfillImageVariants(prisma);
+      const photo = readPhoto('old.jpg');
+
+      const added = await run(operation, recipe);
+
+      await expectKept(other, photo, [...storedFiles('old.jpg'), ...added]);
+    });
+
+    // Which photo the common copies should show is another question (C-115): they go as before
+    it.each(
+      forEachOperation([
+        ['photo.jpg', 'photo.webp'],
+        ['photo.webp', 'photo.jpg'],
+      ]),
+    )('a %s of %s keeps the photo %s of the same stem', async (operation, name, otherName) => {
+      const [recipe, other] = await storePhotos([name, otherName]);
+      await backfillImageVariants(prisma);
+      const photo = readPhoto(otherName);
+
+      const added = await run(operation, recipe);
+
+      await expectKept(other, photo, [otherName, ...added]);
+    });
+
+    /** Makes the check fail on the database, or on the volume for one of the files. */
+    function failCheck(on: string): void {
+      if (on === 'the database') {
+        vi.spyOn(prisma.cocktail, 'findMany').mockRejectedValueOnce(new Error('disk I/O error'));
+        return;
+      }
+      const stat = fs.promises.stat;
+      vi.spyOn(fs.promises, 'stat').mockImplementation((async (
+        ...args: Parameters<typeof stat>
+      ) => {
+        if (args[0] === uploadedFile(on))
+          throw Object.assign(new Error('unreadable'), { code: 'EIO' });
+        return stat(...args);
+      }) as typeof stat);
+    }
+
+    it.each(forEachOperation([['the database'], ['old.jpg'], ['old-960.webp'], ['old-480.webp']]))(
+      'a %s keeps every file when the check fails on %s',
+      async (operation, on) => {
+        const [recipe, other] = await storePhotos(['old.jpg', 'old-480.webp']);
+        await backfillImageVariants(prisma);
+        const photo = readPhoto('old-480.webp');
+        const before = uploadedFiles();
+        const contents = before.map(readPhoto);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        failCheck(on);
+
+        const added = await run(operation, recipe);
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(
+          expect.stringMatching(/^\[uploads\] Kept old\.jpg and its copies/),
+        );
+        vi.restoreAllMocks();
+        expect(before.map(readPhoto)).toEqual(contents);
+        await expectKept(other, photo, [...before, ...added]);
+      },
+    );
+  });
+
+  describe('at the same time', () => {
+    /** Holds the next reading of the references, before it starts or once it is done. */
+    function holdNextCheck(when: 'before' | 'after') {
+      const hold = gate();
+      const findMany = prisma.cocktail.findMany.bind(prisma.cocktail);
+      vi.spyOn(prisma.cocktail, 'findMany').mockImplementationOnce((async (
+        args: Parameters<typeof findMany>[0],
+      ) => {
+        if (when === 'before') await hold.wait();
+        const rows = await findMany(args);
+        if (when === 'after') await hold.wait();
+        return rows;
+      }) as unknown as typeof findMany);
+      return hold;
+    }
+
+    it.each(forEachOperation([['before'], ['after']] as ['before' | 'after'][]))(
+      'a %s held %s its check leaves no file to the recipe that shared the photo',
+      async (operation, when) => {
+        const [first, last] = await storePhotos(['old.jpg', 'old.jpg']);
+        await backfillImageVariants(prisma);
+        const warn = vi.spyOn(console, 'warn');
+        const check = holdNextCheck(when);
+        const running = run(operation, first);
+        await check.held;
+        const added = await run(operation, last);
+        check.release();
+
+        added.push(...(await running));
+
+        expect(uploadedFiles()).toEqual(added.sort());
+        expect(warn).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(OPERATIONS)(
+      'a %s keeps the photo whose recipe changes meanwhile',
+      async (operation) => {
+        const [recipe, other, third] = await storePhotos(['old.jpg', 'old-480.webp', 'old-og.jpg']);
+        await backfillImageVariants(prisma);
+        const photo = readPhoto('old-og.jpg');
+        const check = holdNextCheck('after');
+        const running = run(operation, recipe);
+        await check.held;
+        const added = await run('replacement', other);
+        check.release();
+
+        added.push(...(await running));
+
+        await expectKept(third, photo, [...storedFiles('old-og.jpg'), ...added]);
+      },
+    );
+
+    it.each(OPERATIONS)('a restore waits for a %s and keeps its own photos', async (operation) => {
+      const [recipe, other] = await storePhotos(['old.jpg', 'old-480.webp']);
+      await backfillImageVariants(prisma);
+      const photos = ['old.jpg', 'old-480.webp'].map(readPhoto);
+      const files = uploadedFiles();
+      const unlink = vi.spyOn(fs.promises, 'unlink');
+      await withBackupArchive(new AbortController().signal, async (zipPath) => {
+        const check = holdNextCheck('after');
+        const running = run(operation, recipe);
+        await check.held;
+        const restoring = restoreBackup(zipPath);
+        // New work is refused, and the restore writes nothing before the check ends
+        const refused = await request.delete(`/api/cocktails/${other.id}`).set(authHeader());
+        expect(refused.status).toBe(503);
+        expect(uploadedFiles().filter((name) => name.startsWith('.'))).toEqual([]);
+        expect(unlink).not.toHaveBeenCalled();
+        check.release();
+        await running;
+        await restoring;
+      });
+      await backfillImageVariants(prisma);
+
+      expect(['old.jpg', 'old-480.webp'].map(readPhoto)).toEqual(photos);
+      expect(uploadedFiles()).toEqual(files);
+      expect(await prisma.cocktail.count()).toBe(2);
+    });
   });
 });
 

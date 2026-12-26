@@ -1,13 +1,23 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, afterEach, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { config } from '../../config';
+import { cleanDatabase, seedCocktail, teardownTestDatabase } from '../../test/helpers';
+import { uploadedFile } from '../../test/images';
+import { removeSuiteUploadDir } from '../../test/uploadDir';
+import { foldSpelling } from '../../test/volume';
 import { removeImageFile } from './cocktailImage';
 import { safeUploadPath } from './imageVariants';
 
+beforeEach(async () => {
+  await cleanDatabase();
+  removeSuiteUploadDir(config.uploadDir);
+  fs.mkdirSync(config.uploadDir);
+});
 afterEach(() => {
   vi.restoreAllMocks();
 });
+afterAll(teardownTestDatabase);
 
 describe('safeUploadPath', () => {
   it('should keep a plain file name in the upload folder', () => {
@@ -78,5 +88,69 @@ describe('removeImageFile', () => {
 
     expect(warn).toHaveBeenCalledOnce();
     expect(fs.existsSync(path.join(config.uploadDir, 'a-folder'))).toBe(true);
+  });
+
+  it('should keep the copies of a photo another recipe still names, even if the photo is lost', async () => {
+    await seedCocktail({ imagePath: 'photo.jpg' });
+    fs.writeFileSync(uploadedFile('photo-480.webp'), 'last image');
+
+    await removeImageFile('photo.jpg');
+
+    expect(fs.readdirSync(config.uploadDir)).toEqual(['photo-480.webp']);
+  });
+
+  it('should keep a photo and its copies for a recipe that spells its name otherwise', async () => {
+    foldSpelling('OLD.JPG', 'old.jpg');
+    foldSpelling('OLD-480.webp', 'old-480.webp');
+    await seedCocktail({ imagePath: 'OLD.JPG' });
+    for (const name of ['old.jpg', 'old-480.webp']) fs.writeFileSync(uploadedFile(name), name);
+
+    await removeImageFile('old.jpg');
+
+    expect(fs.readdirSync(config.uploadDir).sort()).toEqual(['old-480.webp', 'old.jpg']);
+  });
+
+  it('should delete the copies left by a lost photo beside another lost photo', async () => {
+    await seedCocktail({ imagePath: 'other.jpg' });
+    fs.writeFileSync(uploadedFile('photo-480.webp'), 'copy');
+
+    await removeImageFile('photo.jpg');
+
+    expect(fs.readdirSync(config.uploadDir)).toEqual([]);
+  });
+
+  it('should keep the file a referenced link leads to', async () => {
+    await seedCocktail({ imagePath: 'link.jpg' });
+    fs.writeFileSync(uploadedFile('photo.jpg'), 'image');
+    fs.symlinkSync('photo.jpg', uploadedFile('link.jpg'));
+
+    await removeImageFile('photo.jpg');
+
+    expect(fs.readFileSync(uploadedFile('link.jpg'), 'utf8')).toBe('image');
+  });
+
+  it('should tell apart two files whose large numbers are equal once rounded', async () => {
+    await seedCocktail({ imagePath: 'other.jpg' });
+    for (const name of ['photo.jpg', 'other.jpg']) fs.writeFileSync(uploadedFile(name), name);
+    const base = 2n ** 60n;
+    vi.spyOn(fs.promises, 'stat').mockImplementation((async (file: string) => {
+      if (!fs.existsSync(file)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { dev: 1n, ino: file.endsWith('other.jpg') ? base : base + 1n };
+    }) as unknown as typeof fs.promises.stat);
+
+    await removeImageFile('photo.jpg');
+
+    expect(fs.readdirSync(config.uploadDir)).toEqual(['other.jpg']);
+  });
+
+  it('should never look outside the upload folder for a name of the database', async () => {
+    await seedCocktail({ imagePath: '../outside.jpg' });
+    fs.writeFileSync(uploadedFile('photo.jpg'), 'image');
+    const stat = vi.spyOn(fs.promises, 'stat');
+
+    await removeImageFile('photo.jpg');
+
+    expect(fs.readdirSync(config.uploadDir)).toEqual([]);
+    for (const [file] of stat.mock.calls) expect(path.dirname(String(file))).toBe(config.uploadDir);
   });
 });
