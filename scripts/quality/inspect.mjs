@@ -5,6 +5,9 @@ import { runJscpd } from 'jscpd';
 import ts from 'typescript';
 import { assertionFindings } from './assertions.mjs';
 
+// playwright.config.ts names these reporters, and Playwright instantiates their default export.
+const reporters = ['support/journeys.ts', 'support/summary.ts'];
+
 // Package snapshots have no node_modules. Follow literal imports (including import())
 // and read tool configs as source instead of evaluating them with their plugins.
 const entries = {
@@ -21,7 +24,7 @@ const entries = {
     'public/{theme-init,sw-frame-navigations}.js',
     'src/test/pwaRegister.ts',
   ],
-  e2e: ['tests/**/*.{spec,setup}.ts', 'support/*.test.mjs'],
+  e2e: ['tests/**/*.{spec,setup}.ts', 'support/*.test.mjs', ...reporters],
 };
 
 // See docs/agents/quality.md for the indirect consumer of each dependency.
@@ -44,6 +47,11 @@ function scopeOf(pkg, file, kind) {
   if (pkg === 'e2e' || /(^src\/test\/|\.(test|spec)\.tsx?$)/.test(file)) return 'tests';
   if (kind === 'devDependencies') return 'tooling';
   return 'production';
+}
+
+// Knip reports unused exports of entries too. Only the reporter itself has an implicit consumer.
+function loadedByPlaywright(pkg, file, kind, name) {
+  return pkg === 'e2e' && kind === 'exports' && name === 'default' && reporters.includes(file);
 }
 
 function knip(dir, pkg, ignoreExportsUsedInFile) {
@@ -100,6 +108,7 @@ function unused(dir, pkg) {
     const file = row.file;
     for (const [kind, label] of Object.entries(labels)) {
       for (const { name, line } of row[kind]) {
+        if (loadedByPlaywright(pkg, file, kind, name)) continue;
         const local =
           ['exports', 'types'].includes(kind) && !unreferenced.has(JSON.stringify([file, name]));
         findings.push({

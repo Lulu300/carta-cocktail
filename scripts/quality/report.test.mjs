@@ -122,6 +122,35 @@ test('removing an import can expose an unchanged export while a modified callbac
   assert.doesNotMatch(result, /outer/);
 });
 
+test('treat Playwright reporters as entries without hiding other unused code', (t) => {
+  const { write, commit, report } = repository(t);
+  write('README.md', '');
+  const base = commit();
+  const reporter = 'export default class { onEnd() {} }';
+  write('e2e/package.json', '{"name":"e2e"}');
+  write(
+    'e2e/playwright.config.ts',
+    "export default { reporter: [['./support/journeys.ts'], ['./support/summary.ts']] };",
+  );
+  write(
+    'e2e/support/journeys.ts',
+    "import { format } from './format';\nexport default class { onEnd() { format(); } }",
+  );
+  write('e2e/support/format.ts', 'export function format() {}\nexport default format;');
+  write(
+    'e2e/support/summary.ts',
+    "export const TIMING = 'timing';\nexport const forgotten = 1;\n" + reporter,
+  );
+  write('e2e/support/orphan.ts', reporter);
+  write('e2e/tests/visit.spec.ts', "import { TIMING } from '../support/summary';\nTIMING;");
+  commit();
+  const result = report(base);
+  assert.doesNotMatch(result, /journeys\.ts|default · e2e\/support\/summary\.ts/);
+  assert.match(result, /unreachable file · e2e\/support\/orphan\.ts/);
+  assert.match(result, /unused export · forgotten · e2e\/support\/summary\.ts:2/);
+  assert.match(result, /unused export · default · e2e\/support\/format\.ts:2/);
+});
+
 test('compare against the fork point and leave uncommitted changes alone', (t) => {
   const { write, commit, git, report } = repository(t);
   write('e2e/package.json', '{"name":"e2e"}');

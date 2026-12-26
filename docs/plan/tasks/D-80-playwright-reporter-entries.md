@@ -42,3 +42,11 @@ Ne pas imposer le total historique des alertes comme seuil. Ne retirer aucun rap
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (Q6).
+- 2026-12-26 — Phase 1 hors Docker, sur la base `03bae79c`, avec Node 26.15.0.
+  - **Cause.** Playwright charge les rapporteurs par leur nom dans `playwright.config.ts`, que Knip ne lit que comme source. `journeys.ts` n’a aucun import littéral : « unreachable file ». `summary.ts` est atteint par l’import de `TIMING`, mais son export par défaut ressort en « unused export ».
+  - **Correction.** Les deux fichiers sont déclarés comme entrées e2e. Cela ne suffit pas : avec `includeEntryExports`, un essai sur la base donne « unused export default » pour les deux. `ignoreIssues` aurait masqué tous les exports de ces fichiers, donc `inspect.mjs` écarte seulement leur export `default`.
+  - **Test.** Un dépôt synthétique couvre les deux rapporteurs, un module importé par l’un d’eux, un fichier orphelin, un export nommé inutilisé dans `summary.ts` et un export par défaut inutilisé ailleurs. Il échouait avant la correction. Suite qualité : 20/20.
+  - **Comparaison nominative.** Liste de tous les constats des trois paquets au même commit, ancien puis nouvel outil : 114 puis 112. Seuls disparaissent `tests | unreachable file | e2e/support/journeys.ts` et `tests | unused export | default | e2e/support/summary.ts:15`. Aucun ajout.
+  - **Tailles.** `inspect.mjs` 235 → 244 lignes, `report.test.mjs` 182 → 211, `quality.md` 165 → 166. Complexité de `unused` : 7 → 8 selon le barème du rapport.
+  - **Contrôles hors Docker.** `git diff --check`, `build.mjs --check` et Prettier du paquet qualité réussis. Suites `.github/scripts` hors `compose-parity` : 175 réussis, 48 ignorés faute de `yq`. Plan 15, banc (tests unitaires) 98, performance 25, workflow 52, guides 4, issues 14, veille des dépendances 18, piles de test (Docker simulé) 67 : tous réussis. Un faux `docker` placé en tête du `PATH` n’a reçu aucun appel.
+  - **Limites.** La liste des rapporteurs se tient à la main : un rapporteur retiré de la configuration resterait traité comme une entrée. `report.mjs origin/develop` seul ne montre pas la disparition, car il réutilise le résultat d’un paquet inchangé. Restent à faire : validation ciblée réelle, qui inclut `compose-parity`, puis validation complète sur la base finale.
