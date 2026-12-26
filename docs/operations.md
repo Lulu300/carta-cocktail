@@ -371,7 +371,9 @@ La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces 
 
 La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
 
-Limite connue : sur un volume insensible à la casse, un fichier à la racine qui ne diffère d’une copie réduite que par la casse ou la forme Unicode prend sa place quand aucun fichier de sous-dossier ne porte ce nom. La restauration réussit et la copie n’est pas recréée.
+La restauration est aussi refusée (HTTP 400), même sans sous-dossier, quand le volume cible prend un fichier à la racine du ZIP pour une copie que la photo permet de recréer. C’est le cas d’une copie `….webp` renommée à la main en `….WEBP`, sur un volume insensible à la casse. Si l’instance d’origine est disponible, rendez à ce fichier le nom exact de la copie, ou donnez-lui un tout autre nom, puis exportez de nouveau. Sinon, retirez-le d’une copie du ZIP comme ci-dessus : le backend recrée la copie depuis la photo. Sur un volume qui distingue les deux noms, la restauration réussit, garde le fichier et recrée la copie.
+
+Ce contrôle suit les mêmes conditions que plus haut sur la photo principale. Il ne couvre donc pas les copies d’une photo ancienne, partagées par deux photos ou faites depuis une photo de plus de 5 Mio. Pour elles, un fichier à la racine sous une autre casse prend toujours la place de la copie sur un volume insensible, et la copie n’est pas recréée.
 
 ### Examiner et retirer des photos orphelines
 

@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-107]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/plan/tasks/C-110-root-case-variant-other-copies.md]
 sources: []
-branch:
+branch: fix/C-109-root-case-variant-takes-copy-slot
 pr:
 ---
 
@@ -32,7 +32,7 @@ Sur un volume sensible à la casse, les deux fichiers coexistent et la copie est
 
 ## Ce qu'il faut faire
 
-**Décision du propriétaire (2026-12-26).** Refuser aussi ce cas, même si certaines sauvegardes acceptées jusqu’ici le sont alors plus. Une instance dont le volume ne distingue pas la casse peut exporter un tel fichier s’il a été renommé à la main.
+**Décision du propriétaire (2026-12-26).** Refuser aussi ce cas, même si certaines sauvegardes acceptées jusqu’ici ne le sont alors plus. Une instance dont le volume ne distingue pas la casse peut exporter un tel fichier s’il a été renommé à la main.
 
 Une copie à régénérer s’entend comme dans C-107 : absente de la racine du ZIP sous son nom exact, avec un seul original moderne qui se décode et tient dans 5 Mio.
 

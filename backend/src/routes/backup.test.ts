@@ -1093,6 +1093,23 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       return { original, copies };
     }
 
+    /** Makes a modern photo one whose copies an export never leaves out. */
+    async function keepFromOwningCopies(original: string, kind: string): Promise<void> {
+      if (kind === 'damaged pixels') {
+        const damaged = readUpload(original);
+        damaged.fill(0x2c, Math.floor((damaged.length * 3) / 4));
+        fs.writeFileSync(uploadedFile(original), damaged);
+        expect(await canDecodeStoredPhoto(damaged)).toBe(false);
+      } else if (kind === 'one byte over the size limit') {
+        fs.truncateSync(uploadedFile(original), MAX_IMAGE_BYTES + 1);
+        expect(await canDecodeStoredPhoto(readUpload(original))).toBe(true);
+      } else {
+        const legacy = original.replace('.webp', '.jpg');
+        await writeStoredPhoto(legacy);
+        await seedCocktail({ imagePath: legacy });
+      }
+    }
+
     const nestedCopies = (copies: string[]): string[] => [
       ...copies.map((name) => `sub/${name}`),
       `other/deeper/${copies[0]}`,
@@ -1170,19 +1187,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       ['a stem shared with another photo', 'without its copies'],
     ])('flattens namesakes as before for a photo with %s, %s', async (kind, root) => {
       const { original, copies } = await modernPhotoWithCopies();
-      if (kind === 'damaged pixels') {
-        const damaged = readUpload(original);
-        damaged.fill(0x2c, Math.floor((damaged.length * 3) / 4));
-        fs.writeFileSync(uploadedFile(original), damaged);
-        expect(await canDecodeStoredPhoto(damaged)).toBe(false);
-      } else if (kind === 'one byte over the size limit') {
-        fs.truncateSync(uploadedFile(original), MAX_IMAGE_BYTES + 1);
-        expect(await canDecodeStoredPhoto(readUpload(original))).toBe(true);
-      } else {
-        const legacy = original.replace('.webp', '.jpg');
-        await writeStoredPhoto(legacy);
-        await seedCocktail({ imagePath: legacy });
-      }
+      await keepFromOwningCopies(original, kind);
       if (root === 'without its copies') {
         for (const name of copies) fs.rmSync(uploadedFile(name));
       }
@@ -1225,7 +1230,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
 
     /**
      * Imports an archive over a live instance of its own, which the refusal must leave
-     * as it was: photos, database, session and no copy made before a switch.
+     * as it was: photos, database, session, API token and no copy made before a switch.
      */
     async function expectRefused(archive: Buffer, message = /put back in its folder/) {
       emptyUploadDir();
@@ -1237,6 +1242,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       const contents = before.map(readUpload);
       const copiesBefore = preRestoreCopies();
       const session = await currentSessionHeader();
+      const { header: apiToken } = await seedApiToken();
 
       const res = await importBackup(archive);
       // A restore wrongly accepted starts a backfill: keep it out of the next test
@@ -1247,7 +1253,9 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       expect(uploadTree()).toEqual(before);
       expect(before.map(readUpload)).toEqual(contents);
       expect(await cocktailNames()).toEqual(['Live']);
-      expect((await request.get('/api/units').set(session)).status).toBe(200);
+      for (const access of [session, apiToken]) {
+        expect((await request.get('/api/units').set(access)).status).toBe(200);
+      }
       expect(preRestoreCopies()).toEqual(copiesBefore);
       expect(restoreLeftovers()).toEqual([]);
     }
@@ -1258,9 +1266,11 @@ describe('backup restore of namesakes of smaller photo copies', () => {
      * what is written keeps its spelling. Returns false when the volume already does.
      */
     function foldSpelling(spelling: string, name: string): boolean {
-      fs.writeFileSync(uploadedFile(name), '');
-      const folds = fs.existsSync(uploadedFile(spelling));
-      fs.rmSync(uploadedFile(name));
+      // In a folder of its own: either name may already be in uploads/
+      const probe = fs.mkdtempSync(uploadedFile('.fold-'));
+      fs.writeFileSync(path.join(probe, name), '');
+      const folds = fs.existsSync(path.join(probe, spelling));
+      fs.rmSync(probe, { recursive: true });
       if (folds) return false;
       const exists = fs.existsSync;
       const fold = (file: unknown) => {
@@ -1400,6 +1410,58 @@ describe('backup restore of namesakes of smaller photo copies', () => {
           expect(uploadTree()).toEqual(expect.arrayContaining(restored));
           expect(readUpload(copy)).toEqual(expected);
         }
+      },
+    );
+
+    /** Exports a photo whose copy was renamed by hand to another case, with other bytes. */
+    async function exportWithRenamedCopy(copies: string[], copy: string) {
+      const renamed = copy.toUpperCase();
+      for (const name of copies) fs.rmSync(uploadedFile(name));
+      await writeNamesakes([renamed]);
+      const archive = await exportBackup();
+      expect(uploadEntries(archive)).toContain(`uploads/${renamed}`);
+      expect(uploadEntries(archive)).not.toContain(`uploads/${copy}`);
+      return { renamed, archive, sent: readUpload(renamed) };
+    }
+
+    it.each(SUFFIXES)(
+      'refuses a root file alone in another case in the place of the %s copy',
+      async (suffix) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        const expected = copies.map(readUpload);
+        const copy = copies.find((name) => name.endsWith(suffix))!;
+        const { renamed, archive, sent } = await exportWithRenamedCopy(copies, copy);
+        expect(expected).not.toContainEqual(sent);
+        const simulated = foldSpelling(renamed, copy);
+
+        await expectRefused(archive, /Two photo names/);
+
+        // Two files on a volume that tells them apart: both are there after the backfill
+        if (simulated) {
+          vi.restoreAllMocks();
+          const res = await restoreInto(archive);
+          expect(res.status).toBe(200);
+          expect(res.body.skippedFiles).toBe(0);
+          expect(uploadTree()).toEqual([original, ...copies, renamed].sort());
+          expect(readUpload(renamed)).toEqual(sent);
+          expect(copies.map(readUpload)).toEqual(expected);
+        }
+      },
+    );
+
+    it.each(['damaged pixels', 'one byte over the size limit', 'a stem shared with another photo'])(
+      'still restores a root file alone in another case for a photo with %s',
+      async (kind) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        await keepFromOwningCopies(original, kind);
+        const { renamed, archive, sent } = await exportWithRenamedCopy(copies, copies[1]);
+        foldSpelling(renamed, copies[1]);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(readUpload(renamed)).toEqual(sent);
       },
     );
 
