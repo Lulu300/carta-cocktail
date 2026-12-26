@@ -600,4 +600,71 @@ describe('slow-network and reconnect refresh for guests', () => {
       }
     },
   );
+
+  it.each(['404', '200'] as const)(
+    'keeps a newer direct %s response with SW sequence even if offline fires before the read completes',
+    async (directStatus) => {
+      const olderLate = buildPublicMenu({
+        id: 1,
+        name: 'Summer Older Before Drop',
+        slug: 'summer',
+      });
+      const newerDirect = buildPublicMenu({
+        id: 1,
+        name: 'Summer Direct Before Drop',
+        slug: 'summer',
+      });
+      const queryClient = createTestQueryClient();
+
+      // Request 1 fell back
+      server.use(
+        http.get('/api/public/menus/:slug', () =>
+          HttpResponse.json(summer, {
+            status: 200,
+            headers: { [SW_FALLBACK_HEADER]: '1', [SW_SEQ_HEADER]: 'e1:1' },
+          }),
+        ),
+      );
+      const first = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+      await waitFor(() => expect(first.result.current.data).toEqual(summer));
+      first.unmount();
+
+      // Request 2 gets a direct 404 or direct 200 with SW sequence e1:2, while older e1:1 arrives AND offline fires
+      let releaseDirect = () => {};
+      const released = new Promise<void>((resolve) => {
+        releaseDirect = resolve;
+      });
+      server.use(
+        http.get('/api/public/menus/:slug', async () => {
+          await released;
+          return HttpResponse.json(directStatus === '404' ? { error: 'Not found' } : newerDirect, {
+            status: directStatus === '404' ? 404 : 200,
+            headers: { [SW_SEQ_HEADER]: 'e1:2' },
+          });
+        }),
+      );
+      const requests = captureRequest('get', '/api/public/menus/:slug');
+      const second = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+      await requests.url;
+
+      act(() => {
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: PUBLIC_UPDATED_MESSAGE,
+              path: '/api/public/menus/summer',
+              seq: 'e1:1',
+              status: 200,
+              data: olderLate,
+            },
+          }),
+        );
+        onlineManager.setOnline(false);
+      });
+
+      releaseDirect();
+      await waitFor(() => expect(second.result.current.fetchStatus).toBe('idle'));
+      expect(second.result.current.data).toEqual(directStatus === '404' ? null : newerDirect);
+    },
+  );
 });

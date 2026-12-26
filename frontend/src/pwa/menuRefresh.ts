@@ -276,7 +276,7 @@ export function resolveGuestRead<T>(
 ): T {
   const applied = pendingUpdateFor(queryClient, path, read.updateVersion);
   const token = meta?.token;
-  if (meta?.fromFallback || !isOnline) {
+  if (meta?.fromFallback || (!isOnline && !token)) {
     return resolveFallbackRead(queryClient, path, result, token, applied);
   }
   if (applied && isNewer(applied.token, token)) return applied.value as T;

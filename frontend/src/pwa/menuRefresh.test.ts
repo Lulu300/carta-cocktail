@@ -355,7 +355,7 @@ describe('applyPublicRefreshMessage, ordering, and fallback invalidation', () =>
     ).toEqual(newerSummer);
     endGuestRead(queryClient, path);
 
-    // After a service worker restart (new epoch e2), seq 1 is accepted again
+    // After a service worker restart (new epoch e2), seq 1 is accepted for both messages and reads
     applyPublicRefreshMessage(queryClient, {
       type: PUBLIC_UPDATED_MESSAGE,
       path,
@@ -364,6 +364,74 @@ describe('applyPublicRefreshMessage, ordering, and fallback invalidation', () =>
       data: summer,
     });
     expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(summer);
+
+    // A direct response carrying a valid SW sequence keeps priority even if the browser goes offline before body read ends
+    const readBeforeDrop = beginGuestRead(queryClient, path);
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path,
+      token: { epoch: 'e2', seq: 2 },
+      status: 200,
+      data: updatedSummer,
+    });
+    expect(
+      resolveGuestRead(
+        queryClient,
+        path,
+        readBeforeDrop,
+        null,
+        { token: { epoch: 'e2', seq: 3 }, fromFallback: false },
+        false,
+      ),
+    ).toBeNull();
+    endGuestRead(queryClient, path);
+    expect(hasPublicFallbackPath(queryClient, path)).toBe(false);
+
+    // Epoch change on a direct read (e3:1 after e2:3) and on a fallback read (e4:1 after e3:1)
+    const readNewEpoch = beginGuestRead(queryClient, path);
+    expect(
+      resolveGuestRead(
+        queryClient,
+        path,
+        readNewEpoch,
+        newerSummer,
+        { token: { epoch: 'e3', seq: 1 }, fromFallback: false },
+        true,
+      ),
+    ).toEqual(newerSummer);
+    endGuestRead(queryClient, path);
+    // Older/same message in e3 is ignored, newer e3:2 is accepted
+    queryClient.setQueryData(qk.publicMenu('summer', 'guest'), newerSummer);
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path,
+      token: { epoch: 'e3', seq: 1 },
+      status: 200,
+      data: summer,
+    });
+    expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(newerSummer);
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path,
+      token: { epoch: 'e3', seq: 2 },
+      status: 200,
+      data: updatedSummer,
+    });
+    expect(queryClient.getQueryData(qk.publicMenu('summer', 'guest'))).toEqual(updatedSummer);
+
+    const readFallbackNewEpoch = beginGuestRead(queryClient, path);
+    expect(
+      resolveGuestRead(
+        queryClient,
+        path,
+        readFallbackNewEpoch,
+        updatedSummer,
+        { token: { epoch: 'e4', seq: 1 }, fromFallback: true },
+        true,
+      ),
+    ).toEqual(updatedSummer);
+    endGuestRead(queryClient, path);
+    expect(hasPublicFallbackPath(queryClient, path)).toBe(true);
   });
 
   it('resolves slow fallback reads in favor of newer updates while preserving markers when needed', () => {
@@ -465,6 +533,45 @@ describe('applyPublicRefreshMessage, ordering, and fallback invalidation', () =>
     }
     expect(hasPublicFallbackPath(queryClient, '/api/public/menus/m-0')).toBe(false);
     expect(hasPublicFallbackPath(queryClient, '/api/public/menus/m-104')).toBe(true);
+
+    // Fill latestFresh with 105 direct responses (e1:10) and verify LRU eviction of the oldest path
+    for (let i = 0; i < 105; i += 1) {
+      const p = `/api/public/menus/f-${i}`;
+      const r = beginGuestRead(queryClient, p);
+      resolveGuestRead(
+        queryClient,
+        p,
+        r,
+        buildPublicMenu({ id: i + 1, name: `Menu ${i}`, slug: `f-${i}` }),
+        { token: { epoch: 'e1', seq: 10 }, fromFallback: false },
+        true,
+      );
+      endGuestRead(queryClient, p);
+    }
+    const oldestMenu = buildPublicMenu({ id: 1, name: 'Oldest Current', slug: 'f-0' });
+    const oldestReplacement = buildPublicMenu({ id: 1, name: 'Oldest Accepted', slug: 'f-0' });
+    const newestMenu = buildPublicMenu({ id: 105, name: 'Newest Current', slug: 'f-104' });
+    const newestStale = buildPublicMenu({ id: 105, name: 'Newest Stale', slug: 'f-104' });
+    queryClient.setQueryData(qk.publicMenu('f-0', 'guest'), oldestMenu);
+    queryClient.setQueryData(qk.publicMenu('f-104', 'guest'), newestMenu);
+
+    // f-0 was evicted from latestFresh so e1:5 is accepted; f-104 is still tracked at e1:10 so e1:5 is ignored
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path: '/api/public/menus/f-0',
+      token: { epoch: 'e1', seq: 5 },
+      status: 200,
+      data: oldestReplacement,
+    });
+    applyPublicRefreshMessage(queryClient, {
+      type: PUBLIC_UPDATED_MESSAGE,
+      path: '/api/public/menus/f-104',
+      token: { epoch: 'e1', seq: 5 },
+      status: 200,
+      data: newestStale,
+    });
+    expect(queryClient.getQueryData(qk.publicMenu('f-0', 'guest'))).toEqual(oldestReplacement);
+    expect(queryClient.getQueryData(qk.publicMenu('f-104', 'guest'))).toEqual(newestMenu);
   });
 
   it('invalidates only recorded fallback paths on reconnect, and clears them once updated or invalidated', () => {

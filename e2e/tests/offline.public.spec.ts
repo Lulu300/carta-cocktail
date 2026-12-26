@@ -405,11 +405,11 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   const waitNextUpdatedMessage = () =>
     page.evaluate(
       (targetPath) =>
-        new Promise<unknown>((resolve) => {
+        new Promise<{ seq?: string }>((resolve) => {
           const handler = (event: MessageEvent) => {
             if (event.data?.type === 'carta:public-updated' && event.data?.path === targetPath) {
               navigator.serviceWorker.removeEventListener('message', handler);
-              resolve(event.data);
+              resolve(event.data as { seq?: string });
             }
           };
           navigator.serviceWorker.addEventListener('message', handler);
@@ -417,11 +417,21 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
       menuData,
     );
 
+  const parseSwSeq = (raw: string | undefined): { epoch: string; seq: number } => {
+    expect(raw, 'expected X-Carta-Sw-Seq header from service worker').toBeDefined();
+    const sep = raw!.lastIndexOf(':');
+    expect(sep).toBeGreaterThan(0);
+    return { epoch: raw!.slice(0, sep), seq: Number(raw!.slice(sep + 1)) };
+  };
+
   // Case 1: Request 1 falls back at 3 s -> open recipe -> return (Request 2 in flight, direct 404)
   // Request 1's older 200 arrives during Request 2, then Request 2's direct 404 finishes: 404 must win.
   const req1a = queueHold();
+  const res1aPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   const startedA = Date.now();
   await page.goto(`/menu/${menu.slug}`);
+  const res1a = await res1aPromise;
+  expect(res1a.headers()['x-carta-sw-fallback']).toBe('1');
   await expect(page.getByText(oldName)).toBeVisible();
   expect(Date.now() - startedA).toBeGreaterThanOrEqual(2800);
   await req1a.started;
@@ -432,17 +442,25 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
 
   const req2a = queueHold();
   const updated1a = waitNextUpdatedMessage();
+  const res2aPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
   await req2a.started;
 
   // Release older 200 from Request 1 while Request 2 (404) is still in flight
   req1a.release();
   await req1a.done;
-  await updated1a;
+  const upd1a = await updated1a;
 
-  // Now release Request 2's direct 404: the view and cache must both reflect Not Found
+  // Now release Request 2's direct 404: verify the page received a direct SW 404 with a newer seq
   req2a.release();
   await req2a.done;
+  const res2a = await res2aPromise;
+  expect(res2a.status()).toBe(404);
+  expect(res2a.headers()['x-carta-sw-fallback']).toBeUndefined();
+  const seq1a = parseSwSeq(upd1a.seq);
+  const seq2a = parseSwSeq(res2a.headers()['x-carta-sw-seq']);
+  expect(seq2a.epoch).toBe(seq1a.epoch);
+  expect(seq2a.seq).toBeGreaterThan(seq1a.seq);
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(page.getByText(oldName)).toHaveCount(0);
   await waitForCachedStatus(404);
@@ -454,8 +472,11 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   await waitForCachedStatus(200);
 
   const req1b = queueHold();
+  const res1bPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   const startedB = Date.now();
   await page.goto(`/menu/${menu.slug}`);
+  const res1b = await res1bPromise;
+  expect(res1b.headers()['x-carta-sw-fallback']).toBe('1');
   await expect(page.getByText(oldName)).toBeVisible();
   expect(Date.now() - startedB).toBeGreaterThanOrEqual(2800);
   await req1b.started;
@@ -466,15 +487,23 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
 
   const req2b = queueHold();
   const updated1b = waitNextUpdatedMessage();
+  const res2bPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
   await req2b.started;
 
   req1b.release();
   await req1b.done;
-  await updated1b;
+  const upd1b = await updated1b;
 
   req2b.release();
   await req2b.done;
+  const res2b = await res2bPromise;
+  expect(res2b.status()).toBe(200);
+  expect(res2b.headers()['x-carta-sw-fallback']).toBeUndefined();
+  const seq1b = parseSwSeq(upd1b.seq);
+  const seq2b = parseSwSeq(res2b.headers()['x-carta-sw-seq']);
+  expect(seq2b.epoch).toBe(seq1b.epoch);
+  expect(seq2b.seq).toBeGreaterThan(seq1b.seq);
   await expect(page.getByText(freshName)).toBeVisible();
   await expect(page.getByText(oldName)).toHaveCount(0);
   await expect
@@ -496,5 +525,7 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   await expect(page.getByRole('heading', { level: 1, name: freshName })).toBeVisible();
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
   await expect(page.getByText(freshName)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(250);
   expect(swFetchCount).toBe(countAfterDirect200);
 });
