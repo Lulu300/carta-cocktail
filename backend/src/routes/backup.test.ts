@@ -50,6 +50,7 @@ import {
   backfillImageVariants,
   canDecodeStoredPhoto,
   derivedVariantNames,
+  previewImageName,
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
@@ -1368,14 +1369,20 @@ describe('backup restore of namesakes of smaller photo copies', () => {
 
     const SUFFIXES = ['-960.webp', '-480.webp', '-og.jpg'];
 
-    it.each(SUFFIXES.flatMap((suffix) => ORDERS.map((order) => [suffix, order] as const)))(
-      'refuses a root file in another case in the place of the %s copy, %s',
-      async (suffix, order) => {
+    it.each(
+      SUFFIXES.flatMap((suffix) =>
+        ORDERS.flatMap((order) =>
+          ['the copy', 'the root file'].map((like) => [suffix, order, like] as const),
+        ),
+      ),
+    )(
+      'refuses a root file in another case in the place of the %s copy, %s, beside a namesake spelled like %s',
+      async (suffix, order, like) => {
         const { copies } = await modernPhotoWithCopies();
         const copy = copies.find((name) => name.endsWith(suffix))!;
         const expected = readUpload(copy);
         const root = copy.toUpperCase();
-        const nested = `sub/${copy}`;
+        const nested = `sub/${like === 'the copy' ? copy : root}`;
         const archive = withLastEntries(
           await withPhotos(await exportBackup(), [root, nested]),
           inOrder(order, inUploads([root]), inUploads([nested])),
@@ -1388,7 +1395,9 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         if (simulated) {
           vi.restoreAllMocks();
           expect((await restoreInto(archive)).status).toBe(200);
-          expect(uploadTree()).toEqual(expect.arrayContaining([root, nested, copy]));
+          // There, a namesake spelled like the root file is an ordinary duplicate of it
+          const restored = like === 'the copy' ? [root, nested, copy] : [root, copy];
+          expect(uploadTree()).toEqual(expect.arrayContaining(restored));
           expect(readUpload(copy)).toEqual(expected);
         }
       },
@@ -1540,23 +1549,62 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       await expectRefused(archive);
     });
 
-    it('keeps a folder named like a copy that no photo can make', async () => {
+    it.each(['old-480.webp', 'old-og.jpg'])(
+      'keeps a folder %s where no photo can make that copy',
+      async (folder) => {
+        const {
+          original,
+          copies,
+          copies: [, small],
+        } = await modernPhotoWithCopies();
+        const expected = copies.map(readUpload);
+        await legacyPhotoWithoutCopies(Buffer.from('damaged JPEG'));
+        const nested = `${folder}/${small}`;
+        const archive = await withPhotos(await exportBackup(), [nested]);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(uploadTree()).toEqual([original, ...copies, 'old.jpg', nested].sort());
+        expect(copies.map(readUpload)).toEqual(expected);
+        // The link preview keeps the photo itself: a folder is no JPEG copy
+        expect(previewImageName('old.jpg')).toBe('old.jpg');
+      },
+    );
+
+    it('keeps a folder named like the temporary file of a copy already there', async () => {
       const {
         original,
         copies,
         copies: [, small],
       } = await modernPhotoWithCopies();
-      const expected = copies.map(readUpload);
-      await legacyPhotoWithoutCopies(Buffer.from('damaged JPEG'));
-      const nested = `old-480.webp/${small}`;
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes(['old-480.webp']);
+      const legacyCopy = readUpload('old-480.webp');
+      const nested = `.old-480.webp.partial/${small}`;
       const archive = await withPhotos(await exportBackup(), [nested]);
+      const sent = new AdmZip(archive).getEntry(`uploads/${nested}`)!.getData();
 
       const res = await restoreInto(archive);
 
       expect(res.status).toBe(200);
       expect(res.body.skippedFiles).toBe(0);
-      expect(uploadTree()).toEqual([original, ...copies, 'old.jpg', nested].sort());
-      expect(copies.map(readUpload)).toEqual(expected);
+      const legacy = ['old.jpg', ...derivedVariantNames('old.jpg')];
+      expect(uploadTree()).toEqual([original, ...copies, ...legacy, nested].sort());
+      expect(readUpload('old-480.webp')).toEqual(legacyCopy);
+      expect(readUpload(nested)).toEqual(sent);
+    });
+
+    it('refuses a folder named like the temporary file of the one copy still to make', async () => {
+      const {
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes(['old-480.webp']);
+      const archive = await withPhotos(await exportBackup(), [`.old-960.webp.partial/${small}`]);
+
+      await expectRefused(archive);
     });
 
     it('lets the backfill make legacy copies beside namesakes it puts back', async () => {

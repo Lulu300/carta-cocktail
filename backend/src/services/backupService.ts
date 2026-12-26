@@ -481,14 +481,21 @@ function isFolder(file: string): boolean {
 }
 
 /**
+ * Whether a folder keeps the backfill from writing a copy. It only writes the
+ * temporary file of a copy that is not there.
+ */
+function isCopyBlocked(dir: string, copy: string): boolean {
+  const file = path.join(dir, copy);
+  return fs.existsSync(file) ? isFolder(file) : isFolder(path.join(dir, partialName(copy)));
+}
+
+/**
  * Refuses a folder where the backfill must be able to write a copy of a photo,
  * legacy and shared copies included, or the temporary file it renames into one.
  */
 async function requireRoomForCopies(dir: string, photos: ReadonlySet<string>): Promise<void> {
   for (const photo of photos) {
-    const blocked = derivedVariantNames(photo)
-      .flatMap((copy) => [copy, partialName(copy)])
-      .some((name) => isFolder(path.join(dir, name)));
+    const blocked = derivedVariantNames(photo).some((copy) => isCopyBlocked(dir, copy));
     // The backfill makes nothing of a photo it cannot decode, whatever its size
     if (
       blocked &&

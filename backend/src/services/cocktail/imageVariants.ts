@@ -71,11 +71,16 @@ export function derivedVariantNames(imagePath: string): string[] {
 
 /**
  * File a link preview shows: the JPEG copy, or the photo itself while that copy
- * is missing (a photo the backfill has not reached yet, or could not read).
+ * is missing (a photo the backfill has not reached yet, or could not read). A
+ * restore can leave a folder under that name, which is no copy either.
  */
 export function previewImageName(imagePath: string): string {
   const preview = variantName(imagePath, PREVIEW_VARIANT);
-  return safeUploadPath(imagePath) && fileExists(preview) ? preview : imagePath;
+  const hasCopy =
+    safeUploadPath(imagePath) &&
+    fileExists(preview) &&
+    fs.statSync(path.join(config.uploadDir, preview)).isFile();
+  return hasCopy ? preview : imagePath;
 }
 
 /**

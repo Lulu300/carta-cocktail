@@ -367,7 +367,7 @@ La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces 
 - un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
 - le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
 - un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
-- un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
+- un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou, tant que cette copie manque, celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
 
 La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
 

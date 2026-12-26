@@ -103,7 +103,7 @@ nginx (`frontend/nginx.conf.template`) limits the whole multipart body, so its `
 - Every copy is named after `imagePath` (`derivedVariantNames()`), with no schema change: `frontend/src/utils/uploads.ts` builds the same names. Deleting or replacing a photo deletes its copies
 - Photos stored before the copies existed keep their original file, never rewritten. `backfillImageVariants()` adds the missing copies in the background at startup (`src/index.ts`) and after a backup restore; until then the public pages and link previews use the photo itself
 - Stored at the root of `config.uploadDir`: `UPLOAD_DIR`, or `<repo>/uploads` when it is not set. The Docker image and both compose files set `UPLOAD_DIR=/app/uploads` (the `uploads` volume)
-- A backup restore flattens `uploads/` (C-05), with one exception (C-107): when the archive has no root copy that its photo can make again, the nested files the volume takes for that copy keep their own path. A path that cannot be made, or a file or folder left where the backfill writes a copy (its `partialName()` included), refuses the whole restore before the switch (400)
+- A backup restore flattens `uploads/` (C-05), with one exception (C-107): when the archive has no root copy that its photo can make again, the nested files the volume takes for that copy keep their own path. A path that cannot be made, or a file or folder left where the backfill writes a copy (or, while that copy is missing, its `partialName()`), refuses the whole restore before the switch (400)
 - Served statically at `/uploads/*`
 - Tests build real images with `src/test/images.ts` (`testImage()`, `jpegOfSize()`, `writeStoredPhoto()`)
 
