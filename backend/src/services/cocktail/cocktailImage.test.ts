@@ -79,6 +79,14 @@ describe('removeImageFile', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('should delete no copy of a name that is a folder', async () => {
+    fs.writeFileSync(uploadedFile('..-480.webp'), 'image');
+
+    await removeImageFile('..');
+
+    expect(fs.readdirSync(config.uploadDir)).toEqual(['..-480.webp']);
+  });
+
   it('should log, not throw, when the file cannot be deleted', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     // A folder cannot be unlinked
@@ -101,7 +109,6 @@ describe('removeImageFile', () => {
 
   it('should keep a photo and its copies for a recipe that spells its name otherwise', async () => {
     foldSpelling('OLD.JPG', 'old.jpg');
-    foldSpelling('OLD-480.webp', 'old-480.webp');
     await seedCocktail({ imagePath: 'OLD.JPG' });
     for (const name of ['old.jpg', 'old-480.webp']) fs.writeFileSync(uploadedFile(name), name);
 

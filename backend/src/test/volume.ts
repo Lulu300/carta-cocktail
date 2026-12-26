@@ -19,7 +19,7 @@ export function volumeFolds(spelling: string, name: string): boolean {
  * On a volume that tells two spellings apart, makes it find a file or folder
  * written under one through the other, as a case or Unicode insensitive one does:
  * what is written keeps its spelling. Returns false when the volume already does.
- * Lasts until `vi.restoreAllMocks()`, and only covers the calls listed below.
+ * Handles one pair until `vi.restoreAllMocks()`, for the calls listed below only.
  */
 export function foldSpelling(spelling: string, name: string): boolean {
   if (volumeFolds(spelling, name)) return false;

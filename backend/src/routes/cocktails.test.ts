@@ -2389,7 +2389,7 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       },
     );
 
-    // Needs the volume itself: a case-insensitive one cannot hold both files
+    // skip: a case-insensitive volume cannot hold both files
     it.skipIf(volumeFolds('A', 'a')).each(forEachOperation(OTHER_CASE))(
       'a %s of %s removes its copy beside the photo %s on a volume that tells them apart',
       async (operation, name, otherName) => {
