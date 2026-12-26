@@ -150,6 +150,7 @@ export type CocktailInput = z.input<typeof cocktails.CocktailCreate>;
 export type CocktailImportInput = z.input<typeof cocktailImport.ImportRecipeV1>;
 export type BottleInput = z.input<typeof bottles.BottleCreate>;
 export type BottleUpdateInput = z.input<typeof bottles.BottleUpdate>;
+export type BottleExportInput = z.input<typeof bottles.BottleExportSelection>;
 export type BottleCategoryResolutions = z.input<typeof bottleImport.BottleCategoryResolutions>;
 export type BottleRowResolutions = z.input<typeof bottleImport.BottleRowResolutions>;
 export type BottleImportConfirmInput = z.input<typeof bottleImport.BottleImportConfirm>;

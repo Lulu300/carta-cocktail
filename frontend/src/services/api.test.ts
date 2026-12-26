@@ -793,7 +793,7 @@ describe('bottles API', () => {
 });
 
 describe('bottles.exportFile', () => {
-  it('downloads the export with filters and the server filename', async () => {
+  it('downloads the export of the given bottles under the server filename', async () => {
     localStorage.setItem('token', 'tok');
     const fakeBlob = new Blob(['[]'], { type: 'application/json' });
     mockFetch.mockResolvedValueOnce({
@@ -805,17 +805,12 @@ describe('bottles.exportFile', () => {
     const downloads = mockDownload();
 
     const api = await getApi();
-    await api.bottles.exportFile('json', {
-      categoryId: 2,
-      type: 'SPIRIT',
-      search: 'rum',
-      location: 'bar',
-    });
+    await api.bottles.exportFile('json', [7, 2, 5]);
 
     const [url, opts] = mockFetch.mock.calls[0]!;
-    expect(url).toBe(
-      '/api/bottles/export?format=json&categoryId=2&type=SPIRIT&search=rum&location=bar',
-    );
+    expect(url).toBe('/api/bottles/export');
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual({ format: 'json', ids: [7, 2, 5] });
     expect(opts.headers['Authorization']).toBe('Bearer tok');
     expect(downloads).toEqual(['bottles.json']);
   });
@@ -834,7 +829,7 @@ describe('bottles.exportFile', () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL');
 
     const api = await getApi();
-    await api.bottles.exportFile('csv');
+    await api.bottles.exportFile('csv', [1]);
 
     const saved = createObjectURL.mock.calls[0]![0]! as Blob;
     expect([...new Uint8Array(await saved.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -847,7 +842,7 @@ describe('bottles.exportFile', () => {
     const onUnauthorized = vi.fn();
     api.setUnauthorizedHandler(onUnauthorized);
 
-    await expect(api.bottles.exportFile('csv')).rejects.toMatchObject({ status: 401 });
+    await expect(api.bottles.exportFile('csv', [1])).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });

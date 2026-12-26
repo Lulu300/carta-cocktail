@@ -76,6 +76,16 @@ export default function BottlesPage() {
   const sort = useSort<ListedBottle>(filters.activeBottles);
   const groupedBottles = useMemo(() => groupBottles(sort.sortedItems), [sort.sortedItems]);
   const pagination = usePagination(groupedBottles);
+  // Every bottle the filters keep, in the order of the page: the groups of all the pages, then the
+  // history. The export takes this very list, so that it cannot hold anything else.
+  const listedBottleIds = useMemo(
+    () =>
+      [
+        ...groupedBottles.flatMap((item) => (isGroup(item) ? item.bottles : [item])),
+        ...filters.emptyBottles,
+      ].map((bottle) => bottle.id),
+    [groupedBottles, filters.emptyBottles],
+  );
 
   const handleSubmit = (data: BottleInput, duplicate: boolean) => {
     if (bottleForm.editing) {
@@ -142,7 +152,7 @@ export default function BottlesPage() {
           <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
             {t('bottles.import')}
           </Button>
-          <ExportMenu filters={filters.exportFilters} />
+          <ExportMenu bottleIds={listedBottleIds} />
           <Button
             onClick={() => bottleForm.open()}
             disabled={categories.length === 0}

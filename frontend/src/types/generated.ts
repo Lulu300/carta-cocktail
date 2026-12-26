@@ -1211,6 +1211,11 @@ export type BottleUpdateInput = {
   isDigestif?: boolean;
 };
 
+export type BottleExportInput = {
+  ids: number[];
+  format?: 'json' | 'csv';
+};
+
 export type BottleCategoryResolutions = Record<
   string,
   | {

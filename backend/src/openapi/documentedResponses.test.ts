@@ -118,6 +118,12 @@ describe('answers of the admin routes', () => {
         .send({ name: 'Rum', categoryId: category.id, capacityMl: 700, quantity: 2 }),
     );
     expectDocumented(await request.get('/api/bottles/export?format=csv').set(authHeader()));
+    const { id } = await seedBottle({ categoryId: category.id });
+    const exportBottles = (ids: number[], format: string) =>
+      request.post('/api/bottles/export').set(authHeader()).send({ ids, format });
+    expectDocumented(await exportBottles([id], 'json'));
+    expectDocumented(await exportBottles([id], 'csv'));
+    expectDocumented(await exportBottles([id + 1], 'json'));
   });
 
   it('a deletion that recipes block answers the documented 409 with its impact', async () => {

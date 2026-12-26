@@ -103,6 +103,8 @@
     "noCategoryHint": "Create a category first to add bottles",
     "import": "Import",
     "export": "Export",
+    "exportCount_one": "Export {{count}} bottle",
+    "exportCount_other": "Export {{count}} bottles",
     "exportJson": "Export (JSON)",
     "exportCsv": "Export (CSV)",
     "importWizard": {

@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { Bottle, Category } from '../../../types';
 import { readCategoryFilter, withCategoryFilter } from './bottleLinks';
-import type { BottleExportFilters } from './ExportMenu';
 
 /** A bottle with its category name in the current language, so the table can sort on it. */
 export type ListedBottle = Bottle & { categoryName: string };
@@ -76,12 +75,6 @@ export function useBottleFilters(
     };
   }, [listedBottles, search, categoryId, categoryText, location]);
 
-  const exportFilters: BottleExportFilters = {
-    categoryId: categoryId ?? undefined,
-    search: search.trim() || undefined,
-    location: location.trim() || undefined,
-  };
-
   const setCategory = (text: string, id: number | null) => {
     setTypedCategory(id === null ? text : '');
     if (id !== linkedCategoryId) {
@@ -103,7 +96,6 @@ export function useBottleFilters(
     locations,
     activeBottles,
     emptyBottles,
-    exportFilters,
     isFiltered,
   };
 }

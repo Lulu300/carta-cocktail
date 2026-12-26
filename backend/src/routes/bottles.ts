@@ -8,7 +8,13 @@ import { AuthRequest } from '../middleware/auth';
 import { beforeUpload } from '../middleware/maintenance';
 import { BadRequestError, NotFoundError } from '../errors';
 import { parseNameTranslations } from '../utils/translations';
-import { buildExportPayload, buildCsvPayload } from '../utils/bottlesExport';
+import {
+  type BottleWithCategory,
+  buildCsvPayload,
+  buildExportPayload,
+  groupNeighbours,
+  type ToRows,
+} from '../utils/bottlesExport';
 import {
   ImportParseError,
   MAX_BOTTLE_IMPORT_BYTES,
@@ -17,6 +23,7 @@ import {
 } from '../utils/bottlesImport';
 import { deleteBottle, isForceRequested, previewBottleDeletion } from '../services/deletionService';
 import { syncBottle } from '../services/menuSyncService';
+import { loadBottleSelection, MAX_EXPORT_SELECTION } from '../services/bottleExport';
 import { bottleDuplicateKey, confirmBottleImport } from '../services/bottleImport';
 import { valid, validate } from '../validation/validate';
 import {
@@ -30,8 +37,10 @@ import {
   Bottle,
   BottleCreate,
   BottleExportQuery,
+  BottleExportSelection,
   BottleListQuery,
   BottleUpdate,
+  MAX_BOTTLE_QUANTITY,
 } from '../validation/bottles';
 import {
   BottleImportConfirm,
@@ -188,6 +197,29 @@ router.post(
   },
 );
 
+const EXPORT_FILE = {
+  description: 'The file, `bottles-<date>.json` or `bottles-<date>.csv`.',
+  content: { 'application/json': BottlesExport, 'text/csv': 'text' },
+  headers: { 'Content-Disposition': 'attachment; filename="bottles-<yyyy-mm-dd>.<format>"' },
+} as const;
+
+/** Sends the bottles as a file named after the day, its rows built by `toRows`. */
+function sendExport(
+  res: Response,
+  format: 'json' | 'csv',
+  bottles: BottleWithCategory[],
+  toRows?: ToRows,
+) {
+  const date = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Disposition', `attachment; filename="bottles-${date}.${format}"`);
+  if (format === 'json') {
+    res.json(buildExportPayload(bottles, toRows));
+    return;
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.send(buildCsvPayload(bottles, toRows));
+}
+
 const exportSchemas = { query: BottleExportQuery };
 
 router.get(
@@ -196,13 +228,7 @@ router.get(
     operationId: 'exportBottles',
     summary: 'Export the bottles',
     description: 'As a JSON or CSV file, filtered like the list.',
-    responses: {
-      200: {
-        description: 'The file, `bottles-<date>.json` or `bottles-<date>.csv`.',
-        content: { 'application/json': BottlesExport, 'text/csv': 'text' },
-        headers: { 'Content-Disposition': 'attachment; filename="bottles-<yyyy-mm-dd>.<format>"' },
-      },
-    },
+    responses: { 200: EXPORT_FILE },
   }),
   validate(exportSchemas),
   async (_req: AuthRequest, res: Response) => {
@@ -220,19 +246,30 @@ router.get(
       orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }],
     });
 
-    const date = new Date().toISOString().slice(0, 10);
+    sendExport(res, format, bottles);
+  },
+);
 
-    if (format === 'csv') {
-      const csv = buildCsvPayload(bottles);
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="bottles-${date}.csv"`);
-      res.send(csv);
-      return;
-    }
+const exportSelectionSchemas = { body: BottleExportSelection };
 
-    const payload = buildExportPayload(bottles);
-    res.setHeader('Content-Disposition', `attachment; filename="bottles-${date}.json"`);
-    res.json(payload);
+// The admin's export: the page sends the bottles its own filters keep, so that no second search
+// here can disagree with them. A POST, as thousands of ids do not fit in a URL.
+router.post(
+  '/export',
+  doc({
+    operationId: 'exportBottleSelection',
+    summary: 'Export selected bottles',
+    description: `The file of \`GET /api/bottles/export\` for the bottles of \`ids\`, at most ${MAX_EXPORT_SELECTION.toLocaleString('en')}, each once. Its rows follow the order of \`ids\`: only identical neighbours share a row, up to ${MAX_BOTTLE_QUANTITY} of them. Nothing is written.`,
+    responses: { 200: EXPORT_FILE },
+    errors: {
+      400: 'Invalid request: no bottle, a bottle listed twice or too many bottles.',
+      409: 'Some bottles no longer exist: `details.missingIds` lists them. Nothing is exported.',
+    },
+  }),
+  validate(exportSelectionSchemas),
+  async (_req: AuthRequest, res: Response) => {
+    const { ids, format } = valid<typeof exportSelectionSchemas>(res).body;
+    sendExport(res, format, await loadBottleSelection(ids), groupNeighbours);
   },
 );
 

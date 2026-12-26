@@ -74,6 +74,8 @@
     "importUnitCollision": "Recipe rows {{lines}} use units that differ only by case ({{names}}) but do not have the same conversion or are distinct units in stock. Give them clearly different abbreviations and export the recipe again, or correct the file.",
     "importDuplicatePreference": "Choose different preferred bottles on the same recipe line or skip the duplicate.",
     "importNegativeQuantity": "The recipe cannot be imported: correct the negative quantities first.",
+    "bottleSelectionStale": "Nothing was exported: some of these bottles no longer exist. Check the updated list, then export again.",
+    "bottleSelectionTooLarge": "Nothing was exported: an export holds at most {{max, number}} bottles. Filter the list and export it in several files.",
     "exportMissingSource": "The export is not possible: some recipe lines have no usable bottle, category or ingredient. Edit the recipe, choose a source for these lines or remove them, then export again.",
     "exportUnavailable": "This recipe cannot be exported at the moment.",
     "importUnresolved": "The recipe cannot be imported: some of its units, bottles, categories or ingredients are neither matched with an existing one nor created (a new bottle also needs its category)",

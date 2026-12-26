@@ -4,6 +4,7 @@ import type {
   ApiTokenInput,
   BackupRestoreResult,
   Bottle,
+  BottleExportInput,
   BottleImportConfirmInput,
   BottleImportConfirmResponse,
   BottleImportPreviewResponse,
@@ -162,16 +163,10 @@ export const bottles = {
   deletionImpact: (id: number) => request<DeletionImpact>(`/bottles/${id}/deletion-impact`),
   delete: (id: number, options: DeleteOptions = {}) =>
     request<DeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
-  exportFile: async (
-    format: 'json' | 'csv',
-    filters?: { categoryId?: number; type?: string; search?: string; location?: string },
-  ) => {
-    const searchParams = new URLSearchParams({ format });
-    if (filters?.categoryId) searchParams.set('categoryId', String(filters.categoryId));
-    if (filters?.type) searchParams.set('type', filters.type);
-    if (filters?.search) searchParams.set('search', filters.search);
-    if (filters?.location) searchParams.set('location', filters.location);
-    const res = await send(`/bottles/export?${searchParams.toString()}`);
+  /** Saves a file with the bottles of `ids` only, in that order. The server refuses an empty list. */
+  exportFile: async (format: 'json' | 'csv', ids: number[]) => {
+    const selection: BottleExportInput = { ids, format };
+    const res = await send('/bottles/export', { method: 'POST', body: JSON.stringify(selection) });
     const blob = await res.blob();
     downloadBlob(
       blob,

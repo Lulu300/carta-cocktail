@@ -103,6 +103,8 @@
     "noCategoryHint": "Créez d'abord une catégorie pour ajouter des bouteilles",
     "import": "Importer",
     "export": "Exporter",
+    "exportCount_one": "Exporter {{count}} bouteille",
+    "exportCount_other": "Exporter {{count}} bouteilles",
     "exportJson": "Exporter (JSON)",
     "exportCsv": "Exporter (CSV)",
     "importWizard": {
