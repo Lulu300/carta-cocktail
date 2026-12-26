@@ -1,5 +1,116 @@
-import { expect, test, type APIRequestContext } from '../support/test';
+import type { Route } from '@playwright/test';
+import { expect, test as base, type APIRequestContext, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, adminToken, uniqueName } from '../support/api';
+
+interface Signal {
+  fired: Promise<void>;
+  fire: () => void;
+}
+
+function signal(): Signal {
+  let fire = () => {};
+  const fired = new Promise<void>((resolve) => {
+    fire = resolve;
+  });
+  return { fired, fire };
+}
+
+/** An answer to the service worker that arrives when the test says so. */
+interface HeldAnswer {
+  /** Resolves once the worker has asked and the answer is ready, still unsent. */
+  asked: Promise<void>;
+  /** Sends the answer and waits until it is on its way to the worker. */
+  release: () => Promise<void>;
+}
+
+/**
+ * The service worker's requests for one path. They reach the server as usual, except those
+ * whose answer the test holds. Page requests still go through sw.js.
+ */
+interface WorkerRequests {
+  readonly count: number;
+  /** Holds the answer to the next request: the server's, or an error of `status`. */
+  holdNext: (status?: number) => HeldAnswer;
+  /** Removes the route: an offline check needs the real network. */
+  stop: () => Promise<void>;
+  start: () => Promise<void>;
+}
+
+const test = base.extend<{ workerRequests: (path: string) => Promise<WorkerRequests> }>({
+  workerRequests: async ({ context }, use) => {
+    const gates: Signal[] = [];
+    await use(async (path) => {
+      const pattern = `**${path}`;
+      const queue: { status?: number; asked: Signal; gate: Signal; sent: Signal }[] = [];
+      let count = 0;
+      const handle = async (route: Route) => {
+        if (!route.request().serviceWorker()) return route.fallback();
+        count += 1;
+        const held = queue.shift();
+        if (!held) return route.continue();
+        const answer = held.status
+          ? {
+              status: held.status,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: 'Transient error' }),
+            }
+          : { response: await route.fetch() };
+        held.asked.fire();
+        await held.gate.fired;
+        await route.fulfill(answer);
+        held.sent.fire();
+      };
+      await context.route(pattern, handle);
+      return {
+        get count() {
+          return count;
+        },
+        holdNext: (status) => {
+          const held = { status, asked: signal(), gate: signal(), sent: signal() };
+          queue.push(held);
+          gates.push(held.gate);
+          return {
+            asked: held.asked.fired,
+            release: () => {
+              held.gate.fire();
+              return held.sent.fired;
+            },
+          };
+        },
+        stop: () => context.unroute(pattern, handle),
+        start: async () => {
+          await context.route(pattern, handle);
+        },
+      };
+    });
+    // Runs after a failure too: nothing stays held and no route outlives the test
+    gates.forEach((gate) => gate.fire());
+    await context.unrouteAll({ behavior: 'wait' });
+  },
+});
+
+/**
+ * Listens for the service worker's next update of `path`. The function it returns resolves once
+ * the page has received the update and run what that scheduled.
+ */
+async function listenForUpdate(page: Page, path: string) {
+  const listener = await page.evaluateHandle(
+    (targetPath) => ({
+      received: new Promise<{ seq?: string }>((resolve) => {
+        const handler = (event: MessageEvent) => {
+          if (event.data?.type === 'carta:public-updated' && event.data?.path === targetPath) {
+            navigator.serviceWorker.removeEventListener('message', handler);
+            // The page's own listener came first: let the render it queued happen
+            setTimeout(() => resolve(event.data as { seq?: string }), 0);
+          }
+        };
+        navigator.serviceWorker.addEventListener('message', handler);
+      }),
+    }),
+    path,
+  );
+  return () => listener.evaluate(({ received }) => received);
+}
 
 async function replaceMenuCocktails(
   request: APIRequestContext,
@@ -76,6 +187,7 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   context,
   request,
   browser,
+  workerRequests,
 }) => {
   const api = new AdminApi(request);
   const oldName = uniqueName('SlowOld');
@@ -105,76 +217,31 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await expect(page.getByText(otherCocktailName)).toBeVisible();
   await waitForCachedStatus(otherMenuData, 200);
 
-  let delayMs = 0;
-  let failStatus: number | null = null;
-  let holdNextResponse = false;
-  let swFetchCount = 0;
-  let releasePending = () => {};
-  let pendingDone = Promise.resolve();
-  let releaseHeld = () => {};
-  let heldDone = Promise.resolve();
-
-  // Delay ONLY requests issued by the service worker so page requests still go through sw.js.
-  const routeHandler = async (route: Parameters<Parameters<typeof context.route>[1]>[0]) => {
-    if (!route.request().serviceWorker()) {
-      await route.fallback();
-      return;
-    }
-    swFetchCount += 1;
-    if (holdNextResponse) {
-      holdNextResponse = false;
-      const response = await route.fetch();
-      const gate = new Promise<void>((resolve) => {
-        releaseHeld = resolve;
-      });
-      heldDone = (async () => {
-        await gate;
-        await route.fulfill({ response });
-      })();
-      return;
-    }
-    const waitMs = delayMs;
-    const statusOverride = failStatus;
-    pendingDone = new Promise<void>((resolve) => {
-      releasePending = resolve;
-    });
-    try {
-      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-      if (statusOverride !== null) {
-        await route.fulfill({
-          status: statusOverride,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'Transient error' }),
-        });
-        return;
-      }
-      await route.continue();
-    } finally {
-      releasePending();
-    }
-  };
-  await context.route(`**${menuData}`, routeHandler);
+  const menuRequests = await workerRequests(menuData);
 
   // 1. Late 200 after the 3 s fallback updates the active view without a second request
   await replaceMenuCocktails(request, menu.id, [freshCocktail.id]);
-  delayMs = 3500;
+  const late200 = menuRequests.holdNext();
   const startedAt = Date.now();
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
   expect(Date.now() - startedAt).toBeGreaterThanOrEqual(2800);
+  await late200.release();
   await expect(page.getByText(freshName)).toBeVisible();
   await expect(page.getByText(oldName)).toHaveCount(0);
-  await pendingDone;
-  expect(swFetchCount).toBe(1);
+  expect(menuRequests.count).toBe(1);
 
   // 2. Navigating to another slug in the same SPA before a late response arrives never overwrites it
   await replaceMenuCocktails(request, menu.id, [oldCocktail.id]);
+  const lateForLeftMenu = menuRequests.holdNext();
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(freshName)).toBeVisible();
   await page.getByRole('banner').getByRole('link').first().click();
   await page.getByRole('link', { name: otherMenuName }).click();
   await expect(page.getByText(otherCocktailName)).toBeVisible();
-  await pendingDone;
+  const leftMenuUpdated = await listenForUpdate(page, menuData);
+  await lateForLeftMenu.release();
+  await leftMenuUpdated();
   // Wait until the service worker has actually updated Cache Storage before checking the active slug
   await expect
     .poll(() =>
@@ -190,26 +257,26 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
     .toEqual([oldName]);
   await expect(page.getByText(otherCocktailName)).toBeVisible();
   await expect(page.getByText(oldName)).toHaveCount(0);
-  expect(swFetchCount).toBe(2);
+  expect(menuRequests.count).toBe(2);
 
   // 3. A late transient 503 keeps the 3 s fallback visible and leaves the 200 cache intact
-  failStatus = 503;
+  const late503 = menuRequests.holdNext(503);
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
-  await pendingDone;
+  await late503.release();
   // Give the SW time to run cacheWillUpdate (rejecting 503) and ensure the fallback remains intact
   await page.waitForTimeout(200);
   await expect(page.getByText(oldName)).toBeVisible();
   await waitForCachedStatus(menuData, 200);
-  expect(swFetchCount).toBe(3);
+  expect(menuRequests.count).toBe(3);
 
   // 4. An older 200 finishing out of order after a newer 404 in a second tab updates BOTH tabs and never revives the cache
-  failStatus = null;
-  holdNextResponse = true;
+  const older200 = menuRequests.holdNext();
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
+  // The held answer is the published menu only if the server gave it before the withdrawal
+  await older200.asked;
   await api.setMenuPublished(menu.id, false);
-  delayMs = 0;
   const secondTab = await context.newPage();
   await secondTab.goto(`/menu/${menu.slug}`);
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
@@ -217,22 +284,21 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(page.getByText(oldName)).toHaveCount(0);
   await waitForCachedStatus(menuData, 404);
-  releaseHeld();
-  await heldDone;
+  await older200.release();
   // Wait for the SW to finish processing the released older 200, then verify offline reload stays 404
   await page.waitForTimeout(200);
   await waitForCachedStatus(menuData, 404);
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
-  expect(swFetchCount).toBe(5);
-  await context.unroute(`**${menuData}`, routeHandler);
+  expect(menuRequests.count).toBe(5);
+  await menuRequests.stop();
   await context.setOffline(true);
   await secondTab.reload();
   await expect(secondTab.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(secondTab.getByText(oldName)).toHaveCount(0);
   await secondTab.close();
   await context.setOffline(false);
-  await context.route(`**${menuData}`, routeHandler);
+  await menuRequests.start();
 
   // 5. A late 404 after a cached 200 fallback replaces the view with Not Found; admin preview stays isolated
   await api.setMenuPublished(menu.id, true);
@@ -240,15 +306,15 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   await expect(page.getByText(oldName)).toBeVisible();
   await waitForCachedStatus(menuData, 200);
   await api.setMenuPublished(menu.id, false);
-  delayMs = 3500;
-  const beforeStep5 = swFetchCount;
+  const late404 = menuRequests.holdNext();
+  const beforeStep5 = menuRequests.count;
   await page.goto(`/menu/${menu.slug}`);
   await expect(page.getByText(oldName)).toBeVisible();
+  await late404.release();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
   await expect(page.getByText(oldName)).toHaveCount(0);
-  await pendingDone;
   await waitForCachedStatus(menuData, 404);
-  expect(swFetchCount - beforeStep5).toBe(1);
+  expect(menuRequests.count - beforeStep5).toBe(1);
 
   const admin = await browser.newContext({ storageState: ADMIN_STATE_FILE });
   const preview = await admin.newPage();
@@ -408,8 +474,8 @@ test('a service worker still offline when the page reconnects refreshes the view
 
 test('reopening a fallback menu keeps a newer direct 404 or 200 over an older late 200', async ({
   page,
-  context,
   request,
+  workerRequests,
 }) => {
   const api = new AdminApi(request);
   const oldName = uniqueName('RaceOld');
@@ -431,74 +497,7 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   await page.evaluate(() => navigator.serviceWorker.ready);
   await waitForCachedStatus(200);
 
-  interface HeldRequest {
-    started: Promise<void>;
-    release: () => void;
-    done: Promise<void>;
-    markStarted: () => void;
-    waitRelease: Promise<void>;
-    markDone: () => void;
-  }
-  const pendingHolds: HeldRequest[] = [];
-  let swFetchCount = 0;
-
-  const queueHold = (): HeldRequest => {
-    let markStarted = () => {};
-    let release = () => {};
-    let markDone = () => {};
-    const entry: HeldRequest = {
-      started: new Promise<void>((r) => {
-        markStarted = r;
-      }),
-      release: () => {
-        release();
-      },
-      done: new Promise<void>((r) => {
-        markDone = r;
-      }),
-      markStarted,
-      waitRelease: new Promise<void>((r) => {
-        release = r;
-      }),
-      markDone,
-    };
-    pendingHolds.push(entry);
-    return entry;
-  };
-
-  const routeHandler = async (route: Parameters<Parameters<typeof context.route>[1]>[0]) => {
-    if (!route.request().serviceWorker()) {
-      await route.fallback();
-      return;
-    }
-    swFetchCount += 1;
-    const hold = pendingHolds.shift();
-    if (!hold) {
-      await route.continue();
-      return;
-    }
-    const response = await route.fetch();
-    hold.markStarted();
-    await hold.waitRelease;
-    await route.fulfill({ response });
-    hold.markDone();
-  };
-  await context.route(`**${menuData}`, routeHandler);
-
-  const waitNextUpdatedMessage = () =>
-    page.evaluate(
-      (targetPath) =>
-        new Promise<{ seq?: string }>((resolve) => {
-          const handler = (event: MessageEvent) => {
-            if (event.data?.type === 'carta:public-updated' && event.data?.path === targetPath) {
-              navigator.serviceWorker.removeEventListener('message', handler);
-              resolve(event.data as { seq?: string });
-            }
-          };
-          navigator.serviceWorker.addEventListener('message', handler);
-        }),
-      menuData,
-    );
+  const menuRequests = await workerRequests(menuData);
 
   const parseSwSeq = (raw: string | undefined): { epoch: string; seq: number } => {
     expect(raw, 'expected X-Carta-Sw-Seq header from service worker').toBeDefined();
@@ -509,7 +508,7 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
 
   // Case 1: Request 1 falls back at 3 s -> open recipe -> return (Request 2 in flight, direct 404)
   // Request 1's older 200 arrives during Request 2, then Request 2's direct 404 finishes: 404 must win.
-  const req1a = queueHold();
+  const req1a = menuRequests.holdNext();
   const res1aPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   const startedA = Date.now();
   await page.goto(`/menu/${menu.slug}`);
@@ -517,26 +516,24 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   expect(res1a.headers()['x-carta-sw-fallback']).toBe('1');
   await expect(page.getByText(oldName)).toBeVisible();
   expect(Date.now() - startedA).toBeGreaterThanOrEqual(2800);
-  await req1a.started;
+  await req1a.asked;
 
   await page.getByRole('link', { name: oldName }).click();
   await expect(page.getByRole('heading', { level: 1, name: oldName })).toBeVisible();
   await api.setMenuPublished(menu.id, false);
 
-  const req2a = queueHold();
-  const updated1a = waitNextUpdatedMessage();
+  const req2a = menuRequests.holdNext();
+  const updated1a = await listenForUpdate(page, menuData);
   const res2aPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
-  await req2a.started;
+  await req2a.asked;
 
   // Release older 200 from Request 1 while Request 2 (404) is still in flight
-  req1a.release();
-  await req1a.done;
-  const upd1a = await updated1a;
+  await req1a.release();
+  const upd1a = await updated1a();
 
   // Now release Request 2's direct 404: verify the page received a direct SW 404 with a newer seq
-  req2a.release();
-  await req2a.done;
+  await req2a.release();
   const res2a = await res2aPromise;
   expect(res2a.status()).toBe(404);
   expect(res2a.headers()['x-carta-sw-fallback']).toBeUndefined();
@@ -554,7 +551,7 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   await expect(page.getByText(oldName)).toBeVisible();
   await waitForCachedStatus(200);
 
-  const req1b = queueHold();
+  const req1b = menuRequests.holdNext();
   const res1bPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   const startedB = Date.now();
   await page.goto(`/menu/${menu.slug}`);
@@ -562,24 +559,22 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
   expect(res1b.headers()['x-carta-sw-fallback']).toBe('1');
   await expect(page.getByText(oldName)).toBeVisible();
   expect(Date.now() - startedB).toBeGreaterThanOrEqual(2800);
-  await req1b.started;
+  await req1b.asked;
 
   await page.getByRole('link', { name: oldName }).click();
   await expect(page.getByRole('heading', { level: 1, name: oldName })).toBeVisible();
   await replaceMenuCocktails(request, menu.id, [freshCocktail.id]);
 
-  const req2b = queueHold();
-  const updated1b = waitNextUpdatedMessage();
+  const req2b = menuRequests.holdNext();
+  const updated1b = await listenForUpdate(page, menuData);
   const res2bPromise = page.waitForResponse((res) => new URL(res.url()).pathname === menuData);
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
-  await req2b.started;
+  await req2b.asked;
 
-  req1b.release();
-  await req1b.done;
-  const upd1b = await updated1b;
+  await req1b.release();
+  const upd1b = await updated1b();
 
-  req2b.release();
-  await req2b.done;
+  await req2b.release();
   const res2b = await res2bPromise;
   expect(res2b.status()).toBe(200);
   expect(res2b.headers()['x-carta-sw-fallback']).toBeUndefined();
@@ -603,12 +598,12 @@ test('reopening a fallback menu keeps a newer direct 404 or 200 over an older la
     .toEqual([freshName]);
 
   // Reopening within 5 minutes reuses the fresh cache without sending another SW fetch
-  const countAfterDirect200 = swFetchCount;
+  const countAfterDirect200 = menuRequests.count;
   await page.getByRole('link', { name: freshName }).click();
   await expect(page.getByRole('heading', { level: 1, name: freshName })).toBeVisible();
   await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
   await expect(page.getByText(freshName)).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(250);
-  expect(swFetchCount).toBe(countAfterDirect200);
+  expect(menuRequests.count).toBe(countAfterDirect200);
 });
