@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-106]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md, backend/src/services/cocktail/imageVariants.ts, docs/plan/tasks/C-109-root-case-variant-takes-copy-slot.md]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md, backend/src/services/cocktail/imageVariants.ts, docs/plan/tasks/C-109-root-case-variant-takes-copy-slot.md, backend/src/services/cocktail/imageVariants.test.ts]
 sources: []
 branch: feature/C-107-nested-namesake-regenerable-variant
 pr: 437
@@ -158,3 +158,21 @@ Fiche rouverte en `review` sur la PR #437. La relecture intermédiaire de `55eb0
 **Tailles et scores ESLint (lignes / score).** `backupService.ts` 988 / 10, `backup.test.ts` 3 291 / 9. `extractUploads` passe de 67 / 8 à 57 / 9, l’étape de placement sortie dans `putNamesakesBack` 14 / 3. Nouvelles fonctions : `copiesToProtect` 14 / 3, `requireRoomForCopies` 14 / 4, `canMakeCopies` 4 / 2.
 
 **Reprise.** Après #435 et #436 et sur signal : intégrer la base, `verify --targeted`, publier sur #437 avec la description corrigée, `verify --full`, nouvelle relecture indépendante. Les quotas E2E seront à remesurer avec la pile ajoutée par #436.
+
+### 2026-12-26 · Derniers ajustements avant intégration
+
+La relecture de `a8924cd5179bc75de0f0f60363804b2228aaeb3b` lève les quatre constats et relève deux cas propres aux dossiers que C-107 recrée. Les deux étaient des hypothèses de lecture ; ils sont reproduits sur les deux types de volume, puis corrigés. Commit local `2580a7803395d892b7b3516d68c6bea43a73f8a5`, non poussé.
+
+- **Dossier `.partial`.** `.old-480.webp.partial/` refusait la restauration (400) alors que `old-480.webp` était à la racine du ZIP, et que le rattrapage n’écrit un fichier temporaire que pour une copie absente. La restauration réussit maintenant, avec `skippedFiles = 0`, la copie et le contenu du dossier inchangés, et les deux autres copies créées. Tant que la copie manque, le 400 avant bascule reste. Un dossier au nom de la copie elle-même reste refusé.
+- **Dossier `old-og.jpg`.** Quand la photo ne se décode pas, le dossier est toujours accepté, mais `previewImageName()` le prenait pour la copie JPEG. L’aperçu revient à la photo : seul un fichier compte comme copie. Le rattrapage ne change pas. Extension : `imageVariants.test.ts` ajouté à `touches`.
+- **Même autre casse à la racine et dans un sous-dossier.** `U-480.WEBP` avec `sub/U-480.WEBP` est refusé (400) sur un volume insensible, comme avec l’homonyme exact. C’était déjà le cas ; seul le test est nouveau. L’arbitrage du propriétaire ne change pas.
+
+Les dossiers `-480.webp` et `-960.webp` d’une photo illisible ne demandent rien : lu dans le code, `UploadedPhoto` abandonne le `srcset` en erreur et affiche la photo. Non exécuté avec un dossier.
+
+**Preuves.** Avant correction, avec les nouveaux tests : 3 échecs et 207 réussites sur APFS comme sur une image APFS sensible à la casse. Après : `backup.test.ts` (187), `imageVariants.test.ts` (23) et `publicShare.test.ts` (16) passent sur les deux. Mutations du service : 26 détectées sur 27 sur chaque volume, la survivante étant l’équivalente déjà décrite. Retirer le contrôle « fichier » de l’aperçu fait échouer deux tests.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check`, `contracts:generate` sans différence et 2 743 tests sur 105 fichiers passent, les trois cas `scripts/performance` écartés. Couverture : lignes 99,63 % (4321/4337), branches 96,50 % (2515/2606), fonctions 99,49 % (1191/1197), instructions 99,11 % (4921/4965). Lignes modifiées depuis la base : 90/90. Frontend inchangé. Rapport qualité : production 47 → 47, tests 11 → 11, aucun nouveau.
+
+**Tailles et scores ESLint (lignes / score).** `backupService.ts` 995 / 10, `imageVariants.ts` 280 / 9, `backup.test.ts` 3 339 / 9. `isCopyBlocked` 4 / 2, `requireRoomForCopies` 12 / 4, `previewImageName` 8 / 4.
+
+**Limites.** Ni Docker, ni navigateur, ni `verify`, ni fetch. La base n’est pas intégrée. La reprise décrite ci-dessus reste à faire après #436.

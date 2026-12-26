@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: blocked
 owner: mixed
 depends_on: [C-107]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
@@ -48,3 +48,11 @@ Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts), réutiliser l
 Ne pas écrire de fichier à partir d’un nom lu dans la base. La comparaison doit suivre les règles du volume cible.
 
 ## Journal
+
+### 2026-12-26 · En attente de la décision du propriétaire
+
+**Question posée au propriétaire.** Un fichier à la racine du ZIP, seul, qui ne diffère d’une copie réduite à recréer que par la casse, sans homonyme dans un sous-dossier : sur un volume où les deux noms entrent en collision, faut-il refuser la restauration (HTTP 400) avant toute bascule, ou garder le comportement actuel ?
+
+Aucune réponse à ce jour. Rien n’est mis en œuvre.
+
+**Reprise.** Quand le propriétaire a choisi entre ces deux comportements, puis que [C-107](C-107-nested-namesake-regenerable-variant.md) est intégrée.
