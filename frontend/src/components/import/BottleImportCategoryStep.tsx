@@ -65,9 +65,9 @@ export default function BottleImportCategoryStep({
           return (
             <div key={key} className="border border-line rounded-control p-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-2 flex-auto min-w-0">
+                <div className="flex items-center gap-2 grow basis-[min-content] max-w-full">
                   <MatchDot status={entry.status} />
-                  <span className="min-w-0 wrap-anywhere text-sm font-medium">
+                  <span className="min-w-0 wrap-break-word text-sm font-medium">
                     {entry.ref.name}
                   </span>
                 </div>

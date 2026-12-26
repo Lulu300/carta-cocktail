@@ -48,7 +48,7 @@ export default function BottleImportRowsStep({
               )}
             >
               <div className="flex flex-wrap items-center gap-2">
-                <span className="flex-auto min-w-0 wrap-anywhere text-sm font-medium">
+                <span className="grow basis-[min-content] max-w-full wrap-break-word text-sm font-medium">
                   {entry.ref.name}
                 </span>
                 <span className="text-xs text-fg-muted">
