@@ -1227,6 +1227,17 @@ describe('ImportBottlesWizard - long names without spaces', () => {
     expect(element).not.toHaveClass('truncate');
   };
 
+  // Guards the intrinsic group contract (min-content basis, fit-content cap, priority grow > 1)
+  // without pinning an arbitrary grow value or the surrounding markup.
+  const expectPriorityBadgeGroup = (group: HTMLElement) => {
+    expect(group).toHaveClass('basis-[min-content]', 'max-w-fit');
+    const hasPriorityGrow = group.className.split(/\s+/).some((cls) => {
+      const match = /^grow-(?:\[(\d+)\]|(\d+))$/.exec(cls);
+      return match !== null && Number(match[1] ?? match[2]) > 1;
+    });
+    expect(hasPriorityGrow).toBe(true);
+  };
+
   it.each(['en', 'fr'] as const)(
     'keeps the whole 80-character name, badges and controls usable through confirmation in %s',
     async (locale) => {
@@ -1246,9 +1257,7 @@ describe('ImportBottlesWizard - long names without spaces', () => {
       const categoryName = within(categoriesSection).getByText(longName);
       expectWrapsWithoutClipping(categoryName, 'wrap-break-word');
       const categoryBadge = within(categoriesSection).getByText(labels.toCreate);
-      const categoryBadgeGroup = categoryBadge.parentElement!;
-      expect(categoryBadgeGroup).not.toBe(categoryName.parentElement);
-      expect(categoryBadgeGroup).toHaveClass('basis-[min-content]', 'max-w-fit');
+      expectPriorityBadgeGroup(categoryBadge.parentElement!);
       expect(within(categoriesSection).getByLabelText(labels.nameLabel)).toHaveValue(longName);
 
       const bottleName = within(bottlesSection).getByText(longName);
@@ -1260,7 +1269,7 @@ describe('ImportBottlesWizard - long names without spaces', () => {
       expect(quantity.parentElement).toBe(bottleMetaGroup);
       expect(duplicate.parentElement).toBe(bottleMetaGroup);
       expect(bottleMetaGroup).not.toBe(bottleName.parentElement);
-      expect(bottleMetaGroup).toHaveClass('basis-[min-content]', 'max-w-fit');
+      expectPriorityBadgeGroup(bottleMetaGroup);
       expect(within(bottlesSection).getByLabelText(labels.categoryLabel)).toHaveDisplayValue(
         `${longName} (${labels.willCreate})`,
       );
