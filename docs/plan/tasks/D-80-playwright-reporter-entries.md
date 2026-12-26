@@ -5,7 +5,7 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [scripts/quality/inspect.mjs, scripts/quality/report.test.mjs, docs/agents/quality.md]
@@ -59,3 +59,8 @@ Ne pas imposer le total historique des alertes comme seuil. Ne retirer aucun rap
   - Le dépôt synthétique ajoute `backend/support/journeys.ts`, consommé par import. Son export par défaut inutilisé reste signalé, alors que les deux rapporteurs e2e ne le sont pas.
   - Sur une copie jetable du paquet qualité, retirer `pkg === 'e2e' &&` fait échouer ce test (5/6 dans `report.test.mjs`). Sur le code réel : 20/20 et Prettier réussi, avec Node 26.15.0. La logique est inchangée et la liste reste tenue à la main.
   - Aucune opération Docker ni `verify` pour ce changement : ciblé, complet, CI et relecture restent à refaire sur la base finale.
+- 2026-12-26 — Clôture sur la base `a0449fbf` (#436, #437, #439), intégrée par la fusion `75a2625a`, sans conflit ni nouveau rapporteur.
+  - **Mesures sur le code intégré**, Node 26.15.0. Qualité 20/20 et Prettier réussi. Ancien puis nouvel outil : 116 puis 114 constats, avec pour seuls retraits les deux faux positifs. `report.mjs a0449fbf` : aucun nouveau constat. Sans la condition de paquet, sur une copie jetable, le test échoue. La sonde signale toujours les autres exports voisins.
+  - **Ciblé** sur `75a2625a` : `passed`, arbre propre, 11/11 commandes, 534 tests sans échec ni saut, `yq` v4.55.1 compris.
+  - **Tailles.** `inspect.mjs` 235 → 244 lignes. Il dépassait déjà 200 ; la liste et son prédicat restent près des entrées qu’ils complètent. `report.test.mjs` 182 → 216 : le scénario partage le dépôt synthétique des autres tests du rapport, et le séparer ne réduirait aucun risque. `quality.md` 165 → 166. Aucune fonction nouvelle ou modifiée ne dépasse 10 (`unused` 7 → 8, `loadedByPlaywright` 4).
+  - **Limites.** La liste des rapporteurs reste manuelle. La suite qualité n’est pas lancée par `verify.mjs`. La validation complète porte sur ce commit de clôture : son bilan est consigné dans la PR #438.
