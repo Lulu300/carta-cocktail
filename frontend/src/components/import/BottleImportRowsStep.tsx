@@ -47,23 +47,31 @@ export default function BottleImportRowsStep({
                 !isSkipped && (needsCategory ? 'border-warning/40' : 'border-line'),
               )}
             >
-              <div className="flex items-center gap-2">
-                <span className="flex-1 text-sm font-medium">{entry.ref.name}</span>
-                <span className="text-xs text-fg-muted">
-                  {t('units.ml', { value: entry.ref.capacityMl })}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="grow basis-[min-content] max-w-full wrap-break-word text-sm font-medium">
+                  {entry.ref.name}
                 </span>
-                {entry.ref.quantity > 1 && (
-                  <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
-                    ×{entry.ref.quantity}
+                {/* The badges shrink before wrapping below: only a name too long for both takes its
+                    own line. The high grow factor gives them their natural width up to max-w-fit
+                    (not max-w-max: WebKit 27.2 then keeps the group at its min-content width)
+                    before the name gets the rest. */}
+                <div className="flex items-center gap-2 grow-9999 basis-[min-content] max-w-fit">
+                  <span className="text-xs text-fg-muted">
+                    {t('units.ml', { value: entry.ref.capacityMl })}
                   </span>
-                )}
-                {entry.potentialDuplicates.length > 0 && !isSkipped && (
-                  <span className="bg-warning/10 text-warning text-xs px-2 py-0.5 rounded-full">
-                    {t('bottles.importWizard.duplicateFlag', {
-                      count: entry.potentialDuplicates.length,
-                    })}
-                  </span>
-                )}
+                  {entry.ref.quantity > 1 && (
+                    <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
+                      ×{entry.ref.quantity}
+                    </span>
+                  )}
+                  {entry.potentialDuplicates.length > 0 && !isSkipped && (
+                    <span className="bg-warning/10 text-warning text-xs px-2 py-0.5 rounded-full">
+                      {t('bottles.importWizard.duplicateFlag', {
+                        count: entry.potentialDuplicates.length,
+                      })}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-2">
