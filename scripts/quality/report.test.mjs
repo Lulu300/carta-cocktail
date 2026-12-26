@@ -143,9 +143,14 @@ test('treat Playwright reporters as entries without hiding other unused code', (
   );
   write('e2e/support/orphan.ts', reporter);
   write('e2e/tests/visit.spec.ts', "import { TIMING } from '../support/summary';\nTIMING;");
+  // Same relative path in another package: Playwright does not load this one.
+  write('backend/package.json', '{"name":"backend"}');
+  write('backend/support/journeys.ts', reporter);
+  write('backend/src/index.ts', "import '../support/journeys';");
   commit();
   const result = report(base);
-  assert.doesNotMatch(result, /journeys\.ts|default · e2e\/support\/summary\.ts/);
+  assert.doesNotMatch(result, /e2e\/support\/journeys\.ts|default · e2e\/support\/summary\.ts/);
+  assert.match(result, /unused export · default · backend\/support\/journeys\.ts:1/);
   assert.match(result, /unreachable file · e2e\/support\/orphan\.ts/);
   assert.match(result, /unused export · forgotten · e2e\/support\/summary\.ts:2/);
   assert.match(result, /unused export · default · e2e\/support\/format\.ts:2/);

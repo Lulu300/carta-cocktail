@@ -5,7 +5,7 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: done
+status: review
 owner: agent
 depends_on: []
 touches: [scripts/quality/inspect.mjs, scripts/quality/report.test.mjs, docs/agents/quality.md]
@@ -55,3 +55,7 @@ Ne pas imposer le total historique des alertes comme seuil. Ne retirer aucun rap
   - Qualité relancée à part : 20/20. Ancien puis nouvel outil : 114 puis 112 constats, mêmes deux lignes retirées. `report.mjs 03bae79c` : aucun nouveau constat.
   - Sonde de l’exception : restent signalés un export et un type nommés dans `journeys.ts`, l’export par défaut d’un `journeys.ts` imbriqué, d’un `journeys.ts` du backend et d’un autre module e2e.
   - Ce dernier commit ne modifie que la fiche. La validation complète reste à faire sur la base finale, avant fusion.
+- 2026-12-26 — Relecture intermédiaire de `dc4b1fb8` : favorable, sans défaut bloquant. Réserve retenue : aucun test ne protégeait la condition de paquet. La fiche repasse en `review` jusqu’à la clôture finale.
+  - Le dépôt synthétique ajoute `backend/support/journeys.ts`, consommé par import. Son export par défaut inutilisé reste signalé, alors que les deux rapporteurs e2e ne le sont pas.
+  - Sur une copie jetable du paquet qualité, retirer `pkg === 'e2e' &&` fait échouer ce test (5/6 dans `report.test.mjs`). Sur le code réel : 20/20 et Prettier réussi, avec Node 26.15.0. La logique est inchangée et la liste reste tenue à la main.
+  - Aucune opération Docker ni `verify` pour ce changement : ciblé, complet, CI et relecture restent à refaire sur la base finale.
