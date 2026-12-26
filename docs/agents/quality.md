@@ -59,6 +59,7 @@ these consumers. The CLI reads configs as source without installing their plugin
 | Backend process, Docker, upgrade checks and contract generation | The server, seed, migration state, integrity check, offline photo cleanup, contract generator and Docker scripts run independently. The MCP sandbox starts `sandboxWorker.ts` by a computed path. |
 | Frontend HTML and Workbox | The HTML starts `main.tsx` and `theme-init.js`. Workbox imports `sw-frame-navigations.js` at runtime. |
 | Vitest, Playwright and config loaders | Test files, setup modules and configs serve as roots. Loaders consume config exports, Vitest global hooks and the virtual PWA stub by convention. |
+| Playwright reporters | [`playwright.config.ts`](../../e2e/playwright.config.ts) names `support/journeys.ts` and, for the browser matrix, `support/summary.ts`. Both are E2E entries and Playwright consumes their default export. Their other exports are still checked. Update the list when a reporter is added, renamed or removed. |
 | Generated and ambient code | Prisma owns `src/generated/`. API contracts own `src/types/generated.ts`. Ambient `*.d.ts` files can be used without imports. Change their inputs or declarations manually. |
 | Backend dependencies | The generated client uses `@prisma/client`. The Prisma adapter loads `better-sqlite3`. Development commands and the source worker invoke `tsx`. |
 | Frontend dependencies | CSS imports `tailwindcss`. Vitest loads `jsdom` by name. Testing Library uses `@testing-library/dom` as a peer. Frontend and E2E invoke `prettier` as a CLI. |
