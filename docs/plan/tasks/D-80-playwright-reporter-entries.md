@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: []
 touches: [scripts/quality/inspect.mjs, scripts/quality/report.test.mjs, docs/agents/quality.md]
 sources: ["14-audit.md §Q6"]
-branch:
-pr:
+branch: chore/D-80-playwright-reporter-entries
+pr: "#438"
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Déclarer les deux entrées indirectes dans le périmètre e2e. Documenter les c
 
 ## Critères d'acceptation
 
-- [ ] Les deux faux positifs disparaissent du rapport comparatif.
-- [ ] Un fichier réellement orphelin et un export inutilisé distinct restent détectés.
+- [x] Les deux faux positifs disparaissent du rapport comparatif.
+- [x] Un fichier réellement orphelin et un export inutilisé distinct restent détectés.
 
 ## Tests à ajouter ou adapter
 
@@ -50,3 +50,8 @@ Ne pas imposer le total historique des alertes comme seuil. Ne retirer aucun rap
   - **Tailles.** `inspect.mjs` 235 → 244 lignes, `report.test.mjs` 182 → 211, `quality.md` 165 → 166. Complexité de `unused` : 7 → 8 selon le barème du rapport.
   - **Contrôles hors Docker.** `git diff --check`, `build.mjs --check` et Prettier du paquet qualité réussis. Suites `.github/scripts` hors `compose-parity` : 175 réussis, 48 ignorés faute de `yq`. Plan 15, banc (tests unitaires) 98, performance 25, workflow 52, guides 4, issues 14, veille des dépendances 18, piles de test (Docker simulé) 67 : tous réussis. Un faux `docker` placé en tête du `PATH` n’a reçu aucun appel.
   - **Limites.** La liste des rapporteurs se tient à la main : un rapporteur retiré de la configuration resterait traité comme une entrée. `report.mjs origin/develop` seul ne montre pas la disparition, car il réutilise le résultat d’un paquet inchangé. Restent à faire : validation ciblée réelle, qui inclut `compose-parity`, puis validation complète sur la base finale.
+- 2026-12-26 — Validation ciblée sur `c9510589`, base `03bae79c`, puis [PR #438](https://github.com/Lulu300/carta-cocktail/pull/438).
+  - `verify.mjs D-80 --targeted --json --frontend-workers 2` : `passed`, arbre propre, 11/11 commandes, sur un moteur Docker privé pour la parité Compose. 533 tests, aucun échec ni saut, dont 240 pour `.github/scripts` : avec `yq` v4.55.1, les 48 tests ignorés plus haut s’exécutent.
+  - Qualité relancée à part : 20/20. Ancien puis nouvel outil : 114 puis 112 constats, mêmes deux lignes retirées. `report.mjs 03bae79c` : aucun nouveau constat.
+  - Sonde de l’exception : restent signalés un export et un type nommés dans `journeys.ts`, l’export par défaut d’un `journeys.ts` imbriqué, d’un `journeys.ts` du backend et d’un autre module e2e.
+  - Ce dernier commit ne modifie que la fiche. La validation complète reste à faire sur la base finale, avant fusion.
