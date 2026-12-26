@@ -143,6 +143,26 @@ function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Pro
   return resized.flatten({ background: '#ffffff' }).jpeg({ quality: QUALITY }).toBuffer();
 }
 
+/**
+ * Whether the backfill can make all these copies of a photo, whatever its size. A
+ * photo that decodes is not enough: WebP holds no side above 16383 pixels.
+ */
+export async function canMakeVariants(
+  imagePath: string,
+  copies: readonly string[],
+  content: Buffer,
+): Promise<boolean> {
+  try {
+    const decoded = await decodeUpright(content);
+    for (const variant of DERIVED_VARIANTS) {
+      if (copies.includes(variantName(imagePath, variant))) await encodeVariant(decoded, variant);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Hidden name a copy is written under before it takes its own. */
 export function partialName(fileName: string): string {
   return `.${fileName}.partial`;
