@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-106]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md]
 sources: []
 branch: feature/C-107-nested-namesake-regenerable-variant
-pr:
+pr: 437
 ---
 
 ## Contexte
@@ -57,10 +57,10 @@ La forme de la solution reste à choisir. Si elle impose d’abandonner, de dép
 
 ## Critères d'acceptation
 
-- [ ] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
-- [ ] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
-- [ ] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
-- [ ] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
+- [x] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
+- [x] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
+- [x] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
+- [x] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
 
 ## Tests à ajouter ou adapter
 
@@ -121,3 +121,17 @@ Restent inchangés : les originaux illisibles, trop grands ou partagés (aplatis
 **Contrôles backend.** Typecheck, lint, format, build, `db:check`, `contracts:generate` sans écart et 2 710 tests sur 105 fichiers passent, les trois cas du banc `scripts/performance` écartés. Couverture : lignes 99,63 % (4310/4326), branches 96,49 % (2502/2593), fonctions 99,49 % (1179/1185), instructions 99,11 % (4907/4951). Lignes modifiées : 76/76 (estimation sur l’arbre de travail). Frontend inchangé, sans mesure. Rapport qualité : production 47 → 47, tests 11 → 11, aucun nouveau.
 
 **Tailles et scores ESLint (lignes / score).** `backupService.ts` passe de 783 / 10 à 947 / 10, `backup.test.ts` de 2 629 / 9 à 3 070 / 9. `extractUploads` passe de 28 / 10 à 67 / 8, dont `writeFlat` 18 / 4 et `namesakesToKeep` 12 / 4, qui partagent les noms écrits et le compteur. Nouvelles fonctions : `writeToOwnFolders` 26 / 7, `createCopyLookup` 16 / 3, `ownPathSegments` 9 / 4, `createOwnPath` 8 / 3. Le diff dépasse 200 lignes surtout par les tests, qui croisent les motifs de refus avec la conservation des données en place.
+
+### 2026-12-26 · Vérification ciblée et PR
+
+`verify --targeted --json --frontend-workers 2` passe sur `ff5baad64c3646670d42926c276380ccb7ad5ca6`, base `7bf5f78849583c09aa99da1f4fdc6186617a94f4`, worktree propre et aucun chemin hors périmètre : suites Node communes, `db:check`, typecheck, lint, format, 2 713 tests backend, Smoke et parcours isolés, sur le moteur Docker privé du lot.
+
+| Pile E2E | Tests réussis | Requêtes (sans réponse) | Libres au pire par fenêtre | Maximum sur 60 s | HTTP 429 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `chromium-main` | 34 | 482 (0) | 118 | 482 | 0 |
+| `chromium-public` | 18 | 242 (0) | 358 | 242 | 0 |
+| `mobile` | 18 | 244 (0) | 356 | 244 | 0 |
+
+`chromium-main` garde 118 requêtes libres pour 100 exigées. Ce changement n’en ajoute aucune.
+
+PR [#437](https://github.com/Lulu300/carta-cocktail/pull/437) ouverte vers `develop`, label `fix`. `verify --full` n’est pas lancé : il attend les PR #435 et #436, et son bilan sera reporté dans la description de la PR. Aucune action de mise à niveau.
