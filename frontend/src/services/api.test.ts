@@ -634,11 +634,11 @@ describe('API request helper', () => {
 
 describe('request cancellation', () => {
   it('should hand the signal of a read to fetch', async () => {
-    mockOk([]);
+    mockFetch.mockResolvedValueOnce(Response.json([]));
     const api = await getApi();
     const { signal } = new AbortController();
 
-    await api.bottles.list(undefined, signal);
+    await api.bottles.list(signal);
 
     expect(mockFetch.mock.calls[0]![1]!.signal).toBe(signal);
   });
@@ -755,25 +755,15 @@ describe('forced deletion', () => {
 });
 
 describe('bottles API', () => {
-  it('should list with no params', async () => {
-    mockOk([]);
+  it.each([
+    ['its version', { 'X-Stock-Version': 'v1' }, 'v1'],
+    // The server refuses an export without a version
+    ['an empty version when the server sends none', {}, ''],
+  ])('should list the stock with %s', async (_case, headers, version) => {
+    mockFetch.mockResolvedValueOnce(Response.json([{ id: 3 }], { headers }));
     const api = await getApi();
-    await api.bottles.list();
+    expect(await api.bottles.list()).toEqual({ bottles: [{ id: 3 }], version });
     expect(mockFetch.mock.calls[0]![0]!).toBe('/api/bottles');
-  });
-
-  it('should list with type filter', async () => {
-    mockOk([]);
-    const api = await getApi();
-    await api.bottles.list({ type: 'SPIRIT' });
-    expect(mockFetch.mock.calls[0]![0]!).toBe('/api/bottles?type=SPIRIT');
-  });
-
-  it('should list with categoryId filter', async () => {
-    mockOk([]);
-    const api = await getApi();
-    await api.bottles.list({ categoryId: 5 });
-    expect(mockFetch.mock.calls[0]![0]!).toBe('/api/bottles?categoryId=5');
   });
 
   it('should call CRUD endpoints', async () => {
@@ -793,7 +783,7 @@ describe('bottles API', () => {
 });
 
 describe('bottles.exportFile', () => {
-  it('downloads the export with filters and the server filename', async () => {
+  it('downloads the export of the given bottles under the server filename', async () => {
     localStorage.setItem('token', 'tok');
     const fakeBlob = new Blob(['[]'], { type: 'application/json' });
     mockFetch.mockResolvedValueOnce({
@@ -805,17 +795,16 @@ describe('bottles.exportFile', () => {
     const downloads = mockDownload();
 
     const api = await getApi();
-    await api.bottles.exportFile('json', {
-      categoryId: 2,
-      type: 'SPIRIT',
-      search: 'rum',
-      location: 'bar',
-    });
+    await api.bottles.exportFile({ ids: [7, 2, 5], stockVersion: 'v1', format: 'json' });
 
     const [url, opts] = mockFetch.mock.calls[0]!;
-    expect(url).toBe(
-      '/api/bottles/export?format=json&categoryId=2&type=SPIRIT&search=rum&location=bar',
-    );
+    expect(url).toBe('/api/bottles/export');
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual({
+      format: 'json',
+      ids: [7, 2, 5],
+      stockVersion: 'v1',
+    });
     expect(opts.headers['Authorization']).toBe('Bearer tok');
     expect(downloads).toEqual(['bottles.json']);
   });
@@ -834,7 +823,7 @@ describe('bottles.exportFile', () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL');
 
     const api = await getApi();
-    await api.bottles.exportFile('csv');
+    await api.bottles.exportFile({ ids: [1], stockVersion: 'v1', format: 'csv' });
 
     const saved = createObjectURL.mock.calls[0]![0]! as Blob;
     expect([...new Uint8Array(await saved.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -847,7 +836,9 @@ describe('bottles.exportFile', () => {
     const onUnauthorized = vi.fn();
     api.setUnauthorizedHandler(onUnauthorized);
 
-    await expect(api.bottles.exportFile('csv')).rejects.toMatchObject({ status: 401 });
+    await expect(
+      api.bottles.exportFile({ ids: [1], stockVersion: 'v1', format: 'csv' }),
+    ).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
