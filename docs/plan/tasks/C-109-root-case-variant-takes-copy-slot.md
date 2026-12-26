@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [C-107]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-110-root-case-variant-other-copies.md]
 sources: []
 branch: fix/C-109-root-case-variant-takes-copy-slot
-pr:
+pr: 441
 ---
 
 ## Contexte
@@ -43,9 +43,9 @@ Une copie à régénérer s’entend comme dans C-107 : absente de la racine du 
 ## Critères d'acceptation
 
 - [x] La décision du propriétaire est consignée.
-- [ ] Sur un volume où les deux noms entrent en collision, la restauration est refusée en 400 avant toute bascule, pour les trois suffixes, et la base, les photos et les accès sont inchangés.
-- [ ] Sur un volume où les deux noms coexistent, la restauration réussit pour les trois suffixes, le fichier est conservé et la copie régénérée.
-- [ ] `docs/operations.md` décrit le refus à la place de la limite connue.
+- [x] Sur un volume où les deux noms entrent en collision, la restauration est refusée en 400 avant toute bascule, pour les trois suffixes, et la base, les photos et les accès sont inchangés.
+- [x] Sur un volume où les deux noms coexistent, la restauration réussit pour les trois suffixes, le fichier est conservé et la copie régénérée.
+- [x] `docs/operations.md` décrit le refus à la place de la limite connue.
 
 ## Tests à ajouter ou adapter
 
@@ -114,3 +114,24 @@ La relecture de `8fc11d55b7ab48cfc6d51b0930c4436e4ad6236a` ne trouve aucun défa
 4. **Titre de C-110.** Il cite maintenant les photos de plus de 5 Mio. La fiche attend toujours la réponse du propriétaire.
 
 Le Journal limitait le second décodage aux photos illisibles : il concerne toute photo dont la place d’une copie est occupée, avec un homonyme en sous-dossier. La phrase est rectifiée.
+
+### 2026-12-26 · Intégration de D-80, vérification ciblée et clôture
+
+Commit de fusion `218209048ff033c6feb4fc2573b16f623e28590e`, avec `origin/develop` `61505cffb758af817d5b040098c9b269ecd5ed11` (D-80), sans réécriture ni conflit. D-80 ne touche ni le backend ni les fichiers de cette fiche. `backend/`, `frontend/` et `e2e/` sont identiques au commit `a86e29927ae30f459fb00948c0903f2a6884cf20`, sur lequel portent les preuves des deux volumes APFS : elles restent valables.
+
+`verify --targeted --json --frontend-workers 3` passe sur ce commit propre, sans chemin hors périmètre, avec le moteur Docker privé du lot : 2 834 tests backend sur 110 fichiers, Smoke et les 80 parcours des quatre profils.
+
+| Pile E2E | Tests réussis | Requêtes (dont sans réponse) | Libres au pire sur 600 | HTTP 429 |
+| --- | ---: | ---: | ---: | ---: |
+| `chromium-main` | 26 | 321 (0) | 279 | 0 |
+| `chromium-menus` | 10 | 188 (0) | 412 | 0 |
+| `chromium-public` | 22 | 347 (3) | 253 | 0 |
+| `mobile` | 22 | 346 (2) | 254 | 0 |
+
+PR [#441](https://github.com/Lulu300/carta-cocktail/pull/441) vers `develop`, label `fix`. Aucune action de mise à niveau.
+
+**Pour les notes de version.** Sur un volume insensible à la casse, une sauvegarde acceptée jusqu’ici peut recevoir HTTP 400 si un fichier à la racine de `uploads/` ne diffère que par la casse d’une copie réduite à recréer. Les données en place sont conservées.
+
+**Reste ouvert.** [C-110](C-110-root-case-variant-other-copies.md) attend la réponse du propriétaire pour les photos anciennes, partagées ou de plus de 5 Mio. [C-108](C-108-duplicate-zip-entry-names.md) ne change pas.
+
+La vérification complète porte sur la tête qui contient cette entrée. Son résultat, dont la couverture des lignes modifiées, est dans la PR avec la CI. La relecture indépendante de cette tête reste à faire.
