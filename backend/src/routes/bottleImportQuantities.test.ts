@@ -116,33 +116,41 @@ async function preview(file: Buffer | string, filename: string) {
 type Preview = Awaited<ReturnType<typeof preview>>;
 
 /**
- * Confirms as the assistant does: the payload whole, and a choice for each category and each row,
+ * The body the assistant sends: the payload whole, and a choice for each category and each row,
  * the ones it makes by itself unless `changes` gives another for a row.
  */
-async function confirm({ payload, categories, bottles }: Preview, changes: object = {}) {
+function confirmationBody({ payload, categories, bottles }: Preview, changes: object = {}): string {
+  return JSON.stringify({
+    payload,
+    resolutions: {
+      categories: Object.fromEntries(
+        categories.map(({ ref, existingMatch }) => [
+          ref.name,
+          existingMatch
+            ? { action: 'use_existing', existingId: existingMatch.id }
+            : { action: 'create', data: ref },
+        ]),
+      ),
+      bottles: {
+        ...bottles.map(({ ref }) => ({ action: 'import', categoryName: ref.categoryName })),
+        ...changes,
+      },
+    },
+  });
+}
+
+async function sendConfirmation(body: string) {
   const res = await request
     .post('/api/bottles/import/confirm')
     .set(authHeader())
-    .send({
-      payload,
-      resolutions: {
-        categories: Object.fromEntries(
-          categories.map(({ ref, existingMatch }) => [
-            ref.name,
-            existingMatch
-              ? { action: 'use_existing', existingId: existingMatch.id }
-              : { action: 'create', data: ref },
-          ]),
-        ),
-        bottles: {
-          ...bottles.map(({ ref }) => ({ action: 'import', categoryName: ref.categoryName })),
-          ...changes,
-        },
-      },
-    });
+    .set('Content-Type', 'application/json')
+    .send(body);
   expect(res.status).toBe(201);
   return res.body;
 }
+
+const confirm = (read: Preview, changes?: object) =>
+  sendConfirmation(confirmationBody(read, changes));
 
 function quantities({ payload }: Preview): number[] {
   return payload.bottles.map((row) => row.quantity);
@@ -351,7 +359,7 @@ describe('the most bottles one file can import', () => {
 });
 
 describe('rows too heavy for the confirmation', () => {
-  /** A group of 60 bottles, two rows once cut, with a text of `length` characters. */
+  /** A group of 60 bottles, two rows once cut, with a text of `length` characters, then one bottle. */
   const fileWith = (length: number) =>
     JSON.stringify({
       version: 1,
@@ -363,6 +371,7 @@ describe('rows too heavy for the confirmation', () => {
           quantity: 60,
           location: 'x'.repeat(length),
         },
+        { name: 'Agricole', categoryName: 'Rhum', capacityMl: 500 },
       ],
     });
   const HALF = MAX_IMPORT_CONFIRM_BYTES / 2;
@@ -383,15 +392,26 @@ describe('rows too heavy for the confirmation', () => {
     expect(await storedBottles()).toEqual(before);
   });
 
-  it('should confirm rows just under the limit, with the choices of the assistant', async () => {
+  it('should confirm a body just under the limit, which holds the skipped rows too', async () => {
     await seedCategory({ name: 'Rhum' });
 
     // Room for the other fields, the category and the choices
     const read = await preview(fileWith(HALF - 1000), 'bottles.json');
+    expect(quantities(read)).toEqual([50, 10, 1]);
+    // Skipped, so that the test does not store the long text 60 times: the body keeps it whole
+    const body = confirmationBody(read, { 0: { action: 'skip' }, 1: { action: 'skip' } });
 
-    expect(quantities(read)).toEqual([50, 10]);
-    expect(await confirm(read)).toMatchObject({ created: { bottles: 60 } });
-    expect(await prisma.bottle.count()).toBe(60);
+    const room = MAX_IMPORT_CONFIRM_BYTES - Buffer.byteLength(body);
+    expect(room).toBeGreaterThanOrEqual(0);
+    expect(room).toBeLessThan(2000);
+    expect(await sendConfirmation(body)).toEqual({
+      created: { bottles: 1 },
+      duplicatesCreated: 0,
+      skippedNoCategory: 0,
+    });
+    expect(await storedBottles()).toEqual([
+      { ...PLAIN, name: 'Agricole', capacityMl: 500, categoryName: 'Rhum' },
+    ]);
   });
 });
 
