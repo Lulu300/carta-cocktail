@@ -5,7 +5,7 @@ phase: D
 lane: docs
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [D-60, D-62]
 touches: [docs/review/2026-12-24/15-observation.md]
@@ -68,3 +68,4 @@ Commencer par le protocole. Si moins de vingt PR sont disponibles, consigner le 
 - 2026-12-26 — PR [#440](https://github.com/Lulu300/carta-cocktail/pull/440) ouverte vers `develop`. La vérification ciblée passe sur `ca3af6c7eb3aa0610ded7b74ac01309b13297788` (11 commandes, 534 tests Node, ni build Docker ni pile). La vérification complète sur la tête finale attend que le moteur partagé soit libre, puis viennent la relecture indépendante et la fusion par le coordinateur.
 - 2026-12-26 — [Relecture intermédiaire](https://github.com/Lulu300/carta-cocktail/pull/440#issuecomment-8099389567) de `8409eb227bf2e949af4a832a3e248c5e935c4721` : approuvée à titre intermédiaire, trois remarques mineures. Le coordinateur a fixé les deux liens de la description sur ce SHA. Les deux autres remarques sont traitées : le relevé sépare les cinq contrôles exigés sur `develop` de la surveillance de Chromium et d’arm64, et perd ses répétitions. Observations et calculs inchangés. Fiche en `review`.
 - 2026-12-26 — Reste à faire, au signal du coordinateur après C-109 : intégrer la base, clore la fiche, pousser, vérifier en complet et faire relire. Les liens de la description devront alors viser la nouvelle tête et l’avis intermédiaire être marqué caduc.
+- 2026-12-26 — Signal de validation finale après C-109. `develop` (`8897327e5d2b649af4ece06a15dca0533630068b`) intégré par fusion, relevé et fiche inchangés par cette fusion. Chiffres, liens, plan et guides recontrôlés, vérification ciblée verte sur `851b3755b5ff2a911c10781318d0f5cb1cf17cc6` (11 commandes, 534 tests Node). L’avis intermédiaire sur `8409eb22` est caduc. La vérification complète de la tête finale, la CI et la relecture finale sont consignées sur [#440](https://github.com/Lulu300/carta-cocktail/pull/440) pour ne pas créer une nouvelle tête.
