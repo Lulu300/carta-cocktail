@@ -5,13 +5,13 @@ phase: D
 lane: docs
 criticite: moyenne
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: [D-60, D-62]
 touches: [docs/review/2026-12-24/15-observation.md]
 sources: ["14-audit.md §Observation", "14-audit.md §Accords"]
 branch: docs/D-74-observe-twenty-prs
-pr:
+pr: "#440"
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Prendre pour borne la fusion de la PR qui introduit cette fiche sur `develop`. C
 
 ## Critères d'acceptation
 
-- [ ] Le relevé couvre vingt PR distinctes au dernier SHA, avec liens publics vérifiables, bornes, effectifs et méthode. Les relances ne gonflent pas l’échantillon.
-- [ ] Le bilan sépare absence, annulation, infrastructure, défaut avéré, intermittence et cause indéterminée. Il précise médiane et 95e centile par contrôle avec dénominateurs.
-- [ ] Trois conclusions indépendantes décrivent la disponibilité par branche et les limites pour D-63, sans modifier aucune règle.
+- [x] Le relevé couvre vingt PR distinctes au dernier SHA, avec liens publics vérifiables, bornes, effectifs et méthode. Les relances ne gonflent pas l’échantillon.
+- [x] Le bilan sépare absence, annulation, infrastructure, défaut avéré, intermittence et cause indéterminée. Il précise médiane et 95e centile par contrôle avec dénominateurs.
+- [x] Trois conclusions indépendantes décrivent la disponibilité par branche et les limites pour D-63, sans modifier aucune règle.
 
 ## Tests à ajouter ou adapter
 
@@ -65,3 +65,4 @@ Commencer par le protocole. Si moins de vingt PR sont disponibles, consigner le 
 - 2026-12-26 — Reste à faire : actualisation après la fusion de #436 et #437, puis critères, statut `done` et vérification complète.
 - 2026-12-26 — Les vingt PR sont fusionnées. `develop` (`61505cffb758af817d5b040098c9b269ecd5ed11`) intégré par fusion. [Relevé final](../../review/2026-12-24/15-observation.md) à 17:29:04 UTC, limité à #418 à #437. Têtes finales de #436 (`00e561dd`) et #437 (`1c228818`), 76 parcours chacune. Chromium 20 succès sur 20 (médiane 230,5 s, 95e centile 333 s), dépendances arm64 20 sur 20 (23 s, 30 s), CodeQL absent sur 20, `main` non observée.
 - 2026-12-26 — L’échec Chromium de `28b0450f` reste dans l’historique, hors échantillon. [E-120](E-120-reconnect-fallback.md) (#439) a reproduit et corrigé la cause, il est classé en défaut avéré.
+- 2026-12-26 — PR [#440](https://github.com/Lulu300/carta-cocktail/pull/440) ouverte vers `develop`. La vérification ciblée passe sur `ca3af6c7eb3aa0610ded7b74ac01309b13297788` (11 commandes, 534 tests Node, ni build Docker ni pile). La vérification complète sur la tête finale attend que le moteur partagé soit libre, puis viennent la relecture indépendante et la fusion par le coordinateur.
