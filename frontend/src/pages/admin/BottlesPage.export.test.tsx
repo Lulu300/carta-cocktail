@@ -1,6 +1,7 @@
+import { notifyManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { bottlesInCategoryPath } from '../../components/admin/bottles/bottleLinks';
 import i18n from '../../i18n';
 import { qk } from '../../queries/keys';
@@ -513,6 +514,21 @@ describe('a stock changed since the list was read', () => {
   });
 });
 
+/** Waits for the page to show what TanStack Query has just read: it tells the components later. */
+const showLatestQueries = () =>
+  act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+
+/** The requests sent from now on, whatever they ask for. */
+function recordRequests(): string[] {
+  const requests: string[] = [];
+  const record = ({ request }: { request: Request }) => {
+    requests.push(`${request.method} ${new URL(request.url).pathname}`);
+  };
+  server.events.on('request:start', record);
+  onTestFinished(() => server.events.removeListener('request:start', record));
+  return requests;
+}
+
 describe('a category changed since the list was read', () => {
   const genever = {
     ...gin,
@@ -620,8 +636,18 @@ describe('a category changed since the list was read', () => {
     // Later, anything may read the categories again: this one is unknown from then on
     await act(() => queryClient.invalidateQueries({ queryKey: qk.categories }));
     expect(queryClient.getQueryData(qk.categories)).toHaveLength(2);
+    await showLatestQueries();
     expectNothingListed();
+
+    const requests = recordRequests();
     await user.click(exportButton());
+    await showLatestQueries();
+    expectNothingListed();
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('button', { name: /^Export \((JSON|CSV)\)$/ }),
+    ).not.toBeInTheDocument();
+    expect(requests).toEqual([]);
     expect(files).toEqual([]);
 
     // The whole stock only shows once the admin clears the filter
@@ -631,5 +657,6 @@ describe('a category changed since the list was read', () => {
     await exportAs(user, 'JSON');
     await waitFor(() => expect(files).toHaveLength(1));
     expect(versions).toEqual(['v1', 'v2']);
+    expect(requests).toEqual(['POST /api/bottles/export']);
   });
 });
