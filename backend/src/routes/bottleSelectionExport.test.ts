@@ -4,6 +4,7 @@ import {
   cleanDatabase,
   prisma,
   request,
+  responseBytes,
   seedApiToken,
   seedBottle,
   seedCategory,
@@ -43,15 +44,7 @@ const exportSelection = async (body: object, language?: string) =>
 
 /** The bytes of the exported file, as the browser saves them. */
 async function exportedFile(ids: number[], format: Format): Promise<Buffer> {
-  const res = await post({ ids, format, stockVersion: await readStockVersion() })
-    .buffer(true)
-    .parse((response, done) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => done(null, Buffer.concat(chunks)));
-    });
-  expect(res.status).toBe(200);
-  return res.body as Buffer;
+  return responseBytes(post({ ids, format, stockVersion: await readStockVersion() }));
 }
 
 /** What the import reads in the file: the export is only right if it comes back. */

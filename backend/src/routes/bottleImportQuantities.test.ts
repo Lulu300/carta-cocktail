@@ -5,6 +5,7 @@ import {
   cleanDatabase,
   prisma,
   request,
+  responseBytes,
   seedBottle,
   seedCategory,
   seedRequiredData,
@@ -152,16 +153,7 @@ async function exportedFile(route: 'GET' | 'POST', format: Format): Promise<Buff
           stockVersion: list.headers['x-stock-version'],
           format,
         });
-  const res = await sent
-    .set(authHeader())
-    .buffer(true)
-    .parse((response, done) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => done(null, Buffer.concat(chunks)));
-    });
-  expect(res.status).toBe(200);
-  return res.body as Buffer;
+  return responseBytes(sent.set(authHeader()));
 }
 
 describe('files GET /api/bottles/export wrote with a row of 60 bottles', () => {
