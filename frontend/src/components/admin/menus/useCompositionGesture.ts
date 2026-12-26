@@ -46,7 +46,11 @@ export function useCompositionGesture(menuId: number): CompositionGestures {
     mutationFn: async ({ gesture, replay }, { menu }) => {
       if (replay?.isStopped) throw new NotSentError();
       if (!menu) throw new Error(`Menu ${menuId} is not loaded`);
-      return gesture.save(withGesture(menu, gesture));
+      const answer = await gesture.save(withGesture(menu, gesture));
+      // Kept after the click that decided again: a replay sent before it stopped in the meantime.
+      // Requests leave in click order, so what is kept on this subject by now is older.
+      compositionConflicts.supersede(queryClient, menuId, gesture.subject);
+      return answer;
     },
     applyOptimistic: (state, { gesture }) =>
       updateMenu(state, (menu) => withGesture(menu, gesture)),

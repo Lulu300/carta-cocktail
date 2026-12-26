@@ -50,7 +50,7 @@ export const compositionConflicts = {
     return (listeners.get(menuId)?.size ?? 0) > 0;
   },
 
-  /** Forgets the gesture kept on this subject: the admin has just decided on it again. */
+  /** Forgets the gesture kept on this subject: a newer click decides on it, or was just saved. */
   supersede(queryClient: QueryClient, menuId: number, subject: string) {
     const conflict = compositionConflicts.get(queryClient, menuId);
     if (!conflict?.some(({ gesture }) => gesture.subject === subject)) return;

@@ -442,6 +442,30 @@ describe('the version a request must send', () => {
     expect(await compositionVersion(menu.id)).toBe(version);
   });
 
+  it('should keep the menu and its version when a list adds a cocktail deleted since', async () => {
+    const { menu, americano, bramble, cloverClub } = await seedCocktailMenu();
+    const version = await compositionVersion(menu.id);
+    await send('delete', `/api/cocktails/${cloverClub.id}`);
+    // The cocktail was not on the menu: its deletion does not make the list outdated
+    expect(await compositionVersion(menu.id)).toBe(version);
+    const replace = (ids: number[]) =>
+      send('put', `/api/menus/${menu.id}`, {
+        compositionVersion: version,
+        cocktails: ids.map((cocktailId) => ({ cocktailId })),
+      });
+
+    const refused = await replace([bramble.id, americano.id, cloverClub.id]);
+
+    expect(refused.status).toBe(400);
+    // Nothing in the answer names the cocktail: a client cannot tell which change to drop
+    expect(refused.body.details).toBeUndefined();
+    expect(await listedCocktails(menu.id)).toEqual([americano.id, bramble.id]);
+    expect(await compositionVersion(menu.id)).toBe(version);
+    // The same version still saves the changes that can be made
+    expect((await replace([bramble.id, americano.id])).status).toBe(200);
+    expect(await listedCocktails(menu.id)).toEqual([bramble.id, americano.id]);
+  });
+
   it('should be the one of a new menu right after its creation', async () => {
     const created = await send('post', '/api/menus', { name: 'Summer', slug: 'summer' });
 

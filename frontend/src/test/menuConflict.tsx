@@ -42,12 +42,16 @@ interface FakeApi {
   stored: MenuDetail;
   version: number;
   reads: number;
+  /** The lists that reached the server, the ones still held included. */
+  received: number;
   /** The requests that replace or sort a list, in order, with the status answered. */
   writes: { status: number; body: Record<string, unknown> }[];
   /** Runs once, before the server handles the write of this rank (from 1). */
   before: Map<number, () => void>;
   /** The writes, by rank, that fail for another reason than an outdated version. */
   failures: Map<number, Failure>;
+  /** Cocktails deleted in another tab: a list that names one is refused, every time. */
+  deletedCocktails: Set<number>;
   failRead?: () => Response;
   /** Holds every write until the test releases it: the clicks made meanwhile wait in the queue. */
   held?: Promise<void>;
@@ -92,6 +96,7 @@ async function answerList(
   apply: (body: Record<string, unknown>) => Partial<MenuDetail>,
 ) {
   const body = await readJsonObject(request);
+  api.received += 1;
   await api.held;
   const rank = api.writes.length + 1;
   api.before.get(rank)?.();
@@ -110,6 +115,12 @@ async function answerList(
       { error: 'Read it again', details: { reason: 'compositionVersionStale' } },
       { status: 409 },
     );
+  }
+  const { cocktails = [] } = body as { cocktails?: { cocktailId: number }[] };
+  if (cocktails.some(({ cocktailId }) => api.deletedCocktails.has(cocktailId))) {
+    // The real answer: it does not say which row is refused, nor why
+    api.writes.at(-1)!.status = 400;
+    return HttpResponse.json({ error: 'Invalid reference' }, { status: 400 });
   }
   store(apply(body));
   return HttpResponse.json(changed(previousVersion));
@@ -141,9 +152,11 @@ export function setupConflictTests() {
     api = {
       version: 1,
       reads: 0,
+      received: 0,
       writes: [],
       before: new Map(),
       failures: new Map(),
+      deletedCocktails: new Set(),
       stored: buildMenu({
         id: 3,
         slug: 'summer',

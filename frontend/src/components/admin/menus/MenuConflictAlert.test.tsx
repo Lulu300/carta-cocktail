@@ -83,7 +83,7 @@ describe('a click on a menu that changed elsewhere', () => {
     await waitFor(() => expect(statuses()).toEqual([409, 200]));
   });
 
-  it('says so when the change is already made, and does not offer to make it again', async () => {
+  it('says so when the change is no longer possible, and does not offer to make it again', async () => {
     const { user } = await openEditor();
     elsewhere.remove(1);
 
