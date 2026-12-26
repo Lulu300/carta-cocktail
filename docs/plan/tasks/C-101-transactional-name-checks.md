@@ -8,7 +8,7 @@ effort: M
 status: in-progress
 owner: agent
 depends_on: []
-touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts]
+touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts, backend/src/test/gate.test.ts]
 sources: ["14-audit.md §BE-05", "14-audit.md §BE-10", "14-audit.md §BE-12"]
 branch: feature/C-101-transactional-name-checks
 pr:
@@ -43,23 +43,33 @@ Ne pas modifier le traitement des fichiers de C-93. Une expiration rendue en 500
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (BE-05, BE-10, BE-12).
 - 2026-12-26 — Phase 1, base `8897327e5d2b649af4ece06a15dca0533630068b`, Node 26.15.0, Prisma 7.10.1, SQLite et données synthétiques, sans Docker.
-- **Course reproduite.** Deux requêtes seules ne se croisent pas : 0 doublon sur 2 160 manches HTTP, car `better-sqlite3` est synchrone. Elles se croisent dès qu’elles attendent ensemble la fin d’une transaction ouverte par une autre écriture. Dans ce cas, avant correction, `Crème` et `CRÈME` étaient enregistrées toutes les deux, 20 fois sur 20, en création comme en renommage. Un import réel de 2 000 bouteilles qui crée `CRÈME` donnait aussi un doublon avec un `POST` de `Crème`.
+- **Course reproduite, avec une barrière.** Sans barrière, aucun doublon : 0 sur 2 160 manches HTTP, et 0 sur 57 avec un import réel de 2 000 bouteilles lancé en même temps. `better-sqlite3` est synchrone et les transactions actuelles ne rendent pas la main, donc une requête finit avant la suivante. Avec une transaction de test gardée ouverte, les deux requêtes attendent ensemble et se croisent. Dans cet ordre provoqué, l’ancien code enregistrait `Crème` et `CRÈME`, 20 fois sur 20, en création comme en renommage. Un import réel et un `POST` retenus par la même barrière donnaient aussi un doublon. La correction garantit donc l’unicité sans dépendre de ce fonctionnement. Aucun doublon n’a été observé en usage.
 - **Formes concernées.** L’index unique arrêtait déjà deux formes qui ne diffèrent que par la composition de l’accent, puisque le nom est composé avant l’écriture. Le type de la catégorie refusée restait pourtant en base. Pour les unités, création contre modification ne donnait un doublon que si la modification arrivait la première. Les tests couvrent donc les deux ordres.
 - **Type isolé reproduit sans course.** Une écriture de catégorie refusée par la base laissait le type créé juste avant, en création et en modification.
 - **Correction.** Lecture, contrôle du nom, résolution du type et écriture passent par une seule transaction dans les quatre routes. Une requête attend la fin de l’autre, puis lit son résultat. L’ordre des refus (404, 409, 400), les clés normalisées et les messages ne changent pas. Seule l’abréviation d’une unité est unique (C-07). Deux unités peuvent toujours porter le même nom, et un test le vérifie.
-- **Tests.** 23 ajoutés. `sendTogether`, dans `gate.ts`, réutilise la barrière `gate` : elle garde une transaction ouverte, attend que chaque requête soit arrivée, puis la termine. Les tests vérifient les statuts, les noms enregistrés et les types créés. Sur l’ancien code, 18 échouent. Les tests simultanés ont réussi 10 fois sur 10.
-- **Attente prolongée, mesurée à part (BE-12).** Aucun délai ni gestionnaire global n’est modifié.
+- **Tests.** 23 ajoutés. `sendTogether`, dans `gate.ts`, réutilise la barrière `gate` : elle garde une transaction ouverte, attend que chaque requête ait demandé son utilisateur, puis la termine. Les tests vérifient les statuts, les noms enregistrés et les types créés. Sur l’ancien code, 18 échouent. Les tests simultanés ont réussi 10 fois sur 10.
+- **Attente derrière une transaction du serveur (`P2028`, BE-12), rectifiée.** La première sonde simulait la lecture de l’utilisateur. Son « 500 après 2 s » isolait la route, pas un appel HTTP complet. Nouvelle mesure avec une vraie session et un vrai jeton API en écriture, transaction de 2,6 s :
 
-  | Verrou tenu par | Avant | Après |
+  | Ordre | `8897327e` | Après |
   | --- | --- | --- |
-  | Transaction du serveur, 1,5 s | 200 ou 201 | 200 ou 201 |
-  | Transaction du serveur, 2,6 s | 200 ou 201 après 2,6 s | 500 après 2 s (`P2028`, transaction non démarrée) |
-  | Autre connexion SQLite, `POST` de catégorie | 500 immédiat (`P1008`) | 500 immédiat (`P1008`) |
-  | Autre connexion SQLite, `PUT` d’unité | 500 après 5,3 s (`P1008`) | 500 immédiat (`P1008`) |
+  | Transaction ouverte avant la requête, session ou jeton | 200 ou 201 après 2,6 s | 200 ou 201 après 2,6 s |
+  | Ouverte après l’authentification, tenue par un minuteur, session ou jeton déjà utilisé dans la minute | 200 ou 201 après 2,6 s | 500 après 2 s, `P2028` |
+  | Même ordre, première utilisation du jeton | 200 ou 201 après 2,6 s | 200 ou 201 après 2,6 s |
+  | Même ordre, occupée par ses seules requêtes SQL | 200 ou 201 après 2,6 s | 200 ou 201 après 2,6 s |
 
-  Après chaque 500, rien n’est enregistré, ni tout de suite ni 0,5 à 0,7 s après la libération du verrou. Après les 500 `P2028`, l’écriture suivante réussit.
-- **Limite à connaître.** Les quatre écritures rejoignent celles qui abandonnent après 2 s derrière une longue transaction, comme décrit dans C-76. Avant, elles attendaient. L’import de 2 000 bouteilles, le maximum permis, répond en 0,36 s au plus, attente comprise.
-- **Constat distinct, hors périmètre.** L’attente de 5 s de `better-sqlite3` ne s’applique pas à une transaction qui a déjà lu : SQLite refuse aussitôt l’écriture si une autre connexion tient le verrou. Le `POST` de catégorie le montrait déjà avant cette fiche. Il faut un second processus qui écrit dans la même base, ce que le serveur ne fait pas en marche normale. Signalé au coordinateur, sans fiche créée.
+  L’authentification attend le même verrou, sans délai maximal. La deuxième ligne est donc provoquée : une barrière fait passer les authentifications, puis un minuteur ajouté dans la transaction d’une vraie route la garde ouverte. Après les 500, une connexion séparée ne lit aucune écriture, ni tout de suite ni 1 s après la fin. La même requête renvoyée à la main réussit. Rien ne la renvoie automatiquement. À sa première utilisation, un jeton écrit sa date d’usage, et cette écriture absorbe l’attente.
+- **Portée de `P2028`.** Une transaction qui n’attend que SQLite ne rend pas la main : 109 084 requêtes en 2,6 s, aucun tour de boucle, donc le délai de 2 s ne se déclenche pas. Sur les 671 transactions interactives de 22 fichiers de tests de routes, seules les 26 de `sendTogether` rendent la main. L’import réel de 2 000 bouteilles dure 0,2 s, sans erreur pour les requêtes en attente. La limite existe dans le code, mais aucun chemin actuel mesuré ne l’atteint. Ces mesures ne donnent pas de fréquence en usage.
+- **Verrou d’une autre connexion SQLite (`P1008`), régression limitée.** Un autre fil garde le verrou d’écriture 1 s, puis le rend. Session réelle, mode WAL :
+
+  | Écriture | `8897327e` | Après |
+  | --- | --- | --- |
+  | `POST` de catégorie, type existant | 201 après 1 s | 500 immédiat |
+  | `PUT` de catégorie, sans type ou type existant | 200 après 1 s | 500 immédiat |
+  | `POST` et `PUT` d’unité | 201 et 200 après 1 s | 500 immédiat |
+  | `POST` et `PUT` de catégorie, type nouveau | 500 immédiat | 500 immédiat |
+  | Témoin, `PUT` de section, déjà en transaction | 500 immédiat | 500 immédiat |
+
+  « Immédiat » veut dire 38 ms au plus. Rien n’est enregistré après un 500, et le renvoi manuel réussit. Si le verrou dure plus de 5 s, l’ancien `PUT` d’unité échouait aussi, après 5,3 s, et figeait tout le serveur pendant ce temps. Il faut un second processus qui écrit dans la base pendant que le serveur tourne. Les deux limites sont suivies dans [C-113](C-113-write-lock-waits.md). Aucun délai, adaptateur ni gestionnaire global n’est modifié ici.
 - **Vérifications de phase 1.** 2 857 tests backend, 99,63 % de lignes, 96,48 % de branches, 99,50 % de fonctions, 99,11 % d’instructions, lignes modifiées couvertes à 100 %. Lint, format, types, compilation, `db:check`, plan et contrats régénérés sans différence. Rapport qualité sans nouveau constat. `verify --targeted --dry-run` lu. Suites Node du plan, du workflow, des guides et de `.github/scripts` réussies hors parité Compose, avec un faux `docker` jamais appelé. 48 tests y sont ignorés, faute de `yq`.
 - **Reste à faire, sur signal.** Parité Compose, suites Node des piles, du banc et des performances, Smoke, parcours Playwright, `--full` et PR.
 - **Tailles et complexité** maximale ESLint (lignes / score).
@@ -69,4 +79,8 @@ Ne pas modifier le traitement des fichiers de C-93. Une expiration rendue en 500
   | `routes/categories.ts` | 178 / 5 | 188 / 5 |
   | `routes/units.ts` | 183 / 5 | 194 / 5 |
   | `services/categoryTypeService.ts` | 82 / 2 | 84 / 2 |
-  | `test/gate.ts` | 24 / 1 | 55 / 2 |
+  | `test/gate.ts` | 24 / 1 | 67 / 2 |
+- 2026-12-26 — Relecture intermédiaire de `32f611ab`, sans défaut bloquant dans le code de production, qui reste inchangé. Les mesures ci-dessus remplacent celles de la première version de ce Journal.
+  - **`sendTogether`.** L’aide échoue tout de suite si la transaction ne démarre pas. Sur une erreur, elle libère la barrière, attend les requêtes déjà parties, retire l’espion et rend l’erreur d’origine. Son commentaire dit ce que l’espion voit : l’appel à Prisma, pas la place dans la file. `gate.test.ts`, ajouté à `touches`, couvre ces cas en 4 tests. Trois échouent avec l’ancienne aide, qui laisse aussi une attente sans fin et deux rejets non gérés.
+  - **Type isolé.** Après le retrait du déclencheur, le test renvoie la même requête, attend 201 ou 200 et relit la catégorie et son type. Un refus de validation ne peut donc plus le faire réussir.
+  - **Vérifications sur `e2e3afff`.** 2 861 tests backend, mêmes taux de couverture, lignes modifiées à 100 %. Lint, format, types, compilation et `db:check` réussis, aucun nouveau constat de qualité. Les nouveaux tests contre les routes de `8897327e` donnent toujours 18 échecs. `gate.ts` passe à 67 lignes, complexité 2.
