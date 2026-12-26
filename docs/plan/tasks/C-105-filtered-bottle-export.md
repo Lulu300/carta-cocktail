@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [backend/src/routes/bottles.ts, backend/src/validation/bottles.ts, backend/src/utils/bottlesExport.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/ExportMenu.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/BottlesPage.test.tsx, backend/src/routes/bottles.test.ts, backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/bottleExport.ts, frontend/src/types/index.ts, README.md, docs/plan/tasks/C-111-import-row-quantity-cap.md, docs/plan/tasks/C-112-import-confirm-bounded-diagnostics.md, backend/src/validation/validate.ts, backend/src/validation/bottleImport.ts, e2e/tests/bottle-export.spec.ts, e2e/support/bottleFile.ts, e2e/support/labels.ts, e2e/support/api.ts, frontend/src/queries/bottles.ts, frontend/src/test/msw/handlers.ts, docs/plan/tasks/E-122-bottle-list-long-names-phone.md]
 sources: ["14-audit.md §V7", "14-audit.md §Accords"]
 branch: feature/C-105-filtered-bottle-export
-pr:
+pr: 444
 ---
 
 ## Contexte
@@ -30,11 +30,11 @@ Faire dériver la sélection et le nombre annoncé de la liste filtrée à l’�
 
 ## Critères d'acceptation
 
-- [ ] Les identifiants, l’ordre et le total annoncés correspondent au contenu des deux exports, quelle que soit la combinaison de filtres.
-- [ ] Une liste vide ne déclenche jamais un export intégral. Une sélection devenue invalide est signalée clairement en français et anglais.
-- [ ] Si le stock a changé depuis l’affichage (valeur, catégorie, emplacement ou suppression), aucun fichier n’est produit, en JSON comme en CSV, et le conflit est expliqué en français et en anglais.
-- [ ] Après ce refus, la liste et le compteur sont actualisés avec les mêmes filtres. Rien n’est exporté sans un nouveau geste, même si l’actualisation échoue.
-- [ ] Une grande sélection ne dépasse pas les limites de transport. Les exports existants sans filtre restent compatibles.
+- [x] Les identifiants, l’ordre et le total annoncés correspondent au contenu des deux exports, quelle que soit la combinaison de filtres.
+- [x] Une liste vide ne déclenche jamais un export intégral. Une sélection devenue invalide est signalée clairement en français et anglais.
+- [x] Si le stock a changé depuis l’affichage (valeur, catégorie, emplacement ou suppression), aucun fichier n’est produit, en JSON comme en CSV, et le conflit est expliqué en français et en anglais.
+- [x] Après ce refus, la liste et le compteur sont actualisés avec les mêmes filtres. Rien n’est exporté sans un nouveau geste, même si l’actualisation échoue.
+- [x] Une grande sélection ne dépasse pas les limites de transport. Les exports existants sans filtre restent compatibles.
 
 ## Tests à ajouter ou adapter
 
@@ -144,3 +144,26 @@ Base `1a7df2ee` intégrée par fusion dans `5c25f39f`, sans conflit ni fichier c
 - **Autres états**, par une sonde hors dépôt à 375 × 812, en français et en anglais, sous Chromium et WebKit. Réels : focus gardé sur le bouton quand le refus vide la liste, focus gardé dans la recherche, catégorie renommée puis supprimée ailleurs, relecture des catégories par la page, fichiers téléchargés. Simulés : délai de la nouvelle liste, et erreur 502 sur cette liste. Le bouton reste alors indisponible pendant l'attente, les deux messages et l'erreur s'affichent, rien n'est demandé dans les 4 s qui suivent le retour, et « Réessayer » relit la liste sans exporter. La page ne déborde pas et axe ne relève rien de sérieux ni de critique. Sous WebKit, les deux états simulés sont joués sans le service worker, qui cache ses requêtes à Playwright.
 - **Limites observées.** Sur un téléphone, les deux messages de l'actualisation en échec recouvrent « Réessayer » jusqu'à leur fermeture, à la main ou après 8 s. Une suggestion de 80 caractères sans espace dépasse sa liste, qui défile. Dans les deux cas, c'est l'affichage commun à l'administration, que C-105 ne change pas.
 - **E-122.** Mesures prises à part et consignées dans [sa fiche](E-122-bottle-list-long-names-phone.md), sans correction.
+### 2026-12-26 · Clôture
+
+**Contrôle ciblé.** `verify C-105 --targeted --json` sur `8f343919`, base `1a7df2ee`, arborescence propre. Hors `touches`, neuf fichiers de tests associés seulement.
+
+- **Premier essai, un échec** sur le profil `mobile`, tout le reste réussi. Le test « réseau lent » d'E-115 (`offline.public.spec.ts`) attend un texte qui n'est à l'écran qu'environ 0,5 s : le cache s'affiche après 3 s et la réponse retardée le remplace après 3,5 s. D'après la trace, la page a bien montré ce texte, mais Playwright n'a pas regardé pendant ce temps, sur une machine très chargée. C-105 ne change ni ce test, ni les pages publiques, ni le service worker.
+- **Second essai, réussi** sur le même commit, une fois la cause connue. Backend, 2 919 tests. Frontend, 2 632 tests. Le test reste fragile et mérite sa propre fiche, à ouvrir par le coordinateur.
+
+Requêtes du second essai, sur 600 par pile, sans réponse comprises. Aucun 429.
+
+| Profil | Tests | Requêtes (sans réponse) | Libres |
+| --- | ---: | ---: | ---: |
+| `chromium-main` | 28 | 360 (0) | 240 |
+| `chromium-menus` | 10 | 186 (2) | 414 |
+| `chromium-public` | 22 | 345 (0) | 255 |
+| `mobile` | 22 | 346 (0) | 254 |
+
+**Complexité.** `useBottleFilters` passe de 9 à 11 selon ESLint, qui compte les accès `?.` aux listes pas encore chargées. L'outil de qualité du dépôt ne les compte pas et ne signale rien. Le reste vient de la catégorie retenue après sa suppression. Elle reste dans ce hook, à côté du filtre qu'elle protège. Aucune autre fonction ne dépasse 10. Tailles et scores par fichier sont dans la PR.
+
+PR [#444](https://github.com/Lulu300/carta-cocktail/pull/444) vers `develop`, label `feature`. Aucune action de mise à niveau.
+
+**Reste ouvert.** [C-111](C-111-import-row-quantity-cap.md), [C-112](C-112-import-confirm-bounded-diagnostics.md) et [E-122](E-122-bottle-list-long-names-phone.md), sans code ici.
+
+La vérification complète porte sur la tête qui contient cette entrée. Son résultat est dans la PR avec la CI. La relecture indépendante de cette tête reste à faire.
