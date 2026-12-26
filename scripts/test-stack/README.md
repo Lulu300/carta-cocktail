@@ -228,19 +228,20 @@ start/teardown cycle.
 
 Measured on 2026-12-26, whole launches, before and after moving the menu pages to
 `chromium-menus`, with no HTTP 429 (C-76). "Requests" includes the unanswered ones.
-The first line dates from before the slow network journeys of E-115, the others
-include them:
+The first line dates from before the slow network and reconnection journeys (E-115,
+E-120), the others include them:
 
 | Launch | Tests | Requests | Left at worst |
 | --- | ---: | ---: | ---: |
 | `chromium-main`, menu pages included | 35 | 507 | 93 |
-| `chromium-main` | 26 | 321 | 279 |
+| `chromium-main` | 26 | 320 | 280 |
 | `chromium-menus` | 10 | 186 | 414 |
-| `chromium-public` | 21 | 331 | 269 |
-| `mobile` | 21 | 330 | 270 |
+| `chromium-public` | 22 | 344 | 256 |
+| `mobile` | 22 | 346 | 254 |
 
-"Tests" includes the sign-in of each stack. The third desktop stack adds that
-sign-in and about 20 s to start and remove it with cached images.
+"Tests" includes the sign-in of each stack: without it, 55 desktop journeys and 21
+on a phone. The third desktop stack adds that sign-in and about 20 s to start and
+remove it with cached images.
 
 ## Recovery after a hard stop
 
