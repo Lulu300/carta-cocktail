@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-115, E-120]
 touches: [e2e/tests/offline.public.spec.ts]
 sources: []
 branch: fix/E-123-slow-menu-fallback-test
-pr:
+pr: 446
 ---
 
 ## Contexte
@@ -37,10 +37,10 @@ Piloter l’arrivée de la réponse depuis le test, avec le vrai service worker.
 
 ## Critères d'acceptation
 
-- [ ] Le premier affichage en cache est constaté avant la réponse tardive, puis la nouvelle carte apparaît sans deuxième requête.
-- [ ] À la seconde ouverture, l’autre carte est affichée avant de libérer la réponse de la première. Le cache de la première change et la seconde reste à l’écran.
-- [ ] L’ordre est garanti même avec une observation volontairement retardée. Les routes et attentes sont libérées aussi en cas d’échec.
-- [ ] Les autres cas hors ligne, erreurs, reconnexion et réponses concurrentes restent couverts. Les profils ordinateur et mobile passent dans leurs quotas.
+- [x] Le premier affichage en cache est constaté avant la réponse tardive, puis la nouvelle carte apparaît sans deuxième requête.
+- [x] À la seconde ouverture, l’autre carte est affichée avant de libérer la réponse de la première. Le cache de la première change et la seconde reste à l’écran.
+- [x] L’ordre est garanti même avec une observation volontairement retardée. Les routes et attentes sont libérées aussi en cas d’échec.
+- [x] Les autres cas hors ligne, erreurs, reconnexion et réponses concurrentes restent couverts. Les profils ordinateur et mobile passent dans leurs quotas.
 
 ## Tests à ajouter ou adapter
 
@@ -92,11 +92,25 @@ Fiche distincte ouverte après lecture de la trace mobile. Le fichier du test es
   - Sans la relance au nettoyage, une erreur que rien n’attend passe en silence.
   - Format, types de `e2e/` et `support/stack.test.mjs` (12 sur 12).
 - **Non essayé** : aucun lancement sur pile depuis `55ec67b3`. Les résultats sur pile ci-dessus ne couvrent pas le code corrigé, d’où les critères décochés.
-- **À exécuter au prochain créneau**, sur `chromium-public` et `mobile`. Les scripts sont prêts hors dépôt. Leur syntaxe, leur application et les types de `e2e/` sont vérifiés, pas les types du frontend muté.
-  - Trois lancements sans artifice, puis l’observation retardée de 4 s.
-  - Secours retiré, mise à jour ignorée, mise à jour appliquée à toutes les cartes.
-  - Mauvaise carte rendue avec retard : la même mise à jour une image plus tard. Échec attendu sur l’autre carte.
-  - Erreur de `fetch` : échec attendu sur le délai de secours, car la requête abandonnée fait servir le cache aussitôt, puis la cause au nettoyage.
-  - Erreur de `fulfill` : échec attendu de `release` avec sa cause.
-  - Ensuite, intégration de `develop`, `verify --full` et PR.
+- **Plan des témoins**, revu après la relecture du delta : 12 lancements au lieu de toutes les mutations sur les deux profils. Ce qui dépend du rendu (passage normal, observation retardée, mauvaise carte une image plus tard) est joué sur ordinateur et mobile. Les autres mutations le sont sur `chromium-public` seulement : même moteur et même service worker, et les erreurs de `fetch` et `fulfill` relèvent du test, pas de la page. Un témoin de l’ordre des réponses à la réouverture est ajouté.
+- **Contrôle des témoins** : un code de sortie 1 ne prouve rien. Chaque lancement doit montrer une pile prête, ses propres résultats, les parcours exacts, la cause attendue, le quota et le nettoyage. Ce contrôle et le script restent hors dépôt, avec des essais hors pile de leurs refus et de la restauration.
 - **Non traité** : les attentes fixes de 200 et 250 ms avant des contrôles négatifs, et les doublons, existaient avant cette tâche. L’ordre garanti ne couvre pas ces attentes : sur une machine très chargée, le contrôle peut passer avant le traitement du service worker.
+
+### 2026-12-26 · Intégration et témoins sur pile
+
+- `develop` `69c3ee69d6861eeeb2a3373abb6387b95ea34966` est intégré par merge, sans réécriture, dans `8c8e0b66f4764c5ea08324e8a404448a40ff213d`. Les specs publiques, la configuration Playwright et les lockfiles n’ont pas changé, `e2e/support` reçoit seulement les ajouts de C-105. La lecture de version de C-76 et les parcours de reconnexion d’E-120 sont identiques à ceux de `develop`.
+- **Échec de #444** : la page avait reçu la réponse du cache avec `SlowFresh`, mais rien ne montre qu’elle l’a rendue avant la réponse tardive. Le test ne dépend plus de ce délai.
+- **12 témoins** sur `8c8e0b66`, tous conformes au premier lancement, sans relance. Ils couvrent le code corrigé, contrairement aux essais sur pile précédents.
+  - Passages normaux, ordinateur et mobile : 22 sur 22.
+  - Observation retardée de 4 s, ordinateur et mobile : réussite. Les captures montrent l’ancienne carte, la nouvelle, la seconde ouverture, l’autre carte après libération, la 404 tardive et « Menu not found ».
+  - Mauvaise carte rendue une image plus tard, ordinateur et mobile : échec sur l’autre carte, remplacée à l’écran par la première.
+- **Sur `chromium-public` seulement**, chaque mutation isolée puis retirée :
+  - secours retiré : échec au premier affichage et à la réouverture, les 20 autres tests réussissent ;
+  - mise à jour ignorée : la nouvelle carte n’apparaît pas ;
+  - mise à jour appliquée à toutes les cartes : échec sur l’autre carte ;
+  - ancienne mise à jour préférée au 404 direct : l’ancienne carte reste affichée au lieu de « Menu not found » ;
+  - erreur de `fetch` : échec sur le délai de secours (57 ms au lieu d’au moins 2 800), puis la cause `ECONNREFUSED` au nettoyage ;
+  - erreur de `fulfill` : échec avec la cause `ENOENT`, rapportée par `release` et au nettoyage.
+- **Quotas** : au pire 255 requêtes libres sur 600 par lancement, sans réponse comprises, aucun HTTP 429. Inventaire `carta*` vide avant et après chaque lancement, arbre propre après chaque mutation, aucun `test.only` restant.
+- **Limites** : Chromium seulement, et la charge de l’échec initial n’a pas été reproduite. L’abandon de la requête après une erreur de `fulfill` n’est vérifié que sur le banc hors pile : le service worker reçoit son statut 599 avant la fin du test, alors que sans l’abandon la requête reste ouverte jusqu’au nettoyage. Le témoin sur pile ne lit pas ce statut. Un rendu différé au-delà des deux images d’attente échapperait au test. Les attentes fixes de 200 et 250 ms restent hors de l’ordre garanti.
+- Le résultat de `verify --full` sur le commit final est reporté dans la PR.
