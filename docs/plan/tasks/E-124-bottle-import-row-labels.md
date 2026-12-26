@@ -27,9 +27,11 @@ Deux textes nomment « bouteilles » un nombre de lignes, en français comme en 
 | Texte | Étape | Pour une ligne de 60 bouteilles |
 |---|---|---|
 | `summaryBottles` | Choix | « 2 bouteilles à importer » (« 1 » avant C-111) |
-| `unresolvedWarning` | Résumé | « 2 bouteilles sans catégorie » |
+| `unresolvedWarning` | Résumé, cas particulier ci-dessous | « 2 bouteilles sans catégorie » |
 
 Le résumé annonce pourtant « Bouteilles à créer : 60 ». Ce nombre est juste.
+
+`unresolvedWarning` ne s’affiche pas dans le parcours ordinaire : « Suivant » reste bloqué tant qu’une ligne n’a pas de catégorie. L’alerte n’apparaîtrait que si l’aperçu ou les choix changeaient une fois le résumé ouvert, ce qu’aucune action de l’écran ne fait aujourd’hui. La vérifier directement sur `BottleImportConfirmStep`.
 
 ## Ce qu'il faut faire
 

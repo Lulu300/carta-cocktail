@@ -147,10 +147,10 @@ Relecture sans perte de bouteille ni défaut bloquant relevé. Toujours en local
 - **Poids des lignes découpées.** Les lots répètent les textes de leur ligne et l’assistant renvoie toutes les lignes, même ignorées. L’aperçu pouvait donc accepter un fichier que la confirmation refusait ensuite pour sa taille, une fois les choix faits. Il répond maintenant lui-même le 413 existant, traduit, quand les lignes à elles seules dépassent la limite de la confirmation.
 - **Mesure.** Taille exacte, en octets, du JSON de la liste des lignes découpées. Chaque ligne du fichier est pesée une ou deux fois, sans créer les lots. Le corps envoyé par l’assistant contient cette liste entière, donc aucun fichier qu’il aurait pu confirmer n’est refusé.
 - **Ordre.** Nombre de lignes, puis total des bouteilles, puis poids, puis découpage.
-- **Limite inchangée.** Toujours 5 Mio (`MAX_IMPORT_CONFIRM_BYTES`), définie une fois pour `app.ts` et l’aperçu. La taille des fichiers acceptés, leur format et les formulaires ne changent pas. Aucune longueur maximale de nom.
+- **Limite inchangée.** Toujours 5 Mio (`MAX_IMPORT_CONFIRM_BYTES`), définie une fois pour `app.ts` et l’aperçu. La limite d’envoi de 10 Mio, le format des fichiers et les formulaires ne changent pas. Un fichier sous 10 Mio peut en revanche être refusé à l’aperçu pour le poids de ses lignes. Aucune longueur maximale de nom.
 - **Clients de l’API.** Un client qui réduisait lui-même le `payload` entre l’aperçu et la confirmation reçoit maintenant le refus dès l’aperçu. Il doit réduire son fichier avant.
 - **Limite restante.** Les catégories et les choix s’ajoutent aux lignes et ne sont pas connus à l’aperçu. Une confirmation peut donc encore être refusée pour sa taille, sans rien écrire.
-- **Total de 2 000.** Précisé dans la fiche, le README et l’API : il compte les lignes retenues, telles que le fichier les écrit, avant les choix. Une ligne écartée pour une erreur ne compte pas, comme avant C-111. Ce cas n’a pas été soumis au propriétaire, à lui signaler.
+- **Total de 2 000.** Précisé dans la fiche, le README et l’API : il compte les lignes retenues, telles que le fichier les écrit, avant les choix. Une ligne écartée pour une erreur ne compte pas, comme avant C-111. Le propriétaire en a été informé.
 - **Tests.** Poids comparé au JSON réel pour 13 quantités et pour les caractères accentués, sur quatre octets ou échappés. Limite exacte acceptée et un octet de plus refusé, pour 50, 51, 60 et 101 bouteilles. Par l’API, 413 en français et en anglais sans changement du stock, et confirmation réussie juste sous la limite. Les confirmations envoient maintenant un choix par ligne, comme l’assistant. Un ZIP réunit `categories.csv` et une ligne de 60. Sans la protection, avec un calcul multipliant la ligne d’origine ou avec les contrôles inversés, des tests échouent.
 - **Suites hors périmètre**, sans correction ici. [E-124](E-124-bottle-import-row-labels.md) pour les lignes appelées « bouteilles » à l’écran, à coordonner avec E-112. [C-118](C-118-import-preview-repeated-duplicates.md) pour le coût des doublons répétés dans l’aperçu. Les séparateurs de milliers sont notés dans les points d’attention.
 
@@ -161,3 +161,10 @@ Relecture sans perte de bouteille ni défaut bloquant relevé. Toujours en local
 - Fiches C-118 et E-124, créées ici. `app.test.ts` est un test associé.
 
 **Contrôles** sur `68893897`, dernier commit de code. Ils remplacent ceux de `b85ad0d4`. 3 007 tests backend réussis, les 3 scénarios de performance écartés. 99,64 % des lignes, 96,59 % des branches, 99,51 % des fonctions, 99,14 % des instructions. Lignes modifiées couvertes, 23 sur 23. Lint, formatage, types, compilation et `db:check` réussis. Types du frontend régénérés, identiques à ceux du dépôt. Rapport de qualité sans nouveau constat, tests compris. `routes/bottles.ts` compte 422 lignes, `bottlesImport.ts` 873 et `bottlesExport.ts` 256.
+
+### 2026-12-26 · Relecture de `a98a73dd`
+
+Le refus dès l’aperçu est validé, sans défaut relevé dans le code de l’application, qui ne change pas ici.
+
+- Le test de confirmation proche de la limite ignore les deux lots au long texte et ne crée que la petite bouteille de la ligne suivante. Il pèse le corps réellement envoyé, lignes ignorées et choix compris. La création de 60 bouteilles reste couverte avec des textes courts.
+- Textes corrigés : limite d’envoi ci-dessus, et cas où `unresolvedWarning` peut s’afficher dans [E-124](E-124-bottle-import-row-labels.md).
