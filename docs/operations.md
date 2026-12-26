@@ -359,16 +359,19 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 
 ### Fichiers des sous-dossiers de `uploads/`
 
-L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Il peut porter le nom d’une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) absente de la racine du ZIP, que la photo principale permet de recréer. Il reste alors dans son dossier, et le backend recrée la copie depuis la photo. La photo principale doit pour cela se lire et ne pas dépasser 5 Mio. Elle doit aussi être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie.
+L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) peut manquer à la racine du ZIP alors que la photo principale permet de la recréer. Les fichiers de sous-dossiers que le volume cible prend pour cette copie restent alors dans leur dossier, sous leur nom, et le backend recrée la copie depuis la photo. Sur un volume insensible à la casse, cela vaut aussi pour un nom qui ne diffère que par la casse. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
 
-La restauration est refusée avant tout remplacement (HTTP 400) quand un tel fichier ne peut pas retrouver son dossier sans ambiguïté ni collision :
+La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces fichiers ne peut pas retrouver sa place sans ambiguïté ni collision :
 
 - son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
-- un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP, ou d’une copie à recréer ;
-- le volume refuse le nom, par exemple parce qu’il est trop long ;
-- le volume confond deux noms, qui ne diffèrent que par la casse ou par la forme Unicode.
+- un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
+- le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
+- un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
+- un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
 
-La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou son dossier, puis exportez de nouveau. Sinon, listez les fichiers concernés sur une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/.*/.'`, retirez celui qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+
+Limite connue : sur un volume insensible à la casse, un fichier à la racine qui ne diffère d’une copie réduite que par la casse ou la forme Unicode prend sa place quand aucun fichier de sous-dossier ne porte ce nom. La restauration réussit et la copie n’est pas recréée.
 
 ### Examiner et retirer des photos orphelines
 

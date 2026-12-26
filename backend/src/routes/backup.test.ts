@@ -1238,6 +1238,8 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       const session = await currentSessionHeader();
 
       const res = await importBackup(archive);
+      // A restore wrongly accepted starts a backfill: keep it out of the next test
+      if (res.status !== 400) await backfillImageVariants(prisma);
 
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(message);
@@ -1250,22 +1252,32 @@ describe('backup restore of namesakes of smaller photo copies', () => {
     }
 
     /**
-     * On a volume that tells two spellings apart, makes it take `spelling` for `name`,
-     * as a case or Unicode insensitive one does. Returns false when it already does.
+     * On a volume that tells two spellings apart, makes it find a file or folder
+     * written under one through the other, as a case or Unicode insensitive one does:
+     * what is written keeps its spelling. Returns false when the volume already does.
      */
     function foldSpelling(spelling: string, name: string): boolean {
       fs.writeFileSync(uploadedFile(name), '');
       const folds = fs.existsSync(uploadedFile(spelling));
       fs.rmSync(uploadedFile(name));
       if (folds) return false;
-      const fold = (file: unknown) =>
-        typeof file === 'string'
-          ? file
-              .split(path.sep)
-              .map((part) => (part === spelling ? name : part))
-              .join(path.sep)
-          : file;
-      for (const method of ['existsSync', 'readFileSync', 'writeFileSync', 'mkdirSync'] as const) {
+      const exists = fs.existsSync;
+      const fold = (file: unknown) => {
+        if (typeof file !== 'string') return file;
+        return file.split(path.sep).reduce((folder, part) => {
+          const asWritten = `${folder}${path.sep}${part}`;
+          if (part !== spelling && part !== name) return asWritten;
+          const other = `${folder}${path.sep}${part === spelling ? name : spelling}`;
+          return !exists(asWritten) && exists(other) ? other : asWritten;
+        });
+      };
+      for (const method of [
+        'existsSync',
+        'readFileSync',
+        'writeFileSync',
+        'mkdirSync',
+        'statSync',
+      ] as const) {
         const real = fs[method] as (...args: unknown[]) => unknown;
         vi.spyOn(fs, method).mockImplementation(((file: unknown, ...rest: unknown[]) =>
           real(fold(file), ...rest)) as never);
@@ -1354,24 +1366,233 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       }
     });
 
-    it.each([
-      ['a namesake', 'alone'],
-      ['a namesake', 'beside the exact one'],
-      ['a folder', 'alone'],
-    ])('refuses %s named like a copy in another case, %s', async (kind, beside) => {
+    const SUFFIXES = ['-960.webp', '-480.webp', '-og.jpg'];
+
+    it.each(SUFFIXES.flatMap((suffix) => ORDERS.map((order) => [suffix, order] as const)))(
+      'refuses a root file in another case in the place of the %s copy, %s',
+      async (suffix, order) => {
+        const { copies } = await modernPhotoWithCopies();
+        const copy = copies.find((name) => name.endsWith(suffix))!;
+        const expected = readUpload(copy);
+        const root = copy.toUpperCase();
+        const nested = `sub/${copy}`;
+        const archive = withLastEntries(
+          await withPhotos(await exportBackup(), [root, nested]),
+          inOrder(order, inUploads([root]), inUploads([nested])),
+        );
+        const simulated = foldSpelling(root, copy);
+
+        await expectRefused(archive, /Two photo names/);
+
+        // Two files on a volume that tells them apart: the copy has its own place
+        if (simulated) {
+          vi.restoreAllMocks();
+          expect((await restoreInto(archive)).status).toBe(200);
+          expect(uploadTree()).toEqual(expect.arrayContaining([root, nested, copy]));
+          expect(readUpload(copy)).toEqual(expected);
+        }
+      },
+    );
+
+    it.each(
+      SUFFIXES.flatMap((suffix) =>
+        ['alone', 'beside the exact one'].map((beside) => [suffix, beside] as const),
+      ),
+    )(
+      'keeps a namesake of the %s copy spelled in another case in its folder, %s',
+      async (suffix, beside) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        const copy = copies.find((name) => name.endsWith(suffix))!;
+        const expected = copies.map(readUpload);
+        const spelling = copy.toUpperCase();
+        const nested = [`other/${spelling}`];
+        if (beside === 'beside the exact one') nested.push(`sub/${copy}`);
+        const archive = await withPhotos(await exportBackup(), nested);
+        const sent = nested.map((name) =>
+          new AdmZip(archive).getEntry(`uploads/${name}`)!.getData(),
+        );
+        const simulated = foldSpelling(spelling, copy);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(uploadTree()).toEqual([original, ...copies, ...nested].sort());
+        expect(nested.map(readUpload)).toEqual(sent);
+        expect(copies.map(readUpload)).toEqual(expected);
+
+        // A volume that tells them apart has no namesake to protect: flattened as before
+        if (simulated) {
+          vi.restoreAllMocks();
+          expect((await restoreInto(archive)).status).toBe(200);
+          expect(readUpload(spelling)).toEqual(sent[0]);
+          expect(copies.map(readUpload)).toEqual(expected);
+        }
+      },
+    );
+
+    it.each(ORDERS)(
+      'refuses two spellings of a namesake in one folder on a volume with one file for them, %s',
+      async (order) => {
+        const {
+          copies: [, small],
+        } = await modernPhotoWithCopies();
+        const spelling = small.toUpperCase();
+        const names = [`sub/${spelling}`, `sub/${small}`];
+        if (order === 'root first') names.reverse();
+        const archive = await withPhotos(await exportBackup(), names);
+        const simulated = foldSpelling(spelling, small);
+
+        await expectRefused(archive);
+
+        if (simulated) {
+          vi.restoreAllMocks();
+          expect((await restoreInto(archive)).status).toBe(200);
+          expect(uploadTree()).toEqual(expect.arrayContaining([spelling, `sub/${small}`, small]));
+        }
+      },
+    );
+
+    it.each(ORDERS)(
+      'keeps the first of two duplicates of a copy its photo cannot make, %s',
+      async (order) => {
+        const {
+          original,
+          copies,
+          copies: [, small],
+        } = await modernPhotoWithCopies();
+        const damaged = readUpload(original);
+        damaged.fill(0x2c, Math.floor((damaged.length * 3) / 4));
+        fs.writeFileSync(uploadedFile(original), damaged);
+        for (const name of copies) fs.rmSync(uploadedFile(name));
+        const spelling = small.toUpperCase();
+        const nested = `sub/${spelling}`;
+        const archive = withLastEntries(
+          await withPhotos(await exportBackup(), [spelling, nested]),
+          inOrder(order, inUploads([spelling]), inUploads([nested])),
+        );
+        const first = order === 'nested first' ? nested : spelling;
+        const expected = new AdmZip(archive).getEntry(`uploads/${first}`)!.getData();
+        foldSpelling(spelling, small);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(1);
+        expect(readUpload(spelling)).toEqual(expected);
+      },
+    );
+
+    it('refuses a folder named like a copy to make again in another case', async () => {
       const {
         copies: [medium, small],
       } = await modernPhotoWithCopies();
-      const [copy, message] =
-        kind === 'a folder' ? [medium, /put back in its folder/] : [small, /Two photo names/];
-      const spelling = copy.toUpperCase();
-      const names = [kind === 'a folder' ? `${spelling}/${small}` : `other/${spelling}`];
-      if (beside === 'beside the exact one') names.push(`sub/${small}`);
-      const archive = await withPhotos(await exportBackup(), names);
+      const spelling = medium.toUpperCase();
+      const archive = await withPhotos(await exportBackup(), [`${spelling}/${small}`]);
 
-      foldSpelling(spelling, copy);
+      foldSpelling(spelling, medium);
 
-      await expectRefused(archive, message);
+      await expectRefused(archive);
+    });
+
+    /** A legacy photo whose copies an old archive did not bring. */
+    async function legacyPhotoWithoutCopies(content?: Buffer): Promise<void> {
+      await writeStoredPhoto('old.jpg', content);
+      await seedCocktail({ name: 'Legacy', imagePath: 'old.jpg' });
+    }
+
+    it.each([
+      'old-960.webp',
+      'old-480.webp',
+      'old-og.jpg',
+      // The name the backfill writes a copy under before renaming it
+      '.old-480.webp.partial',
+    ])('refuses a folder %s that would keep a legacy copy from being made', async (folder) => {
+      const {
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      const archive = await withPhotos(await exportBackup(), [`${folder}/${small}`]);
+
+      await expectRefused(archive);
+    });
+
+    it('refuses a folder in the place of a legacy copy in another case', async () => {
+      const {
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      const archive = await withPhotos(await exportBackup(), [`OLD-480.WEBP/${small}`]);
+
+      foldSpelling('OLD-480.WEBP', 'old-480.webp');
+
+      await expectRefused(archive);
+    });
+
+    it('refuses a folder in the place of a copy two photos share', async () => {
+      const {
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      const shared = await sharedPhotosWithCopies();
+      for (const name of shared.copies) fs.rmSync(uploadedFile(name));
+      const archive = await withPhotos(await exportBackup(), [`${shared.copies[0]}/${small}`]);
+
+      await expectRefused(archive);
+    });
+
+    it('keeps a folder named like a copy that no photo can make', async () => {
+      const {
+        original,
+        copies,
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      const expected = copies.map(readUpload);
+      await legacyPhotoWithoutCopies(Buffer.from('damaged JPEG'));
+      const nested = `old-480.webp/${small}`;
+      const archive = await withPhotos(await exportBackup(), [nested]);
+
+      const res = await restoreInto(archive);
+
+      expect(res.status).toBe(200);
+      expect(res.body.skippedFiles).toBe(0);
+      expect(uploadTree()).toEqual([original, ...copies, 'old.jpg', nested].sort());
+      expect(copies.map(readUpload)).toEqual(expected);
+    });
+
+    it('lets the backfill make legacy copies beside namesakes it puts back', async () => {
+      const {
+        original,
+        copies,
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      const expected = copies.map(readUpload);
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes([`sub/${small}`]);
+      const kept = readUpload(`sub/${small}`);
+
+      const res = await restoreInto(await exportBackup());
+
+      expect(res.status).toBe(200);
+      expect(res.body.skippedFiles).toBe(0);
+      const legacy = ['old.jpg', ...derivedVariantNames('old.jpg')];
+      expect(uploadTree()).toEqual([original, ...copies, ...legacy, `sub/${small}`].sort());
+      expect(copies.map(readUpload)).toEqual(expected);
+      expect(readUpload(`sub/${small}`)).toEqual(kept);
+    });
+
+    it('looks for the main photos before any work that grows with them', async () => {
+      const {
+        original,
+        copies: [, small],
+      } = await modernPhotoWithCopies();
+      await writeNamesakes([`sub/${small}`]);
+      const zip = new AdmZip(await exportBackup());
+      zip.deleteFile(`uploads/${original}`);
+      const createDir = vi.spyOn(fs, 'mkdtempSync');
+
+      await expectRefused(zip.toBuffer(), /Missing main photos: 1/);
+
+      expect(createDir).not.toHaveBeenCalled();
     });
 
     it('refuses a namesake that this volume takes for a folder made just before it', async () => {
