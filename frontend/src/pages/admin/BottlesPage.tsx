@@ -5,7 +5,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { bottles as bottlesApi } from '../../services/api';
 import type { Bottle } from '../../types';
 import { qk } from '../../queries/keys';
-import { useBottles } from '../../queries/bottles';
+import { useBottleStock } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { useInvalidateQueries } from '../../queries/invalidate';
@@ -44,7 +44,8 @@ export default function BottlesPage() {
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
   const invalidateQueries = useInvalidateQueries();
-  const bottlesQuery = useBottles();
+  const stockQuery = useBottleStock();
+  const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
   const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
@@ -65,17 +66,27 @@ export default function BottlesPage() {
     },
   });
   useOpenBottleFromLink({
-    bottles: bottlesQuery.data,
+    bottles,
     categories: categoriesQuery.data,
     bottleForm,
   });
-  const filters = useBottleFilters(bottlesQuery.data, categoriesQuery.data);
+  const filters = useBottleFilters(bottles, categoriesQuery.data);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
 
   const sort = useSort<ListedBottle>(filters.activeBottles);
   const groupedBottles = useMemo(() => groupBottles(sort.sortedItems), [sort.sortedItems]);
   const pagination = usePagination(groupedBottles);
+  // Every bottle the filters keep, in the order of the page: the groups of all the pages, then the
+  // history. The export takes this very list, so that it cannot hold anything else.
+  const listedBottleIds = useMemo(
+    () =>
+      [
+        ...groupedBottles.flatMap((item) => (isGroup(item) ? item.bottles : [item])),
+        ...filters.emptyBottles,
+      ].map((bottle) => bottle.id),
+    [groupedBottles, filters.emptyBottles],
+  );
 
   const handleSubmit = (data: BottleInput, duplicate: boolean) => {
     if (bottleForm.editing) {
@@ -142,7 +153,11 @@ export default function BottlesPage() {
           <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
             {t('bottles.import')}
           </Button>
-          <ExportMenu filters={filters.exportFilters} />
+          <ExportMenu
+            bottleIds={listedBottleIds}
+            stockVersion={stockQuery.data?.version ?? ''}
+            refreshStock={async () => !(await stockQuery.refetch()).isError}
+          />
           <Button
             onClick={() => bottleForm.open()}
             disabled={categories.length === 0}
@@ -161,7 +176,7 @@ export default function BottlesPage() {
           className="lg:w-64"
         />
         <CategoryFilterInput
-          categories={categories}
+          categories={filters.categories ?? []}
           value={filters.categoryText}
           selectedId={filters.categoryId}
           onChange={filters.setCategory}
@@ -189,9 +204,9 @@ export default function BottlesPage() {
         renderRow={renderRow}
         sort={sort}
         pagination={pagination}
-        isLoading={bottlesQuery.isPending}
-        isError={bottlesQuery.isError}
-        onRetry={() => bottlesQuery.refetch()}
+        isLoading={stockQuery.isPending}
+        isError={stockQuery.isError}
+        onRetry={() => stockQuery.refetch()}
         emptyLabel={t('common.noResults')}
         isFiltered={filters.isFiltered}
       />
