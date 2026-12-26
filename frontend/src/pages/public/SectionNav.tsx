@@ -55,7 +55,7 @@ function useCenterActiveLink(
       target = next;
       manualGesture = false;
       list.scrollLeft = next;
-      // Keep inFlight set until arrival so rapid A->B->A smooth-scroll inertia cannot lock.
+      // Keep inFlight set until arrival so inertia after a rapid A->B->A is not mistaken for a manual scroll.
       if (!isNear(next)) inFlightRef.current = true;
     };
 

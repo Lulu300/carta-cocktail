@@ -24,7 +24,7 @@ Lorsqu’un visiteur active une catégorie au clavier avec `Entrée` puis passe 
 
 ### Mesures au clavier réel
 
-Menu synthétique avec une première catégorie de 63 lettres sans espace (`unbroken63`), français, largeur 375 px, texte à 200 %, `prefers-reduced-motion: no-preference`, police Inter retardée par porte serveur. Séquence exécutée avec de vraies touches clavier : `Tab` jusqu’à « Digestifs de la cave », `Entrée`, trois `Maj+Tab` jusqu’à la première catégorie, `Entrée`, pause de 80 ms, puis deux `Tab` jusqu’à « Sans alcool ».
+Menu synthétique avec une première catégorie de 63 lettres sans espace (`unbroken63`), français, largeur 375 px, texte à 200 %, `prefers-reduced-motion: no-preference`, police Inter retardée par porte serveur. Séquence exécutée avec de vraies touches clavier (`Alt+Tab` et `Alt+Maj+Tab` dans WebKit sur macOS, `Tab` et `Maj+Tab` dans Chromium et Firefox) : `Tab` jusqu’à « Digestifs de la cave », `Entrée`, trois `Maj+Tab` jusqu’à la première catégorie, `Entrée`, pause de 80 ms, puis deux `Tab` jusqu’à « Sans alcool ».
 
 Sur `develop` `02538bc1` (sans E-100) :
 
@@ -38,24 +38,26 @@ Sur la branche d’E-100 (`f39ca8db`), Chromium et Firefox produisent le même d
 
 ### Cause
 
-Dans Chromium et Firefox, au moment où `Tab` pose le focus sur « Sans alcool », ce bouton se trouve encore dans la zone visible `[0 ; 375]`. Le navigateur ne déclenche donc pas de défilement de révélation et laisse courir l’animation fluide lancée par `SectionNav.tsx` sur `ul.scrollLeft` (`scroll-behavior: smooth`). Cette animation poursuit jusqu’à 296 et repousse le lien focalisé hors écran. Dans WebKit, le bouton est déjà sorti à droite au moment du `Tab`, ce qui provoque un défilement de révélation et interrompt l’animation.
+- **Chromium.** Au moment où `Tab` pose le focus sur « Sans alcool », ce bouton se trouve encore dans la zone visible `[0 ; 375]`. Le navigateur ne déclenche pas de défilement de révélation et laisse courir l’animation fluide déjà lancée par `SectionNav.tsx` vers 296, qui repousse le lien focalisé hors écran.
+- **Firefox.** Juste après `Tab`, la section active est « Classiques » (`scrollLeft` 823,82) ; elle ne redevient la première catégorie qu’ensuite. Le défilement vertical de la page change donc la section active en cours de route, et l’écriture finale vers 296 part très probablement **après** le déplacement du focus (déduit des relevés). Couper seulement l’animation déjà en cours au moment du focus ne suffirait donc pas dans Firefox.
+- **WebKit (`Alt+Tab`).** Au moment du `Alt+Tab`, « Sans alcool » est déjà sorti à droite ; le navigateur défile pour le révéler (`scrollLeft` 1026) et coupe l’animation en cours.
 
 **Non mesuré.** `prefers-reduced-motion: reduce`, navigation avec `Maj+Tab` sans pause intermédiaire, lecteurs d’écran et navigateurs mobiles réels.
 
 ## Ce qu'il faut faire
 
-Empêcher le défilement fluide programmé dans `SectionNav.tsx` de faire sortir du cadre un bouton qui reçoit le focus clavier après le démarrage de l’animation, tout en gardant le centrage du lien actif lors d’un changement de section ou d’une arrivée tardive de police.
+Empêcher le centrage programmé dans `SectionNav.tsx` de faire sortir du cadre un bouton qui vient de recevoir le focus clavier, aussi bien lorsqu’une animation fluide est déjà lancée (Chromium) que lorsqu’un changement de section active arrive juste après le déplacement du focus pendant le défilement vertical (Firefox). Conserver le centrage du lien actif lors d’un changement de section normal ou d’une arrivée tardive de police.
 
 ## Critères d'acceptation
 
-- [ ] Dans Chromium, Firefox et WebKit, après `Entrée` sur une catégorie puis `Tab` vers un autre lien pendant le défilement fluide horizontal, le lien focalisé reste visible dans la bande à la fin du mouvement et après arrivée tardive d’Inter.
+- [ ] Dans Chromium, Firefox et WebKit (`Alt+Tab` sur macOS), après `Entrée` sur une catégorie puis `Tab` vers un autre lien pendant le défilement, le lien focalisé reste visible dans la bande à la fin du mouvement, y compris si la section active change encore pendant le défilement vertical, puis après arrivée tardive d’Inter.
 - [ ] Un simple `Entrée` ou clic sur une catégorie, sans déplacement ultérieur du focus vers un autre lien, continue de centrer la section active.
 - [ ] Les comportements vérifiés par [E-100](E-100-section-nav-centring.md) (police tardive, position manuelle, suivi vertical, mouvement réduit et bascules rapides) ne régressent pas.
 
 ## Tests à ajouter ou adapter
 
-- `SectionNav.test.tsx` : couvrir le déplacement du focus vers un autre bouton pendant un défilement fluide déjà lancé.
-- Mesure navigateur avant et après dans Chromium, Firefox et WebKit avec de vraies touches `Entrée` et `Tab`, en vérifiant la position du bouton focalisé par `getBoundingClientRect()` par rapport à la bande.
+- `SectionNav.test.tsx` : couvrir le déplacement du focus vers un autre bouton pendant un défilement fluide déjà lancé **et** un changement de section active survenant après ce déplacement du focus.
+- Mesure navigateur avant et après dans Chromium, Firefox et WebKit (`Alt+Tab` sur macOS) avec de vraies touches `Entrée` et `Tab`, en vérifiant la position du bouton focalisé par `getBoundingClientRect()` par rapport à la bande.
 
 ## Points d'attention
 
