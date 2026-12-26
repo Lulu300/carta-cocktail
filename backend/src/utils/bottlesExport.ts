@@ -91,6 +91,25 @@ export function splitRow<Row extends { quantity: number }>(row: Row): Row[] {
   return rows;
 }
 
+/**
+ * Bytes of the JSON list of the rows `splitRow` makes of `rows` (one at least), without making
+ * them. Exact, escapes and digits of the quantities included: a row is weighed as it is written,
+ * once for its full rows and once for the last one. Bound the quantities first, as for `splitRow`.
+ */
+export function splitRowsBytes(rows: { quantity: number }[]): number {
+  let bytes = '['.length;
+  for (const row of rows) {
+    // A comma or the closing bracket follows each row
+    const bytesOf = (quantity: number) =>
+      Buffer.byteLength(JSON.stringify({ ...row, quantity })) + ','.length;
+    const fullRows = Math.floor(row.quantity / MAX_BOTTLE_QUANTITY);
+    const rest = row.quantity % MAX_BOTTLE_QUANTITY;
+    if (fullRows > 0) bytes += fullRows * bytesOf(MAX_BOTTLE_QUANTITY);
+    if (rest > 0) bytes += bytesOf(rest);
+  }
+  return bytes;
+}
+
 /** Turns the bottles of an export into its rows. */
 export type ToRows = (bottles: BottleWithCategory[]) => BottleExportRecord[];
 

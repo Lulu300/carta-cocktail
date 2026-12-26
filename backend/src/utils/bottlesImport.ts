@@ -3,8 +3,14 @@ import type { z } from 'zod';
 import { Percent } from '../validation/common';
 import { AlcoholPercentage, CapacityMl, PurchasePrice } from '../validation/bottles';
 import { DesiredStock } from '../validation/categories';
-import { MAX_IMPORT_BOTTLES, MAX_IMPORT_ROWS, totalQuantity } from '../validation/bottleImport';
-import { splitRow, unprotectFormula, UTF8_BOM } from './bottlesExport';
+import {
+  MAX_IMPORT_BOTTLES,
+  MAX_IMPORT_CONFIRM_BYTES,
+  MAX_IMPORT_ROWS,
+  totalQuantity,
+} from '../validation/bottleImport';
+import { PayloadTooLargeError } from '../errors';
+import { splitRow, splitRowsBytes, unprotectFormula, UTF8_BOM } from './bottlesExport';
 import { parseImportDate } from './importDates';
 import { isRecord } from './records';
 import type { StoredTranslations } from './translations';
@@ -673,8 +679,11 @@ function reportRow(row: ReadRow, report: RowReport): boolean {
 
 /**
  * Keeps the valid bottles with the type of their category. A row of the file may hold more
- * bottles than a row of the confirmation: it gives several, in its place. The total is checked
- * first, so that no quantity of the file, however large, sets how many rows are made.
+ * bottles than a row of the confirmation: it gives several, in its place, with the same texts.
+ * Two checks come first. The total of the rows kept, as the file gives it: no quantity, however
+ * large, sets how many rows are made. Then their weight: the confirmation gets all of them back,
+ * and would refuse what the admin has just reviewed. The categories and the choices also count
+ * there, and are not known here.
  */
 function readBottles(rows: NumberedRow[], report: RowReport, language: string): KeptBottle[] {
   assertRowCount(rows.length);
@@ -684,9 +693,11 @@ function readBottles(rows: NumberedRow[], report: RowReport, language: string): 
     if (reportRow(read, report))
       kept.push({ bottle: read.bottle, categoryType: read.categoryType });
   }
-  if (totalQuantity(kept.map(({ bottle }) => bottle)) > MAX_IMPORT_BOTTLES) {
+  const bottles = kept.map(({ bottle }) => bottle);
+  if (totalQuantity(bottles) > MAX_IMPORT_BOTTLES) {
     throw new ImportParseError('tooManyBottles', { max: MAX_IMPORT_BOTTLES });
   }
+  if (splitRowsBytes(bottles) > MAX_IMPORT_CONFIRM_BYTES) throw new PayloadTooLargeError();
   return kept.flatMap(({ bottle, categoryType }) =>
     splitRow(bottle).map((row) => ({ bottle: row, categoryType })),
   );

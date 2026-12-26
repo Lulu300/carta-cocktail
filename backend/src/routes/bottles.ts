@@ -54,6 +54,7 @@ import {
   BottleImportPreviewResponse,
   BottlesExport,
   MAX_IMPORT_BOTTLES,
+  MAX_IMPORT_CONFIRM_BYTES,
 } from '../validation/bottleImport';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { CaseInsensitiveIndex, previewMatch } from '../utils/uniqueness';
@@ -63,6 +64,7 @@ const doc = apiDocs('Bottles');
 
 const NOT_FOUND = 'No bottle has this id.';
 const IMPORT_FILE_FIELD = 'file';
+const CONFIRM_LIMIT = `${MAX_IMPORT_CONFIRM_BYTES / 1024 / 1024} MB`;
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -116,7 +118,7 @@ router.post(
   doc({
     operationId: 'previewBottleImport',
     summary: 'Preview the import of a bottle file',
-    description: `Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the \`payload\` of the answer goes back to \`POST /api/bottles/import/confirm\`. Every language of the category names is proposed. A translation that is not a text is left out and listed in \`warnings\`. A row of the file with more than ${MAX_BOTTLE_QUANTITY} bottles comes back as several rows of ${MAX_BOTTLE_QUANTITY} at most, in its place. A file of more than ${MAX_IMPORT_BOTTLES.toLocaleString('en')} bottles is refused whole.`,
+    description: `Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the \`payload\` of the answer goes back to \`POST /api/bottles/import/confirm\`. Every language of the category names is proposed. A translation that is not a text is left out and listed in \`warnings\`. A row of the file with more than ${MAX_BOTTLE_QUANTITY} bottles comes back as several rows of ${MAX_BOTTLE_QUANTITY} at most, in its place. A file whose rows to import hold more than ${MAX_IMPORT_BOTTLES.toLocaleString('en')} bottles is refused whole: the rows left out for an error do not count.`,
     upload: {
       field: IMPORT_FILE_FIELD,
       description:
@@ -126,6 +128,7 @@ router.post(
     responses: { 200: BottleImportPreviewResponse },
     errors: {
       400: 'No file, or a file that cannot be read: `details.code` tells why (format, header, rows).',
+      413: `The file is too large, or its rows alone would go past the ${CONFIRM_LIMIT} the confirmation accepts. A confirmation can still go past it with the categories and the choices of the admin.`,
     },
   }),
   beforeUpload,
@@ -185,8 +188,7 @@ router.post(
   doc({
     operationId: 'confirmBottleImport',
     summary: 'Import bottles',
-    description:
-      'Creates the bottles of the previewed payload, with the resolutions of the admin, in one transaction. The body may weigh up to 5 MB. For a category to create, `nameTranslations` may hold a language other than `fr` and `en` only with the text `payload.categories` gives for the category of that key.',
+    description: `Creates the bottles of the previewed payload, with the resolutions of the admin, in one transaction. The body may weigh up to ${CONFIRM_LIMIT}. For a category to create, \`nameTranslations\` may hold a language other than \`fr\` and \`en\` only with the text \`payload.categories\` gives for the category of that key.`,
     responses: { 201: BottleImportConfirmResponse },
     errors: {
       400: 'Invalid request, or a category to create with translations in a language neither supported nor given by the payload. Nothing is written.',

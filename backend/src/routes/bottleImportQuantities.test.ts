@@ -12,7 +12,7 @@ import {
   setupTestDatabase,
   teardownTestDatabase,
 } from '../test/helpers';
-import { BottleImportPreviewResponse } from '../validation/bottleImport';
+import { BottleImportPreviewResponse, MAX_IMPORT_CONFIRM_BYTES } from '../validation/bottleImport';
 
 beforeAll(async () => {
   await setupTestDatabase();
@@ -115,8 +115,11 @@ async function preview(file: Buffer | string, filename: string) {
 
 type Preview = Awaited<ReturnType<typeof preview>>;
 
-/** Confirms with the choices the assistant makes by itself, unless `bottles` changes some rows. */
-async function confirm({ payload, categories }: Preview, bottles: Record<string, object> = {}) {
+/**
+ * Confirms as the assistant does: the payload whole, and a choice for each category and each row,
+ * the ones it makes by itself unless `changes` gives another for a row.
+ */
+async function confirm({ payload, categories, bottles }: Preview, changes: object = {}) {
   const res = await request
     .post('/api/bottles/import/confirm')
     .set(authHeader())
@@ -131,7 +134,10 @@ async function confirm({ payload, categories }: Preview, bottles: Record<string,
               : { action: 'create', data: ref },
           ]),
         ),
-        bottles,
+        bottles: {
+          ...bottles.map(({ ref }) => ({ action: 'import', categoryName: ref.categoryName })),
+          ...changes,
+        },
       },
     });
   expect(res.status).toBe(201);
@@ -183,6 +189,34 @@ describe('files GET /api/bottles/export wrote with a row of 60 bottles', () => {
       ...Array.from({ length: 60 }, () => ({ ...BLOND, categoryName: 'Bières' })),
       { ...OLD_RUM, categoryName: 'Rhum' },
     ]);
+  });
+});
+
+describe('a ZIP with categories.csv and a row of 60 bottles', () => {
+  it('should create the rows in the category categories.csv describes', async () => {
+    const categories = [
+      'name,type,desiredStock,minimumPercent,nameTranslations',
+      'Bières,BEER,24,20,"{""fr"":""Bières"",""en"":""Beers""}"',
+    ].join('\n');
+
+    const read = await preview(
+      zipOf({ 'bottles.csv': OLD_CSV, 'categories.csv': categories }),
+      'bottles.zip',
+    );
+
+    expect(quantities(read)).toEqual([2, 50, 10, 1]);
+    expect(await confirm(read)).toMatchObject({ created: { bottles: 63 } });
+    const beers = await prisma.category.findFirstOrThrow({
+      where: { name: 'Bières' },
+      include: { _count: { select: { bottles: true } } },
+    });
+    expect(beers).toMatchObject({
+      type: 'BEER',
+      desiredStock: 24,
+      minimumPercent: 20,
+      nameTranslations: '{"fr":"Bières","en":"Beers"}',
+      _count: { bottles: 62 },
+    });
   });
 });
 
@@ -316,6 +350,51 @@ describe('the most bottles one file can import', () => {
   });
 });
 
+describe('rows too heavy for the confirmation', () => {
+  /** A group of 60 bottles, two rows once cut, with a text of `length` characters. */
+  const fileWith = (length: number) =>
+    JSON.stringify({
+      version: 1,
+      bottles: [
+        {
+          name: 'Havana',
+          categoryName: 'Rhum',
+          capacityMl: 700,
+          quantity: 60,
+          location: 'x'.repeat(length),
+        },
+      ],
+    });
+  const HALF = MAX_IMPORT_CONFIRM_BYTES / 2;
+
+  it('should refuse the file on preview, in both languages, and change nothing', async () => {
+    await seedBottle({ name: 'In stock' });
+    const before = await storedBottles();
+
+    for (const [language, error] of [
+      ['fr', 'Le fichier ou la requête est trop volumineux'],
+      ['en', 'The file or request is too large'],
+    ]) {
+      const res = await sendPreview(fileWith(HALF), 'bottles.json', language);
+      expect(res.status).toBe(413);
+      expect(res.body).toEqual({ error });
+    }
+
+    expect(await storedBottles()).toEqual(before);
+  });
+
+  it('should confirm rows just under the limit, with the choices of the assistant', async () => {
+    await seedCategory({ name: 'Rhum' });
+
+    // Room for the other fields, the category and the choices
+    const read = await preview(fileWith(HALF - 1000), 'bottles.json');
+
+    expect(quantities(read)).toEqual([50, 10]);
+    expect(await confirm(read)).toMatchObject({ created: { bottles: 60 } });
+    expect(await prisma.bottle.count()).toBe(60);
+  });
+});
+
 describe('choices of the assistant on the rows of a large group', () => {
   it('should follow each row, and errors and warnings the line of the file', async () => {
     const rum = await seedCategory({ name: 'Rhum' });
@@ -360,7 +439,7 @@ describe('choices of the assistant on the rows of a large group', () => {
       0: { action: 'skip' },
       2: { action: 'import', categoryId: gin.id },
       3: { action: 'import', categoryName: 'Rhum' },
-      // 4: nothing chosen, left out for want of a category
+      // 4: the choice of the assistant, left out for want of a category
     });
 
     expect(result).toEqual({
