@@ -227,15 +227,17 @@ client requests (one login and one `/api/units` read) and one cached Compose
 start/teardown cycle.
 
 Measured on 2026-12-26, whole launches, before and after moving the menu pages to
-`chromium-menus`, with no HTTP 429 (C-76). "Requests" includes the unanswered ones:
+`chromium-menus`, with no HTTP 429 (C-76). "Requests" includes the unanswered ones.
+The first line dates from before the slow network journeys of E-115, the others
+include them:
 
 | Launch | Tests | Requests | Left at worst |
 | --- | ---: | ---: | ---: |
 | `chromium-main`, menu pages included | 35 | 507 | 93 |
-| `chromium-main` | 26 | 320 | 280 |
-| `chromium-menus` | 10 | 188 | 412 |
-| `chromium-public` | 18 | 240 | 360 |
-| `mobile` | 18 | 240 | 360 |
+| `chromium-main` | 26 | 321 | 279 |
+| `chromium-menus` | 10 | 186 | 414 |
+| `chromium-public` | 21 | 331 | 269 |
+| `mobile` | 21 | 330 | 270 |
 
 "Tests" includes the sign-in of each stack. The third desktop stack adds that
 sign-in and about 20 s to start and remove it with cached images.
