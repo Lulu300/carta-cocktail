@@ -37,10 +37,10 @@ Piloter l’arrivée de la réponse depuis le test, avec le vrai service worker.
 
 ## Critères d'acceptation
 
-- [x] Le premier affichage en cache est constaté avant la réponse tardive, puis la nouvelle carte apparaît sans deuxième requête.
-- [x] À la seconde ouverture, l’autre carte est affichée avant de libérer la réponse de la première. Le cache de la première change et la seconde reste à l’écran.
-- [x] L’ordre est garanti même avec une observation volontairement retardée. Les routes et attentes sont libérées aussi en cas d’échec.
-- [x] Les autres cas hors ligne, erreurs, reconnexion et réponses concurrentes restent couverts. Les profils ordinateur et mobile passent dans leurs quotas.
+- [ ] Le premier affichage en cache est constaté avant la réponse tardive, puis la nouvelle carte apparaît sans deuxième requête.
+- [ ] À la seconde ouverture, l’autre carte est affichée avant de libérer la réponse de la première. Le cache de la première change et la seconde reste à l’écran.
+- [ ] L’ordre est garanti même avec une observation volontairement retardée. Les routes et attentes sont libérées aussi en cas d’échec.
+- [ ] Les autres cas hors ligne, erreurs, reconnexion et réponses concurrentes restent couverts. Les profils ordinateur et mobile passent dans leurs quotas.
 
 ## Tests à ajouter ou adapter
 
@@ -78,3 +78,25 @@ Fiche distincte ouverte après lecture de la trace mobile. Le fichier du test es
 - **Contrôles hors moteur** : format, types de `e2e/` et `support/stack.test.mjs` (12 sur 12). Aucun code de l’application modifié, donc pas de couverture à mesurer.
 - **Limites** : Chromium seulement, la charge de l’échec initial (107) n’a pas été reproduite et le rendu de cet essai reste inconnu. `verify --full` n’a pas été lancé.
 - Journaux, captures et inventaires avant et après conservés hors dépôt. Inventaire `carta*` vide à la fin.
+
+### 2026-12-26 · Reprise après la relecture intermédiaire, sans moteur
+
+- **Chemin local** : le chemin temporaire est retiré de la fiche. Le dernier commit documentaire `c281ccbd`, jamais publié, est remplacé par `12d18134`, avec une sauvegarde vérifiée hors dépôt. `pr:` sera rempli à l’ouverture de la PR.
+- **Correction** dans `46ceb79cded9461b7f2845c3409abfdaab526f46` :
+  - Une erreur de `route.fetch` ou `route.fulfill` termine `asked` et `release` avec sa cause et abandonne la requête du service worker. Le nettoyage la relance, même si aucune attente ne l’a reçue. La cause peut alors apparaître deux fois dans le rapport.
+  - L’écoute résout à la réception du message et ne dit rien du rendu. Pour l’autre carte, le test laisse ensuite passer deux `requestAnimationFrame` avant de lire le DOM. C’est une occasion de rendre, un rendu différé plus loin échapperait. Les deux courses directes libèrent la seconde réponse dès le message.
+  - Un message absent échoue au bout de 5 s en nommant le chemin, sans allonger le délai du test.
+- **Essais exécutés, hors pile** : un banc hors dépôt extrait la fixture et l’écoute du fichier de test et les joue avec le vrai Playwright, un Chromium sans interface, un service worker et un serveur synthétiques sur `127.0.0.1`.
+  - Avant : une erreur de `fetch` ou `fulfill` faisait déjà échouer le test avec sa cause, par le rejet non observé du gestionnaire. Le blocage de 30 s envisagé en relecture n’a pas été observé. À la lecture du code, les attentes restaient pendantes et la requête sans réponse. Un message absent épuisait le délai du test (20 s dans le banc).
+  - Après, huit cas conformes : réponse libérée, erreur de `fetch` avec chacune des deux attentes et sans attente, erreur de `fulfill`, échec d’assertion pendant la retenue, message reçu, message absent nommé à 5 s.
+  - Sans la relance au nettoyage, une erreur que rien n’attend passe en silence.
+  - Format, types de `e2e/` et `support/stack.test.mjs` (12 sur 12).
+- **Non essayé** : aucun lancement sur pile depuis `55ec67b3`. Les résultats sur pile ci-dessus ne couvrent pas le code corrigé, d’où les critères décochés.
+- **À exécuter au prochain créneau**, sur `chromium-public` et `mobile`. Les scripts sont prêts hors dépôt. Leur syntaxe, leur application et les types de `e2e/` sont vérifiés, pas les types du frontend muté.
+  - Trois lancements sans artifice, puis l’observation retardée de 4 s.
+  - Secours retiré, mise à jour ignorée, mise à jour appliquée à toutes les cartes.
+  - Mauvaise carte rendue avec retard : la même mise à jour une image plus tard. Échec attendu sur l’autre carte.
+  - Erreur de `fetch` : échec attendu sur le délai de secours, car la requête abandonnée fait servir le cache aussitôt, puis la cause au nettoyage.
+  - Erreur de `fulfill` : échec attendu de `release` avec sa cause.
+  - Ensuite, intégration de `develop`, `verify --full` et PR.
+- **Non traité** : les attentes fixes de 200 et 250 ms avant des contrôles négatifs, et les doublons, existaient avant cette tâche. L’ordre garanti ne couvre pas ces attentes : sur une machine très chargée, le contrôle peut passer avant le traitement du service worker.
