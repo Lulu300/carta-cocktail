@@ -176,3 +176,7 @@ Les dossiers `-480.webp` et `-960.webp` d’une photo illisible ne demandent rie
 **Tailles et scores ESLint (lignes / score).** `backupService.ts` 995 / 10, `imageVariants.ts` 280 / 9, `backup.test.ts` 3 339 / 9. `isCopyBlocked` 4 / 2, `requireRoomForCopies` 12 / 4, `previewImageName` 8 / 4.
 
 **Limites.** Ni Docker, ni navigateur, ni `verify`, ni fetch. La base n’est pas intégrée. La reprise décrite ci-dessus reste à faire après #436.
+
+### 2026-12-26 · Décision reçue pour C-109
+
+Le propriétaire a répondu « Oui » à l’extension du refus HTTP 400 au fichier racine seul, sur un volume qui le confond avec la copie à régénérer. La question exacte est au Journal de [C-109](C-109-root-case-variant-takes-copy-slot.md). La limite décrite plus haut reste celle du code de C-107 : la correction est distincte et se fera sur la branche de C-109 après l’intégration de C-107. Aucun code ni comportement de C-107 ne change.

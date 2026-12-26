@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-107]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md]
 sources: []
 branch:
 pr:
@@ -32,16 +32,24 @@ Sur un volume sensible à la casse, les deux fichiers coexistent et la copie est
 
 ## Ce qu'il faut faire
 
-Demander d’abord la décision du propriétaire : refuser cette archive (HTTP 400), ou garder le comportement actuel. Une instance dont le volume ne distingue pas la casse peut exporter un tel fichier s’il a été renommé à la main, et la restauration fonctionne aujourd’hui.
+**Décision du propriétaire (2026-12-26).** Refuser aussi ce cas, même si certaines sauvegardes acceptées jusqu’ici le sont alors plus. Une instance dont le volume ne distingue pas la casse peut exporter un tel fichier s’il a été renommé à la main.
+
+Une copie à régénérer s’entend comme dans C-107 : absente de la racine du ZIP sous son nom exact, avec un seul original moderne qui se décode et tient dans 5 Mio.
+
+- Si un fichier à la racine, sans homonyme en sous-dossier, entre en collision avec cette copie selon les règles du volume cible, refuser toute la restauration (HTTP 400) avant toute bascule. La base, les photos et les accès sont conservés.
+- Si les deux noms peuvent coexister sur le volume, autoriser la restauration : conserver le fichier et régénérer la copie.
+- Retirer alors la « limite connue » de [docs/operations.md](../../operations.md) et y décrire le refus.
 
 ## Critères d'acceptation
 
-- [ ] La décision du propriétaire est consignée.
-- [ ] Le comportement décidé est testé sur un volume insensible et sur un volume sensible à la casse, avec les trois suffixes et les données en place inchangées en cas de refus.
+- [x] La décision du propriétaire est consignée.
+- [ ] Sur un volume où les deux noms entrent en collision, la restauration est refusée en 400 avant toute bascule, pour les trois suffixes, et la base, les photos et les accès sont inchangés.
+- [ ] Sur un volume où les deux noms coexistent, la restauration réussit pour les trois suffixes, le fichier est conservé et la copie régénérée.
+- [ ] `docs/operations.md` décrit le refus à la place de la limite connue.
 
 ## Tests à ajouter ou adapter
 
-Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts), réutiliser la simulation d’un volume insensible à la casse des cas de C-107.
+Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts), couvrir les trois suffixes sur les deux types de volumes. Réutiliser la simulation d’un volume insensible à la casse des cas de C-107.
 
 ## Points d'attention
 
@@ -56,3 +64,11 @@ Ne pas écrire de fichier à partir d’un nom lu dans la base. La comparaison d
 Aucune réponse à ce jour. Rien n’est mis en œuvre.
 
 **Reprise.** Quand le propriétaire a choisi entre ces deux comportements, puis que [C-107](C-107-nested-namesake-regenerable-variant.md) est intégrée.
+
+### 2026-12-26 · Décision reçue
+
+**Question posée au propriétaire, mot pour mot.** « Pour C‑109, la fiche demande ton arbitrage sur les archives sans homonyme en sous-dossier. Sur un disque qui ne distingue pas les majuscules, un fichier renommé à la racine comme “U-480.WEBP” peut remplacer silencieusement la miniature “U-480.webp”. Faut-il étendre le refus HTTP 400 à ce cas, même si certaines sauvegardes auparavant acceptées seront refusées ? Sur un disque où les deux noms peuvent coexister, la restauration resterait autorisée. »
+
+**Réponse.** « Oui ».
+
+L’attente consignée ci-dessus est levée. La fiche passe en `todo`, `owner: agent`. Elle reste dépendante de C-107 : l’implémentation se fera sur sa propre branche après son intégration. `docs/operations.md` est ajouté à `touches` pour la limite connue à remplacer. Aucun code n’est changé ici.
