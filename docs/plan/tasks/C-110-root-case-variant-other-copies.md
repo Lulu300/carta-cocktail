@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [C-109]
 touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/C-116-folder-before-unmakeable-copy.md, docs/plan/tasks/C-117-keep-referenced-photos.md]
 sources: []
-branch:
-pr:
+branch: fix/C-110-root-case-variant-other-copies
+pr: 445
 ---
 
 ## Contexte
@@ -53,11 +53,11 @@ Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
 ## Critères d'acceptation
 
 - [x] La décision du propriétaire est consignée.
-- [ ] Sur un volume où les deux noms entrent en collision, les trois sortes de sources et les trois suffixes reçoivent 400 avant toute bascule, et la base, les photos et les accès (sessions et jetons d’API) sont conservés.
-- [ ] Sur un volume où les deux noms coexistent, les mêmes cas sont restaurés, le fichier est conservé et la copie recréée.
-- [ ] Une copie partagée entre une source lisible et une source illisible est traitée comme régénérable.
-- [ ] Sans source capable de recréer la copie, le fichier est restauré et conservé sur les deux types de volumes.
-- [ ] `docs/operations.md` et `docs/agents/backend.md` décrivent la nouvelle portée à la place de la limite actuelle.
+- [x] Sur un volume où les deux noms entrent en collision, les trois sortes de sources et les trois suffixes reçoivent 400 avant toute bascule, et la base, les photos et les accès (sessions et jetons d’API) sont conservés.
+- [x] Sur un volume où les deux noms coexistent, les mêmes cas sont restaurés, le fichier est conservé et la copie recréée.
+- [x] Une copie partagée entre une source lisible et une source illisible est traitée comme régénérable.
+- [x] Sans source capable de recréer la copie, le fichier est restauré et conservé sur les deux types de volumes.
+- [x] `docs/operations.md` et `docs/agents/backend.md` décrivent la nouvelle portée à la place de la limite actuelle.
 
 ## Tests à ajouter ou adapter
 
@@ -159,3 +159,39 @@ La sonde de C-115 montre que `removeImageFile('old.jpg')` supprime la photo prin
 **Extension de `touches`** à cette fiche. L’identifiant est libre dans les références et worktrees locaux, et, par lecture de l’API GitHub sans fetch, sur `develop`, dans les branches et dans les 443 PR.
 
 **Guide.** L’avertissement de `docs/operations.md` précède maintenant toute manipulation. Les photos principales sont enregistrées et ouvertes hors de l’instance avant de remplacer ou supprimer quoi que ce soit. La recette de `old-480.webp` est traitée avant celle de `old.jpg`. Ce remède est vérifié par lecture de `setImage` et `removeImageFile`, sans être exécuté. Aucun code ni test ne change.
+
+### 2026-12-26 · Intégration et clôture
+
+**Base.** `develop` à `02538bc16a2469763622bfc1e364193d116d1b31` (PR [#444](https://github.com/Lulu300/carta-cocktail/pull/444)) intégré par fusion dans `c6ecd65c9c2231e6388182ef4ba80c68d138afa9`, sans conflit ni fichier commun. Le diff de C-110 est identique octet pour octet à celui d’avant la fusion. Aucune correction n’a été nécessaire.
+
+**Preuves APFS rejouées sur la fusion.** `backup.test.ts` et `imageVariants.test.ts`, 260 cas :
+
+| Service | Volume insensible | Volume sensible |
+| --- | ---: | ---: |
+| base | 23 échecs | 23 échecs (les mêmes) |
+| corrigé | 260 réussites | 260 réussites |
+
+Le 23e échec de la base est le témoin de 1 200 × 17 000 pixels, ajouté après la première mesure. Les douze mutations sont détectées sur chaque volume.
+
+**Physique ou simulé, pour ces 23 refus.**
+
+- Volume insensible, celui du Mac : les 23 collisions sont physiques.
+- Volume sensible, une image disque APFS : les 22 collisions de casse sont simulées par `foldSpelling`, celle des formes Unicode est physique. La coexistence des deux noms y est physique : le même ZIP est restauré sans simulation, pour toutes les combinaisons de photos et de suffixes.
+- CI sous Linux : casse et Unicode sont simulées, la coexistence est physique.
+
+**Contrôle ciblé.** `verify C-110 --targeted --json` sur `c6ecd65c9c2231e6388182ef4ba80c68d138afa9`, arborescence propre, réussi au premier essai, sans chemin hors `touches`. 2 959 tests backend sur 111 fichiers, sans exclusion, parité Compose, Smoke et Playwright. Requêtes sur 600 par pile, sans réponse comprises, aucun 429 :
+
+| Profil | Tests | Requêtes (sans réponse) | Libres |
+| --- | ---: | ---: | ---: |
+| `chromium-main` | 28 | 361 (0) | 239 |
+| `chromium-menus` | 10 | 186 (2) | 414 |
+| `chromium-public` | 22 | 345 (1) | 255 |
+| `mobile` | 22 | 347 (0) | 253 |
+
+**Limites.** Les piles isolées tournent sur le disque Linux d’une machine virtuelle : aucun volume monté depuis un Mac ou un autre système de fichiers n’a été essayé. Aucun parcours Playwright ne rejoue ce refus, il est couvert par les tests de la route. Pour [C-117](C-117-keep-referenced-photos.md), seule la suppression par appel direct de `removeImageFile` est prouvée, le reste est déduit par lecture.
+
+PR [#445](https://github.com/Lulu300/carta-cocktail/pull/445) vers `develop`, label `fix`. Les notes de version sont plus haut. Aucune action de mise à niveau.
+
+**Reste ouvert.** [C-115](C-115-photos-sharing-reduced-copies.md), [C-116](C-116-folder-before-unmakeable-copy.md) et [C-117](C-117-keep-referenced-photos.md), sans code ici.
+
+La vérification complète porte sur la tête qui contient cette entrée. Son résultat est dans la PR avec la CI. La relecture indépendante de cette tête reste à faire.
