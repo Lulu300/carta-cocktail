@@ -7,14 +7,14 @@
 
 interface LatestPublicEntry {
   seq: number;
-  status: number;
-  data: unknown;
+  done: boolean;
 }
 
 interface PublicApiTracker {
+  epoch: string;
   seq: number;
   latest: Map<string, LatestPublicEntry>;
-  waiters: Map<string, Set<string>>;
+  waiters: Map<string, Map<string, number>>;
 }
 
 interface PublicApiPluginState {
@@ -26,6 +26,9 @@ interface SwGlobalScope {
   cartaPublicApi?: PublicApiTracker;
   clients?: {
     get(id: string): Promise<{ postMessage(message: unknown): void } | undefined>;
+  };
+  caches?: {
+    open(cacheName: string): Promise<{ match(request: Request): Promise<Response | undefined> }>;
   };
 }
 
@@ -80,9 +83,10 @@ export const publicApiCacheabilityPlugin = {
 };
 
 /**
- * Orders concurrent responses by request sequence after buffering the full body, tracks
- * clients served from the 3 s or offline fallback, and delivers the fresh 200/404 response
- * to waiting guest tabs without extra network traffic.
+ * Orders concurrent responses by per-worker monotonic sequence after buffering the full body,
+ * stamps direct and fallback responses with synthetic `X-Carta-Sw-*` headers so the page can
+ * tie each result to its own request, keeps metadata bounded without retaining parsed JSON,
+ * and delivers fresh 200/404 responses to waiting guest tabs without extra network traffic.
  */
 export const publicApiRefreshPlugin = {
   requestWillFetch: async ({
@@ -93,35 +97,95 @@ export const publicApiRefreshPlugin = {
     state?: Record<string, unknown>;
   }): Promise<Request> => {
     const scope = globalThis as unknown as SwGlobalScope;
-    const tracker = (scope.cartaPublicApi ??= { seq: 0, latest: new Map(), waiters: new Map() });
+    const tracker = (scope.cartaPublicApi ??= {
+      epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      seq: 0,
+      latest: new Map(),
+      waiters: new Map(),
+    });
     (state as PublicApiPluginState).seq = ++tracker.seq;
     return request;
+  },
+
+  fetchDidSucceed: async ({
+    response,
+    state,
+  }: {
+    request: Request;
+    response: Response;
+    state?: Record<string, unknown>;
+  }): Promise<Response> => {
+    const scope = globalThis as unknown as SwGlobalScope;
+    const seq = (state as PublicApiPluginState | undefined)?.seq;
+    const epoch = scope.cartaPublicApi?.epoch;
+    if (!seq || !epoch || response.type === 'opaque') return response;
+    if (response.status !== 200 && response.status !== 404) return response;
+    const headers = new Headers(response.headers);
+    headers.set('X-Carta-Sw-Seq', `${epoch}:${seq}`);
+    headers.delete('X-Carta-Sw-Fallback');
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   },
 
   cachedResponseWillBeUsed: async ({
     request,
     cachedResponse,
     event,
+    state,
   }: WorkboxCallbackContext & {
     cachedResponse?: Response;
   }): Promise<Response | undefined> => {
     if (!cachedResponse) return undefined;
+    const scope = globalThis as unknown as SwGlobalScope;
+    const tracker = (scope.cartaPublicApi ??= {
+      epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      seq: 0,
+      latest: new Map(),
+      waiters: new Map(),
+    });
+    const pluginState = (state ?? {}) as PublicApiPluginState;
+    const seq = (pluginState.seq ??= ++tracker.seq);
+    const token = `${tracker.epoch}:${seq}`;
+    const path = new URL(request.url).pathname;
     const clientId = (event as { clientId?: string }).clientId;
+
+    const touch = <V>(map: Map<string, V>, key: string, value: V, limit: number) => {
+      map.delete(key);
+      map.set(key, value);
+      if (map.size > limit) {
+        const oldest = map.keys().next().value;
+        if (oldest !== undefined) map.delete(oldest);
+      }
+    };
+
     if (clientId) {
-      const scope = globalThis as unknown as SwGlobalScope;
-      const tracker = (scope.cartaPublicApi ??= { seq: 0, latest: new Map(), waiters: new Map() });
-      const path = new URL(request.url).pathname;
-      const waiters = tracker.waiters.get(path) ?? new Set<string>();
-      tracker.waiters.set(path, waiters);
-      waiters.add(clientId);
+      const waiters = tracker.waiters.get(path) ?? new Map<string, number>();
+      touch(tracker.waiters, path, waiters, 100);
+      touch(waiters, clientId, Math.max(waiters.get(clientId) ?? 0, seq), 32);
+      const drop = () => {
+        waiters.delete(clientId);
+        if (waiters.size === 0) tracker.waiters.delete(path);
+      };
       try {
         const client = await scope.clients?.get(clientId);
-        client?.postMessage({ type: 'carta:public-fallback', path });
+        if (client) client.postMessage({ type: 'carta:public-fallback', path, seq: token });
+        else drop();
       } catch {
-        // Leave the cached fallback unaffected if the tab cannot receive messages.
+        drop();
       }
     }
-    return cachedResponse;
+
+    const headers = new Headers(cachedResponse.headers);
+    headers.set('X-Carta-Sw-Seq', token);
+    headers.set('X-Carta-Sw-Fallback', '1');
+    return new Response(cachedResponse.body, {
+      status: cachedResponse.status,
+      statusText: cachedResponse.statusText,
+      headers,
+    });
   },
 
   cacheWillUpdate: async ({
@@ -137,26 +201,45 @@ export const publicApiRefreshPlugin = {
     const body = await response.arrayBuffer();
     const path = new URL(request.url).pathname;
     const scope = globalThis as unknown as SwGlobalScope;
-    const tracker = (scope.cartaPublicApi ??= { seq: 0, latest: new Map(), waiters: new Map() });
+    const tracker = (scope.cartaPublicApi ??= {
+      epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      seq: 0,
+      latest: new Map(),
+      waiters: new Map(),
+    });
     const pluginState = state as PublicApiPluginState;
     const current = tracker.latest.get(path);
+
+    const catchUpClient = async (clientId: string, latestSeq: number) => {
+      const waiting = tracker.waiters.get(path);
+      const waiterSeq = waiting?.get(clientId);
+      if (waiterSeq === undefined || waiterSeq > latestSeq) return;
+      waiting?.delete(clientId);
+      if (waiting && waiting.size === 0) tracker.waiters.delete(path);
+      try {
+        const cache = await scope.caches?.open('public-api');
+        const latestRes = await cache?.match(request);
+        const client = latestRes ? await scope.clients?.get(clientId) : undefined;
+        if (!latestRes || !client) return;
+        const data = latestRes.status === 404 ? null : await latestRes.json();
+        client.postMessage({
+          type: 'carta:public-updated',
+          path,
+          seq: `${tracker.epoch}:${latestSeq}`,
+          status: latestRes.status,
+          data,
+        });
+      } catch {
+        // Ignore closed tabs or unreadable cached payloads.
+      }
+    };
+
     if (pluginState.seq && current && pluginState.seq < current.seq) {
       const clientId = (event as { clientId?: string }).clientId;
-      if (clientId && tracker.waiters.get(path)?.delete(clientId)) {
-        void scope.clients
-          ?.get(clientId)
-          .then((client) =>
-            client?.postMessage({
-              type: 'carta:public-updated',
-              path,
-              status: current.status,
-              data: current.data,
-            }),
-          )
-          .catch(() => undefined);
-      }
+      if (clientId && current.done) await catchUpClient(clientId, current.seq);
       return null;
     }
+
     let data: unknown = null;
     if (response.status === 200) {
       try {
@@ -165,13 +248,22 @@ export const publicApiRefreshPlugin = {
         data = undefined;
       }
     }
-    if (pluginState.seq)
-      tracker.latest.set(path, { seq: pluginState.seq, status: response.status, data });
+    if (pluginState.seq) {
+      tracker.latest.delete(path);
+      tracker.latest.set(path, { seq: pluginState.seq, done: false });
+      if (tracker.latest.size > 100) {
+        const oldest = tracker.latest.keys().next().value;
+        if (oldest !== undefined) tracker.latest.delete(oldest);
+      }
+    }
     pluginState.parsedData = data;
+    const headers = new Headers(response.headers);
+    headers.delete('X-Carta-Sw-Seq');
+    headers.delete('X-Carta-Sw-Fallback');
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers,
     });
   },
 
@@ -189,24 +281,36 @@ export const publicApiRefreshPlugin = {
     if (!tracker) return;
     const path = new URL(request.url).pathname;
     const pluginState = state as PublicApiPluginState;
+    const seq = pluginState.seq;
     const current = tracker.latest.get(path);
-    if (pluginState.seq && current && pluginState.seq < current.seq) return;
-    const waiting = tracker.waiters.get(path);
-    if (!waiting || waiting.size === 0) return;
+    if (seq && current && seq < current.seq) return;
+    if (current && (!seq || current.seq === seq)) current.done = true;
+
     const status = newResponse.status;
     const data = status === 404 ? null : pluginState.parsedData;
-    if (status === 200 && data === undefined) return;
-    const clientIds = [...waiting];
-    waiting.clear();
+    pluginState.parsedData = undefined;
+    const waiting = tracker.waiters.get(path);
+    if (!waiting || waiting.size === 0 || (status === 200 && data === undefined)) return;
+
+    const entries = [...waiting.entries()];
+    for (const [id, waiterSeq] of entries) {
+      if (!seq || waiterSeq <= seq) waiting.delete(id);
+    }
+    const token = seq ? `${tracker.epoch}:${seq}` : undefined;
     await Promise.all(
-      clientIds.map(async (id) => {
+      entries.map(async ([id]) => {
         try {
           const client = await scope.clients?.get(id);
-          client?.postMessage({ type: 'carta:public-updated', path, status, data });
+          if (client) {
+            client.postMessage({ type: 'carta:public-updated', path, seq: token, status, data });
+          } else {
+            waiting.delete(id);
+          }
         } catch {
-          // Ignore closed tabs; Cache Storage already holds the updated response.
+          waiting.delete(id);
         }
       }),
     );
+    if (waiting.size === 0) tracker.waiters.delete(path);
   },
 };

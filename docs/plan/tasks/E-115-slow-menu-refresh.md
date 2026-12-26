@@ -5,10 +5,10 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: done
+status: in-progress
 owner: agent
 depends_on: [E-108]
-touches: [frontend/vite.config.ts, frontend/src/pwa/registerServiceWorker.ts, frontend/src/pwa/publicApiPlugin.ts, frontend/src/pwa/menuRefresh.ts, frontend/src/queries/public.ts, frontend/src/queries/public.test.tsx, frontend/src/queries/keys.ts, e2e/tests/offline.public.spec.ts, docs/agents/frontend.md]
+touches: [frontend/vite.config.ts, frontend/src/pwa/registerServiceWorker.ts, frontend/src/pwa/publicApiPlugin.ts, frontend/src/pwa/menuRefresh.ts, frontend/src/services/http.ts, frontend/src/queries/public.ts, frontend/src/queries/public.test.tsx, frontend/src/queries/keys.ts, e2e/tests/offline.public.spec.ts, docs/agents/frontend.md]
 sources: ["14-audit.md §Réseau", "14-audit.md §Accords"]
 branch: feature/E-115-slow-menu-refresh
 pr: "#435"
@@ -28,8 +28,8 @@ Instrumenter une réponse volontairement tardive puis propager la nouvelle carte
 
 ## Critères d'acceptation
 
-- [x] Sur réseau lent, la carte connue apparaît après le délai prévu, puis la nouvelle réponse remplace la vue sans attendre cinq minutes.
-- [x] Une absence confirmée ne ressuscite pas une carte retirée. Une erreur passagère laisse le secours utilisable.
+- [ ] Sur réseau lent, la carte connue apparaît après le délai prévu, puis la nouvelle réponse remplace la vue sans attendre cinq minutes.
+- [ ] Une absence confirmée ne ressuscite pas une carte retirée. Une erreur passagère laisse le secours utilisable.
 - [x] Aucune donnée privée dans le cache invité, aucune boucle de requêtes ni mise à jour d’une autre carte.
 
 ## Tests à ajouter ou adapter

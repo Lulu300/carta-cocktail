@@ -1,14 +1,40 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { publicGuestQueryForPath, type PublicGuestTarget } from '../queries/keys';
 
-// Message types posted by the Workbox `public-api` plugin in src/pwa/publicApiPlugin.ts.
+// Message types and synthetic response headers emitted by src/pwa/publicApiPlugin.ts.
 export const PUBLIC_FALLBACK_MESSAGE = 'carta:public-fallback';
 export const PUBLIC_UPDATED_MESSAGE = 'carta:public-updated';
+export const SW_SEQ_HEADER = 'X-Carta-Sw-Seq';
+export const SW_FALLBACK_HEADER = 'X-Carta-Sw-Fallback';
+
+const MAX_TRACKED_PATHS = 100;
+
+export interface SwSequence {
+  readonly epoch: string;
+  readonly seq: number;
+}
+
+export interface GuestResponseMeta {
+  readonly token?: SwSequence;
+  readonly fromFallback: boolean;
+}
 
 export type PublicRefreshMessage =
-  | { type: typeof PUBLIC_FALLBACK_MESSAGE; path: string }
-  | { type: typeof PUBLIC_UPDATED_MESSAGE; path: string; status: 200; data: unknown }
-  | { type: typeof PUBLIC_UPDATED_MESSAGE; path: string; status: 404; data: null };
+  | { type: typeof PUBLIC_FALLBACK_MESSAGE; path: string; token?: SwSequence }
+  | {
+      type: typeof PUBLIC_UPDATED_MESSAGE;
+      path: string;
+      token?: SwSequence;
+      status: 200;
+      data: unknown;
+    }
+  | {
+      type: typeof PUBLIC_UPDATED_MESSAGE;
+      path: string;
+      token?: SwSequence;
+      status: 404;
+      data: null;
+    };
 
 export interface PublicRefreshTarget {
   serviceWorker?: Pick<ServiceWorkerContainer, 'addEventListener' | 'removeEventListener'> & {
@@ -18,20 +44,22 @@ export interface PublicRefreshTarget {
   origin?: string;
 }
 
-export interface GuestReadSnapshot {
-  readonly fallbackVersion: number;
+export interface GuestReadHandle {
   readonly updateVersion: number;
 }
 
-interface AppliedUpdate {
+interface PendingAppliedUpdate {
   version: number;
+  token?: SwSequence;
   value: unknown;
 }
 
 interface FallbackTracker {
-  active: Set<string>;
-  fallbackVersions: Map<string, number>;
-  applied: Map<string, AppliedUpdate>;
+  active: Map<string, SwSequence | null>;
+  latestFresh: Map<string, SwSequence>;
+  inFlight: Map<string, number>;
+  pendingApplied: Map<string, PendingAppliedUpdate>;
+  updateCounter: number;
 }
 
 interface BridgeState {
@@ -45,10 +73,55 @@ const bridgesByClient = new WeakMap<QueryClient, BridgeState>();
 function trackerFor(queryClient: QueryClient): FallbackTracker {
   let tracker = trackersByClient.get(queryClient);
   if (!tracker) {
-    tracker = { active: new Set(), fallbackVersions: new Map(), applied: new Map() };
+    tracker = {
+      active: new Map(),
+      latestFresh: new Map(),
+      inFlight: new Map(),
+      pendingApplied: new Map(),
+      updateCounter: 0,
+    };
     trackersByClient.set(queryClient, tracker);
   }
   return tracker;
+}
+
+function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_TRACKED_PATHS) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+function parseSwToken(raw: unknown): SwSequence | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const sep = raw.lastIndexOf(':');
+  if (sep <= 0) return undefined;
+  const seq = Number(raw.slice(sep + 1));
+  return Number.isInteger(seq) && seq > 0 ? { epoch: raw.slice(0, sep), seq } : undefined;
+}
+
+function sameEpochDiff(a?: SwSequence, b?: SwSequence): number | undefined {
+  return a && b && a.epoch === b.epoch ? a.seq - b.seq : undefined;
+}
+
+function isStale(incoming?: SwSequence, current?: SwSequence): boolean {
+  const diff = sameEpochDiff(incoming, current);
+  return diff !== undefined && diff <= 0;
+}
+
+function isNewer(candidate?: SwSequence, reference?: SwSequence): boolean {
+  const diff = sameEpochDiff(candidate, reference);
+  return diff !== undefined && diff > 0;
+}
+
+/** Extracts the SW fallback flag and request sequence stamped on a guest HTTP response. */
+export function readGuestResponseMeta(response: Response): GuestResponseMeta {
+  return {
+    token: parseSwToken(response.headers.get(SW_SEQ_HEADER)),
+    fromFallback: response.headers.get(SW_FALLBACK_HEADER) === '1',
+  };
 }
 
 function readServiceWorker(): PublicRefreshTarget['serviceWorker'] {
@@ -63,24 +136,19 @@ function readServiceWorker(): PublicRefreshTarget['serviceWorker'] {
 
 function defaultTarget(): PublicRefreshTarget {
   const win = typeof window !== 'undefined' ? window : undefined;
-  let origin: string | undefined;
-  try {
-    origin = win?.location.origin;
-  } catch {
-    origin = undefined;
-  }
-  return { serviceWorker: readServiceWorker(), window: win, origin };
+  return { serviceWorker: readServiceWorker(), window: win, origin: win?.location.origin };
 }
 
 function parseUpdatedMessage(
   path: string,
   record: Record<string, unknown>,
+  token?: SwSequence,
 ): PublicRefreshMessage | null {
   if (record.status === 404) {
-    return { type: PUBLIC_UPDATED_MESSAGE, path, status: 404, data: null };
+    return { type: PUBLIC_UPDATED_MESSAGE, path, token, status: 404, data: null };
   }
   if (record.status === 200 && record.data !== undefined && record.data !== null) {
-    return { type: PUBLIC_UPDATED_MESSAGE, path, status: 200, data: record.data };
+    return { type: PUBLIC_UPDATED_MESSAGE, path, token, status: 200, data: record.data };
   }
   return null;
 }
@@ -91,11 +159,12 @@ export function parsePublicRefreshMessage(raw: unknown): PublicRefreshMessage | 
   const record = raw as Record<string, unknown>;
   if (typeof record.path !== 'string' || !record.path.startsWith('/api/public/')) return null;
 
+  const token = parseSwToken(record.seq);
   if (record.type === PUBLIC_FALLBACK_MESSAGE) {
-    return { type: PUBLIC_FALLBACK_MESSAGE, path: record.path };
+    return { type: PUBLIC_FALLBACK_MESSAGE, path: record.path, token };
   }
   if (record.type === PUBLIC_UPDATED_MESSAGE) {
-    return parseUpdatedMessage(record.path, record);
+    return parseUpdatedMessage(record.path, record, token);
   }
   return null;
 }
@@ -118,12 +187,27 @@ function isTrustedMessageEvent(event: MessageEvent, target: PublicRefreshTarget)
   return !event.source || !controller || event.source === controller;
 }
 
+function recordFresh(tracker: FallbackTracker, path: string, token?: SwSequence): void {
+  if (token && !isStale(token, tracker.latestFresh.get(path))) {
+    setBounded(tracker.latestFresh, path, token);
+  }
+  const pending = tracker.active.get(path);
+  if (!isNewer(pending ?? undefined, token)) {
+    tracker.active.delete(path);
+  }
+}
+
 /** Records a guest path served from the SW cache so reconnect or reopen refreshes it. */
-export function markPublicFallbackPath(queryClient: QueryClient, path: string): void {
+export function markPublicFallbackPath(
+  queryClient: QueryClient,
+  path: string,
+  token?: SwSequence,
+): void {
   if (!publicGuestQueryForPath(path)) return;
   const tracker = trackerFor(queryClient);
-  tracker.active.add(path);
-  tracker.fallbackVersions.set(path, (tracker.fallbackVersions.get(path) ?? 0) + 1);
+  const current = tracker.active.get(path);
+  if (current && isStale(token, current)) return;
+  setBounded(tracker.active, path, token ?? null);
 }
 
 /** Whether a guest path is currently holding a fallback response awaiting a fresh read. */
@@ -131,50 +215,105 @@ export function hasPublicFallbackPath(queryClient: QueryClient, path: string): b
   return trackersByClient.get(queryClient)?.active.has(path) ?? false;
 }
 
-/** Captures per-path fallback and late-update versions before starting a guest read. */
-export function snapshotGuestRead(queryClient: QueryClient, path: string): GuestReadSnapshot {
-  const tracker = trackersByClient.get(queryClient);
-  return {
-    fallbackVersion: tracker?.fallbackVersions.get(path) ?? 0,
-    updateVersion: tracker?.applied.get(path)?.version ?? 0,
-  };
+/** Marks the start of a guest read so concurrent SW updates can be reconciled without leaking JSON. */
+export function beginGuestRead(queryClient: QueryClient, path: string): GuestReadHandle {
+  const tracker = trackerFor(queryClient);
+  tracker.inFlight.set(path, (tracker.inFlight.get(path) ?? 0) + 1);
+  return { updateVersion: tracker.updateCounter };
 }
 
-/**
- * Reconciles a finished guest read against any late SW update that arrived while the page
- * was still reading the fallback body, and updates the fallback marker based on live online state.
- */
-export function resolveGuestRead<T>(
+/** Releases temporary per-read update payloads once no guest read is in flight for the path. */
+export function endGuestRead(queryClient: QueryClient, path: string): void {
+  const tracker = trackersByClient.get(queryClient);
+  if (!tracker) return;
+  const remaining = (tracker.inFlight.get(path) ?? 0) - 1;
+  if (remaining > 0) {
+    tracker.inFlight.set(path, remaining);
+  } else {
+    tracker.inFlight.delete(path);
+    tracker.pendingApplied.delete(path);
+  }
+}
+
+function resolveFallbackRead<T>(
   queryClient: QueryClient,
   path: string,
-  before: GuestReadSnapshot,
   result: T,
-  isOnline: boolean,
+  token: SwSequence | undefined,
+  applied: PendingAppliedUpdate | undefined,
 ): T {
-  const tracker = trackersByClient.get(queryClient);
-  const applied = tracker?.applied.get(path);
-  if (applied && applied.version > before.updateVersion) return applied.value as T;
-
-  if (!isOnline) {
-    markPublicFallbackPath(queryClient, path);
-  } else if ((tracker?.fallbackVersions.get(path) ?? 0) === before.fallbackVersion) {
-    tracker?.active.delete(path);
+  if (applied) {
+    if (isNewer(token, applied.token)) markPublicFallbackPath(queryClient, path, token);
+    return applied.value as T;
+  }
+  if (!isStale(token, trackersByClient.get(queryClient)?.latestFresh.get(path))) {
+    markPublicFallbackPath(queryClient, path, token);
   }
   return result;
 }
 
-function recordAppliedUpdate(queryClient: QueryClient, path: string, value: unknown): void {
+function pendingUpdateFor(
+  queryClient: QueryClient,
+  path: string,
+  afterVersion: number,
+): PendingAppliedUpdate | undefined {
+  const candidate = trackersByClient.get(queryClient)?.pendingApplied.get(path);
+  return candidate && candidate.version > afterVersion ? candidate : undefined;
+}
+
+/**
+ * Reconciles a finished guest read against SW messages using its own response headers:
+ * a fallback yields to a newer SW update, whereas a direct response keeps priority over
+ * older updates and clears the fallback marker unless a strictly newer SW sequence landed.
+ */
+export function resolveGuestRead<T>(
+  queryClient: QueryClient,
+  path: string,
+  read: GuestReadHandle,
+  result: T,
+  meta: GuestResponseMeta | undefined,
+  isOnline: boolean,
+): T {
+  const applied = pendingUpdateFor(queryClient, path, read.updateVersion);
+  const token = meta?.token;
+  if (meta?.fromFallback || !isOnline) {
+    return resolveFallbackRead(queryClient, path, result, token, applied);
+  }
+  if (applied && isNewer(applied.token, token)) return applied.value as T;
+  recordFresh(trackerFor(queryClient), path, token);
+  return result;
+}
+
+function applyUpdatedMessage(
+  queryClient: QueryClient,
+  target: PublicGuestTarget,
+  message: Extract<PublicRefreshMessage, { type: typeof PUBLIC_UPDATED_MESSAGE }>,
+  existingFresh?: SwSequence,
+): void {
+  if (message.status === 404 && !target.allowNotFound) return;
+  if (message.status === 200 && !matchesTargetPayload(target, message.data)) return;
+  if (isStale(message.token, existingFresh)) return;
+
+  const value = message.status === 404 ? null : message.data;
   const tracker = trackerFor(queryClient);
-  tracker.active.delete(path);
-  tracker.applied.set(path, {
-    version: (tracker.applied.get(path)?.version ?? 0) + 1,
-    value,
-  });
+  recordFresh(tracker, message.path, message.token);
+  tracker.updateCounter += 1;
+  if ((tracker.inFlight.get(message.path) ?? 0) > 0) {
+    tracker.pendingApplied.set(message.path, {
+      version: tracker.updateCounter,
+      token: message.token,
+      value,
+    });
+  }
+  if (queryClient.getQueryCache().find({ queryKey: target.queryKey, exact: true })) {
+    queryClient.setQueryData(target.queryKey, value);
+  }
 }
 
 /**
  * Applies a service worker notification to the matching guest query only.
- * Late responses replace cached fallback data in place without sending another request.
+ * Late responses replace cached fallback data in place without sending another request,
+ * and messages older than an already-applied direct or late response are ignored.
  */
 export function applyPublicRefreshMessage(
   queryClient: QueryClient,
@@ -183,17 +322,14 @@ export function applyPublicRefreshMessage(
   const target = publicGuestQueryForPath(message.path);
   if (!target) return;
 
+  const existingFresh = trackersByClient.get(queryClient)?.latestFresh.get(message.path);
   if (message.type === PUBLIC_FALLBACK_MESSAGE) {
-    markPublicFallbackPath(queryClient, message.path);
+    if (!isStale(message.token, existingFresh)) {
+      markPublicFallbackPath(queryClient, message.path, message.token);
+    }
     return;
   }
-  if (message.status === 404 && !target.allowNotFound) return;
-  if (message.status === 200 && !matchesTargetPayload(target, message.data)) return;
-
-  const value = message.status === 404 ? null : message.data;
-  recordAppliedUpdate(queryClient, message.path, value);
-  if (!queryClient.getQueryCache().find({ queryKey: target.queryKey, exact: true })) return;
-  queryClient.setQueryData(target.queryKey, value);
+  applyUpdatedMessage(queryClient, target, message, existingFresh);
 }
 
 /**
@@ -204,7 +340,7 @@ export function invalidateFallbackQueries(queryClient: QueryClient): void {
   const active = trackersByClient.get(queryClient)?.active;
   if (!active || active.size === 0) return;
 
-  const paths = [...active];
+  const paths = [...active.keys()];
   active.clear();
   for (const path of paths) {
     const target = publicGuestQueryForPath(path);
@@ -231,7 +367,8 @@ export function subscribePublicRefresh(
       const message = parsePublicRefreshMessage(event.data);
       if (message) applyPublicRefreshMessage(queryClient, message);
     };
-    // Defer to a microtask so TanStack's own online listener updates onlineManager first.
+    // Defer invalidation by a microtask and pass cancelRefetch: false so any refetch started
+    // by TanStack's own online listener is shared instead of cancelled.
     const onOnline = () => queueMicrotask(() => invalidateFallbackQueries(queryClient));
 
     target.serviceWorker?.addEventListener('message', onMessage);

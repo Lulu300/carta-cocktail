@@ -322,3 +322,179 @@ test('reconnecting after a real outage refreshes once without cancellation and d
   expect(pageErrors).toBe(0);
   await restricted.close();
 });
+
+test('reopening a fallback menu keeps a newer direct 404 or 200 over an older late 200', async ({
+  page,
+  context,
+  request,
+}) => {
+  const api = new AdminApi(request);
+  const oldName = uniqueName('RaceOld');
+  const freshName = uniqueName('RaceFresh');
+  const oldCocktail = await api.createCocktail(oldName, 'cl');
+  const freshCocktail = await api.createCocktail(freshName, 'cl');
+  const menuName = uniqueName('RaceMenu');
+  const menu = await api.createPublicMenu(menuName, [oldCocktail.id]);
+  const menuData = `/api/public/menus/${menu.slug}`;
+
+  const waitForCachedStatus = (status: number) =>
+    expect
+      .poll(() => page.evaluate(async (url) => (await caches.match(url))?.status, menuData))
+      .toBe(status);
+
+  // Warm the service worker cache with oldName
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await waitForCachedStatus(200);
+
+  interface HeldRequest {
+    started: Promise<void>;
+    release: () => void;
+    done: Promise<void>;
+    markStarted: () => void;
+    waitRelease: Promise<void>;
+    markDone: () => void;
+  }
+  const pendingHolds: HeldRequest[] = [];
+  let swFetchCount = 0;
+
+  const queueHold = (): HeldRequest => {
+    let markStarted = () => {};
+    let release = () => {};
+    let markDone = () => {};
+    const entry: HeldRequest = {
+      started: new Promise<void>((r) => {
+        markStarted = r;
+      }),
+      release: () => {
+        release();
+      },
+      done: new Promise<void>((r) => {
+        markDone = r;
+      }),
+      markStarted,
+      waitRelease: new Promise<void>((r) => {
+        release = r;
+      }),
+      markDone,
+    };
+    pendingHolds.push(entry);
+    return entry;
+  };
+
+  const routeHandler = async (route: Parameters<Parameters<typeof context.route>[1]>[0]) => {
+    if (!route.request().serviceWorker()) {
+      await route.fallback();
+      return;
+    }
+    swFetchCount += 1;
+    const hold = pendingHolds.shift();
+    if (!hold) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    hold.markStarted();
+    await hold.waitRelease;
+    await route.fulfill({ response });
+    hold.markDone();
+  };
+  await context.route(`**${menuData}`, routeHandler);
+
+  const waitNextUpdatedMessage = () =>
+    page.evaluate(
+      (targetPath) =>
+        new Promise<unknown>((resolve) => {
+          const handler = (event: MessageEvent) => {
+            if (event.data?.type === 'carta:public-updated' && event.data?.path === targetPath) {
+              navigator.serviceWorker.removeEventListener('message', handler);
+              resolve(event.data);
+            }
+          };
+          navigator.serviceWorker.addEventListener('message', handler);
+        }),
+      menuData,
+    );
+
+  // Case 1: Request 1 falls back at 3 s -> open recipe -> return (Request 2 in flight, direct 404)
+  // Request 1's older 200 arrives during Request 2, then Request 2's direct 404 finishes: 404 must win.
+  const req1a = queueHold();
+  const startedA = Date.now();
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  expect(Date.now() - startedA).toBeGreaterThanOrEqual(2800);
+  await req1a.started;
+
+  await page.getByRole('link', { name: oldName }).click();
+  await expect(page.getByRole('heading', { level: 1, name: oldName })).toBeVisible();
+  await api.setMenuPublished(menu.id, false);
+
+  const req2a = queueHold();
+  const updated1a = waitNextUpdatedMessage();
+  await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
+  await req2a.started;
+
+  // Release older 200 from Request 1 while Request 2 (404) is still in flight
+  req1a.release();
+  await req1a.done;
+  await updated1a;
+
+  // Now release Request 2's direct 404: the view and cache must both reflect Not Found
+  req2a.release();
+  await req2a.done;
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(page.getByText(oldName)).toHaveCount(0);
+  await waitForCachedStatus(404);
+
+  // Case 2: Same race with a newer direct 200 instead of 404
+  await api.setMenuPublished(menu.id, true);
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  await waitForCachedStatus(200);
+
+  const req1b = queueHold();
+  const startedB = Date.now();
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(oldName)).toBeVisible();
+  expect(Date.now() - startedB).toBeGreaterThanOrEqual(2800);
+  await req1b.started;
+
+  await page.getByRole('link', { name: oldName }).click();
+  await expect(page.getByRole('heading', { level: 1, name: oldName })).toBeVisible();
+  await replaceMenuCocktails(request, menu.id, [freshCocktail.id]);
+
+  const req2b = queueHold();
+  const updated1b = waitNextUpdatedMessage();
+  await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
+  await req2b.started;
+
+  req1b.release();
+  await req1b.done;
+  await updated1b;
+
+  req2b.release();
+  await req2b.done;
+  await expect(page.getByText(freshName)).toBeVisible();
+  await expect(page.getByText(oldName)).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(async (url) => {
+        const res = await caches.match(url);
+        const body =
+          res?.status === 200
+            ? ((await res.json()) as { cocktails?: { cocktail?: { name?: string } }[] })
+            : null;
+        return body?.cocktails?.map((item) => item.cocktail?.name) ?? [];
+      }, menuData),
+    )
+    .toEqual([freshName]);
+
+  // Reopening within 5 minutes reuses the fresh cache without sending another SW fetch
+  const countAfterDirect200 = swFetchCount;
+  await page.getByRole('link', { name: freshName }).click();
+  await expect(page.getByRole('heading', { level: 1, name: freshName })).toBeVisible();
+  await page.getByRole('link', { name: `Back to menu, ${menuName}` }).click();
+  await expect(page.getByText(freshName)).toBeVisible();
+  expect(swFetchCount).toBe(countAfterDirect200);
+});

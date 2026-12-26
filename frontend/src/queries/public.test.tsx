@@ -1,18 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClientProvider, onlineManager, type UseQueryResult } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { ApiError } from '../services/api';
 import { AppProviders } from '../test/appProviders';
 import { buildPublicCocktail, buildPublicMenu, buildUnit } from '../test/factories';
-import {
-  captureRequest,
-  holdApiResponse,
-  mockApiError,
-  mockApiResponse,
-  mockNetworkError,
-} from '../test/msw/utils';
+import { server } from '../test/msw/server';
+import { captureRequest, mockApiError, mockApiResponse, mockNetworkError } from '../test/msw/utils';
 import { act, createTestQueryClient, waitFor } from '../test/test-utils';
-import { PUBLIC_FALLBACK_MESSAGE, PUBLIC_UPDATED_MESSAGE } from '../pwa/menuRefresh';
+import {
+  PUBLIC_FALLBACK_MESSAGE,
+  PUBLIC_UPDATED_MESSAGE,
+  SW_FALLBACK_HEADER,
+  SW_SEQ_HEADER,
+} from '../pwa/menuRefresh';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
 import {
@@ -403,7 +404,19 @@ describe('slow-network and reconnect refresh for guests', () => {
     'keeps a late %s update even if the page finishes reading the fallback response afterwards',
     async (status) => {
       const fresh = buildPublicMenu({ id: 1, name: 'Summer Late Winner', slug: 'summer' });
-      const release = holdApiResponse('get', '/api/public/menus/:slug', summer);
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get('/api/public/menus/:slug', async () => {
+          await released;
+          return HttpResponse.json(summer, {
+            status: 200,
+            headers: { [SW_FALLBACK_HEADER]: '1', [SW_SEQ_HEADER]: 'e1:1' },
+          });
+        }),
+      );
       const requests = captureRequest('get', '/api/public/menus/:slug');
       const queryClient = createTestQueryClient();
       const { result } = renderPublicHook(() => usePublicMenu('summer'), queryClient);
@@ -417,12 +430,14 @@ describe('slow-network and reconnect refresh for guests', () => {
                 ? {
                     type: PUBLIC_UPDATED_MESSAGE,
                     path: '/api/public/menus/summer',
+                    seq: 'e1:1',
                     status: 200,
                     data: fresh,
                   }
                 : {
                     type: PUBLIC_UPDATED_MESSAGE,
                     path: '/api/public/menus/summer',
+                    seq: 'e1:1',
                     status: 404,
                   },
           }),
@@ -484,4 +499,105 @@ describe('slow-network and reconnect refresh for guests', () => {
     expect(third.result.current.isFetching).toBe(false);
     expect(reconnectRequests.count()).toBe(1);
   });
+
+  it.each(['404', '200'] as const)(
+    'keeps a newer direct %s response over an older late 200 and delayed fallback messages (in flight or after)',
+    async (directStatus) => {
+      const olderLate = buildPublicMenu({ id: 1, name: 'Summer Older Late', slug: 'summer' });
+      const newerDirect = buildPublicMenu({ id: 1, name: 'Summer Newer Direct', slug: 'summer' });
+      const queryClient = createTestQueryClient();
+
+      // Request 1 returned a cached fallback tagged by the SW
+      server.use(
+        http.get('/api/public/menus/:slug', () =>
+          HttpResponse.json(summer, {
+            status: 200,
+            headers: { [SW_FALLBACK_HEADER]: '1', [SW_SEQ_HEADER]: 'e1:1' },
+          }),
+        ),
+      );
+      const first = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+      await waitFor(() => expect(first.result.current.data).toEqual(summer));
+      first.unmount();
+
+      // Reopening starts Request 2 (held so Request 1's delayed fallback and late 200 arrive in flight)
+      let releaseDirect = () => {};
+      const released = new Promise<void>((resolve) => {
+        releaseDirect = resolve;
+      });
+      server.use(
+        http.get('/api/public/menus/:slug', async () => {
+          await released;
+          return HttpResponse.json(directStatus === '404' ? { error: 'Not found' } : newerDirect, {
+            status: directStatus === '404' ? 404 : 200,
+            headers: { [SW_SEQ_HEADER]: 'e1:2' },
+          });
+        }),
+      );
+      const requests = captureRequest('get', '/api/public/menus/:slug');
+      const second = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+      await requests.url;
+
+      act(() => {
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: PUBLIC_FALLBACK_MESSAGE,
+              path: '/api/public/menus/summer',
+              seq: 'e1:1',
+            },
+          }),
+        );
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: PUBLIC_UPDATED_MESSAGE,
+              path: '/api/public/menus/summer',
+              seq: 'e1:1',
+              status: 200,
+              data: olderLate,
+            },
+          }),
+        );
+      });
+
+      releaseDirect();
+      await waitFor(() => expect(second.result.current.fetchStatus).toBe('idle'));
+      expect(second.result.current.data).toEqual(directStatus === '404' ? null : newerDirect);
+
+      // Even if older messages from Request 1 arrive AFTER Request 2 finished, they are ignored
+      act(() => {
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: PUBLIC_UPDATED_MESSAGE,
+              path: '/api/public/menus/summer',
+              seq: 'e1:1',
+              status: 200,
+              data: olderLate,
+            },
+          }),
+        );
+        serviceWorkerEvents.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: PUBLIC_FALLBACK_MESSAGE,
+              path: '/api/public/menus/summer',
+              seq: 'e1:1',
+            },
+          }),
+        );
+      });
+      expect(second.result.current.data).toEqual(directStatus === '404' ? null : newerDirect);
+      second.unmount();
+
+      // For a newer direct 200, the fallback marker stays cleared so revisiting sends no extra request
+      if (directStatus === '200') {
+        const third = renderPublicHook(() => usePublicMenu('summer'), queryClient);
+        expect(third.result.current.data).toEqual(newerDirect);
+        expect(third.result.current.isFetching).toBe(false);
+        expect(requests.count()).toBe(1);
+      }
+    },
+  );
 });
