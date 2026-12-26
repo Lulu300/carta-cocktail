@@ -92,3 +92,39 @@ Cas signalé comme possible par la relecture de C-107, puis reproduit pendant C-
 L’attente est levée : [C-109](C-109-root-case-variant-takes-copy-slot.md) est intégrée (PR [#441](https://github.com/Lulu300/carta-cocktail/pull/441)). La fiche passe en `todo`, `owner: agent`, et dépend de C-109. `docs/agents/backend.md` est ajouté à `touches` : il décrit la portée actuelle du contrôle. Aucun code n’est changé ici.
 
 **Reprise.** Sur une branche et une PR propres, après l’intégration de [C-108](C-108-duplicate-zip-entry-names.md), qui modifie les mêmes fichiers.
+
+### 2026-12-26 · Première phase, locale et sans Docker
+
+Base `1a7df2eedabfdb818df56ae7f77702ffc5e93651`, code au commit local `0fe05fc9e654b4f5941c97c3c29c06ba09187e85`, Node 26.15.0. Données synthétiques seulement. Ni Docker, ni navigateur, ni banc, ni publication. Les critères restent décochés jusqu’à la vérification réelle.
+
+**Correction.** Une fois les fichiers à plat écrits dans le dossier de préparation, `requireFreeCopyNames` cherche, pour chaque photo référencée, les copies absentes de la racine du ZIP dont le volume trouve pourtant la place occupée. Il refuse avec le message existant `errors.backupPhotoNameCollision` quand un fichier racine l’occupe et qu’une des photos peut faire la copie. Toutes les sources d’une copie partagée sont examinées, une seule suffit. Une photo n’est lue et décodée que si une de ses copies a sa place prise. Les noms tirés de la base servent seulement à lire dans le dossier de préparation, qui ne contient aucun lien. Le dossier de comparaison reçoit des noms de la racine du ZIP.
+
+**Deux lectures de la décision, à relire.**
+
+- **« Peut être recréée » se vérifie en faisant la copie.** Une photo de 400 × 17 000 pixels se décode, mais ses copies dépassent la limite de WebP (16 383 pixels par côté) et le rattrapage n’en fait aucune. S’en tenir au décodage refusait une sauvegarde dont le fichier renommé est peut-être la seule miniature. `canMakeVariants` encode donc les copies manquantes dans l’ordre du rattrapage, jusqu’à la copie prise.
+- **Un fichier qui a son propre rôle sous son nom exact n’est pas refusé** : photo référencée, ou copie exacte d’une autre photo. Avec `A.jpg` et `a.png` sur un volume insensible, un seul fichier `A-480.webp` tient les deux places. Le refuser rendrait inutilisable l’export ordinaire de cette instance, et le retirer du ZIP ne servirait à rien : le rattrapage le recréerait. Le comportement reste celui d’avant.
+
+Un fichier de sous-dossier aplati ne déclenche pas le refus (règles de C-107). S’il a un doublon à la racine sous la même autre casse, la restauration est refusée dans les deux ordres du ZIP.
+
+**Extension de `touches`.** `imageVariants.ts` : `canMakeVariants` doit partager le décodeur, l’encodeur et l’ordre du rattrapage.
+
+**Avant et après.** `backup.test.ts` et `imageVariants.test.ts`, 259 cas, sur l’APFS ordinaire et sur une image disque APFS sensible à la casse :
+
+| Service | Volume insensible | Volume sensible |
+| --- | ---: | ---: |
+| base | 22 échecs (200 au lieu de 400) | 22 échecs (les mêmes) |
+| corrigé | 259 réussites | 259 réussites |
+
+Les échecs de la base : six combinaisons de photos pour trois suffixes, une forme Unicode, un doublon en sous-dossier dans deux ordres et l’ordre du rattrapage. **Mesuré** sur le volume insensible : la collision est réelle. **Simulé** sur le volume sensible : `foldSpelling` confond les deux noms, puis le même ZIP est restauré sans simulation. APFS confond toujours les formes Unicode : ce cas est réel sur les deux.
+
+Chaque refus vérifie la base, les octets des photos, la session, un jeton d’API et l’absence de reste. Sur le volume sensible, `skippedFiles = 0`, le fichier garde ses octets et les trois copies retrouvent les leurs après rattrapage. Sans photo utilisable, le fichier est conservé dans les deux modes, pour les trois suffixes. Douze mutations du contrôle sont détectées sur chaque volume.
+
+**Durée.** ZIP de 4 900 fichiers orphelins, base et code corrigé en alternance, neuf imports par cas, machine chargée. Sans place prise, la médiane ne monte pas (1,29 s sur la base, 1,22 s après). Avec une place prise et une photo illisible, elle passe de 1,20 à 1,68 s : c’est le prix du dossier de comparaison.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check` et `contracts:generate` sans différence. 2 874 tests sur 110 fichiers passent, les trois cas `scripts/performance` écartés. Couverture : lignes 99,63 % (4425/4441), branches 96,50 % (2537/2629), fonctions 99,50 % (1218/1224), instructions 99,11 % (5034/5079). Lignes modifiées : 25/25. Rapport qualité : production 92 → 92, tests 22 → 22, aucun nouveau constat. 93 tests Node hors Docker et `build.mjs --check` passent. Frontend inchangé, sans mesure.
+
+**Tailles et scores ESLint (lignes / score).** `backupService.ts` passe de 1 014 / 10 à 1 034 / 10, `imageVariants.ts` de 280 / 9 à 300 / 9, `backup.test.ts` de 3 465 / 9 à 3 626 / 9. `requireFreeCopyNames` passe de 13 / 3 à 30 / 5, `canMakeVariants` 15 / 4. Le diff dépasse 200 lignes par les tests, qui croisent photos, suffixes et volumes.
+
+**Limites.** Une sauvegarde acceptée jusqu’ici peut recevoir 400, comme décidé. Les volumes montés par Docker et les systèmes de fichiers autres qu’APFS n’ont pas été essayés. Seul `verify --targeted --dry-run` a été lancé. [C-114](C-114-backup-read-error-invalid.md) n’est pas traitée.
+
+**Reprise.** Sur signal du coordinateur : `verify --targeted`, publication, puis `verify --full` et relecture indépendante.
