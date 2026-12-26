@@ -66,3 +66,32 @@ Ne pas envelopper toute la restauration dans un `catch` qui transformerait une e
 **Limite non corrigée ici.** Le `catch` d’`openArchive` couvre toujours la lecture du fichier par le constructeur, comme avant cette tâche : une erreur d’entrée ou de sortie à ce moment reçoit HTTP 400. Une sonde confirme que le constructeur lève `EACCES` sur un fichier sans droit de lecture. La réponse HTTP n’est pas reproduite. Le correctif relève de C-114, identifiant libre au moment de sa création.
 
 La fiche passe en `review` : la validation sous garde, la PR et la relecture restent à faire.
+
+### 2026-12-26 · Retours de la relecture intermédiaire
+
+La relecture de `506322ca4532dc36f80cf359ddc6c38eea6e4048` ne trouve aucun défaut dans le code. Ses trois remarques mineures sont traitées au commit `5b7ac5e49a4d2c7a08f9201688afdf3c8a47aec0`, sans changement de production : C-110 cite les sessions et les jetons d'API, les espions du bloc de validation sont restaurés même après un échec, et les cas de doublon vérifient la suppression du ZIP reçu.
+
+**Trois situations à distinguer.**
+
+| Situation | Avant C-108 | Après | Preuve |
+| --- | --- | --- | --- |
+| Nom d'entrée en double (photo, `database.db`, `metadata.json`) | 500 | 400 | trois tests |
+| Répertoire central corrompu | 500 | 400 | un test |
+| Échec de lecture du ZIP reçu, défaut préexistant | 400 | 400, voir C-114 | code et sonde du constructeur, réponse HTTP non reproduite |
+
+**Avant et après, sur les tests de `5b7ac5e4`.** `backup.test.ts`, `backupService.test.ts` et `imageVariants.test.ts` : 226 réussites avec le service corrigé. Avec le `backupService.ts` de `f7149b56`, les quatre nouveaux cas échouent (500 au lieu de 400) et les 222 autres réussissent.
+
+**Rattrapage.** Un premier passage après correction avait un échec venant du test : le rattrapage lancé par la restauration saine d'un cas ajoutait des copies pendant le suivant. Chaque cas de doublon attend maintenant la fin de ce rattrapage.
+
+**Ce que couvrent les refus.**
+
+- Doublons : statut, message en anglais ou en français, aucune déconnexion de Prisma, base, photo et ses octets, session, jeton d'API, absence de copie de secours, de plancher de session, de dossier de préparation et de base temporaire, suppression du ZIP reçu, puis restauration de l'archive saine.
+- Répertoire central : statut, message, noms des cocktails, noms des fichiers de `uploads/` et absence de reste de préparation. La session, le jeton d'API, la copie de secours et le ZIP reçu ne sont pas vérifiés pour ce cas.
+- Le « reste temporaire » cité dans la première phase désignait les dossiers et la base de préparation, pas le ZIP reçu.
+- Le retrait du ZIP reçu après un échec de lecture reste à tester dans [C-114](C-114-backup-read-error-invalid.md).
+
+Le test retrouve son seul fichier par l'appel qui en lit la taille, sans lister de répertoire partagé. Deux fautes temporaires, retirées ensuite, le confirment : sans la suppression dans la route, les trois cas de doublon échouent. Après un échec forcé du premier cas, les deux suivants ne trouvent plus d'espion.
+
+**Tailles et scores ESLint (lignes / score maximal).** `backupService.ts` passe de 1 011 / 10 à 1 014 / 10, et `openArchive` reste à 2. `backup.test.ts` passe de 3 401 / 9 à 3 465 / 9. Les deux fichiers dépassaient déjà les repères de taille. Les trois lignes du service sont au seul point d'ouverture de l'archive : une extraction n'apporterait rien, et l'import de bouteilles protège le même appel avec sa propre erreur. Les cas de test restent avec les aides de restauration dont ils dépendent.
+
+La couverture n'est pas remesurée : le code de production est identique à `27f0b4b71adcdbdc4682a6e32455484abfda0efe`, et le nombre de tests ne change pas. La fiche reste en `review`.
