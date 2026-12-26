@@ -1,5 +1,10 @@
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { BadRequestError, NotFoundError } from '../errors';
+import {
+  type CompositionChange,
+  compositionAfter,
+  recordCompositionChange,
+} from './compositionVersion';
 import { nextPosition } from './positions';
 
 /**
@@ -10,7 +15,8 @@ import { nextPosition } from './positions';
  * - The two system menus hold every available bottle except the ones the admin excluded.
  * - A personal menu of the same type is filled by hand, among the available bottles.
  *
- * Callers run the writes in a transaction: pass the transaction client as `db`.
+ * Callers run the writes in a transaction: pass the transaction client as `db`. A write that
+ * changes a menu records it (compositionVersion.ts), so an outdated list cannot undo it.
  */
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -124,7 +130,7 @@ export async function syncMenu(
   db: Db,
   menuId: number,
   onlyBottleIds?: ReadonlySet<number>,
-): Promise<{ added: number; removed: number }> {
+): Promise<{ added: number; removed: number; composition: CompositionChange }> {
   const type = systemMenuType(await findMenu(db, menuId));
   // Filtered here rather than in the queries: an import's id list could pass SQLite's parameter limit
   const inScope = (bottleId: number) => !onlyBottleIds || onlyBottleIds.has(bottleId);
@@ -161,7 +167,9 @@ export async function syncMenu(
   if (toRemove.length > 0) {
     await db.menuBottle.deleteMany({ where: { id: { in: toRemove.map((entry) => entry.id) } } });
   }
-  return { added: toAdd.length, removed: toRemove.length };
+  const isChanged = toAdd.length > 0 || toRemove.length > 0;
+  const composition = await compositionAfter(db, menuId, isChanged);
+  return { added: toAdd.length, removed: toRemove.length, composition };
 }
 
 async function addToSystemMenu(db: Db, bottle: BottleFlags, type: BottleMenuType): Promise<void> {
@@ -176,7 +184,20 @@ async function addToSystemMenu(db: Db, bottle: BottleFlags, type: BottleMenuType
   if (!menu || menu.bottles.length > 0) return;
 
   const excludedIds = new Set(menu.bottleExclusions.map((exclusion) => exclusion.bottleId));
-  if (isEligible(bottle, type, excludedIds)) await appendBottle(db, menu.id, bottle.id);
+  if (!isEligible(bottle, type, excludedIds)) return;
+  await appendBottle(db, menu.id, bottle.id);
+  await recordCompositionChange(db, menu.id);
+}
+
+/** Takes the bottle out of every menu of the type, the system one and the personal ones. */
+async function removeFromMenus(db: Db, bottleId: number, type: BottleMenuType): Promise<void> {
+  const entries = await db.menuBottle.findMany({
+    where: { bottleId, menu: { type } },
+    select: { menuId: true },
+  });
+  if (entries.length === 0) return;
+  await db.menuBottle.deleteMany({ where: { bottleId, menu: { type } } });
+  for (const { menuId } of entries) await recordCompositionChange(db, menuId);
 }
 
 /**
@@ -193,7 +214,7 @@ export async function syncBottle(db: Db, bottleId: number): Promise<void> {
     if (isAvailableFor(bottle, type)) {
       await addToSystemMenu(db, bottle, type);
     } else {
-      await db.menuBottle.deleteMany({ where: { bottleId, menu: { type } } });
+      await removeFromMenus(db, bottleId, type);
     }
   }
 }
@@ -218,7 +239,11 @@ export async function syncNewBottles(db: Db, bottleIds: readonly number[]): Prom
  * available for the menu's type, and a bottle already in the menu (409, from the unique key).
  * Run it in a transaction: all or nothing.
  */
-export async function addBottles(db: Db, menuId: number, bottleIds: number[]): Promise<void> {
+export async function addBottles(
+  db: Db,
+  menuId: number,
+  bottleIds: number[],
+): Promise<CompositionChange> {
   const menu = await findMenu(db, menuId);
   if (isSystemMenu(menu)) throw new BadRequestError('errors.systemMenuBottlesManaged');
   const uniqueIds = [...new Set(bottleIds)];
@@ -232,13 +257,18 @@ export async function addBottles(db: Db, menuId: number, bottleIds: number[]): P
       position: firstPosition + index,
     })),
   });
+  return recordCompositionChange(db, menuId);
 }
 
 /**
  * Removes bottles from a system menu and records why, so the sync never adds them back.
  * A bottle that is not in the menu is ignored. Run it in a transaction: all or nothing.
  */
-export async function excludeBottles(db: Db, menuId: number, bottleIds: number[]): Promise<void> {
+export async function excludeBottles(
+  db: Db,
+  menuId: number,
+  bottleIds: number[],
+): Promise<CompositionChange> {
   const menu = await findMenu(db, menuId);
   if (!isSystemMenu(menu)) throw new BadRequestError('errors.exclusionsSystemMenuOnly');
 
@@ -246,12 +276,13 @@ export async function excludeBottles(db: Db, menuId: number, bottleIds: number[]
     where: { menuId, bottleId: { in: bottleIds } },
     select: { id: true, bottleId: true },
   });
-  if (entries.length === 0) return;
+  if (entries.length === 0) return compositionAfter(db, menuId, false);
 
   await db.menuBottle.deleteMany({ where: { id: { in: entries.map((entry) => entry.id) } } });
   await db.menuBottleExclusion.createMany({
     data: entries.map(({ bottleId }) => ({ menuId, bottleId })),
   });
+  return recordCompositionChange(db, menuId);
 }
 
 /**
@@ -259,7 +290,12 @@ export async function excludeBottles(db: Db, menuId: number, bottleIds: number[]
  * available for the menu's type comes back at the end of the menu, visible and outside
  * any section, in the order of `bottleIds`. Run it in a transaction: all or nothing.
  */
-export async function restoreBottles(db: Db, menuId: number, bottleIds: number[]): Promise<void> {
+export async function restoreBottles(
+  db: Db,
+  menuId: number,
+  bottleIds: number[],
+): Promise<CompositionChange> {
+  let isChanged = false;
   for (const bottleId of new Set(bottleIds)) {
     const exclusion = await db.menuBottleExclusion.delete({
       where: { menuId_bottleId: { menuId, bottleId } },
@@ -268,6 +304,8 @@ export async function restoreBottles(db: Db, menuId: number, bottleIds: number[]
     const { type } = exclusion.menu;
     if (isBottleMenuType(type) && isAvailableFor(exclusion.bottle, type)) {
       await appendBottle(db, menuId, bottleId);
+      isChanged = true;
     }
   }
+  return compositionAfter(db, menuId, isChanged);
 }

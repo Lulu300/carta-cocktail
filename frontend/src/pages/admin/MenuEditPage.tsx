@@ -13,10 +13,8 @@ import MenuEditorLayout from '../../components/admin/menus/MenuEditorLayout';
 import MenuItemRow from '../../components/admin/menus/MenuItemRow';
 import { countUnavailableToGuests } from '../../components/admin/menus/guestAvailability';
 import { groupBySection } from '../../components/admin/menus/groupBySection';
-import {
-  cocktailsEdits,
-  useSaveMenuCocktails,
-} from '../../components/admin/menus/useSaveMenuCocktails';
+import { cocktailGestures } from '../../components/admin/menus/compositionGestures';
+import { useCompositionGesture } from '../../components/admin/menus/useCompositionGesture';
 
 export default function MenuEditPage() {
   const { t } = useTranslation();
@@ -52,7 +50,7 @@ function UnavailableSummary({ menu }: { menu: MenuDetail }) {
 /** The cocktails of the menu: every change is saved at once. */
 function MenuCocktails({ menu }: { menu: MenuDetail }) {
   const { t } = useTranslation();
-  const save = useSaveMenuCocktails(menu.id);
+  const { save } = useCompositionGesture(menu.id);
   const availabilityQuery = useCocktailsAvailability();
   const [isAdding, setIsAdding] = useState(false);
   const { cocktails, sections } = menu;
@@ -69,11 +67,16 @@ function MenuCocktails({ menu }: { menu: MenuDetail }) {
       position: cocktails.length,
       isHidden: false,
     };
-    save.mutate(cocktailsEdits.add(added));
+    save(cocktailGestures.add(added, cocktail.name));
   };
 
   const nameOf = (item: MenuCocktail) =>
     item.cocktail?.name ?? t('menus.cocktailFallback', { id: item.cocktailId });
+
+  const changeSection = (item: MenuCocktail, sectionId: number | null) => {
+    const section = sections.find(({ id }) => id === sectionId)?.name ?? t('menus.sections.none');
+    save(cocktailGestures.setSection(item.cocktailId, nameOf(item), sectionId, section));
+  };
 
   return (
     <Card as="section">
@@ -88,24 +91,22 @@ function MenuCocktails({ menu }: { menu: MenuDetail }) {
       ) : (
         <MenuComposition
           groups={groupBySection(cocktails, sections)}
-          getKey={(item) => item.cocktailId}
-          onReorder={(items) =>
-            save.mutate(cocktailsEdits.order(items.map((item) => item.cocktailId)))
+          getKey={(item) => String(item.cocktailId)}
+          onMove={(item, neighbour, move) =>
+            save(cocktailGestures.move(move, { name: nameOf(item), neighbour: nameOf(neighbour) }))
           }
           renderItem={(item, move) => (
             <MenuItemRow
               label={nameOf(item)}
               isHidden={item.isHidden}
               onToggleHidden={() =>
-                save.mutate(cocktailsEdits.update(item.cocktailId, { isHidden: !item.isHidden }))
+                save(cocktailGestures.setHidden(item.cocktailId, nameOf(item), !item.isHidden))
               }
               sections={sections}
               sectionId={item.menuSectionId}
-              onSectionChange={(menuSectionId) =>
-                save.mutate(cocktailsEdits.update(item.cocktailId, { menuSectionId }))
-              }
+              onSectionChange={(sectionId) => changeSection(item, sectionId)}
               move={move}
-              onRemove={() => save.mutate(cocktailsEdits.remove(item.cocktailId))}
+              onRemove={() => save(cocktailGestures.remove(item.cocktailId, nameOf(item)))}
             >
               <MenuCocktailLabel
                 cocktailId={item.cocktailId}

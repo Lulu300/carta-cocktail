@@ -189,6 +189,9 @@ model Menu {
   isPublic    Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  // Opaque, replaced at every change of the sections or of the items (services/compositionVersion.ts).
+  // "initial" is only ever the version of a menu nothing was added to since its creation.
+  compositionVersion String @default("initial")
 
   cocktails MenuCocktail[]
   bottles   MenuBottle[]

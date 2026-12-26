@@ -9,6 +9,7 @@ import { calculateAvailabilities } from '../services/availabilityService';
 import { buildPublicCocktailSelect, CATEGORY_PUBLIC_SELECT } from '../services/cocktail/includes';
 import { exportCocktail } from '../services/cocktail/cocktailExport';
 import { previewImageName } from '../services/cocktail/imageVariants';
+import { MENU_ORDER } from '../services/menuComposition';
 import { getOrCreateSettings } from '../services/settingsService';
 import { EMBED_ORIGINS_HEADER, parseEmbedOrigins } from '../services/embedOrigins';
 import { renderSharePage } from '../services/sharePreview';
@@ -98,6 +99,7 @@ router.get(
   async (_req: Request, res: Response) => {
     const menus = await prisma.menu.findMany({
       where: { isPublic: true },
+      omit: { compositionVersion: true },
       include: { _count: VISIBLE_ITEMS_COUNT },
       orderBy: { updatedAt: 'desc' },
     });
@@ -118,23 +120,24 @@ router.get(
     const isAdmin = isAdminRequest(req);
     const menu = await prisma.menu.findUnique({
       where: { slug: String(req.params.slug) },
+      omit: { compositionVersion: true },
       include: {
         sections: {
-          orderBy: { position: 'asc' },
+          orderBy: MENU_ORDER,
         },
         cocktails: {
           where: VISIBLE_MENU_COCKTAIL_WHERE,
           include: {
             cocktail: { select: buildPublicCocktailSelect(isAdmin) },
           },
-          orderBy: { position: 'asc' },
+          orderBy: MENU_ORDER,
         },
         bottles: {
           where: VISIBLE_MENU_BOTTLE_WHERE,
           include: {
             bottle: { select: MENU_BOTTLE_PUBLIC_SELECT },
           },
-          orderBy: { position: 'asc' },
+          orderBy: MENU_ORDER,
         },
       },
     });
@@ -311,7 +314,7 @@ router.get(
         // The photo of the first illustrated cocktail stands for the menu
         cocktails: {
           where: { ...VISIBLE_MENU_COCKTAIL_WHERE, cocktail: { imagePath: { not: null } } },
-          orderBy: { position: 'asc' },
+          orderBy: MENU_ORDER,
           take: 1,
           select: { cocktail: { select: { imagePath: true } } },
         },

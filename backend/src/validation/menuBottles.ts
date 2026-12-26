@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Id, MenuIdParams, PathId, Position, Timestamp } from './common';
 import { Bottle } from './bottles';
+import { CompositionMessageResponse, ReadCompositionVersion } from './menuComposition';
 
 export const MenuBottleCreate = z.object({
   menuId: Id,
@@ -20,7 +21,10 @@ export const MenuBottleUpdate = z.object({
 });
 
 /** Every entry (`MenuBottle.id`) of the menu, in its new order. */
-export const MenuBottleReorder = z.object({ ids: z.array(Id) });
+export const MenuBottleReorder = z.object({
+  ids: z.array(Id),
+  compositionVersion: ReadCompositionVersion,
+});
 
 /**
  * Most bottles one group request can name. A group of the editor holds the identical bottles
@@ -57,8 +61,7 @@ export const MenuBottleExclusion = z.strictObject({
 });
 
 /** Answer of the sync of a system menu with the bottles' flags. */
-export const MenuSyncResponse = z.strictObject({
-  message: z.string(),
+export const MenuSyncResponse = CompositionMessageResponse.extend({
   added: z.number().int(),
   removed: z.number().int(),
 });
