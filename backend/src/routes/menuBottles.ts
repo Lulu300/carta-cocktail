@@ -5,8 +5,9 @@ import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, NotFoundError } from '../errors';
 import { parseNameTranslations } from '../utils/translations';
 import { valid, validate } from '../validation/validate';
-import { IdParams, idRequest, MenuIdParams, MessageResponse } from '../validation/common';
-import { MenuBottle } from '../validation/menus';
+import { IdParams, idRequest, MenuIdParams } from '../validation/common';
+import { CompositionMessageResponse } from '../validation/menuComposition';
+import { MenuBottle, MenuBottleWrite } from '../validation/menus';
 import {
   MenuBottleCreate,
   MenuBottleEntryIds,
@@ -19,7 +20,14 @@ import {
   MenuSyncResponse,
 } from '../validation/menuBottles';
 import { apiDocs } from '../openapi/routeDoc';
-import { assertSectionInMenu, nextPosition, reorder } from '../services/positions';
+import {
+  changesRow,
+  compositionAfter,
+  recordCompositionChange,
+  requireCompositionVersion,
+} from '../services/compositionVersion';
+import { MENU_ORDER, reorderComposition } from '../services/menuComposition';
+import { assertSectionInMenu, nextPosition } from '../services/positions';
 import {
   addBottles,
   assertBottlesAllowed,
@@ -51,7 +59,8 @@ router.get(
   doc({
     operationId: 'listMenuBottles',
     summary: 'List the bottles of a menu',
-    description: 'In their order, hidden ones included. An unknown menu has none.',
+    description:
+      'In their order, hidden ones included. An unknown menu has none. To sort them, read the menu instead (`getMenu`): it also gives the version to send.',
     responses: { 200: z.array(MenuBottle) },
   }),
   validate(menuSchemas),
@@ -59,7 +68,7 @@ router.get(
     const menuBottles = await prisma.menuBottle.findMany({
       where: { menuId: valid<typeof menuSchemas>(res).params.menuId },
       include: BOTTLE_WITH_CATEGORY,
-      orderBy: { position: 'asc' },
+      orderBy: MENU_ORDER,
     });
     res.json(parseNameTranslations(menuBottles));
   },
@@ -73,7 +82,7 @@ router.post(
     operationId: 'addMenuBottle',
     summary: 'Add a bottle to a personal menu',
     description: 'The system menus follow the aperitif and digestif flags of the bottles instead.',
-    responses: { 201: MenuBottle },
+    responses: { 201: MenuBottleWrite },
     errors: {
       400: `${PERSONAL_MENU_ONLY} Also when the menu does not exist.`,
       409: 'The bottle is already in the menu.',
@@ -91,7 +100,7 @@ router.post(
       await assertBottlesAllowed(tx, menu, [bottleId]);
       await assertSectionInMenu(tx, menuSectionId, menuId);
 
-      return tx.menuBottle.create({
+      const created = await tx.menuBottle.create({
         data: {
           menuId,
           bottleId,
@@ -101,6 +110,7 @@ router.post(
         },
         include: BOTTLE_WITH_CATEGORY,
       });
+      return { ...created, composition: await recordCompositionChange(tx, menuId) };
     });
     res.status(201).json(parseNameTranslations(menuBottle));
   },
@@ -114,7 +124,7 @@ router.put(
     operationId: 'updateMenuBottle',
     summary: 'Move, hide or show a bottle of a menu',
     description: 'Only the fields present in the body change.',
-    responses: { 200: MenuBottle },
+    responses: { 200: MenuBottleWrite },
     errors: { 400: 'Invalid request, or a section of another menu.', 404: ENTRY_NOT_FOUND },
   }),
   validate(updateSchemas),
@@ -124,15 +134,17 @@ router.put(
       body: { position, isHidden, menuSectionId },
     } = valid<typeof updateSchemas>(res);
     const menuBottle = await prisma.$transaction(async (tx) => {
-      const entry = await tx.menuBottle.findUnique({ where: { id }, select: { menuId: true } });
+      const entry = await tx.menuBottle.findUnique({ where: { id } });
       if (!entry) throw new NotFoundError();
       await assertSectionInMenu(tx, menuSectionId, entry.menuId);
       // Absent fields are undefined, which Prisma leaves untouched
-      return tx.menuBottle.update({
+      const updated = await tx.menuBottle.update({
         where: { id },
         data: { position, isHidden, menuSectionId },
         include: BOTTLE_WITH_CATEGORY,
       });
+      const isChanged = changesRow(entry, { position, isHidden, menuSectionId });
+      return { ...updated, composition: await compositionAfter(tx, entry.menuId, isChanged) };
     });
     res.json(parseNameTranslations(menuBottle));
   },
@@ -146,7 +158,7 @@ router.put(
     operationId: 'updateMenuBottles',
     summary: 'Hide, show or move several bottles of a menu',
     description: `One change (visibility or section) for every entry listed. ${ALL_OR_NONE}`,
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: {
       400: 'Invalid request, or a section of another menu.',
       404: 'An entry is not in the menu.',
@@ -159,18 +171,20 @@ router.put(
       body: { ids, isHidden, menuSectionId },
     } = valid<typeof groupUpdateSchemas>(res);
     const entryIds = [...new Set(ids)];
-    await prisma.$transaction(async (tx) => {
+    const composition = await prisma.$transaction(async (tx) => {
       // As for one entry: an id that is not an entry of this menu is not found
-      const ownedCount = await tx.menuBottle.count({ where: { menuId, id: { in: entryIds } } });
-      if (ownedCount !== entryIds.length) throw new NotFoundError();
+      const entries = await tx.menuBottle.findMany({ where: { menuId, id: { in: entryIds } } });
+      if (entries.length !== entryIds.length) throw new NotFoundError();
       await assertSectionInMenu(tx, menuSectionId, menuId);
       // Absent fields are undefined, which Prisma leaves untouched
       await tx.menuBottle.updateMany({
         where: { id: { in: entryIds } },
         data: { isHidden, menuSectionId },
       });
+      const isChanged = entries.some((entry) => changesRow(entry, { isHidden, menuSectionId }));
+      return compositionAfter(tx, menuId, isChanged);
     });
-    res.json({ message: req.t('menuBottles.updated') });
+    res.json({ message: req.t('menuBottles.updated'), composition });
   },
 );
 
@@ -182,7 +196,7 @@ router.post(
     operationId: 'addMenuBottles',
     summary: 'Add several bottles at the end of a personal menu',
     description: `In the order given. ${ALL_OR_NONE}`,
-    responses: { 201: MessageResponse },
+    responses: { 201: CompositionMessageResponse },
     errors: {
       400: PERSONAL_MENU_ONLY,
       404: MENU_NOT_FOUND,
@@ -195,8 +209,8 @@ router.post(
       params: { menuId },
       body: { bottleIds },
     } = valid<typeof addManySchemas>(res);
-    await prisma.$transaction((tx) => addBottles(tx, menuId, bottleIds));
-    res.status(201).json({ message: req.t('menuBottles.added') });
+    const composition = await prisma.$transaction((tx) => addBottles(tx, menuId, bottleIds));
+    res.status(201).json({ message: req.t('menuBottles.added'), composition });
   },
 );
 
@@ -208,7 +222,7 @@ router.post(
     operationId: 'removeMenuBottles',
     summary: 'Remove several bottles from a menu',
     description: `As \`DELETE /api/menu-bottles/{id}\` does for one: on a system menu, each removal is kept as an exclusion. ${ALL_OR_NONE}`,
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 404: 'The menu does not exist, or an entry is not in it.' },
   }),
   validate(removeManySchemas),
@@ -218,7 +232,7 @@ router.post(
       body: { ids },
     } = valid<typeof removeManySchemas>(res);
     const entryIds = [...new Set(ids)];
-    await prisma.$transaction(async (tx) => {
+    const composition = await prisma.$transaction(async (tx) => {
       const entries = await tx.menuBottle.findMany({
         where: { menuId, id: { in: entryIds } },
         select: { bottleId: true, menu: { select: { slug: true } } },
@@ -226,16 +240,16 @@ router.post(
       // As for one entry: an id that is not an entry of this menu is not found
       if (entries.length !== entryIds.length) throw new NotFoundError();
       if (isSystemMenu(entries[0].menu)) {
-        await excludeBottles(
+        return excludeBottles(
           tx,
           menuId,
           entries.map((entry) => entry.bottleId),
         );
-      } else {
-        await tx.menuBottle.deleteMany({ where: { id: { in: entryIds } } });
       }
+      await tx.menuBottle.deleteMany({ where: { id: { in: entryIds } } });
+      return recordCompositionChange(tx, menuId);
     });
-    res.json({ message: req.t('menuBottles.removed') });
+    res.json({ message: req.t('menuBottles.removed'), composition });
   },
 );
 
@@ -246,21 +260,26 @@ router.post(
   doc({
     operationId: 'reorderMenuBottles',
     summary: 'Reorder the bottles of a menu',
-    description: '`ids` lists every entry of the menu, in its new order.',
-    responses: { 200: MessageResponse },
+    description:
+      '`ids` lists every entry of the menu, in its new order, and `compositionVersion` is the version read with the menu (`getMenu`). It is checked even when the order stays the same.',
+    responses: { 200: CompositionMessageResponse },
     errors: {
-      400: 'Invalid request, or the ids are not exactly the entries of the menu.',
+      400: 'Invalid request, no `compositionVersion` (`details.reason` is `compositionVersionMissing`), or the ids are not exactly the entries of the menu.',
       404: MENU_NOT_FOUND,
+      409: 'The composition changed since `compositionVersion` was read (`details.reason` is `compositionVersionStale`): read the menu again.',
     },
   }),
+  requireCompositionVersion,
   validate(reorderSchemas),
   async (req: AuthRequest, res: Response) => {
     const {
       params: { menuId },
-      body: { ids },
+      body: { ids, compositionVersion },
     } = valid<typeof reorderSchemas>(res);
-    await prisma.$transaction((tx) => reorder(tx, 'menuBottle', menuId, ids));
-    res.json({ message: req.t('menuBottles.reordered') });
+    const composition = await prisma.$transaction((tx) =>
+      reorderComposition(tx, 'menuBottle', menuId, ids, compositionVersion),
+    );
+    res.json({ message: req.t('menuBottles.reordered'), composition });
   },
 );
 
@@ -271,22 +290,20 @@ router.delete(
     summary: 'Remove a bottle from a menu',
     description:
       'On a system menu, the removal is kept as an exclusion: the sync never adds the bottle back.',
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 404: ENTRY_NOT_FOUND },
   }),
   validate(idRequest),
   async (req: AuthRequest, res: Response) => {
     const { id } = valid<typeof idRequest>(res).params;
-    await prisma.$transaction(async (tx) => {
+    const composition = await prisma.$transaction(async (tx) => {
       const entry = await tx.menuBottle.findUnique({ where: { id }, include: { menu: true } });
       if (!entry) throw new NotFoundError();
-      if (isSystemMenu(entry.menu)) {
-        await excludeBottles(tx, entry.menuId, [entry.bottleId]);
-      } else {
-        await tx.menuBottle.delete({ where: { id } });
-      }
+      if (isSystemMenu(entry.menu)) return excludeBottles(tx, entry.menuId, [entry.bottleId]);
+      await tx.menuBottle.delete({ where: { id } });
+      return recordCompositionChange(tx, entry.menuId);
     });
-    res.json({ message: req.t('menuBottles.deleted') });
+    res.json({ message: req.t('menuBottles.deleted'), composition });
   },
 );
 
@@ -303,8 +320,8 @@ router.post(
   validate(menuSchemas),
   async (req: AuthRequest, res: Response) => {
     const { menuId } = valid<typeof menuSchemas>(res).params;
-    const { added, removed } = await prisma.$transaction((tx) => syncMenu(tx, menuId));
-    res.json({ message: req.t('menuBottles.synced'), added, removed });
+    const synced = await prisma.$transaction((tx) => syncMenu(tx, menuId));
+    res.json({ message: req.t('menuBottles.synced'), ...synced });
   },
 );
 
@@ -336,7 +353,7 @@ router.post(
     operationId: 'excludeMenuBottles',
     summary: 'Remove several bottles from a system menu',
     description: `Each one becomes an exclusion. ${ALL_OR_NONE}`,
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 400: SYSTEM_MENU_ONLY, 404: MENU_NOT_FOUND },
   }),
   validate(excludeSchemas),
@@ -345,8 +362,8 @@ router.post(
       params: { menuId },
       body: { bottleIds },
     } = valid<typeof excludeSchemas>(res);
-    await prisma.$transaction((tx) => excludeBottles(tx, menuId, bottleIds));
-    res.json({ message: req.t('menuBottles.excluded') });
+    const composition = await prisma.$transaction((tx) => excludeBottles(tx, menuId, bottleIds));
+    res.json({ message: req.t('menuBottles.excluded'), composition });
   },
 );
 
@@ -358,7 +375,7 @@ router.post(
     operationId: 'restoreMenuBottles',
     summary: 'Put several excluded bottles back in a system menu',
     description: `At the end of the menu. ${ALL_OR_NONE}`,
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 400: SYSTEM_MENU_ONLY, 404: NOT_EXCLUDED },
   }),
   validate(restoreManySchemas),
@@ -367,8 +384,8 @@ router.post(
       params: { menuId },
       body: { bottleIds },
     } = valid<typeof restoreManySchemas>(res);
-    await prisma.$transaction((tx) => restoreBottles(tx, menuId, bottleIds));
-    res.json({ message: req.t('menuBottles.restoredMany') });
+    const composition = await prisma.$transaction((tx) => restoreBottles(tx, menuId, bottleIds));
+    res.json({ message: req.t('menuBottles.restoredMany'), composition });
   },
 );
 
@@ -380,14 +397,14 @@ router.delete(
     operationId: 'restoreMenuBottle',
     summary: 'Put an excluded bottle back in a system menu',
     description: 'At the end of the menu.',
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 400: SYSTEM_MENU_ONLY, 404: NOT_EXCLUDED },
   }),
   validate(restoreSchemas),
   async (req: AuthRequest, res: Response) => {
     const { menuId, bottleId } = valid<typeof restoreSchemas>(res).params;
-    await prisma.$transaction((tx) => restoreBottles(tx, menuId, [bottleId]));
-    res.json({ message: req.t('menuBottles.restored') });
+    const composition = await prisma.$transaction((tx) => restoreBottles(tx, menuId, [bottleId]));
+    res.json({ message: req.t('menuBottles.restored'), composition });
   },
 );
 

@@ -162,7 +162,7 @@ describe('syncMenu', () => {
 
     const result = await syncMenu(prisma, aperitifs.id);
 
-    expect(result).toEqual({ added: 1, removed: 1 });
+    expect(result).toMatchObject({ added: 1, removed: 1 });
     const entries = await prisma.menuBottle.findMany({
       where: { menuId: aperitifs.id },
       orderBy: { position: 'asc' },
@@ -177,7 +177,7 @@ describe('syncMenu', () => {
     const aperitifs = await findSystemMenu('aperitifs');
     await seedBottle({ isApero: true });
     await syncMenu(prisma, aperitifs.id);
-    expect(await syncMenu(prisma, aperitifs.id)).toEqual({ added: 0, removed: 0 });
+    expect(await syncMenu(prisma, aperitifs.id)).toMatchObject({ added: 0, removed: 0 });
   });
 
   it('refuses a personal menu, a cocktail menu and an unknown menu', async () => {

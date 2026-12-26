@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { appVersion } from '../config';
+import { beginAccess } from '../services/maintenance';
 import { prisma } from '../lib/prisma';
 import { apiDocs } from '../openapi/routeDoc';
 import { HealthResponse } from '../validation/system';
@@ -18,7 +19,7 @@ router.get(
     responses: {
       200: HealthResponse,
       503: {
-        description: 'The database does not answer.',
+        description: 'The database does not answer or is being replaced.',
         content: { 'application/json': HealthResponse },
       },
     },
@@ -26,11 +27,18 @@ router.get(
   async (_req, res) => {
     // Caught here instead of in errorHandler: a failed query is the answer of this route, a 503
     // that Docker reads as "unhealthy", not an error to translate.
+    const finish = beginAccess('read');
+    if (!finish) {
+      res.status(503).json({ status: 'unavailable' });
+      return;
+    }
     try {
       await prisma.$queryRaw`SELECT 1`;
     } catch {
       res.status(503).json({ status: 'unavailable' });
       return;
+    } finally {
+      finish();
     }
     res.json({ status: 'ok', version: appVersion() });
   },

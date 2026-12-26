@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import { ApiError, type ValidationIssue } from '../services/api';
+import { readValidationIssues, type ValidationIssue } from '../services/importErrors';
 
 // Fields of the backend schemas the admin fills in, named after the schema keys (F-05 will
 // share those schemas). An issue on another field gets the backend's generic message, and so
@@ -116,8 +116,7 @@ export function describeValidationIssue(issue: ValidationIssue): string | null {
  * Null for any other error, or when no issue can be named: the caller keeps the backend's message.
  */
 export function validationErrorMessage(error: unknown): string | null {
-  if (!(error instanceof ApiError)) return null;
-  for (const issue of error.validationIssues()) {
+  for (const issue of readValidationIssues(error)) {
     const message = describeValidationIssue(issue);
     if (message) return message;
   }

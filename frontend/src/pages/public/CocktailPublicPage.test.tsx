@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
-import { renderWithFeedback } from '../../test/feedback';
+import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
 import { mockDownload } from '../../test/download';
 import { server } from '../../test/msw/server';
@@ -31,6 +31,7 @@ import {
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { qk } from '../../queries/keys';
 import type { CocktailExportFormat } from '../../types';
+import Toaster from '../../components/ui/Toaster';
 import CocktailPublicPage from './CocktailPublicPage';
 
 const mockNavigate = vi.fn();
@@ -528,13 +529,88 @@ describe('CocktailPublicPage', () => {
 
   it('offers the export to the signed-in admin, as a secondary action next to print', async () => {
     mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
-    // The export button asks through the confirmation dialog that main.tsx mounts
-    renderWithFeedback(<CocktailPublicPage />);
+    // ExportCocktailButton mounts its own AdminFeedback layer on public pages.
+    render(<CocktailPublicPage />);
 
     const exportButton = await screen.findByTitle('Export');
 
     expect(exportButton.parentElement).toContainElement(
       screen.getByRole('button', { name: /Print/ }),
+    );
+  });
+
+  describe('admin export directly on a public recipe page', () => {
+    const missingSources = {
+      cocktails: [
+        {
+          id: 42,
+          name: 'Negroni',
+          lines: [
+            { line: 0, sourceType: 'CATEGORY' as const, quantity: 30, unitAbbreviation: 'ml' },
+          ],
+        },
+      ],
+    };
+
+    afterEach(() => {
+      clearToasts();
+    });
+
+    it.each([
+      ['en', 'Export', 'Lines to repair before the export', 'Row 1: category not found (30 ml)'],
+      [
+        'fr',
+        'Exporter',
+        'Lignes à réparer avant l’export',
+        'Ligne 1 : catégorie introuvable (30 ml)',
+      ],
+    ])(
+      'opens the repair dialog in %s without an outer feedback provider and closes it on session expiry',
+      async (language, exportTitle, dialogTitle, lineText) => {
+        const user = userEvent.setup();
+        await i18n.changeLanguage(language);
+        mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+        mockApiResponse(
+          'get',
+          '/api/public/cocktails/:id/export',
+          { error: 'Not possible', details: missingSources },
+          409,
+        );
+
+        const { rerender } = render(<CocktailPublicPage />);
+        await user.click(await screen.findByTitle(exportTitle));
+
+        const dialog = await screen.findByRole('alertdialog', { name: dialogTitle });
+        expect(within(dialog).getByText(lineText)).toBeVisible();
+
+        // Session expires while the repair dialog is open: the admin export unmounts cleanly.
+        mockUseAuth.mockReturnValue({ user: null });
+        rerender(<CocktailPublicPage />);
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      ['en', 'Export', 'Export failed'],
+      ['fr', 'Exporter', 'Échec de l’export'],
+    ])(
+      'shows the error toast in %s directly on a public recipe page with the root Toaster',
+      async (language, exportTitle, message) => {
+        const user = userEvent.setup();
+        await i18n.changeLanguage(language);
+        mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@test.local' } });
+        mockApiError('get', '/api/public/cocktails/:id/export', 500, message);
+
+        render(
+          <>
+            <CocktailPublicPage />
+            <Toaster />
+          </>,
+        );
+        await user.click(await screen.findByTitle(exportTitle));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      },
     );
   });
 

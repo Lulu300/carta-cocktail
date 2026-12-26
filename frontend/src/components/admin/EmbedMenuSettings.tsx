@@ -32,7 +32,8 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
   const { siteSettings } = useSiteSettings();
   const { data: menus } = useMenus();
   const [originsText, setOriginsText] = useState(initialOrigins.join('\n'));
-  const [message, setMessage] = useState('');
+  const [savedText, setSavedText] = useState<string>();
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [chosenSlug, setChosenSlug] = useState('');
 
@@ -48,15 +49,19 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage('');
+    setSaving(true);
+    setSavedText(undefined);
     setError('');
     try {
       const saved = await settingsApi.update({ embedOrigins: parseOriginLines(originsText) });
-      // Shows the origins as stored: lowercased, without a trailing slash, duplicates dropped
-      setOriginsText(saved.embedOrigins.join('\n'));
-      setMessage(t('settings.embed.saved'));
+      // Normalize only the submitted draft. Newer edits have not been saved.
+      const normalized = saved.embedOrigins.join('\n');
+      setOriginsText((current) => (current === originsText ? normalized : current));
+      setSavedText(normalized);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('common.error'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -78,14 +83,18 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
           />
         </Field>
 
-        {message && <p className="text-sm text-success">{message}</p>}
+        {savedText === originsText && (
+          <p className="text-sm text-success">{t('settings.embed.saved')}</p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}
 
-        <Button type="submit">{t('common.save')}</Button>
+        <Button type="submit" disabled={saving}>
+          {t('common.save')}
+        </Button>
 
         <hr className="border-line" />
 

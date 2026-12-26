@@ -58,6 +58,10 @@ const COMMON_ERRORS = {
     description:
       'Too many requests from this client address. `Retry-After` gives the seconds to wait.',
   },
+  503: {
+    name: 'RestoreMaintenance',
+    description: 'A backup restore temporarily prevents writes and, during the switch, reads.',
+  },
 } as const;
 
 const API_TOKEN_SECURITY_SCHEME = {
@@ -178,16 +182,20 @@ function tokenRefusal(route: DocumentedRoute): keyof typeof TOKEN_REFUSALS | und
   return undefined;
 }
 
-/** Error responses: those the middleware implies, then those the route declares. */
-function errorResponses(route: DocumentedRoute) {
+/** Statuses contributed by middleware, before the route's own errors. */
+function middlewareErrors(route: DocumentedRoute) {
   const implied: (keyof typeof COMMON_ERRORS)[] = [];
   if (Object.keys(route.schemas).length > 0 || route.doc.upload) implied.push(400);
   if (requiresToken(route)) implied.push(401);
   if (hasRequestBody(route)) implied.push(413);
   if (route.rateLimited) implied.push(429);
+  if (route.maintenanceLimited) implied.push(503);
+  return implied;
+}
 
+function errorResponses(route: DocumentedRoute) {
   const responses: Record<string, unknown> = {};
-  for (const status of implied) {
+  for (const status of middlewareErrors(route)) {
     responses[status] = { $ref: `#/components/responses/${COMMON_ERRORS[status].name}` };
   }
   const refusal = tokenRefusal(route);

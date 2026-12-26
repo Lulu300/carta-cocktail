@@ -27,6 +27,7 @@ import Skeleton from '../../components/ui/Skeleton';
 import { cx } from '../../components/ui/classNames';
 import LoadError from '../../components/admin/LoadError';
 import TranslationFields from '../../components/admin/TranslationFields';
+import FormError from '../../components/admin/FormError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import PageContainer from '../../components/admin/PageContainer';
@@ -76,11 +77,14 @@ export default function IngredientsPage() {
   const confirmDelete = useConfirmDelete();
   const ingredientsQuery = useIngredients();
   const ingredients = ingredientsQuery.data;
+  const ingredientForm = useEntityForm(toIngredientForm);
   const {
     create,
     update,
     remove: deleteIngredient,
   } = useForcedDeleteCrudMutations<IngredientInput>({
+    formErrorFeedback: 'dialog',
+    editingId: ingredientForm.editing?.id,
     key: qk.ingredients,
     api: ingredientsApi,
     invalidates: [qk.availability],
@@ -91,7 +95,6 @@ export default function IngredientsPage() {
     },
   });
   const availability = useIngredientAvailability();
-  const ingredientForm = useEntityForm(toIngredientForm);
   const { form, setField, editing } = ingredientForm;
   const [filter, setFilter] = useState<AvailabilityFilter>('all');
   const [search, setSearch] = useState('');
@@ -108,7 +111,7 @@ export default function IngredientsPage() {
 
   const { sortedItems } = useSort<IngredientListItem>(filteredIngredients, 'name');
   const pagination = usePagination(sortedItems);
-  const isSaving = create.isPending || update.isPending;
+  const save = editing ? update : create;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -305,11 +308,12 @@ export default function IngredientsPage() {
             <p className="block text-sm text-fg-muted mb-2">{t('ingredients.icon')}</p>
             <IconPicker value={form.icon} onChange={(icon) => setField('icon', icon)} />
           </div>
+          <FormError mutation={save} />
           <div className="flex justify-end gap-3 pt-4">
             <Button variant="ghost" onClick={ingredientForm.close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={isSaving}>
+            <Button type="submit" loading={save.isSubmitting}>
               {t('common.save')}
             </Button>
           </div>

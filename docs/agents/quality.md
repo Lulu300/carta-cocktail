@@ -56,9 +56,10 @@ these consumers. The CLI reads configs as source without installing their plugin
 
 | Consumer | Reason |
 | --- | --- |
-| Backend process, Docker, upgrade checks and contract generation | The server, seed, migration state, integrity check, contract generator and Docker scripts run independently. The MCP sandbox starts `sandboxWorker.ts` by a computed path. |
+| Backend process, Docker, upgrade checks and contract generation | The server, seed, migration state, integrity check, offline photo cleanup, contract generator and Docker scripts run independently. The MCP sandbox starts `sandboxWorker.ts` by a computed path. |
 | Frontend HTML and Workbox | The HTML starts `main.tsx` and `theme-init.js`. Workbox imports `sw-frame-navigations.js` at runtime. |
 | Vitest, Playwright and config loaders | Test files, setup modules and configs serve as roots. Loaders consume config exports, Vitest global hooks and the virtual PWA stub by convention. |
+| Playwright reporters | [`playwright.config.ts`](../../e2e/playwright.config.ts) names `support/journeys.ts` and, for the browser matrix, `support/summary.ts`. Both are E2E entries and Playwright consumes their default export. Their other exports are still checked. Update the list when a reporter is added, renamed or removed. |
 | Generated and ambient code | Prisma owns `src/generated/`. API contracts own `src/types/generated.ts`. Ambient `*.d.ts` files can be used without imports. Change their inputs or declarations manually. |
 | Backend dependencies | The generated client uses `@prisma/client`. The Prisma adapter loads `better-sqlite3`. Development commands and the source worker invoke `tsx`. |
 | Frontend dependencies | CSS imports `tailwindcss`. Vitest loads `jsdom` by name. Testing Library uses `@testing-library/dom` as a peer. Frontend and E2E invoke `prettier` as a CLI. |
@@ -86,22 +87,34 @@ retrying matchers used as statements. Await the assertion or return its promise.
 The check does not trace aliases, helpers or promises stored for later use.
 A clean report cannot establish that the tests cover every behavior.
 
+### Coverage thresholds
+
+Vitest and [full verification](../../scripts/workflow/verify.mjs) check each
+package separately. The global minimums are 90% for lines, 85% for branches
+and 60% each for functions and statements. A report at the minimum passes.
+For example, 84.99% branch coverage fails even if the other package reaches 100%.
+
 ### Coverage exclusions
 
 After installing the quality tools, run `node scripts/quality/exclusions.mjs`.
-It compares literal Vitest exclusions with [CI arguments](../../scripts/workflow/delta.mjs)
+It compares literal Vitest exclusions with [the shared delta rules](../../scripts/workflow/delta.mjs)
 and checks tracked TypeScript files against both sets of patterns. The report
 reads the current checkout. Equivalent globs with different spelling can appear
 on both sides. Patterns outside `src/` that match no source files are immaterial.
 The delta already excludes tests and declarations. The expected Vitest-only
 `backend/src/generated/**` excludes Prisma output that Git never sees.
 
+Both checks exclude the seed process entry point `backend/src/scripts/seed.ts`.
+It starts the seed, reports success or failure and disconnects the client.
+Keep database decisions in `backend/src/bootstrap/seedDefaults.ts`, which both
+checks measure along with `defaultUnits.ts` and `ensureAdmin.ts`.
+
 The Backend and Frontend jobs show the [changed-line report](../../.github/scripts/delta-coverage.mjs)
 after coverage. It prints each measured file, then excluded files with the matching
 glob or reason, even for an entirely excluded diff. A missing source file in the
 coverage data counts as uncovered. For example, 10 covered lines and an untested
 two-line file give 83.3% overall and a visible 0% row. Only the package total
-determines the 80% delta check. Global thresholds stay at 60% per metric.
+determines the 80% delta check, both locally and in CI.
 
 ### Manual servings mutations
 

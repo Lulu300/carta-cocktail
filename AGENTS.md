@@ -21,7 +21,7 @@ Run commands at the repository root with Node 26 unless a package is named. See 
 - Add or update tests for every feature and fix. Format changed packages with `npm run format` before committing. Keep unrelated files untouched.
 - For a plan task, iterate with `node scripts/workflow/verify.mjs ID --targeted`. Use `--dry-run` to preview. Neither proves full validation.
 - For that task, run `node scripts/workflow/verify.mjs ID --full --json` on the clean final commit. Keep logs outside the worktree. See [prerequisites and report](scripts/workflow/README.md).
-- Both packages must pass lint, formatting, types, build and tests. Coverage minimums are 60% per global metric and 80% of changed lines per package.
+- Both packages must pass lint, formatting, types, build and tests. Each package must cover at least 90% of lines, 85% of branches, 60% of functions, 60% of statements and 80% of changed lines.
 
 ## Handoff
 

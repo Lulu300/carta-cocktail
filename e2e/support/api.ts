@@ -55,8 +55,22 @@ interface Entity {
   id: number;
 }
 
+interface CreatedMenu extends Entity {
+  compositionVersion: string;
+}
+
+interface CreatedSection extends Entity {
+  composition: { version: string };
+}
+
 interface SeededUnit extends Entity {
   abbreviation: string;
+}
+
+interface BottleFields {
+  isApero?: boolean;
+  isDigestif?: boolean;
+  remainingPercent?: number;
 }
 
 /** A recipe line on one source, in a seeded unit. */
@@ -99,18 +113,34 @@ export class AdminApi {
     return this.send('post', '/api/categories', { name, type });
   }
 
-  createBottle(
-    name: string,
-    categoryId: number,
-    fields: { isApero?: boolean; isDigestif?: boolean; remainingPercent?: number } = {},
-  ): Promise<Entity> {
-    return this.send('post', '/api/bottles', {
+  private bottlePayload(name: string, categoryId: number, fields: BottleFields) {
+    return {
       name,
       categoryId,
       capacityMl: 700,
       remainingPercent: 100,
       ...fields,
+    };
+  }
+
+  createBottle(name: string, categoryId: number, fields: BottleFields = {}): Promise<Entity> {
+    return this.send('post', '/api/bottles', this.bottlePayload(name, categoryId, fields));
+  }
+
+  /** Creates several identical bottles in one request (`quantity` >= 2). */
+  async createBottles(
+    name: string,
+    categoryId: number,
+    quantity: number,
+    fields: BottleFields = {},
+  ): Promise<Entity[]> {
+    expect(quantity, 'createBottles requires quantity >= 2').toBeGreaterThanOrEqual(2);
+    const bottles = await this.send<Entity[]>('post', '/api/bottles', {
+      ...this.bottlePayload(name, categoryId, fields),
+      quantity,
     });
+    expect(bottles, `POST /api/bottles with quantity ${quantity}`).toHaveLength(quantity);
+    return bottles;
   }
 
   createIngredient(name: string): Promise<Entity> {
@@ -179,18 +209,28 @@ export class AdminApi {
     sections: string | Record<string, number[]> = {},
   ) {
     const slug = toSlug(name);
-    const menu = await this.send<Entity>('post', '/api/menus', { name, slug, isPublic: true });
+    const menu = await this.send<CreatedMenu>('post', '/api/menus', {
+      name,
+      slug,
+      isPublic: true,
+    });
+    // Each new section changes the version the list of cocktails must be sent with
+    let { compositionVersion } = menu;
     const contents = typeof sections === 'string' ? { [sections]: cocktailIds } : sections;
     const sectionOf = new Map<number, number>();
     for (const [sectionName, ids] of Object.entries(contents)) {
-      const section = await this.send<Entity>(
+      const section = await this.send<CreatedSection>(
         'post',
         `/api/menu-sections/menu/${menu.id}/sections`,
         { name: sectionName },
       );
+      compositionVersion = section.composition.version;
       for (const id of ids) sectionOf.set(id, section.id);
     }
+    // A new menu is already empty, and every request counts toward the API quota
+    if (!cocktailIds.length) return { ...menu, slug };
     await this.send('put', `/api/menus/${menu.id}`, {
+      compositionVersion,
       cocktails: cocktailIds.map((cocktailId) => ({
         cocktailId,
         menuSectionId: sectionOf.get(cocktailId),

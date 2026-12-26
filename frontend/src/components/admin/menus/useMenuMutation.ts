@@ -9,6 +9,7 @@ import type { MenuBottleExclusion, MenuDetail } from '../../../types';
 import { qk } from '../../../queries/keys';
 import { describeMutationError } from '../../../queries/deletionImpact';
 import { toast } from '../../ui/ToastStore';
+import { followVersion } from './compositionVersion';
 
 /** The cached data of a menu editor; a part never loaded stays undefined. */
 export interface MenuState {
@@ -24,8 +25,11 @@ interface MenuMutationOptions<Variables, Data> {
   applyOptimistic?: (state: MenuState, variables: Variables) => MenuState;
   /** What the server holds after a success; the optimistic change by default. */
   applyConfirmed?: (state: MenuState, variables: Variables, data: Data) => MenuState;
+  /** Handles a change that failed on `confirmed`. Returns what to toast, undefined for nothing. */
+  onFailure?: (error: Error, variables: Variables, confirmed: MenuState) => unknown;
   /** i18n key of a success toast. */
   successMessage?: string;
+  errorFeedback?: 'toast' | 'dialog';
 }
 
 export type MenuMutation<Variables, Data = unknown> = UseMutationResult<
@@ -64,7 +68,7 @@ function queuesOf(queryClient: QueryClient): Map<number, ChangeQueue> {
 
 function readState(queryClient: QueryClient, menuId: number): MenuState {
   return {
-    menu: queryClient.getQueryData<MenuDetail>(qk.menu(menuId)),
+    menu: queryClient.getQueryData<MenuDetail | null>(qk.menu(menuId)) ?? undefined,
     exclusions: queryClient.getQueryData<MenuBottleExclusion[]>(qk.menuExclusions(menuId)),
   };
 }
@@ -94,15 +98,16 @@ export function updateExclusions(
 /**
  * A change to a menu, saved at once: the screen shows it before the server
  * answers. The changes of one menu reach the server one at a time, in click
- * order; a refused change disappears from the screen with a toast, and the
- * later ones are still saved. The last change to settle refetches the menu.
+ * order. A refusal rolls back only that change. The last change to settle refetches the menu.
  */
 export function useMenuMutation<Variables, Data = unknown>({
   menuId,
   mutationFn,
   applyOptimistic,
   applyConfirmed = applyOptimistic,
+  onFailure,
   successMessage,
+  errorFeedback,
 }: MenuMutationOptions<Variables, Data>): MenuMutation<Variables, Data> {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -138,10 +143,14 @@ export function useMenuMutation<Variables, Data = unknown>({
     onSuccess: (data, variables) => {
       const queue = queueOf();
       if (applyConfirmed) queue.confirmed = applyConfirmed(queue.confirmed, variables, data);
+      queue.confirmed = updateMenu(queue.confirmed, (menu) => followVersion(menu, data));
       if (successMessage) toast.success(t(successMessage));
     },
-    onError: (error) => {
-      toast.error(describeMutationError(error, t));
+    onError: (error, variables) => {
+      const message = onFailure
+        ? onFailure(error, variables, queueOf().confirmed)
+        : describeMutationError(error, t);
+      if (message !== undefined && errorFeedback !== 'dialog') toast.error(message);
     },
     onSettled: async (_data, _error, _variables, change) => {
       const queue = queueOf();

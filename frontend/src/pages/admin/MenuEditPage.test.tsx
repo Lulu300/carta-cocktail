@@ -15,7 +15,12 @@ import {
   buildMenuSection,
 } from '../../test/factories';
 import { server } from '../../test/msw/server';
-import { errorResponse, mockApiResponse, pendingResponse } from '../../test/msw/utils';
+import {
+  errorResponse,
+  mockApiError,
+  mockApiResponse,
+  pendingResponse,
+} from '../../test/msw/utils';
 import i18n from '../../i18n';
 import MenuEditPage from './MenuEditPage';
 import type { Cocktail, MenuCocktail, MenuDetail, MenuSection, MenuUpdateInput } from '../../types';
@@ -373,9 +378,38 @@ describe('MenuEditPage', () => {
     answerRead = async () => errorResponse(404, 'Resource not found');
     renderPage();
 
-    expect(await screen.findByText('This menu could not be loaded.')).toBeInTheDocument();
+    expect(await screen.findByText('This menu does not exist.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(received.menuReads).toEqual([3]);
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to the list/ })).toBeInTheDocument();
+  });
+
+  it('keeps the section refusal in the dialog when the menu refresh also fails in French', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    mockApiError('post', '/api/menu-sections/menu/3/sections', 409, 'Nom déjà utilisé');
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Ajouter une section' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByRole('textbox'), 'Tiki');
+    answerRead = async () => errorResponse(429, 'Busy');
+    await user.click(dialog.getByRole('button', { name: 'Créer' }));
+    await dialog.findByText('Nom déjà utilisé');
+    expect(screen.getAllByText('Nom déjà utilisé')).toHaveLength(1);
+    expect(dialog.getByRole('textbox')).toHaveValue('Tiki');
+    expect(dialog.getByRole('button', { name: 'Masquer l’erreur' })).toHaveFocus();
+    await user.click(dialog.getByRole('button', { name: 'Annuler' }));
+    expect(
+      screen.getByText("Impossible d'actualiser cette carte. Votre saisie est conservée."),
+    ).toBeInTheDocument();
+    answerRead = async () => HttpResponse.json(storedMenu);
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Impossible d'actualiser/)).not.toBeInTheDocument(),
+    );
+    expect(received.menuReads).toEqual([3, 3, 3]);
+    expect(received.updates).toEqual([]);
   });
 
   describe('availability to guests (U24)', () => {

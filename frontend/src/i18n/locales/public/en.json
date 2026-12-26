@@ -59,8 +59,6 @@
     "signInAgain": "Sign in again"
   },
   "common": {
-    "cancel": "Cancel",
-    "confirm": "Confirm",
     "loading": "Loading...",
     "error": "An error occurred",
     "retry": "Retry",

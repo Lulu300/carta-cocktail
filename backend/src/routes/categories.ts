@@ -1,3 +1,4 @@
+import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -43,7 +44,7 @@ router.get(
     responses: { 200: z.array(CategoryListItem) },
   }),
   async (_req: AuthRequest, res: Response) => {
-    const [categories, usableCounts] = await Promise.all([
+    const [categories, usableCounts] = await parallelReads([
       prisma.category.findMany({
         include: { _count: { select: { bottles: true } }, categoryType: true },
         orderBy: { name: 'asc' },

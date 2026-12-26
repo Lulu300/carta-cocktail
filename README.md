@@ -207,8 +207,8 @@ npm run db:check      # exit 0: the migrations match schema.prisma
 `backend/docker-entrypoint.sh` runs before the API:
 
 1. The container runs as the `node` user (uid 1000), or as `CARTA_UID`:`CARTA_GID` when they are set. The entrypoint first checks that it can write to the database folder and the upload folder. Otherwise it stops and prints the `chown` command to run (see [Data folders and the node user](#data-folders-and-the-node-user)). A command given to the container (`docker compose run carta-cocktail-backend <command>`) runs instead of the steps below.
-2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It keeps the 10 most recent copies, and skips the copy when the database has not changed since the last one. It makes no copy while a migration is marked failed: the newest copy stays the one made before the failed attempt.
-3. It applies the pending migrations with `prisma migrate deploy`. A new database is created from scratch. If a migration fails, **it refuses to start** and names the migration and the copy to restore: see [Recovering from a failed migration](#recovering-from-a-failed-migration).
+2. If the database exists and a migration of the image is not applied yet (no migration history, a new migration, or one marked rolled back with `prisma migrate resolve --rolled-back`), it copies the database to `backups/pre-migrate-<date>.db`, next to the database (`/app/data/backups/` in the `db-data` volume). It skips the copy when the database and WAL are unchanged or a migration is marked failed. Each normal publication keeps the 10 newest copies. If startup stops after the final rename or the rename takes effect but reports an error, more than 10 complete copies may remain. An unchanged restart skips rotation. The next normal publication restores the limit.
+3. It applies the pending migrations with `prisma migrate deploy`. A new database is created from scratch. If a migration fails, **it refuses to start** and names the migration and the newest backup candidate: see [Recovering from a failed migration](#recovering-from-a-failed-migration).
 4. A database created by `db push` (v1.5.0 and older) has no migration history. If its schema is exactly the one of the first migration, `0_init`, the entrypoint marks `0_init` as applied and continues. Otherwise **it refuses to start**: it prints the differences, leaves the database untouched, and the container exits.
 5. It runs the seed, then starts Node. Before listening, the backend records its version. After an upgrade, it logs the required actions of the versions in between, read from the release notes in the image, and the admin shows them in a banner until they are confirmed. A `dev` build records nothing.
 
@@ -253,14 +253,14 @@ To upgrade again, go back to the current compose file with the new image tags.
 
 To roll back an upgrade, go back to the previous version (see [Running a previous version](#running-a-previous-version)), then restore the copy made before the migration.
 
-1. Stop the backend and list the copies (the newest is last):
+1. Stop the backend and list the files. Compare the timestamps in the `pre-migrate-<date>.db` filenames. The modification times shown by `ls -l` come from the original files because the entrypoint uses `cp -p`. Ignore any `-wal` or `-shm` without a matching `.db`.
 
    ```bash
    docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
    docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint ls carta-cocktail-backend -l /app/data/backups/
    ```
 
-2. Restore the chosen copy, replacing `<date>` with its date, then start:
+2. Verify a duplicate of the chosen database with its own `-wal` (if present) on an isolated instance. Check that the expected data is there before replacing the live database. An older image may have left a truncated file under the final name. Once verified, replace `<date>` with the chosen date and restore:
 
    ```bash
    docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint sh carta-cocktail-backend -c '
@@ -282,15 +282,16 @@ ERROR: migration 20261010173910_schema_integrity failed. The backend will not st
 SQLite does not run a migration in a transaction: the statements before the one that failed stay applied.
 Prisma applies no migration until this one is resolved: previous images (v1.6.0 and later) stop on P3009 too.
 Newest copy made before a migration: /app/data/backups/pre-migrate-20261012-101500.db (with its -wal file when there is one).
+Selected by filename only. Verify this copy before restoring it.
 Nothing was restored. Follow "Recovering from a failed migration" in README.md (section "Database migrations").
 ```
 
-The Prisma error just above gives the cause, for example `UNIQUE constraint failed: Category.name` (two categories with the same name). Going back to the previous image does not help: images from v1.6.0 apply migrations too, and Prisma refuses to apply anything while a migration is marked failed (up to v1.5.0, images synchronize the schema with `db push` instead). The entrypoint never restores anything by itself, and makes no new copy while a migration is marked failed: the copy named in the message is the one made before the failed attempt.
+The Prisma error just above gives the cause, for example `UNIQUE constraint failed: Category.name` (two categories with the same name). Going back to the previous image does not help: images from v1.6.0 apply migrations too, and Prisma refuses to apply anything while a migration is marked failed (up to v1.5.0, images synchronize the schema with `db push` instead). The entrypoint never restores anything by itself and makes no new copy while a migration is marked failed. Even on `P3009`, the log can name a truncated file left by an older image. Keep the originals and verify the candidate before restoring. Never pair a database with another copy’s WAL.
 
-**Restore the copy.** This works whatever statement failed.
+**Restore a verified copy from before the migration.**
 
 1. Stop the backend, otherwise the restart policy keeps trying: `docker compose -f docker-compose.prod.yml stop carta-cocktail-backend`.
-2. Put back the copy named in the message, with its `-wal` file: run the `run … sh -c` command of step 2 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), not its `up -d` yet.
+2. Verify the chosen copy with its own `-wal` file if present, then put it back using the `run … sh -c` command of step 2 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), not its `up -d` yet.
 3. Start the version you upgraded from, with its own compose file (see [Running a previous version](#running-a-previous-version)): `docker compose -f docker-compose.prod.yml up -d`. Fix the cause in its admin. For duplicates, keep one item, move its bottles and recipe lines to it, then delete the others.
 4. When the cause is a duplicate, check the fixed database with the integrity check of the new image. Stop the backend, copy the database out of its volume into `carta-db-copy` (step 2 of [Checking a production database before the first upgrade](#checking-a-production-database-before-the-first-upgrade)), then run, with your new version:
 
@@ -302,7 +303,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
    Exit code `0`: nothing blocks the migration. Exit code `1`: the output lists what is left to fix. Repeat steps 3 and 4 until it exits `0`.
 5. Stop the backend, go back to the current compose file with the new image tags, give the data folders back to uid 1000 (or to `CARTA_UID`:`CARTA_GID`) if the previous version ran as root (see [Running a previous version](#running-a-previous-version)), and start. The entrypoint copies the fixed database to a new `pre-migrate-<date>.db`, then runs the migration again.
 
-**Without restoring.** Only when the migration failed before changing anything: the statement in the error is one of those at the top of its `migration.sql`, before any table is rebuilt (for `20261010173910_schema_integrity`, the unique indexes: `UNIQUE constraint failed: Category.name` or `Unit.abbreviation`). If in doubt, restore the copy.
+**Without restoring.** Only when the migration failed before changing anything: the statement in the error is one of those at the top of its `migration.sql`, before any table is rebuilt (for `20261010173910_schema_integrity`, the unique indexes: `UNIQUE constraint failed: Category.name` or `Unit.abbreviation`). If in doubt, restore a verified copy.
 
 1. Stop the backend while the compose file still names the new version.
 2. Mark the migration as rolled back, with the new image:
@@ -313,7 +314,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
    ```
 
 3. Fix the cause with the previous version and its own compose file, as in steps 3 and 4 above.
-4. Go back to the new version as in step 5 above. The entrypoint copies the database, fixes included, to a new `pre-migrate-<date>.db` before running the migration again: if it fails again, that copy is the one to restore.
+4. Go back to the new version as in step 5 above. The entrypoint copies the database, fixes included, to a new `pre-migrate-<date>.db` before running the migration again: if it fails again, verify that copy before using it.
 
 A restored copy brings back its sessions: afterwards, set a new `JWT_SECRET`, as in [UPGRADING › "Signing in after a restore"](UPGRADING.md#signing-in-after-a-restore).
 
@@ -432,6 +433,8 @@ This project uses a **feature branch** workflow:
 
 **Smoke** (`.github/workflows/smoke.yml`) runs on every PR to `main`/`develop`, and in the Release workflow: it starts `docker-compose.yml` and checks login, photo upload, persistence after a backend recreation and backup export, then runs the backend under another uid.
 
+**[ARM64 production smoke](scripts/test-stack/README.md#native-arm64-production-smoke)** is informational. After a successful Release, a separate workflow runs the published pair by digest on a native ARM64 host with the current production Compose file. Open **Actions → ARM64 production smoke** and match the ID in its title to the Release run URL. The summary distinguishes application failures, missing evidence, unavailable hosts and skipped checks. Promotion and announcement never wait for this test.
+
 **Workflow lint** (`.github/workflows/workflow-lint.yml`) runs on PRs that change a workflow or a shell script, with pinned versions of actionlint and ShellCheck. It is not required. A new error fails it. New style diagnostics and those already in the base are only listed, separately, in the job summary. With both tools installed, run it on your commits with `node .github/scripts/workflow-lint.mjs origin/develop`.
 
 **E2E** (`.github/workflows/e2e.yml`) runs on every PR to `main`/`develop`: it drives the key journeys (sign-in, catalog, menus, public menu, offline, backup) with Playwright in Chromium (`e2e/`), first on a desktop, then the public pages on a phone. Each profile starts its own copy of the same stack, so its own API limit. It is not required yet. On demand and every week, an informational browser matrix replays the critical journeys in French on a 375 px screen, in Chromium, Firefox and WebKit.
@@ -453,12 +456,23 @@ Before pushing any image, the workflow runs the whole CI (`ci.yml`) and the comp
 2. **Pre-release.** Push `develop`, then tag it: `git tag vX.Y.Z-rc.N origin/develop && git push origin vX.Y.Z-rc.N`.
 3. **Final release.** Merge `develop` into `main` (pull request), then tag `main`: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 
-A fix of an older line does not move the tags of a newer one. After `v1.16.0`, tagging `v1.15.1` publishes `:1.15.1` and `:1.15`, but neither `:1` nor `latest`, and its GitHub Release is not marked "Latest". The `verify` job decides this with `.github/scripts/release-tags.mjs`, from the existing final tags, before any image is pushed. Re-running the highest tag keeps all its tags.
+A fix of an older line does not move the tags of a newer one. After `v1.16.0`, tagging `v1.15.1` publishes `:1.15.1` and `:1.15`, but neither `:1` nor `latest`, and its GitHub Release is not marked "Latest". The `verify` job sets the upper limit from final Git tags before any push. The workflow serializes releases across tags and checks remote tags again before promotion and announcement. A retry can lose eligibility for an alias or the badge if a newer tag appeared.
 
 **Push the branch before the tag.** The workflow checks that a final tag is reachable from `origin/main` and a pre-release from `origin/develop`. A tag on another commit, or a tag without its notes file, fails before any image is pushed.
 
-- A tag refused by the `verify` job, or whose `ci` or `smoke` job failed, published nothing: delete it (locally and on GitHub), fix the problem, then push it again. When the `ci` or `smoke` job failed on a flaky step, "Re-run failed jobs" in the Release run is enough.
-- A tag that published an image is never moved or pushed again. If the release fails after an image push, fix the problem and tag the next pre-release (`-rc.N+1`) for a pre-release, or the next version (for example `v1.5.1`) for a final release.
+Buildx pushes each image by digest. The matrix creates only missing version tags. Once both jobs succeed, `promote` hashes both versioned indexes and checks each Linux platform's manifest, configuration, version, commit, SPDX SBOM and provenance against the expected digests and subjects. It copies those exact index bytes to each eligible alias and reads both sides back before proceeding. The announcement job checks both versions and all three alias pairs for a final release, then verifies the published release and Latest badge. Pre-releases skip aliases entirely.
+
+An alias that this release cannot move still gets checked before any alias write and before announcement. It may be absent on both services. Otherwise both services must identify the same final version within the alias's scope and the same Git commit on both architectures. Each alias must match its own service's versioned digest. A newer coherent pair stays in place. A missing side or a mismatch blocks the run, including a full retry.
+
+#### Recovering a release
+
+GHCR updates one repository at a time. Between the two writes, or until recovery if the second fails, an alias can point to different versions. Pause automated pulls and pin both services to the same previously announced full version. Keep this workflow as the only writer. Its lock cannot serialize manual pushes or runs of older workflow revisions. Avoid queuing multiple releases, as a newer pending run can replace an earlier pending run.
+
+1. Check all attempts of the run. For a transient failure before any push, use **Re-run failed jobs**. Only if nothing was ever published may the owner authorize removing and replacing the Git tag. Each new or replacement tag needs explicit owner approval.
+2. After any push, keep the Git tag and all versioned images intact. For **each** service, compare the top-level `Digest` from `docker buildx imagetools inspect ghcr.io/lulu300/carta-cocktail/<service>:<version>` with that service's Buildx digest in the original run. Repeat for each affected alias. The two services have separate digests. Record which aliases advanced and check for a newer release before resuming.
+3. If both versions match and the run can still move the affected alias, rerun from `promote`. If only the announcement failed and the aliases agree, use **Re-run failed jobs**. Never rerun an old workflow that pushed aliases directly. If a version is missing after a partial publication, its digest is wrong or unverifiable, or the code needs a fix, stop and prepare the next approved `-rc.N+1` or patch release.
+4. If a newer Git tag prevents a repair, recover the release eligible for that alias first. For example, a failed frontend write to `:1.15` for `v1.15.1` followed by failed CI for `v1.15.2` leaves the pair split. Retry the transient CI failure on `v1.15.2` or prepare an approved later patch in the same minor. Once that release has aligned both sides, the older run can resume without rolling them back. Never manually move a single alias.
+5. Repeat the digest checks for both versions and all affected aliases against the versions they now represent. Check the GitHub Release tag, pre-release flag and Latest badge before resuming pulls.
 
 The GitHub Release contains the notes file (without its front matter), the list of merged pull requests since the previous tag (previous final release for a final tag, previous tag of any kind for a pre-release) and the `docker pull` commands.
 

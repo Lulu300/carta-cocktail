@@ -12,6 +12,7 @@ import type * as cocktails from '../validation/cocktails';
 import type * as common from '../validation/common';
 import type * as ingredients from '../validation/ingredients';
 import type * as menuBottles from '../validation/menuBottles';
+import type * as menuComposition from '../validation/menuComposition';
 import type * as menus from '../validation/menus';
 import type * as menuSections from '../validation/menuSections';
 import type * as publicResponses from '../validation/public';
@@ -31,6 +32,7 @@ import type * as units from '../validation/units';
 
 export { SOURCE_KEYS, SOURCE_TYPES } from '../validation/cocktails';
 export { MENU_TYPES } from '../validation/menus';
+export { COMPOSITION_REFUSALS } from '../validation/menuComposition';
 export { UNIT_MENU_DISPLAYS } from '../validation/units';
 export {
   API_TOKEN_LIFETIME_DAYS,
@@ -83,6 +85,11 @@ export type LowStockResource = z.output<typeof availability.LowStockResource>;
 export type CocktailAvailability = z.output<typeof availability.CocktailAvailability>;
 export type CocktailAvailabilities = z.output<typeof availability.CocktailAvailabilities>;
 export type MenuSection = z.output<typeof menuSections.MenuSection>;
+export type MenuSectionWrite = z.output<typeof menuSections.MenuSectionWrite>;
+export type CompositionChange = z.output<typeof menuComposition.CompositionChange>;
+export type CompositionMessageResponse = z.output<
+  typeof menuComposition.CompositionMessageResponse
+>;
 export type MenuRow = z.output<typeof menus.MenuRow>;
 export type MenuSummary = z.output<typeof menus.MenuSummary>;
 export type MenuOverview = z.output<typeof menus.MenuOverview>;
@@ -90,6 +97,8 @@ export type MenuBottle = z.output<typeof menus.MenuBottle>;
 export type MenuCocktailIngredient = z.output<typeof menus.MenuCocktailIngredient>;
 export type MenuCocktail = z.output<typeof menus.MenuCocktail>;
 export type MenuDetail = z.output<typeof menus.MenuDetail>;
+export type CreatedMenu = z.output<typeof menus.CreatedMenu>;
+export type MenuBottleWrite = z.output<typeof menus.MenuBottleWrite>;
 export type UpdatedMenu = z.output<typeof menus.UpdatedMenu>;
 export type MenuBottleExclusion = z.output<typeof menuBottles.MenuBottleExclusion>;
 export type MenuSyncResponse = z.output<typeof menuBottles.MenuSyncResponse>;
@@ -148,6 +157,8 @@ export type MenuCreateInput = z.input<typeof menus.MenuCreate>;
 export type MenuUpdateInput = z.input<typeof menus.MenuUpdate>;
 export type MenuSectionInput = z.input<typeof menuSections.MenuSectionCreate>;
 export type MenuSectionUpdateInput = z.input<typeof menuSections.MenuSectionUpdate>;
+export type MenuSectionReorderInput = z.input<typeof menuSections.MenuSectionReorder>;
+export type MenuBottleReorderInput = z.input<typeof menuBottles.MenuBottleReorder>;
 export type MenuBottleUpdateInput = z.input<typeof menuBottles.MenuBottleUpdate>;
 export type MenuBottleGroupUpdateInput = z.input<typeof menuBottles.MenuBottleGroupUpdate>;
 export type SiteSettingsInput = z.input<typeof settings.SiteSettingsUpdate>;

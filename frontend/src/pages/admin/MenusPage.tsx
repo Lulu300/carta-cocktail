@@ -29,6 +29,7 @@ import Textarea from '../../components/ui/Textarea';
 import ToggleSwitch from '../../components/ui/ToggleSwitch';
 import { cx, focusRingClasses } from '../../components/ui/classNames';
 import DataTable, { type Column } from '../../components/admin/DataTable';
+import FormError from '../../components/admin/FormError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import { menuEditorPath } from '../../components/admin/menus/bottleMenuType';
@@ -85,14 +86,16 @@ export default function MenusPage() {
   const navigate = useNavigate();
   const confirmDelete = useConfirmDelete();
   const menusQuery = useMenus();
+  const menuForm = useEntityForm<MenuOverview, MenuForm>(() => EMPTY_MENU_FORM);
   const { create, remove } = useCrudMutations<MenuCreateInput, MenuRow>({
+    formErrorFeedback: 'dialog',
+    createDraft: menuForm.formKey,
     key: qk.menus,
     api: menusApi,
     // The cocktail editor lists the menus of its cocktail.
     invalidates: [qk.cocktails],
     messages: { created: 'menus.created', deleted: 'menus.deleted' },
   });
-  const menuForm = useEntityForm<MenuOverview, MenuForm>(() => EMPTY_MENU_FORM);
   const { form, setField } = menuForm;
   const [search, setSearch] = useState('');
 
@@ -106,7 +109,6 @@ export default function MenusPage() {
   const sort = useSort<MenuOverview>(filteredMenus);
   const pagination = usePagination(sort.sortedItems);
 
-  // A slug already taken comes back as a 409, shown in the error toast; the form stays open.
   // A new menu is empty: its editor opens at once.
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -284,11 +286,12 @@ export default function MenusPage() {
             onChange={(isPublic) => setField('isPublic', isPublic)}
             label={t('menus.isPublic')}
           />
+          <FormError mutation={create} />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="ghost" onClick={menuForm.close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={create.isPending}>
+            <Button type="submit" loading={create.isSubmitting}>
               {t('common.save')}
             </Button>
           </div>

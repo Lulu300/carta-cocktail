@@ -2,6 +2,7 @@ import { ErrorRequestHandler, RequestHandler } from 'express';
 import { Prisma } from '../generated/prisma/client';
 import multer from 'multer';
 import i18next from '../i18n';
+import { finishRequest } from './maintenance';
 import {
   BadRequestError,
   ConflictError,
@@ -82,13 +83,16 @@ function interpolationOptions(details: unknown): { replace?: object } {
 }
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
+  // Failed middleware (auth, validation or uploads) skips the route handler.
+  finishRequest(req);
   // The response is already streaming: let Express close the connection.
   if (res.headersSent) {
     next(err);
     return;
   }
   const httpError = toHttpError(err, req.method);
-  if (httpError.status >= 500) console.error(err);
+  if (httpError.status >= 500 && httpError.i18nKey !== 'errors.restoreMaintenance')
+    console.error(err);
   // req.t is missing when the error happens before the i18n middleware ran.
   const t = typeof req.t === 'function' ? req.t : i18next.getFixedT('en');
   res.status(httpError.status).json({

@@ -37,7 +37,7 @@ describe('ensureAdmin without an existing admin', () => {
   it('should create the admin from the environment', async () => {
     const result = await ensureAdmin(prisma, PRODUCTION_ENV);
 
-    expect(result).toBe('created');
+    expect(result).toEqual({ status: 'created' });
     const admin = await prisma.user.findFirstOrThrow();
     expect(admin.email).toBe('owner@bar.test');
     expect(await bcrypt.compare(STRONG_PASSWORD, admin.passwordHash)).toBe(true);
@@ -66,7 +66,7 @@ describe('ensureAdmin without an existing admin', () => {
   it('should accept a short password in the test environment', async () => {
     const result = await ensureAdmin(prisma, { NODE_ENV: 'test', ADMIN_PASSWORD: 'short' });
 
-    expect(result).toBe('created');
+    expect(result).toEqual({ status: 'created' });
   });
 });
 
@@ -76,7 +76,7 @@ describe('ensureAdmin with an existing admin', () => {
 
     const result = await ensureAdmin(prisma, PRODUCTION_ENV);
 
-    expect(result).toBe('unchanged');
+    expect(result).toEqual({ status: 'unchanged' });
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: existing.id } });
     expect(admin.email).toBe('changed@bar.test');
     expect(admin.passwordHash).toBe(existing.passwordHash);
@@ -85,23 +85,20 @@ describe('ensureAdmin with an existing admin', () => {
   it('should not require ADMIN_PASSWORD once the admin exists', async () => {
     await createExistingAdmin();
 
-    await expect(ensureAdmin(prisma, { NODE_ENV: 'production' })).resolves.toBe('unchanged');
+    await expect(ensureAdmin(prisma, { NODE_ENV: 'production' })).resolves.toEqual({
+      status: 'unchanged',
+    });
   });
 
   it('should reset email and password when ADMIN_RESET_PASSWORD is true', async () => {
     const existing = await createExistingAdmin();
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     const result = await ensureAdmin(prisma, { ...PRODUCTION_ENV, ADMIN_RESET_PASSWORD: 'true' });
 
-    expect(result).toBe('reset');
+    expect(result).toEqual({ status: 'reset', email: PRODUCTION_ENV.ADMIN_EMAIL });
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: existing.id } });
     expect(admin.email).toBe('owner@bar.test');
     expect(await bcrypt.compare(STRONG_PASSWORD, admin.passwordHash)).toBe(true);
-    expect(log).toHaveBeenCalledWith(
-      'Admin credentials reset from environment (login email: owner@bar.test)',
-    );
-    expect(String(log.mock.calls)).not.toContain(STRONG_PASSWORD);
   });
 
   it.each(['1', 'TRUE', 'yes', PASSWORD_IN_RESET_FLAG])(
@@ -112,7 +109,7 @@ describe('ensureAdmin with an existing admin', () => {
 
       const result = await ensureAdmin(prisma, { ...PRODUCTION_ENV, ADMIN_RESET_PASSWORD: flag });
 
-      expect(result).toBe('unchanged');
+      expect(result).toEqual({ status: 'unchanged' });
       expect(warn).toHaveBeenCalledWith(
         "ADMIN_RESET_PASSWORD is ignored: only the exact value 'true' resets the admin credentials " +
           "(values such as 'TRUE' or '1' do not)",
@@ -152,7 +149,7 @@ describe('ensureAdmin with an existing admin', () => {
 
     const result = await ensureAdmin(prisma, PRODUCTION_ENV);
 
-    expect(result).toBe('unchanged');
+    expect(result).toEqual({ status: 'unchanged' });
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("the admin password is still the old default 'admin123'"),
     );

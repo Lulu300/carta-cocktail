@@ -102,8 +102,25 @@ exit_if_stop_requested() {
   fi
 }
 
+# List only regular files with a generated name, never the contents of a
+# directory that happens to occupy a backup name. Sort basenames, not paths.
+backup_names() {
+  for file in "$BACKUP_DIR"/pre-migrate-????????-??????.db; do
+    stamp="${file##*/pre-migrate-}"
+    case "${stamp%.db}" in
+      *[!0-9-]*|*-*-*) continue ;;
+    esac
+    if [ -f "$file" ] && [ ! -L "$file" ]; then
+      printf '%s\n' "${file##*/}"
+    fi
+  done | sort -r
+}
+
 latest_backup() {
-  ls -1 "$BACKUP_DIR"/pre-migrate-*.db 2>/dev/null | sort -r | head -n 1
+  newest="$(backup_names | head -n 1)"
+  if [ -n "$newest" ]; then
+    printf '%s\n' "$BACKUP_DIR/$newest"
+  fi
 }
 
 # A container that fails to start is restarted in a loop: without this check,
@@ -120,41 +137,87 @@ is_unchanged_since_latest_backup() {
 
 prune_backups() {
   # Backup names embed the date, so a reverse name sort lists the newest first.
-  ls -1 "$BACKUP_DIR"/pre-migrate-*.db | sort -r | tail -n "+$((MAX_BACKUPS + 1))" |
-    while read -r old; do
+  backup_names | tail -n "+$((MAX_BACKUPS + 1))" |
+    while IFS= read -r name; do
+      old="$BACKUP_DIR/$name"
       rm -f "$old" "$old-wal" "$old-shm"
     done
 }
 
 backup_name_is_taken() {
-  [ -e "$1" ] || [ -e "$1-wal" ] || [ -e "$1-shm" ]
+  for suffix in "" -wal -shm; do
+    if [ -e "$1$suffix" ] || [ -L "$1$suffix" ]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
-# Two starts in the same second would get the same name and overwrite the
-# previous copy (or pair it with another copy's -wal): wait for a free name.
-# Names stay date-ordered, as latest_backup and prune_backups expect.
-new_backup_name() {
-  name="$BACKUP_DIR/pre-migrate-$(date +%Y%m%d-%H%M%S).db"
-  while backup_name_is_taken "$name"; do
+# The private staging directory also reserves this second until publication.
+# Wait in the main shell so a stop request also ends a collision retry.
+reserve_backup_name() {
+  while :; do
+    exit_if_stop_requested "choosing a backup name"
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    backup="$BACKUP_DIR/pre-migrate-$stamp.db"
+    pending="$BACKUP_DIR/.pre-migrate-$stamp"
+    if [ ! -e "$pending" ] && [ ! -L "$pending" ] && ! backup_name_is_taken "$backup"; then
+      mkdir -m 700 "$pending"
+      return
+    fi
     sleep 1
-    name="$BACKUP_DIR/pre-migrate-$(date +%Y%m%d-%H%M%S).db"
   done
-  echo "$name"
+}
+
+discard_pending_backup() {
+  # Keep the sidecars if the final rename took effect despite an error.
+  if [ -f "$pending/db" ] && [ ! -e "$backup" ]; then
+    for suffix in $published_sidecars; do
+      rm -f "$backup$suffix"
+    done
+  fi
+  rm -f "$pending/db" "$pending/db-wal" "$pending/db-shm"
+  rmdir "$pending"
 }
 
 backup_database() {
   if is_unchanged_since_latest_backup; then
-    echo "Database unchanged since backup $(latest_backup), no new backup."
+    echo "Database unchanged since backup $latest, no new backup."
     return
   fi
   mkdir -p "$BACKUP_DIR"
-  backup="$(new_backup_name)"
-  for suffix in "" -wal -shm; do
+  reserve_backup_name
+  published_sidecars=
+  trap 'discard_pending_backup' 0
+  exit_if_stop_requested "copying the database"
+  cp -p "$DB_FILE" "$pending/db"
+  # Remember each copied sidecar so a missing staged file fails publication.
+  set --
+  for suffix in -wal -shm; do
     if [ -f "$DB_FILE$suffix" ]; then
-      cp -p "$DB_FILE$suffix" "$backup$suffix"
+      exit_if_stop_requested "copying $suffix"
+      cp -p "$DB_FILE$suffix" "$pending/db$suffix"
+      set -- "$@" "$suffix"
     fi
   done
+
+  # Another start could have finished just before our mkdir. Never overwrite it.
+  if backup_name_is_taken "$backup"; then
+    echo "ERROR: backup name already in use: $backup" >&2
+    exit 1
+  fi
+  # Readers only see a backup once its .db is in place. Move that file last.
+  for suffix in "$@"; do
+    exit_if_stop_requested "publishing $suffix"
+    mv "$pending/db$suffix" "$backup$suffix"
+    published_sidecars="$published_sidecars $suffix"
+  done
+  exit_if_stop_requested "publishing the backup"
+  mv "$pending/db" "$backup"
+  trap - 0
+  rmdir "$pending"
   echo "Database backed up to $backup"
+  exit_if_stop_requested "backup rotation"
   prune_backups
 }
 
@@ -189,6 +252,7 @@ refuse_failed_migration() {
     echo "Prisma applies no migration until this one is resolved: previous images (v1.6.0 and later) stop on P3009 too."
     if [ -n "$backup" ]; then
       echo "Newest copy made before a migration: $backup (with its -wal file when there is one)."
+      echo "Selected by filename only. Verify this copy before restoring it."
     else
       echo "No pre-migrate copy in $BACKUP_DIR."
     fi

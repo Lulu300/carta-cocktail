@@ -89,6 +89,20 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('guest routes', () => {
+  it('never trigger the dynamic admin or login chunks on initial guest navigation', () => {
+    mockUseAuth.mockReturnValue({ user: null, isLoading: false });
+
+    renderAt('/');
+    expect(screen.getByTestId('home-page')).toBeInTheDocument();
+
+    renderAt('/menu/summer/cocktail/42');
+    renderAt('/unknown-guest-route');
+
+    expect(loadEvents).toEqual([]);
+  });
+});
+
 describe('ProtectedRoute', () => {
   it('redirects to /login and remembers the requested page when signed out', async () => {
     mockUseAuth.mockReturnValue({ user: null, isLoading: false });

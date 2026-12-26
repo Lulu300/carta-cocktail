@@ -157,10 +157,10 @@ describe('SiteSettingsContext', () => {
     });
 
     it('should work when the storage throws', async () => {
-      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      vi.mocked(window.localStorage.getItem).mockImplementation(() => {
         throw new Error('blocked');
       });
-      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      vi.mocked(window.localStorage.setItem).mockImplementation(() => {
         throw new Error('full');
       });
       mockSettings('Bar');
@@ -168,7 +168,7 @@ describe('SiteSettingsContext', () => {
       const { result } = renderHook(() => useSiteSettings(), { wrapper });
 
       await waitFor(() => expect(result.current.siteSettings.siteName).toBe('Bar'));
-      vi.restoreAllMocks();
+      expect(localStorage.setItem).toHaveBeenCalledWith('siteSettings', expect.any(String));
     });
   });
 

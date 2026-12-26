@@ -64,6 +64,12 @@ Références :
 
 Le backend tourne sous l'uid 1000, le frontend (nginx) sous l'uid 101. Les volumes nommés n'ont besoin de rien. Pour des dossiers de l'hôte ou un partage réseau (SMB/NFS) à la place des volumes, voir [README › "Data folders and the node user"](../README.md#data-folders-and-the-node-user) et `SQLITE_WAL=false` dans [README › "Database files and network shares"](../README.md#database-files-and-network-shares).
 
+Au premier démarrage sur une base vide, le backend crée les unités et les types de catégorie par défaut en même temps que le compte administrateur, les cartes système et les réglages. Si cette initialisation est interrompue, la transaction est annulée et le prochain démarrage la reprend.
+
+Sur une base existante ou restaurée, le redémarrage conserve les unités et les types tels quels, même si vous avez vidé les deux listes. Vous pouvez aussi garder une unité `dash` inutilisée. La réinitialisation du mot de passe administrateur ne rétablit pas les valeurs supprimées.
+
+Une ancienne version pouvait s’arrêter après la création du seul compte administrateur. Dans ce cas, rien ne distingue les listes vides de listes volontairement effacées. Le démarrage conserve donc ces listes vides et crée les cartes système et les réglages manquants.
+
 ## Vérifier l'état
 
 ```bash
@@ -322,7 +328,11 @@ Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 > **Attention : destructif.** La restauration remplace **toutes** les données actuelles. Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`, mais pas des photos : exportez d'abord une sauvegarde.
 
 - Pour vérifier une sauvegarde sans toucher à l'instance en service, [testez la restauration](#tester-une-restauration) sur une installation séparée.
-- Pendant une restauration, n'écrivez rien depuis un autre onglet, un script ou un client MCP : suspendez-les avant de commencer.
+- Confiez la base et les photos à un seul processus backend, comme dans la configuration Compose fournie. Le verrou en mémoire ne coordonne ni plusieurs instances ni les accès directs aux fichiers.
+- Suspendez les scripts qui modifient les données. Une fois le ZIP reçu et la restauration engagée, l’API refuse les nouvelles écritures, y compris les photos (HTTP 503). Un outil MCP qui tente de modifier des données renvoie ce code dans son résultat d’erreur. Les opérations déjà acceptées se terminent sur l’ancienne base, même si le client se déconnecte. Seule la copie `pre-restore` conserve les modifications de la base intervenues depuis la sauvegarde.
+- La carte publique, les lectures de l’admin et les photos restent accessibles pendant la préparation. Cela comprend l’export groupé de cocktails et les aperçus d’import de cocktails et de bouteilles. Les jetons en lecture seule restent limités à GET et HEAD sur l’API REST. Confirmer un import est une écriture.
+- Le remplacement de la base et des photos suspend aussi les lectures, y compris `/api/health` (HTTP 503). Les requêtes reprennent dès que le backend a rouvert la base restaurée ou rétabli l’état précédent. Pendant toute la restauration, le backend répond HTTP 409 à toute autre demande de restauration ou d’export de sauvegarde.
+- Après une coupure de connexion, vérifiez l’état du site avant de réessayer. La restauration peut avoir abouti. Si les journaux indiquent `Restore recovery failed`, le backend reste en maintenance. Préservez les deux volumes, contrôlez la correspondance entre la base et les photos et, si nécessaire, [rétablissez une copie à froid](#restauration-à-froid-des-volumes) avant le redémarrage.
 - Une restauration termine toutes les sessions, y compris celle qui l'a lancée : reconnectez-vous avec l'email et le mot de passe enregistrés dans la sauvegarde.
 - Une sauvegarde ne contient aucun [jeton d'API](#jetons-dapi-scripts-et-clients-mcp), et une restauration les supprime tous : recréez ensuite ceux de vos scripts.
 - Une sauvegarde dont la base vient d'une version plus récente (migration inconnue de la version installée) est refusée : mettez d'abord l'application à jour. Une sauvegarde d'une version plus ancienne peut demander un redémarrage du backend (quand son schéma est plus ancien ; l'interface l'indique) : voir [UPGRADING › "Restoring a backup from an older version"](../UPGRADING.md#restoring-a-backup-from-an-older-version).
@@ -347,6 +357,45 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Fichiers des sous-dossiers de `uploads/`
+
+L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) peut manquer à la racine du ZIP alors que la photo principale permet de la recréer. Les fichiers de sous-dossiers que le volume cible prend pour cette copie restent alors dans leur dossier, sous leur nom, et le backend recrée la copie depuis la photo. Sur un volume insensible à la casse, cela vaut aussi pour un nom qui ne diffère que par la casse. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
+
+La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces fichiers ne peut pas retrouver sa place sans ambiguïté ni collision :
+
+- son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
+- un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
+- le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
+- un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
+- un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou, tant que cette copie manque, celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
+
+La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+
+Limite connue : sur un volume insensible à la casse, un fichier à la racine qui ne diffère d’une copie réduite que par la casse ou la forme Unicode prend sa place quand aucun fichier de sous-dossier ne porte ce nom. La restauration réussit et la copie n’est pas recréée.
+
+### Examiner et retirer des photos orphelines
+
+Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens, puis ignorés à la restauration.
+
+Si le dossier est illisible, le journal signale l’échec du contrôle des photos. Vérifiez aussi l’avertissement de volume non monté, indépendant de cette lecture. La commande refuse l’aperçu et la suppression si un nom enregistré en base peut désigner un autre fichier dans une URL ou dans la liste des tailles d’image (`#`, `?`, `%`, virgule, espace, caractère de contrôle ou séparateur de chemin). Par exemple, avec `photo.webp#ancienne.jpg`, le navigateur peut demander `photo.webp`. Conservez les fichiers en cas de doute. Cette précaution ne change pas les noms acceptés à la restauration.
+
+1. **Réservez un arrêt complet.** Suspendez scripts, cron et autres accès aux volumes. Attendez la fin des envois, régénérations, exports et restaurations. Faites une [copie à froid des deux volumes](#sauvegarde-à-froid-des-volumes), vérifiez la ligne `Copy checked` et laissez le backend arrêté. Vérifiez le projet, les montages et la version de l’image. Une installation en cours de récupération doit d’abord être remise en état.
+2. Depuis le dossier Compose habituel, avec le même fichier et le même projet (ajoutez le même `-p` si nécessaire), lancez **l’aperçu local**. Cette commande utilise la base et le dossier des photos du service, sans démarrer le serveur ni lancer de migration. Elle n’est accessible ni par HTTP ni par MCP.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml run --rm --no-deps -e LANG=fr --entrypoint node carta-cocktail-backend dist/scripts/cleanup-photos.js
+   ```
+
+3. Vérifiez les originaux manquants et le nombre d’entrées exclues. Pour chaque candidat, lisez le type, la taille en octets et le champ entier `nom@empreinte`. La commande examine uniquement les fichiers ordinaires à la racine, sans lien supplémentaire, de 5 Mio au plus. Elle reconnaît les noms modernes en minuscules (`<uuid-v4>.webp`, copies `-960.webp`, `-480.webp` et `-og.jpg`), vérifie le format et la largeur, puis décode les pixels. Elle protège les noms référencés et leurs copies, y compris celles d’une ancienne photo ou d’un original manquant. Les sous-dossiers, liens et fichiers inconnus restent en place. **Un fichier ajouté à la main peut ressembler à une photo de l’application.** Examinez la copie à froid et écartez tout fichier dont la provenance ou l’utilité reste incertaine. Pour annuler, passez directement au redémarrage.
+4. **Attention, suppression définitive.** Remplacez chaque exemple entre guillemets par le champ complet d’un seul fichier choisi. Retirez le deuxième argument si vous ne voulez supprimer qu’un fichier. Aucune copie n’est sélectionnée automatiquement. `--confirm-offline` confirme la suppression et atteste que vous avez l’accès exclusif aux volumes. La commande ne peut pas vérifier l’arrêt des autres processus. Le verrou de restauration du serveur ne coordonne pas cette commande.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml run --rm --no-deps -e LANG=fr --entrypoint node carta-cocktail-backend dist/scripts/cleanup-photos.js --delete 'nom1@empreinte1' 'nom2@empreinte2' --confirm-offline
+   ```
+
+5. Contrôlez la liste des fichiers effectivement retirés. La sélection est vérifiée en entier, puis la commande relit les références et vérifie l’identité et le contenu avant chaque suppression. Elle s’arrête au premier échec. Le code de sortie vaut 0 en cas de succès, 1 pour une sélection refusée et 2 en cas d’erreur de commande, de contrôle ou de suppression. **Une suppression partielle ne s’annule pas.** Conservez le bilan, vérifiez les deux volumes et la copie à froid, puis relancez l’aperçu avant toute nouvelle sélection. En cas d’interruption, comparez aussi les fichiers à la copie. Si nécessaire, [rétablissez les volumes](#restauration-à-froid-des-volumes).
+6. Une fois les contrôles terminés, redémarrez le backend avec la commande affichée par le script de copie à froid. Vérifiez les journaux, les photos et un nouvel export avant de réactiver les scripts.
+
 ### Limites et récupération
 
 Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs indiquées sont incluses.
@@ -357,7 +406,7 @@ Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs 
 | Taille du ZIP terminé | 200 Mio (209 715 200 octets), en-têtes et répertoire central compris |
 | Taille totale après extraction | 500 Mio (524 288 000 octets), base et métadonnées comprises |
 
-Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les copies régénérables seulement après avoir décodé les pixels de la photo principale telle qu’elle est archivée. Si le décodage échoue ou si la photo dépasse 5 Mio, le ZIP garde aussi ses copies. Une copie elle-même référencée reste dans le ZIP.
+Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les copies régénérables seulement après avoir décodé les pixels de la photo principale telle qu’elle est archivée. Si le décodage échoue ou si la photo dépasse 5 Mio, le ZIP garde aussi ses copies. Toute copie elle-même référencée ou partagée entre plusieurs originaux reste dans le ZIP et compte dans les trois limites. Par exemple, `photo.jpg` et `photo.webp` partagent `photo-480.webp`.
 
 Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. Prévoyez la place pour le cliché SQLite, ses fichiers de travail et jusqu'à 200 Mio de ZIP **par export simultané**. Le ZIP et le cliché sont supprimés après utilisation, y compris si le client se déconnecte. nginx accepte 210 Mio à l'import pour laisser passer l'enveloppe multipart. L'export et la restauration partagent une limite de 10 requêtes en 15 minutes.
 
@@ -441,7 +490,37 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 - Une erreur répond toujours en JSON `{ "error": "…", "details": … }` : `error` est un message dans la langue de l'en-tête `Accept-Language` (anglais par défaut), `details` précise certaines erreurs (champs refusés d'une requête invalide, éléments qui bloquent une suppression).
 - Les limites de requêtes s'appliquent comme dans l'interface (`API_RATE_LIMIT` par minute et par adresse, 10 sauvegardes en 15 minutes) : au-delà, l'API répond 429 avec l'en-tête `Retry-After`, en secondes.
 
+### Remplacer ou trier la composition d'une carte
+
+Un onglet, un script et un agent peuvent changer la même carte. Trois requêtes envoient une liste entière et pourraient effacer ce qu'un autre vient d'enregistrer. Elles exigent donc la version de la composition lue :
+
+| Requête | Ce qu'elle envoie |
+| --- | --- |
+| `PUT /api/menus/{id}` avec `cocktails` ou `bottles`, même vide | la nouvelle liste |
+| `POST /api/menu-bottles/menu/{menuId}/reorder` | `ids`, toutes les bouteilles de la carte dans leur nouvel ordre |
+| `POST /api/menu-sections/menu/{menuId}/sections/reorder` | `sectionIds`, toutes les sections dans leur nouvel ordre |
+
+1. Lire la carte : `GET /api/menus/{id}` donne la composition et sa `compositionVersion`.
+2. Changer la liste lue.
+3. L'envoyer avec cette `compositionVersion`, dans le corps de la requête.
+
+```sh
+# Hides the cocktail 12 of the menu 3, and keeps everything else as it was read
+MENU=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$CARTA_URL/api/menus/3")
+jq '{compositionVersion, cocktails: [.cocktails[] | {cocktailId, menuSectionId, position, isHidden: (.isHidden or .cocktailId == 12)}]}' <<< "$MENU" |
+  curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @- "$CARTA_URL/api/menus/3"
+```
+
+- **`400`, `details.reason` vaut `compositionVersionMissing`** : la requête n'a pas de version. Rien n'est enregistré.
+- **`409`, `details.reason` vaut `compositionVersionStale`** : la carte a changé depuis la lecture. Rien n'est enregistré, même si la liste ou l'ordre envoyés sont identiques. Relisez la carte, puis refaites votre changement sur la liste qu'elle contient maintenant. N'envoyez jamais l'ancienne liste avec la nouvelle version : elle effacerait ce qui a changé.
+- La version est un texte à renvoyer tel quel. Elle change à chaque modification des sections ou des éléments de la carte : ajout, retrait, ordre, section, visibilité, synchronisation, suppression d'un cocktail ou d'une bouteille.
+- Une modification qui ne change rien (même nom de section, élément déjà masqué) garde la version. Un tri accepté la change toujours, même s'il envoie l'ordre actuel.
+- Les autres champs de `PUT /api/menus/{id}` (nom, publication…) et les requêtes qui visent une section ou des bouteilles précises n'ont pas besoin de version. Sans liste, `PUT /api/menus/{id}` n'en vérifie aucune et n'en répond aucune : la carte a pu changer depuis votre lecture. Relisez-la avant d'envoyer une liste ou un ordre.
+- Une écriture de la composition répond `composition: { previousVersion, version }`. Pour enchaîner sans relire, vérifiez que `previousVersion` est la version que vous aviez : votre version devient alors `version`. Sinon, la carte a changé ailleurs : relisez-la.
+
 ## Mise à jour
+
+**Si la publication est en cours ou en échec**, suspendez les téléchargements automatiques. Les alias `:X.Y`, `:X` et `:latest` du backend et du frontend changent séparément. Une panne entre les deux écritures peut prolonger le décalage, même si un tag Git plus récent existe. Gardez les conteneurs en service et épinglez les deux lignes `image:` sur la même version complète déjà annoncée et vérifiée. Après la [reprise de la publication](../README.md#recovering-a-release), vérifiez que les deux services désignent la même version et la même révision, chacun avec l’empreinte de sa propre image versionnée. Si l’un des deux alias manque, gardez les versions épinglées. Si une migration a déjà eu lieu, consultez le [retour arrière](#retour-arrière) avant de changer de version.
 
 1. Lire les sections d'[`UPGRADING.md`](../UPGRADING.md) de toutes les versions entre la vôtre et la nouvelle, et faire leurs actions « Before upgrading ». Ce guide ne les recopie pas.
 2. Suspendre [le cron de sauvegarde](#export-automatique-par-cron), conserver le dernier ZIP dont la restauration a été vérifiée et faire une [sauvegarde à froid](#sauvegarde-à-froid-des-volumes).
@@ -457,9 +536,15 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: applicatio
 
 **Rappel dans l'administration.** Après une mise à jour, le backend écrit dans son journal les actions obligatoires des versions sautées, lues dans les notes de version embarquées dans l'image (une ligne par action, avec sa version et « before » ou « after »). L'administration les affiche dans un bandeau, sur toutes les pages, jusqu'au clic sur « J'ai fait ces actions ». Les actions « before » s'y trouvent aussi, à vérifier après coup : elles devaient être faites avant de lancer la nouvelle version. `UPGRADING.md` reste la référence. Le bandeau n'apparaît qu'à partir de la mise à jour qui suit la première version qui l'embarque : avant, la version précédente n'était pas enregistrée. Une version de développement (`dev`) n'enregistre rien et n'affiche rien.
 
-**Copie avant migration.** Au démarrage, quand la nouvelle image apporte une migration de la base, le backend copie d'abord la base dans `/app/data/backups/pre-migrate-<date>.db` (le journal affiche `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'a pas changé depuis la copie précédente, qui sert alors), puis applique la migration (`Applying migration …`). Il garde les 10 copies les plus récentes. Cette copie ne contient pas les photos : elle sert au [retour arrière](#retour-arrière). Si une migration échoue, le backend refuse de démarrer et nomme la copie à restaurer : suivez [README › "Recovering from a failed migration"](../README.md#recovering-from-a-failed-migration).
+**Copie avant migration.** Au démarrage, quand la nouvelle image apporte une migration de la base, le backend copie d'abord la base dans `/app/data/backups/pre-migrate-<date>.db` (le journal affiche `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'a pas changé depuis la copie précédente, qui sert alors), puis applique la migration (`Applying migration …`). Cette copie ne contient pas les photos : elle sert au [retour arrière](#retour-arrière). Si une migration échoue, le backend refuse de démarrer et indique le nom de la copie la plus récente, si elle existe : suivez [README › "Recovering from a failed migration"](../README.md#recovering-from-a-failed-migration).
 
-Pour lister les copies (la plus récente en dernier ; le dossier n'existe pas tant qu'aucune copie n'a été faite) :
+Le backend réserve la date dans un répertoire caché `.pre-migrate-<date>` du même volume. Après avoir copié tous les fichiers, il renomme les éventuels `-wal` et `-shm`, puis le `.db` en dernier. En cas d’échec, il s’arrête avant la rotation et la migration. Après un arrêt brutal, le répertoire caché ou des annexes sans `.db` peuvent subsister et occuper de la place. Le backend les ignore pour la sélection et la rotation, et évite de réutiliser leurs noms. Ne les rattachez jamais à une autre copie.
+
+Après une publication normale, le backend garde les 10 copies les plus récentes. Si le démarrage s’interrompt après le dernier renommage ou si celui-ci prend effet malgré une erreur, il peut rester plus de 10 copies complètes. Un redémarrage sans changement de la base ni du WAL ne lance pas la rotation. La prochaine publication normale rétablit la limite.
+
+**Avant toute restauration**, vérifiez un duplicata de la base avec son propre `-wal` s’il existe, sur une instance isolée. Contrôlez la présence des données attendues. Une ancienne image a pu laisser un fichier tronqué sous son nom définitif. Même en cas de refus `P3009`, le journal peut désigner ce fichier car il se fie au nom. Conservez les originaux et ne supprimez rien sur le seul critère du nom.
+
+Pour repérer les copies les plus récentes, comparez les horodatages dans les noms `pre-migrate-<date>.db`. Les dates de modification affichées par `ls -l` sont celles des fichiers d’origine, conservées par `cp -p`. Le dossier n’existe pas avant la première tentative de copie.
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint ls carta-cocktail-backend -l /app/data/backups/
@@ -476,11 +561,11 @@ Suspendre [le cron de sauvegarde](#export-automatique-par-cron) avant de changer
    ```
 
    - Aucune ligne (le journal affiche `No pending migrations to apply.`) : la base n'a pas changé, passer à l'étape 3.
-   - `Applying migration …` : une migration a tourné. La copie à restaurer est celle que nomme `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'avait pas changé depuis la copie précédente. La liste des copies (commande de [Mise à jour](#mise-à-jour)) permet de vérifier son nom.
+   - `Applying migration …` : une migration a tourné. Repérez la copie que nomme `Database backed up to …`, ou `Database unchanged since backup …` quand la base n'avait pas changé depuis la copie précédente. La liste des copies (commande de [Mise à jour](#mise-à-jour)) permet de vérifier son nom.
 
    Le journal ne couvre que le conteneur actuel : si le backend a été recréé depuis la mise à jour (changement de `.env`, par exemple), il ne le dit plus. Comparez alors le dossier `backend/prisma/migrations/` des deux versions sur GitHub (`https://github.com/Lulu300/carta-cocktail/tree/v<version>/backend/prisma/migrations`) : un dossier présent seulement dans la nouvelle version est une migration qui a tourné.
 
-2. Si une migration a tourné, restaurer la copie avec la nouvelle image encore en place.
+2. Si une migration a tourné, restaurer la copie vérifiée avec la nouvelle image encore en place.
 
    > **Attention : destructif.** La copie remplace la base actuelle : tout ce qui a été saisi depuis la mise à jour est perdu.
 
@@ -506,7 +591,7 @@ Revenir à une version v1.11.x ou plus ancienne demande aussi son propre fichier
 ## Mot de passe admin perdu
 
 1. Dans `.env`, ajouter `ADMIN_RESET_PASSWORD=true` (exactement `true`) et mettre le nouveau mot de passe dans `ADMIN_PASSWORD` (12 caractères au moins). `ADMIN_EMAIL` devient l'email de connexion : vérifiez sa valeur, `admin@carta.local` par défaut.
-2. Redémarrer : `docker compose -f docker-compose.prod.yml up -d --wait`. Le journal du backend affiche `Admin credentials reset from environment (login email: …)` :
+2. Redémarrer avec `docker compose -f docker-compose.prod.yml up -d --wait`. Après validation de la transaction par SQLite, le journal du backend affiche `Admin credentials reset from environment (login email: …)`.
 
    ```bash
    docker compose -f docker-compose.prod.yml logs carta-cocktail-backend | grep 'Admin credentials reset'
@@ -615,16 +700,17 @@ L'instance sert un serveur [MCP](https://modelcontextprotocol.io) (Model Context
 | `list_shortages` | lecture seule | Catégories sous leur seuil d’alerte, avec le stock souhaité à atteindre (liste de courses) |
 | `list_bottles`, `get_bottle` | lecture seule | Bouteilles et niveau restant |
 | `list_categories`, `list_ingredients`, `list_units` | lecture seule | Ce qu'il faut pour écrire une recette |
-| `list_menus`, `get_menu` | lecture seule | Cartes et leur composition |
+| `list_menus`, `get_menu` | lecture seule | Cartes et leur composition, avec sa version (`get_menu`) |
 | `update_bottle` | lecture et écriture | Ajuster le niveau d'une bouteille (ou un autre champ) |
 | `create_cocktail`, `update_cocktail` | lecture et écriture | Créer ou modifier un cocktail |
-| `update_menu` | lecture et écriture | Publier une carte, y ajouter ou en retirer des cocktails (ou des bouteilles, sur une carte personnelle) |
+| `update_menu` | lecture et écriture | Publier une carte, y ajouter ou en retirer des cocktails (ou des bouteilles, sur une carte personnelle). Une liste demande la `compositionVersion` lue avec `get_menu` |
 | `exclude_menu_bottles`, `restore_menu_bottles` | lecture et écriture | Retirer des bouteilles des cartes Apéritifs et Digestifs, puis les remettre |
 | `preview_cocktail_import` | lecture et écriture | Aperçu de l'import d'un fichier de cocktail : n'écrit rien, mais l'API le reçoit en `POST` |
 
 - Un jeton en lecture seule ne voit pas les outils d'écriture.
 - Aucun outil ne supprime, ne restaure une sauvegarde ni ne « déconnecte partout » : ces actions restent dans l'admin.
 - Chaque outil appelle une route de l'API avec le même jeton : mêmes contrôles, et mêmes erreurs (statut, message, `details`), dans la langue de l'en-tête `Accept-Language` du client. Un appel d'outil compte pour deux requêtes dans `API_RATE_LIMIT` : celle du client MCP, et celle de l'outil vers l'API. Avec `TRUST_PROXY=0`, ou une liste qui n'inclut pas l'adresse du backend lui-même, la requête de l'outil vers l'API est comptée sous l'adresse du backend, dans un compteur partagé par tous les clients MCP.
+- `update_menu` avec une liste suit la [règle de l'API](#remplacer-ou-trier-la-composition-dune-carte) : l'agent lit la carte avec `get_menu`, puis envoie la liste entière avec la `compositionVersion` de cette même réponse. Sans elle (`400`) ou si la carte a changé entre-temps (`409`), l'outil répond une erreur et rien n'est enregistré. Aucun outil ne trie les bouteilles ou les sections : [Code Mode côté serveur](#code-mode-côté-serveur-search-et-execute) peut le faire.
 - Un outil attend la réponse de l'API 30 secondes au plus, puis répond une erreur `504`.
 - Les schémas d'entrée et de sortie des outils sont ceux de l'API (document OpenAPI), écrits en entier, sans référence : un client Code Mode en tire une API TypeScript.
 
@@ -747,6 +833,14 @@ Arguments d'`execute`, pour les spiritueux presque vides :
 ```json
 {
   "code": "async () => { const { body } = await codemode.request({ method: 'GET', path: '/api/bottles', query: { type: 'SPIRIT' } }); return body.filter((b) => b.remainingPercent < 20).map(({ id, name, remainingPercent }) => ({ id, name, remainingPercent })); }"
+}
+```
+
+Arguments d'`execute`, pour inverser les sections de la carte 3. La version vient de la même lecture que l'ordre changé ; une [réponse `409`](#remplacer-ou-trier-la-composition-dune-carte) rejette la promesse, et l'agent relit la carte :
+
+```json
+{
+  "code": "async () => { const { body: menu } = await codemode.request({ method: 'GET', path: '/api/menus/3' }); const sectionIds = menu.sections.map(({ id }) => id).reverse(); return (await codemode.request({ method: 'POST', path: '/api/menu-sections/menu/3/sections/reorder', body: { sectionIds, compositionVersion: menu.compositionVersion } })).body; }"
 }
 ```
 

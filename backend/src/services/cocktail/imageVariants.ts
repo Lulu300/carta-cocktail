@@ -5,7 +5,8 @@ import sharp, { type Channels, type OutputInfo } from 'sharp';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { config } from '../../config';
 import { BadRequestError } from '../../errors';
-import { describeError } from '../uploadsCheck';
+import { describeError } from '../../utils/describeError';
+import { tryWrite } from '../maintenance';
 
 /**
  * Smaller copies of a cocktail photo, named after the photo itself: the
@@ -70,11 +71,16 @@ export function derivedVariantNames(imagePath: string): string[] {
 
 /**
  * File a link preview shows: the JPEG copy, or the photo itself while that copy
- * is missing (a photo the backfill has not reached yet, or could not read).
+ * is missing (a photo the backfill has not reached yet, or could not read). A
+ * restore can leave a folder under that name, which is no copy either.
  */
 export function previewImageName(imagePath: string): string {
   const preview = variantName(imagePath, PREVIEW_VARIANT);
-  return safeUploadPath(imagePath) && fileExists(preview) ? preview : imagePath;
+  const hasCopy =
+    safeUploadPath(imagePath) &&
+    fileExists(preview) &&
+    fs.statSync(path.join(config.uploadDir, preview)).isFile();
+  return hasCopy ? preview : imagePath;
 }
 
 /**
@@ -113,12 +119,33 @@ export async function canDecodeStoredPhoto(content: Buffer): Promise<boolean> {
   }
 }
 
+/** Offline cleanup accepts only the formats and bounds the upload writer produces. */
+export async function matchesStoredVariant(original: string, name: string, content: Buffer) {
+  const variant = [MAIN_IMAGE, ...DERIVED_VARIANTS].find(
+    (item) => variantName(original, item) === name,
+  );
+  if (!variant) return false;
+  try {
+    const metadata = await sharp(content, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    if (metadata.format !== variant.format || metadata.width > variant.width) return false;
+    if (metadata.exif || metadata.xmp || metadata.icc || metadata.pages) return false;
+    return canDecodeStoredPhoto(content);
+  } catch {
+    return false;
+  }
+}
+
 function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Promise<Buffer> {
   const raw = { width: info.width, height: info.height, channels: info.channels as Channels };
   const resized = sharp(data, { raw }).resize({ width: variant.width, withoutEnlargement: true });
   if (variant.format === 'webp') return resized.webp({ quality: QUALITY }).toBuffer();
   // JPEG has no transparency: a transparent PNG gets a white background, not a black one
   return resized.flatten({ background: '#ffffff' }).jpeg({ quality: QUALITY }).toBuffer();
+}
+
+/** Hidden name a copy is written under before it takes its own. */
+export function partialName(fileName: string): string {
+  return `.${fileName}.partial`;
 }
 
 /**
@@ -128,7 +155,7 @@ function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Pro
  */
 async function writeFileAtomically(fileName: string, content: Buffer): Promise<void> {
   const finalPath = path.join(config.uploadDir, fileName);
-  const partialPath = path.join(config.uploadDir, `.${fileName}.partial`);
+  const partialPath = path.join(config.uploadDir, partialName(fileName));
   try {
     await fs.promises.writeFile(partialPath, content);
     await fs.promises.rename(partialPath, finalPath);
@@ -163,7 +190,9 @@ export async function storeUploadedImage(upload: Buffer): Promise<string> {
       await writeFileAtomically(fileName, encoded[index]);
     }
   } catch (error) {
-    await Promise.all(
+    // Even if one removal fails, no sibling may outlive this upload and
+    // remove a file of the same name after a restore.
+    await Promise.allSettled(
       fileNames.map((name) => fs.promises.rm(path.join(config.uploadDir, name), { force: true })),
     );
     throw error;
@@ -241,6 +270,11 @@ export function backfillImageVariants(db: ImageVariantsDb): Promise<BackfillResu
       return null;
     }
   };
-  lastBackfill = lastBackfill.then(run);
+  // Register before queuing: even work that has not started yet belongs to
+  // the current database. A successful restore queues a fresh pass.
+  const previous = lastBackfill;
+  const queued = tryWrite(() => previous.then(run));
+  if (!queued) return Promise.resolve(null);
+  lastBackfill = queued;
   return lastBackfill;
 }

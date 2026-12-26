@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor, within } from '../../test/test-utils';
+import { render as renderPlain, screen, waitFor, within } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback as render } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import { mockDownload } from '../../test/download';
@@ -11,6 +11,7 @@ import i18n from '../../i18n';
 import '../../i18n/admin';
 import type { CocktailExportFormat, MissingExportSources } from '../../types';
 import ExportCocktailButton from './ExportCocktailButton';
+import Toaster from './Toaster';
 
 const piñaColada: CocktailExportFormat = {
   version: 1,
@@ -192,6 +193,38 @@ describe('ExportCocktailButton', () => {
       });
       expect(within(dialog).getByText('Ligne 2 : catégorie introuvable (1,5 cl)')).toBeVisible();
       expect(within(dialog).getByRole('button', { name: 'Modifier « Daiquiri »' })).toBeVisible();
+    });
+
+    it('opens the repair dialog on a public page without an outer ConfirmProvider', async () => {
+      const user = userEvent.setup();
+      mockApiResponse(
+        'get',
+        '/api/public/cocktails/:id/export',
+        { error: 'Not possible', details: missingSources },
+        409,
+      );
+      renderPlain(<ExportCocktailButton cocktailId={7} isPublic />);
+
+      await user.click(screen.getByTitle('Export'));
+
+      expect(
+        await screen.findByRole('alertdialog', { name: 'Lines to repair before the export' }),
+      ).toBeInTheDocument();
+    });
+
+    it('shows the error toast on a public page with the root Toaster and without ConfirmProvider', async () => {
+      const user = userEvent.setup();
+      mockApiError('get', '/api/public/cocktails/:id/export', 500, 'Export failed');
+      renderPlain(
+        <>
+          <ExportCocktailButton cocktailId={7} isPublic />
+          <Toaster />
+        </>,
+      );
+
+      await user.click(screen.getByTitle('Export'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Export failed');
     });
   });
 });

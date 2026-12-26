@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import MissingSourcesList from '../components/admin/cocktails/MissingSourcesList';
 import { toast } from '../components/ui/ToastStore';
 import { useConfirm } from '../contexts/ConfirmContext';
-import { ApiError } from '../services/api';
+import { readMissingExportSources } from '../services/importErrors';
 
 interface ExportFailureOptions {
   /** Several recipes were selected: the others can be exported without the blocked ones. */
@@ -22,7 +22,7 @@ export function useExportFailure({ batch = false }: ExportFailureOptions = {}) {
   const navigate = useNavigate();
 
   return async (error: unknown): Promise<void> => {
-    const missing = error instanceof ApiError ? error.missingExportSources() : null;
+    const missing = readMissingExportSources(error);
     const first = missing?.cocktails[0];
     if (!missing || !first) {
       toast.error(error);

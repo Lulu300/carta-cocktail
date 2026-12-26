@@ -556,6 +556,8 @@
     "noCocktails": "No cocktails in this menu yet",
     "backToList": "Back to the list",
     "loadError": "This menu could not be loaded.",
+    "notFound": "This menu does not exist.",
+    "refreshError": "This menu could not be refreshed. Your edits are still here.",
     "slugLocked": "The address of a system menu cannot change.",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
@@ -563,6 +565,27 @@
     "hideItem": "Hide {{name}}",
     "removeItem": "Remove {{name}} from the menu",
     "cocktailFallback": "Cocktail #{{id}}",
+    "conflict": {
+      "title": "This menu was changed elsewhere",
+      "refused_one": "This change was not saved: {{actions}}.",
+      "refused_other": "These {{count}} changes were not saved: {{actions}}.",
+      "unconfirmed": "The server did not confirm: {{actions}}. Check the menu before making it again.",
+      "current": "The page now shows its current state.",
+      "outdated": "The page does not show its current state yet.",
+      "done": "Already done: {{actions}}.",
+      "impossible": "No longer possible: {{actions}}.",
+      "apply_one": "Make this change again",
+      "apply_other": "Make these changes again",
+      "keep": "Keep the current state",
+      "leftRefused": "This change to the menu “{{menu}}” was not saved: {{action}}. Open the menu to make it again.",
+      "leftUnconfirmed": "The server did not confirm this change to the menu “{{menu}}”: {{action}}. Open the menu to check it.",
+      "actions": {
+        "add": "Add {{name}}",
+        "section": "Move {{name}} to “{{section}}”",
+        "above": "Move {{name}} above {{neighbour}}",
+        "below": "Move {{name}} below {{neighbour}}"
+      }
+    },
     "sections": {
       "title": "Sections",
       "add": "Add a section",
@@ -815,7 +838,10 @@
     "noIcon": "No icon"
   },
   "common": {
+    "dismissError": "Dismiss error",
     "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
     "delete": "Delete",
     "edit": "Edit",
     "create": "Create",

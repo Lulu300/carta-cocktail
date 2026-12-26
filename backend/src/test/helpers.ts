@@ -494,6 +494,12 @@ export async function findSystemMenu(slug: 'aperitifs' | 'digestifs') {
   return prisma.menu.findUniqueOrThrow({ where: { slug } });
 }
 
+/** The version of the composition a client reads with the menu. */
+export async function compositionVersion(menuId: number): Promise<string> {
+  const menu = await prisma.menu.findUniqueOrThrow({ where: { id: menuId } });
+  return menu.compositionVersion;
+}
+
 /** Records that the admin removed the bottle from a system menu, as `DELETE /menu-bottles/:id` does. */
 export async function excludeBottleFromMenu(menuId: number, bottleId: number) {
   return prisma.menuBottleExclusion.create({ data: { menuId, bottleId } });

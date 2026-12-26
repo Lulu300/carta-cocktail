@@ -79,6 +79,21 @@ describe('ToastStore', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('clears all active toasts and cancels their timers without notifying when already empty', () => {
+    const listener = vi.fn();
+    toast.error(new Error('Session expired'));
+    toast.success('Saved');
+    toastStore.subscribe(listener);
+
+    toast.clear();
+    expect(messages()).toEqual([]);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    toast.clear();
+    vi.advanceTimersByTime(10000);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the message of an ApiError, already translated by the backend', () => {
     toast.error(new ApiError(409, 'Catégorie utilisée par 2 bouteilles'));
     expect(toastStore.getSnapshot()[0]).toMatchObject({

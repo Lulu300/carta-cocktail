@@ -143,102 +143,100 @@ function collectIngredientSpellings(lines: ImportedLine[]): Map<string, string[]
   return spellings;
 }
 
-// A category named by a bottle; a category line of the recipe describes it better
-function addBottleCategory(
+type CategoryDetails = Pick<
+  NonNullable<ImportedLine['sourceDetail']>,
+  'type' | 'desiredStock' | 'nameTranslations'
+>;
+
+/** A bottle uses its own line's category details even if another line wins the shared choice. */
+function collectLineCategory(
   refs: ImportReferences,
+  index: number,
+  source: 'BOTTLE' | 'CATEGORY',
   name: string,
-  type: string,
-  nameTranslations?: StoredTranslations | null,
-): void {
+  details: CategoryDetails,
+) {
+  const { type, desiredStock, nameTranslations } = details;
+  const category = { categoryName: name, categoryType: type || 'SPIRIT' };
+  // A v1 bottle can omit its category.
+  if (!name) return category;
+
   const key = lowercase(name);
-  if (refs.categories.has(key)) return;
-  refs.categories.set(key, {
-    name,
-    type,
-    desiredStock: 1,
-    ...(nameTranslations !== undefined && { nameTranslations }),
+  addMention(refs.categoryMentions, key, {
+    spelling: name,
+    line: index,
+    details: {
+      ...details,
+      type: type || undefined,
+      nameTranslations: statedTranslations(nameTranslations),
+    },
+  });
+  // Keep the first bottle's category as a fallback. The last category line takes precedence.
+  if (source === 'CATEGORY' || !refs.categories.has(key)) {
+    refs.categories.set(key, {
+      name,
+      type: category.categoryType,
+      desiredStock: desiredStock ?? 1,
+      nameTranslations: nameTranslations ?? null,
+    });
+  }
+  return category;
+}
+
+function addBottle(refs: ImportReferences, line: ImportedLine, index: number): void {
+  const { categoryName = '', categoryType, categoryNameTranslations } = line.sourceDetail ?? {};
+  const category = collectLineCategory(refs, index, 'BOTTLE', categoryName, {
+    type: categoryType,
+    nameTranslations: categoryNameTranslations,
+  });
+  refs.bottles.push({
+    key: bottleKey(index),
+    line: index,
+    name: line.sourceName,
+    ...category,
   });
 }
 
-function addSource(refs: ImportReferences, line: ImportedLine, index: number): void {
-  const detail = line.sourceDetail;
-  if (line.sourceType === 'BOTTLE') {
-    refs.bottles.push({
-      key: bottleKey(index),
-      line: index,
-      name: line.sourceName,
-      categoryName: detail?.categoryName || '',
-      categoryType: detail?.categoryType || 'SPIRIT',
-    });
-    if (detail?.categoryName) {
-      addMention(refs.categoryMentions, lowercase(detail.categoryName), {
-        spelling: detail.categoryName,
-        line: index,
-        details: {
-          type: detail.categoryType || undefined,
-          nameTranslations: statedTranslations(detail.categoryNameTranslations),
-        },
-      });
-      addBottleCategory(
-        refs,
-        detail.categoryName,
-        detail.categoryType || 'SPIRIT',
-        detail.categoryNameTranslations || null,
-      );
-    }
-  } else if (line.sourceType === 'CATEGORY') {
-    const key = lowercase(line.sourceName);
-    addMention(refs.categoryMentions, key, {
-      spelling: line.sourceName,
-      line: index,
-      details: {
-        type: detail?.type || undefined,
-        desiredStock: detail?.desiredStock,
-        nameTranslations: statedTranslations(detail?.nameTranslations),
-      },
-    });
-    refs.categories.set(key, {
-      name: line.sourceName,
-      type: detail?.type || 'SPIRIT',
-      desiredStock: detail?.desiredStock ?? 1,
-      nameTranslations: detail?.nameTranslations || null,
-    });
-  } else {
-    const key = ingredientKey(refs, line.sourceName);
-    refs.ingredients.set(key, {
-      ...(isKeptApart(refs, line.sourceName) && { key }),
-      name: line.sourceName,
-      icon: detail?.icon || null,
-      nameTranslations: detail?.nameTranslations || null,
-    });
-  }
-}
-
-// Only a CATEGORY line uses its preferred bottles: the others are not offered for creation
-function addPreferredBottles(refs: ImportReferences, line: ImportedLine, index: number): void {
-  if (line.sourceType !== 'CATEGORY') return;
+function addCategoryLine(refs: ImportReferences, line: ImportedLine, index: number): void {
+  const { type, desiredStock, nameTranslations } = line.sourceDetail ?? {};
+  const category = collectLineCategory(refs, index, 'CATEGORY', line.sourceName, {
+    type,
+    desiredStock,
+    nameTranslations,
+  });
   for (const [preferredIndex, bottle] of (line.preferredBottles ?? []).entries()) {
-    // Older v1 files omit the category here. An export names another one than the line's when the
-    // bottle has moved since: the preference is kept apart for the admin to settle (C-86).
-    const isConflicting =
-      !!bottle.categoryName &&
-      caseInsensitiveKey(bottle.categoryName) !== caseInsensitiveKey(line.sourceName);
-    if (bottle.categoryName && !isConflicting)
-      addMention(refs.categoryMentions, lowercase(line.sourceName), {
-        spelling: bottle.categoryName,
-        line: index,
-        details: {},
-      });
-    refs.bottles.push({
+    const ref: z.output<typeof BottleRef> = {
       key: bottleKey(index, preferredIndex),
       line: index,
       preferredIndex,
       name: bottle.name,
-      categoryName: line.sourceName,
-      categoryType: line.sourceDetail?.type || 'SPIRIT',
-      ...(isConflicting && { conflictingCategoryName: bottle.categoryName }),
-    });
+      ...category,
+    };
+    // Older v1 files omit this category. A moved bottle needs an explicit choice (C-86).
+    if (bottle.categoryName) {
+      if (caseInsensitiveKey(bottle.categoryName) === caseInsensitiveKey(line.sourceName)) {
+        addMention(refs.categoryMentions, lowercase(line.sourceName), {
+          spelling: bottle.categoryName,
+          line: index,
+          details: {},
+        });
+      } else {
+        ref.conflictingCategoryName = bottle.categoryName;
+      }
+    }
+    refs.bottles.push(ref);
   }
+}
+
+function addIngredient(refs: ImportReferences, line: ImportedLine): void {
+  const { sourceName: name, sourceDetail: detail = {} } = line;
+  const key = ingredientKey(refs, name);
+  refs.ingredients.set(key, {
+    ...(isKeptApart(refs, name) && { key }),
+    name,
+    icon: detail.icon || null,
+    nameTranslations: detail.nameTranslations ?? null,
+  });
 }
 
 /** Lists the units, categories, bottles and ingredients the recipe lines name. */
@@ -271,8 +269,9 @@ export function collectImportReferences(recipe: ImportedRecipe): ImportReference
         nameTranslations: line.unit.nameTranslations || null,
       });
     }
-    addSource(refs, line, index);
-    addPreferredBottles(refs, line, index);
+    if (line.sourceType === 'BOTTLE') addBottle(refs, line, index);
+    else if (line.sourceType === 'CATEGORY') addCategoryLine(refs, line, index);
+    else addIngredient(refs, line);
   }
   markMerged(refs.units, refs.unitMentions);
   markMerged(refs.categories, refs.categoryMentions);

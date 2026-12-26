@@ -7,7 +7,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, auth as authApi, setUnauthorizedHandler } from '../services/api';
+import { ApiError, authSession as authApi, setUnauthorizedHandler } from '../services/http';
+import { clearSessionToken, readSessionToken, storeSessionToken } from '../services/sessionToken';
+import { toast } from '../components/ui/ToastStore';
 import type { User } from '../types';
 
 interface AuthContextType {
@@ -32,22 +34,26 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'));
-  const [isLoading, setIsLoading] = useState(() => !!localStorage.getItem('token'));
+  const [token, setToken] = useState(readSessionToken);
+  const [isLoading, setIsLoading] = useState(!!token);
   const [sessionError, setSessionError] = useState<Error | null>(null);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('token');
+  const resetSession = useCallback(() => {
     setToken(null);
     setUser(null);
     setSessionError(null);
   }, []);
 
+  const logout = useCallback(() => {
+    clearSessionToken(token);
+    resetSession();
+  }, [resetSession, token]);
+
   // Any API call rejected with a 401 ends the session, so ProtectedRoute redirects to /login.
   useEffect(() => {
-    setUnauthorizedHandler(logout);
+    setUnauthorizedHandler(resetSession);
     return () => setUnauthorizedHandler(null);
-  }, [logout]);
+  }, [resetSession]);
 
   // Only the token found at mount needs validating: login() already returns the user.
   const validateStoredToken = useCallback(() => {
@@ -64,12 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (localStorage.getItem('token')) validateStoredToken();
+    if (readSessionToken()) validateStoredToken();
   }, [validateStoredToken]);
 
   const retrySession = useCallback(() => {
     // Another tab may have signed out in the meantime: there is nothing left to check.
-    if (!localStorage.getItem('token')) {
+    if (!readSessionToken()) {
       logout();
       return;
     }
@@ -78,14 +84,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     validateStoredToken();
   }, [logout, validateStoredToken]);
 
-  const storeToken = useCallback((newToken: string) => {
-    localStorage.setItem('token', newToken);
-    setToken(newToken);
-  }, []);
+  const storeToken = useCallback(
+    (newToken: string) => {
+      storeSessionToken(newToken, token);
+      setToken(newToken);
+    },
+    [token],
+  );
 
   const login = useCallback(
     async (email: string, password: string) => {
       const data = await authApi.login(email, password);
+      // Drop pre-login alerts (such as an expired-session toast shown on /login) before entering /admin.
+      toast.clear();
       storeToken(data.token);
       setUser(data.user);
     },

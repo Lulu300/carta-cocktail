@@ -11,6 +11,7 @@ import {
   mockItemInUse,
   mockNetworkError,
 } from '../../test/msw/utils';
+import i18n from '../../i18n';
 import IngredientsPage from './IngredientsPage';
 
 const lime = buildIngredientListItem({
@@ -356,6 +357,30 @@ describe('IngredientsPage', () => {
     await waitFor(() => expect(save).toBeDisabled());
     expect(created.count()).toBe(1);
   });
+
+  it.each([
+    ['en', 'Add Ingredient', /^Name/, 'Save', 'Dismiss error'],
+    ['fr', 'Ajouter un ingrédient', /^Nom/, 'Enregistrer', 'Masquer l’erreur'],
+  ] as const)(
+    'dismisses the refusal without losing the ingredient in %s',
+    async (language, add, name, save, dismiss) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      mockApiError('post', '/api/ingredients', 409, 'Conflict');
+      await renderLoadedPage();
+      await user.click(screen.getByRole('button', { name: add }));
+      const modal = within(dialog());
+      const input = modal.getByRole('textbox', { name });
+      await user.type(input, 'Mint');
+      const submit = modal.getByRole('button', { name: save });
+      await user.click(submit);
+      await modal.findByText('Conflict');
+      await user.click(modal.getByRole('button', { name: dismiss }));
+      expect(submit).toHaveFocus();
+      expect(input).toHaveValue('Mint');
+      expect(screen.queryByText('Conflict')).not.toBeInTheDocument();
+    },
+  );
 
   it('updates an ingredient, keeping its translations, and confirms with a toast', async () => {
     const user = userEvent.setup();

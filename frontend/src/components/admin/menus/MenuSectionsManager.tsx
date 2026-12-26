@@ -7,10 +7,12 @@ import Field from '../../ui/Field';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
+import FormError from '../FormError';
 import { useConfirmDelete } from '../useConfirmDelete';
-import { moveItem } from './moveItem';
+import { moveSection } from './compositionGestures';
 import ReorderButtons from './ReorderButtons';
 import type { SectionContent } from './sectionContents';
+import { useCompositionGesture } from './useCompositionGesture';
 import { useMenuSections, type MenuSectionsMutations } from './useMenuSections';
 
 interface MenuSectionsManagerProps {
@@ -32,10 +34,17 @@ export default function MenuSectionsManager({
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
   const mutations = useMenuSections(menuId);
+  const { save } = useCompositionGesture(menuId);
   const [isCreating, setIsCreating] = useState(false);
 
-  const move = (from: number, to: number) => {
-    mutations.reorder.mutate(moveItem(sections, from, to).map((section) => section.id));
+  const move = (
+    section: MenuSection,
+    neighbour: MenuSection | undefined,
+    direction: 'up' | 'down',
+  ) => {
+    if (!neighbour) return;
+    const past = { key: String(section.id), neighbour: String(neighbour.id), direction };
+    save(moveSection(past, { name: section.name, neighbour: neighbour.name }));
   };
 
   const remove = async (section: MenuSection) => {
@@ -68,8 +77,8 @@ export default function MenuSectionsManager({
             >
               <ReorderButtons
                 label={section.name}
-                onUp={() => move(index, index - 1)}
-                onDown={() => move(index, index + 1)}
+                onUp={() => move(section, sections[index - 1], 'up')}
+                onDown={() => move(section, sections[index + 1], 'down')}
                 disableUp={index === 0}
                 disableDown={index === sections.length - 1}
               />
@@ -89,7 +98,7 @@ export default function MenuSectionsManager({
         title={t('menus.sections.create')}
       >
         <SectionForm
-          isSaving={mutations.create.isPending}
+          mutation={mutations.create}
           onCancel={() => setIsCreating(false)}
           onSubmit={(name) =>
             mutations.create.mutate(name, { onSuccess: () => setIsCreating(false) })
@@ -170,13 +179,13 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
 }
 
 interface SectionFormProps {
-  isSaving: boolean;
+  mutation: MenuSectionsMutations['create'];
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }
 
 /** Mounted with the modal content: the field starts empty on every opening. */
-function SectionForm({ isSaving, onCancel, onSubmit }: SectionFormProps) {
+function SectionForm({ mutation, onCancel, onSubmit }: SectionFormProps) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
 
@@ -190,11 +199,12 @@ function SectionForm({ isSaving, onCancel, onSubmit }: SectionFormProps) {
       <Field label={t('menus.sections.name')} required>
         <Input value={name} onChange={(event) => setName(event.target.value)} autoFocus />
       </Field>
+      <FormError mutation={mutation} />
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" loading={isSaving}>
+        <Button type="submit" loading={mutation.isPending}>
           {t('common.create')}
         </Button>
       </div>

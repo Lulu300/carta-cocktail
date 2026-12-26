@@ -19,9 +19,18 @@ install and launch, in each new shell. Without them, an install can remove the
 browser another session is using from the shared cache. `npm ci` deletes
 `node_modules`, so install the browser again after it.
 
-`e2e` runs the desktop profile, then the phone profile, each on its own stack.
-Both run even when the first one fails. `E2E_PROFILE=chromium` or
-`E2E_PROFILE=mobile` launches only one while you work on it.
+`e2e` runs four profiles in sequence, each on its own stack:
+
+- `chromium-main`, on desktop: every spec the other profiles do not take
+- `chromium-menus`, on desktop: the menu pages, listed by file name in
+  `MENU_SPECS` (`e2e/playwright.config.ts`)
+- `chromium-public`, on desktop: `*.public.spec.ts`
+- `mobile`, on a Pixel 7: `*.public.spec.ts`
+
+All four run even when an earlier profile fails. `E2E_PROFILE=chromium` runs the
+three desktop profiles on sequential stacks. The name of a profile launches only
+that one while you work on it. Unknown values or combining `E2E_PROFILE` with
+`E2E_BROWSER` fail before starting Docker.
 
 The two commands can run concurrently. Each stack gets its own secrets, project,
 network, database and uploads volumes. Docker assigns free IPv4 loopback
@@ -40,6 +49,104 @@ With the E2E dependencies installed, `node --test e2e/support/stack.test.mjs`
 checks alternate Playwright configurations against temporary HTTP servers.
 Import `test` from `../support/test` in every journey so its automatic fixture
 can compare Playwright's resolved base URL with the verified frontend.
+
+## Native ARM64 production smoke
+
+[ARM64 production smoke](../../.github/workflows/arm64-smoke.yml) runs separately
+after [Release](../../.github/workflows/release.yml) completes. It becomes active
+when the workflow is on the default branch. The Release title supplies the tag.
+An HTML comment in the release body records the run ID, commit and both OCI index
+digests from the image jobs. The Ubuntu job requires a successful publication
+from this repository and one matching comment. Since editors can change the
+announcement, Buildx checks both digests against the full version in GHCR
+before the native runner pulls anything. Both inspections must exit successfully.
+If either one fails, even after printing a matching digest, the workflow
+withholds both outputs and reports missing evidence. Cross-check the pair
+against the corresponding `promote` log before using a result for D-79.
+Never infer digests from a moving alias.
+
+The native job checks out the **default branch commit of the smoke run**.
+This tests the current `docker-compose.prod.yml` against the published pair.
+It uses the standard `ubuntu-24.04-arm` runner and anonymous GHCR reads.
+There is no dependency from Release, no write access and no emulation setup.
+The existing amd64 builds and Smoke still gate publication.
+
+For a local run use an authorized, disposable native ARM64 host with Node 26,
+a local Linux ARM64 Docker engine on a Unix socket and Compose supporting
+`!override`, `config --no-env-resolution` and `up --wait`. From the repository
+root, set `VERSION` without `v`, `REVISION` to the full release commit,
+and `BACKEND` and `FRONTEND` to the respective `sha256:…` index digests.
+Use the verified release log.
+For older releases, resolve only the approved full version of each service
+with `docker buildx imagetools inspect` and record both index digests first.
+
+```sh
+VERSION="${VERSION:?}" REVISION="${REVISION:?}" BACKEND="${BACKEND:?}" FRONTEND="${FRONTEND:?}" \
+  node scripts/smoke/arm64.mjs
+```
+
+By default both exact references must already be present. Add `--preflight`
+to check the local pair, resolved production model and empty project inventory
+without pulling images or starting services. A successful preflight supplies
+no runtime evidence. The default network can omit `ipam` or include an empty
+object as Compose 5.8.1 does. Any IPAM settings fail the check.
+Only on a disposable engine, add `--pull` instead to retrieve both images
+by digest before the full run. Record the image inventory
+before and after. The launcher leaves registry images alone because other
+sessions can use the same digests. Follow the [cleanup rules](../../docs/agents/cleanup.md)
+for any private pulls. Also inspect `docker image ls -a --digests --no-trunc`
+for the exact digests. A reference filter can omit untagged images.
+Never point the test at an existing installation.
+For doubles only, run `node --test .github/scripts/arm64-smoke.test.mjs`.
+
+The launcher checks the host, daemon, image labels, local IDs and running
+containers. It ignores the local `.env`, generates credentials and replaces
+only the two image references and the frontend port. It verifies the resolved
+model and live loopback binding, checks both health checks and the migration
+history, then signs in through nginx and publishes a synthetic menu. It reads
+the public API and HTML shell before and after recreating both containers on
+the same volumes. This checks SQLite persistence. The amd64 Smoke covers photo
+persistence. The native check does not execute browser JavaScript.
+
+The first log line identifies the random project and private override. The
+launcher checks for collisions and verifies names and Compose project labels
+before teardown. On failure it still attempts `down --volumes` and checks
+containers, network and volumes again. If interrupted before cleanup or if
+ownership is uncertain, keep the override. Verify that the process has stopped
+and inspect all three inventories in the original context. Only the two
+`<project>-carta-cocktail-<service>-1` containers, `<project>_default`,
+`<project>_db-data` and `<project>_uploads` with that exact
+`com.docker.compose.project` label belong to the run. Stop on any mismatch.
+After confirmation, set `project` and `override` from the first line and run
+from the same checkout.
+
+```sh
+(
+  export COMPOSE_FILE="$PWD/docker-compose.prod.yml:${override:?}" COMPOSE_DISABLE_ENV_FILE=1
+  export JWT_SECRET="$(openssl rand -hex 32)"
+  docker compose -p "${project:?}" down --volumes
+)
+```
+
+Repeat the inventory before removing the exact private directory.
+
+### Evidence for D-79
+
+Keep the Release and smoke run URLs and attempts, both commits, image digests,
+runner and tool versions, queue and execution times, last stage, outcome and
+cleanup status. Separate application failures from missing candidates, failed
+isolation, cleanup errors, cancellation and infrastructure failures. A failed
+or deleted release skips the test. The first Ubuntu summary records the
+request even if the native job remains queued. Count a pass only when the
+launcher reports `Passed` and the native job finishes with `success`. The final
+Ubuntu job identifies missing verdicts, cancellations and failures after a
+successful smoke step. A job timeout covers execution only. If the run never
+starts or no report arrives, record that gap explicitly
+and check runner availability. Retain the original observations on retries.
+Do not upload credentials, container logs or rendered configurations.
+Review the frequency, causes and repeatability of failures with the owner.
+No sample size or automatic threshold has been agreed. D-79 requires a separate
+decision before making native evidence mandatory for stable releases.
 
 ## API quota
 
@@ -81,15 +188,18 @@ journey. Never raise the limit, forge a client address or retry to make room.
 ### Adding a journey
 
 1. Launch its profile alone and read "Left at worst", then the cost of the
-   journey in the report by journey. A `*.public.spec.ts` file counts in both.
+   journey in the report by journey. A `*.public.spec.ts` file counts in both
+   `chromium-public` and `mobile`.
 2. Keep at least 100 requests free on each stack. The total of a launch, not its
    duration, is what must stay under 600: a fast machine sends everything in one
    window.
 3. Below that, first remove what the journey does not need, such as entities it
    never checks. Then split the profile: add a project to
-   `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`.
+   `e2e/playwright.config.ts` and its name to `PROFILES` in `stack.mjs`, plus
+   `PROFILE_GROUPS` in both files for a desktop one. A new desktop file runs in
+   `chromium-main` unless you list it in `MENU_SPECS`.
 
-Measured on 2026-12-22, without any HTTP 429 on two stacks:
+Measured on 2026-12-22, without any HTTP 429 on two stacks (D-68):
 
 | Launch | Tests | Requests | Left |
 | --- | ---: | ---: | ---: |
@@ -100,6 +210,38 @@ Measured on 2026-12-22, without any HTTP 429 on two stacks:
 
 The second line stops short of its need, about 618 requests, since a refused
 journey ends early. The sign-in runs on each stack, hence 40 tests on two.
+
+Measured on 2026-12-25 after dropping 3 redundant setup calls and splitting the
+desktop profile across two stacks, with no HTTP 429 and no unanswered requests
+(D-83):
+
+| Launch | Tests | API client | Browser | Requests | Left at worst | Span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `chromium-main` (desktop, outside `*.public.spec.ts`) | 18 | 59 | 239 | 298 | 302 | 33.0 s |
+| `chromium-public` (desktop, `*.public.spec.ts`) | 14 | 80 | 121 | 201 | 399 | 18.4 s |
+| `mobile` (Pixel 7, `*.public.spec.ts`) | 14 | 80 | 119 | 199 | 401 | 16.8 s |
+
+The sign-in runs once per stack, hence 46 test executions across three stacks
+for the same 43 journeys (18 + 14 + 14). The second desktop stack adds two API
+client requests (one login and one `/api/units` read) and one cached Compose
+start/teardown cycle.
+
+Measured on 2026-12-26, whole launches, before and after moving the menu pages to
+`chromium-menus`, with no HTTP 429 (C-76). "Requests" includes the unanswered ones.
+The first line dates from before the slow network and reconnection journeys (E-115,
+E-120), the others include them:
+
+| Launch | Tests | Requests | Left at worst |
+| --- | ---: | ---: | ---: |
+| `chromium-main`, menu pages included | 35 | 507 | 93 |
+| `chromium-main` | 26 | 320 | 280 |
+| `chromium-menus` | 10 | 186 | 414 |
+| `chromium-public` | 22 | 344 | 256 |
+| `mobile` | 22 | 346 | 254 |
+
+"Tests" includes the sign-in of each stack: without it, 55 desktop journeys and 21
+on a phone. The third desktop stack adds that sign-in and about 20 s to start and
+remove it with cached images.
 
 ## Recovery after a hard stop
 

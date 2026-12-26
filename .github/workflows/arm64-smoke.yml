@@ -1,0 +1,124 @@
+name: ARM64 production smoke (informational)
+run-name: ARM64 smoke for Release run ${{ github.event.workflow_run.id }}
+
+# A queued runner must never hold the release-publication lock. Only use
+# trusted default-branch code, with read access to public release metadata.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pair.outputs.version }}
+      backend: ${{ steps.pair.outputs.backend }}
+      frontend: ${{ steps.pair.outputs.frontend }}
+    steps:
+      - name: Identify the published pair
+        id: pair
+        # Enable pipefail so awk cannot hide a failed Buildx inspection.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.workflow_run.id }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          PUBLISHED: >-
+            ${{ github.event.workflow_run.conclusion == 'success' &&
+                github.event.workflow_run.event == 'push' &&
+                github.event.workflow_run.head_repository.full_name == github.repository &&
+                github.repository == 'Lulu300/carta-cocktail' }}
+        run: |
+          [[ $RELEASE_ID =~ ^[0-9]+$ && $REVISION =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "Release run $RELEASE_ID at $REVISION" >> "$GITHUB_STEP_SUMMARY"
+          if [[ $PUBLISHED != true || $TITLE == Deleted\ * ]]; then
+            echo "Skipped. No successful release from this repository." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ $TITLE =~ ^Release\ v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$ ]] || exit 1
+          version=${BASH_REMATCH[1]}
+          pair=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq '
+            .body | split("\n") | map(rtrimstr("\r")) |
+            map(select(startswith("<!-- carta-images "))) | join("\n")')
+          digest='(sha256:[0-9a-f]{64})'
+          pattern="^<!-- carta-images $RELEASE_ID $REVISION $digest $digest -->$"
+          [[ $pair =~ $pattern ]] || exit 1
+          backend=${BASH_REMATCH[1]}
+          frontend=${BASH_REMATCH[2]}
+          # A release editor can change the comment. Require both immutable
+          # version indexes to agree before passing any digest to the runner.
+          unset GH_TOKEN
+          for service in backend frontend; do
+            ref="ghcr.io/lulu300/carta-cocktail/$service:$version"
+            actual=$(docker buildx imagetools inspect "$ref" | awk '/^Digest:/ {print $2}')
+            [[ $actual == "${!service}" ]] || exit 1
+          done
+          {
+            echo "version=$version"
+            echo "backend=$backend"
+            echo "frontend=$frontend"
+          } | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+          echo "ARM64 requested. If the job never starts, record host unavailable. No native result yet." >> "$GITHUB_STEP_SUMMARY"
+
+  native:
+    needs: candidates
+    if: needs.candidates.outputs.version != ''
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    outputs:
+      verdict: ${{ steps.smoke.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Exercise both images
+        id: smoke
+        env:
+          VERSION: ${{ needs.candidates.outputs.version }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          BACKEND: ${{ needs.candidates.outputs.backend }}
+          FRONTEND: ${{ needs.candidates.outputs.frontend }}
+        run: exec node scripts/smoke/arm64.mjs --pull
+
+  report:
+    needs: [candidates, native]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Account for missing results even when the native job never started
+        env:
+          PAIR: ${{ needs.candidates.result }}
+          REQUESTED: ${{ needs.candidates.outputs.version }}
+          NATIVE: ${{ needs.native.result }}
+          VERDICT: ${{ needs.native.outputs.verdict }}
+        run: |
+          if [[ $PAIR != success ]]; then
+            verdict="Candidate evidence unavailable"
+          elif [[ -z $REQUESTED ]]; then
+            verdict="Skipped"
+          elif [[ $VERDICT == Passed && $NATIVE != success ]]; then
+            verdict="Native job ended with status $NATIVE after a successful smoke step"
+          elif [[ $NATIVE == cancelled ]]; then
+            verdict="Native job cancelled${VERDICT:+ ($VERDICT)}"
+          elif [[ -z $VERDICT && $NATIVE == success ]]; then
+            verdict="Missing smoke verdict"
+          elif [[ -z $VERDICT ]]; then
+            verdict="Host unavailable or interrupted ($NATIVE)"
+          else
+            verdict=$VERDICT
+          fi
+          echo "### Informational ARM64 result — $verdict" >> "$GITHUB_STEP_SUMMARY"

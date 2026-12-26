@@ -1,5 +1,5 @@
 import { QueryClient, onlineManager } from '@tanstack/react-query';
-import { ApiError } from '../services/api';
+import { ApiError } from '../services/http';
 
 const MAX_RETRIES = 2;
 

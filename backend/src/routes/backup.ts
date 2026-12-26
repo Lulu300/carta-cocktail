@@ -3,6 +3,7 @@ import { pipeline } from 'stream/promises';
 import fs from 'fs';
 import os from 'os';
 import multer from 'multer';
+import { beforeUpload, finishRequest } from '../middleware/maintenance';
 import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, PayloadTooLargeError } from '../errors';
 import {
@@ -43,7 +44,7 @@ router.get(
     },
     errors: {
       400: 'A main photo is missing or the backup exceeds 5,000 entries or 500 MiB extracted.',
-      409: 'A restore is running or an upload disappeared during export.',
+      409: 'A restore is running, an upload disappeared during export, or the photos folder contains a special file such as a named pipe.',
       413: 'The ZIP exceeds 200 MiB.',
     },
   }),
@@ -86,10 +87,11 @@ router.post(
     },
     responses: { 200: BackupRestoreResult },
     errors: {
-      400: 'Missing, invalid or newer backup, missing main photos, conflicting photo names, more than 5,000 entries or over 500 MiB extracted.',
+      400: 'Missing, invalid or newer backup, missing main photos, conflicting photo names, a photo of a sub-folder that cannot be put back there, more than 5,000 entries or over 500 MiB extracted.',
       409: 'Another restore or an export is running.',
     },
   }),
+  beforeUpload,
   (req, res, next) => {
     receiveBackup(req, res, (error: unknown) => {
       if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
@@ -102,6 +104,9 @@ router.post(
     if (!req.file) throw new BadRequestError('errors.noFileUploaded');
 
     try {
+      // Hand off from the authenticated upload to the exclusive restore in
+      // the same turn. Otherwise the restore would wait for its own request.
+      finishRequest(req);
       const { skippedFiles, restartRecommended } = await restoreBackup(req.file.path);
       res.json({ message: req.t('backup.restored'), skippedFiles, restartRecommended });
     } finally {

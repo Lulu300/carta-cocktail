@@ -4,6 +4,7 @@ import { config } from '../config';
 import { prisma } from '../lib/prisma';
 import { ForbiddenError, UnauthorizedError } from '../errors';
 import { isApiToken, verifyApiToken, type Principal } from '../services/apiTokenService';
+import { requireAccess } from '../services/maintenance';
 
 export interface AuthRequest extends Request {
   userId?: number;
@@ -79,10 +80,16 @@ function extractBearerToken(req: Request): string | null {
  * Checks a Bearer token: an API token (`carta_…`, F-16) or a session JWT. Returns null when
  * the token is not valid.
  */
-async function authenticate(token: string): Promise<Principal | null> {
-  if (isApiToken(token)) return verifyApiToken(token);
-  const userId = await verifyToken(token);
-  return userId === null ? null : { userId, canWrite: true };
+async function authenticate(req: Request, token: string): Promise<Principal | null> {
+  // Express handles OPTIONS itself, outside the normal route lifetime.
+  const finish = req.method === 'OPTIONS' ? requireAccess('read') : undefined;
+  try {
+    if (isApiToken(token)) return await verifyApiToken(token);
+    const userId = await verifyToken(token);
+    return userId === null ? null : { userId, canWrite: true };
+  } finally {
+    finish?.();
+  }
 }
 
 /** The principal of the request's Bearer token, or a 401 when there is none or it is not valid. */
@@ -90,7 +97,7 @@ async function requirePrincipal(req: Request): Promise<Principal> {
   const token = extractBearerToken(req);
   if (!token) throw new UnauthorizedError();
 
-  const principal = await authenticate(token);
+  const principal = await authenticate(req, token);
   if (!principal) throw new UnauthorizedError('errors.invalidToken');
   return principal;
 }
@@ -156,7 +163,7 @@ export async function optionalAuth(
   next: NextFunction,
 ): Promise<void> {
   const token = extractBearerToken(req);
-  const principal = token ? await authenticate(token) : null;
+  const principal = token ? await authenticate(req, token) : null;
   if (principal) {
     req.userId = principal.userId;
   }

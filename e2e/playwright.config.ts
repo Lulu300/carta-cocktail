@@ -5,6 +5,19 @@ import { stack } from './support/stack';
 /** Pages a guest sees: they also run on a phone, where the public menu is mostly used. */
 const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
+/**
+ * Pages of a menu and of its items. They have a desktop stack of their own (C-76): with them,
+ * chromium-main went over 500 of the 600 requests. Any other file runs in chromium-main.
+ */
+const MENU_SPECS = [
+  'admin-phone-width',
+  'availability-warnings',
+  'menu-conflict',
+  'personal-bottle-menu',
+  'public-layout',
+  'publish-menu',
+].map((name) => `**/${name}.spec.ts`);
+
 /** Journeys of the browser matrix alone. */
 const MATRIX_ONLY = /@matrix-only/;
 
@@ -18,8 +31,23 @@ const setup = { name: 'setup', testMatch: /auth\.setup\.ts$/ };
 
 const profiles = [
   {
-    name: 'chromium',
+    name: 'chromium-main',
     testMatch: /\.spec\.ts$/,
+    testIgnore: [PUBLIC_SPECS, ...MENU_SPECS],
+    grepInvert: MATRIX_ONLY,
+    use: { ...devices['Desktop Chrome'] },
+    dependencies: ['setup'],
+  },
+  {
+    name: 'chromium-menus',
+    testMatch: MENU_SPECS,
+    grepInvert: MATRIX_ONLY,
+    use: { ...devices['Desktop Chrome'] },
+    dependencies: ['setup'],
+  },
+  {
+    name: 'chromium-public',
+    testMatch: PUBLIC_SPECS,
     grepInvert: MATRIX_ONLY,
     use: { ...devices['Desktop Chrome'] },
     dependencies: ['setup'],
@@ -27,20 +55,32 @@ const profiles = [
   {
     name: 'mobile',
     testMatch: PUBLIC_SPECS,
+    grepInvert: MATRIX_ONLY,
     // Pixel 7 runs on Chromium: a single browser keeps the job short
     use: { ...devices['Pixel 7'] },
     dependencies: ['setup'],
   },
 ];
 
+const PROFILE_GROUPS: Record<string, string[]> = {
+  chromium: ['chromium-main', 'chromium-menus', 'chromium-public'],
+};
+
 /**
- * `E2E_PROFILE` picks one profile of the main suite. The launcher runs both, each on its own
- * stack: together they send more requests than the API allows one client in a minute (D-68).
+ * `E2E_PROFILE` picks one profile of the main suite, or `chromium` for the desktop ones (which
+ * the launcher expands onto three sequential stacks). Each profile runs on its own stack so
+ * every launch stays well below the 600 req/min API limit (D-68, D-83).
  */
 function mainSuite(profile?: string) {
-  const picked = profiles.filter(({ name }) => !profile || name === profile);
+  const wanted = profile
+    ? Object.hasOwn(PROFILE_GROUPS, profile)
+      ? PROFILE_GROUPS[profile]
+      : [profile]
+    : undefined;
+  const picked = profiles.filter(({ name }) => !wanted || wanted.includes(name));
   if (!picked.length) {
-    throw new Error(`E2E_PROFILE must be one of ${profiles.map(({ name }) => name).join(', ')}`);
+    const allowed = [...Object.keys(PROFILE_GROUPS), ...profiles.map(({ name }) => name)];
+    throw new Error(`E2E_PROFILE must be one of ${allowed.join(', ')}`);
   }
   return [setup, ...picked];
 }

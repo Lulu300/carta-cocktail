@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { ApiError, publicApi } from '../services/api';
+import { ApiError, publicReadApi as publicApi } from '../services/http';
 import type { SiteSettings } from '../types';
 import { joinTitle } from '../utils/pageTitle';
 

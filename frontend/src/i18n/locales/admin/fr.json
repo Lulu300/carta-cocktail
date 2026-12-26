@@ -556,6 +556,8 @@
     "noCocktails": "Aucun cocktail dans cette carte",
     "backToList": "Retour à la liste",
     "loadError": "Impossible de charger cette carte.",
+    "notFound": "Cette carte n'existe pas.",
+    "refreshError": "Impossible d'actualiser cette carte. Votre saisie est conservée.",
     "slugLocked": "L'adresse d'une carte système ne peut pas changer.",
     "moveUp": "Monter {{name}}",
     "moveDown": "Descendre {{name}}",
@@ -563,6 +565,27 @@
     "hideItem": "Masquer {{name}}",
     "removeItem": "Retirer {{name}} de la carte",
     "cocktailFallback": "Cocktail n° {{id}}",
+    "conflict": {
+      "title": "Cette carte a été modifiée ailleurs",
+      "refused_one": "Cette modification n’a pas été enregistrée : {{actions}}.",
+      "refused_other": "Ces {{count}} modifications n’ont pas été enregistrées : {{actions}}.",
+      "unconfirmed": "Le serveur n’a pas confirmé : {{actions}}. Vérifiez la carte avant de recommencer.",
+      "current": "La page montre maintenant son état actuel.",
+      "outdated": "La page ne montre pas encore son état actuel.",
+      "done": "Déjà fait : {{actions}}.",
+      "impossible": "Plus possible : {{actions}}.",
+      "apply_one": "Refaire cette modification",
+      "apply_other": "Refaire ces modifications",
+      "keep": "Garder l’état actuel",
+      "leftRefused": "Cette modification de la carte « {{menu}} » n’a pas été enregistrée : {{action}}. Ouvrez la carte pour la refaire.",
+      "leftUnconfirmed": "Le serveur n’a pas confirmé cette modification de la carte « {{menu}} » : {{action}}. Ouvrez la carte pour vérifier.",
+      "actions": {
+        "add": "Ajouter {{name}}",
+        "section": "Placer {{name}} dans « {{section}} »",
+        "above": "Placer {{name}} avant {{neighbour}}",
+        "below": "Placer {{name}} après {{neighbour}}"
+      }
+    },
     "sections": {
       "title": "Sections",
       "add": "Ajouter une section",
@@ -815,7 +838,10 @@
     "noIcon": "Aucune icône"
   },
   "common": {
+    "dismissError": "Masquer l’erreur",
     "save": "Enregistrer",
+    "cancel": "Annuler",
+    "confirm": "Confirmer",
     "delete": "Supprimer",
     "edit": "Modifier",
     "create": "Créer",

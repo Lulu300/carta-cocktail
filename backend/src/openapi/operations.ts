@@ -5,6 +5,7 @@ import {
   protocolAuthMiddleware,
   refuseApiTokens,
 } from '../middleware/auth';
+import { maintenance } from '../middleware/maintenance';
 import { isRateLimiter } from '../middleware/rateLimit';
 import { type Schemas, validatedSchemas } from '../validation/validate';
 import { mountPathOf } from './mounts';
@@ -32,6 +33,8 @@ export interface ApiRoute {
   access: RouteAccess;
   /** A limiter runs in front of the route: it may answer 429. */
   rateLimited: boolean;
+  /** Backup routes carry their own 409 instead of the temporary 503. */
+  maintenanceLimited: boolean;
   /** The schemas `validate()` checks the request with. */
   schemas: Schemas;
   /** Undefined when the route has no declaration: the coverage test fails. */
@@ -115,6 +118,7 @@ function routeOf(
     mountPath,
     access: accessOf(handlers),
     rateLimited: handlers.some(isRateLimiter),
+    maintenanceLimited: handlers.includes(maintenance) && mountPath !== '/api/backup',
     schemas,
     doc,
   }));

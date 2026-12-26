@@ -6,10 +6,13 @@ import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { buildCocktailDetail, buildMenuOverview } from '../../test/factories';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
 } from '../../test/msw/utils';
+import i18n from '../../i18n';
+import { axe } from '../../test/axe';
 import MenusPage from './MenusPage';
 
 const aperitifs = buildMenuOverview({
@@ -226,7 +229,7 @@ describe('MenusPage', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/admin/menus/9/bottles'));
   });
 
-  it('shows a slug already taken in a toast and keeps the form open', async () => {
+  it('keeps a slug conflict in the form until dismissal or cancellation', async () => {
     const user = userEvent.setup();
     mockApiError('post', '/api/menus', 409, 'This slug is already used');
     await renderLoadedPage();
@@ -234,11 +237,73 @@ describe('MenusPage', () => {
 
     await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('This slug is already used'),
-    );
-    expect(within(dialog()).getByDisplayValue('summer')).toBeInTheDocument();
+    const modal = within(dialog());
+    const dismiss = await modal.findByRole('button', { name: 'Dismiss error' });
+    expect(dismiss).toHaveFocus();
+    expect(modal.getByRole('alert')).toHaveTextContent('This slug is already used');
+    expect(screen.getAllByText('This slug is already used')).toHaveLength(1);
+    await user.keyboard('{Enter}');
+    expect(modal.getByRole('button', { name: 'Save' })).toHaveFocus();
+    expect(modal.getByRole('alert')).toBeEmptyDOMElement();
+    expect(modal.getByDisplayValue('summer')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    await modal.findByText('This slug is already used');
+    await user.click(modal.getByRole('button', { name: 'Cancel' }));
+    await fillCreateForm(user, 'Autumn', 'autumn');
+    expect(within(dialog()).getByRole('alert')).toBeEmptyDOMElement();
   });
+
+  it('keeps the French conflict accessible until the corrected address is saved', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    mockApiError('post', '/api/menus', 409, 'Cette entrée existe déjà');
+    await renderLoadedPage();
+    await user.click(screen.getByRole('button', { name: 'Ajouter une carte' }));
+    const modal = within(dialog());
+    await user.type(modal.getByRole('textbox', { name: 'Nom' }), 'Hiver');
+    const slug = modal.getByRole('textbox', { name: 'Adresse de la carte' });
+    await user.type(slug, 'summer{Enter}');
+    expect(await modal.findByRole('button', { name: 'Masquer l’erreur' })).toHaveFocus();
+    expect(await axe(dialog())).toHaveNoViolations();
+    await user.clear(slug);
+    await user.type(slug, 'hiver');
+    expect(modal.getByRole('alert')).toHaveTextContent('Cette entrée existe déjà');
+    mockApiResponse('post', '/api/menus', buildMenuOverview({ id: 8, slug: 'hiver' }), 201);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.pathname).toBe('/admin/menus/8'));
+    expect(screen.queryByText('Cette entrée existe déjà')).not.toBeInTheDocument();
+  });
+
+  it.each([201, 409])(
+    'ignores a late %i for a cancelled draft while accepting a new submission',
+    async (status) => {
+      const user = userEvent.setup();
+      const client = createTestQueryClient();
+      const release = holdApiResponse(
+        'post',
+        '/api/menus',
+        status === 201 ? summer : { error: 'Old refusal' },
+        status,
+      );
+      renderWithFeedback(<MenusPage />, { queryClient: client });
+      await screen.findByText('Summer Menu');
+      await fillCreateForm(user, 'Summer', 'summer');
+      await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(client.isMutating()).toBe(1));
+      await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+      await fillCreateForm(user, 'Winter', 'winter');
+      mockApiError('post', '/api/menus', 409, 'New refusal');
+      await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+      await within(dialog()).findByText('New refusal');
+      release();
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(within(dialog()).getByRole('alert')).toHaveTextContent('New refusal');
+      expect(screen.queryByText('Old refusal')).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe('/admin/menus');
+    },
+  );
 
   it('sends a single request on a fast double click on save', async () => {
     const user = userEvent.setup();

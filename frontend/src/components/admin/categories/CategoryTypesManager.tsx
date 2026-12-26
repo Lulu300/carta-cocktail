@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CategoryTypeListItem } from '../../../types';
 import { CATEGORY_TYPE_COLORS, getDotClasses } from '../../../utils/colors';
@@ -7,6 +8,7 @@ import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import { cx } from '../../ui/classNames';
+import FormError from '../FormError';
 import TranslationFields from '../TranslationFields';
 import { useConfirmDelete } from '../useConfirmDelete';
 import { useCategoryTypeForm } from './useCategoryTypeForm';
@@ -44,6 +46,11 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
   const confirmDelete = useConfirmDelete();
   const typeForm = useCategoryTypeForm();
   const { form, setField, editing } = typeForm;
+  // A previous update can still disable Save when a deletion is refused.
+  // A stored colour may not be in the palette.
+  const colorButton = useRef<HTMLButtonElement>(null);
+  const focusColor =
+    CATEGORY_TYPE_COLORS.find((color) => color === form.color) ?? CATEGORY_TYPE_COLORS[0];
 
   const handleDelete = async (categoryType: CategoryTypeListItem) => {
     if (await confirmDelete({ kind: 'categoryType', name: localizedName(categoryType) })) {
@@ -59,15 +66,15 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           return (
             <li
               key={categoryType.name}
-              className="flex items-center justify-between bg-surface-2 rounded-control px-4 py-2"
+              className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 rounded-control px-4 py-2"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 [overflow-wrap:anywhere]">
                 <div className={cx('w-4 h-4 rounded-full', getDotClasses(categoryType.color))} />
                 <span className="font-medium">{localizedName(categoryType)}</span>
                 <span className="text-xs text-fg-muted">{visibleName(categoryType.name)}</span>
                 <span className="text-xs text-fg-muted">({categoryCount(categoryType)})</span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1">
                 <IconButton
                   icon="edit"
                   label={t('common.edit')}
@@ -77,7 +84,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
                   icon="delete"
                   variant="danger"
                   label={isUsed ? t('categoryTypes.cannotDelete') : t('common.delete')}
-                  disabled={isUsed}
+                  disabled={isUsed || typeForm.isSubmitting}
                   onClick={() => handleDelete(categoryType)}
                 />
               </div>
@@ -96,6 +103,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
         </h3>
         <Field label={t('categoryTypes.name')} required={!editing}>
           <Input
+            autoFocus={!editing && typeForm.formKey > 0}
             value={form.name}
             onChange={(event) => setField('name', event.target.value)}
             disabled={Boolean(editing)}
@@ -109,6 +117,7 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
             {CATEGORY_TYPE_COLORS.map((color) => (
               <button
                 key={color}
+                ref={color === focusColor ? colorButton : undefined}
                 type="button"
                 onClick={() => setField('color', color)}
                 aria-pressed={form.color === color}
@@ -132,13 +141,19 @@ function CategoryTypesPanel({ categoryTypes }: { categoryTypes: CategoryTypeList
           placeholder={form.name}
           defaultOpen={Boolean(editing)}
         />
+        {/* Changing the draft detaches its save, never the manager's deletion. */}
+        <FormError
+          mutation={typeForm.mutation}
+          detach={typeForm.detach}
+          fallbackFocus={colorButton}
+        />
         <div className="flex justify-end gap-3">
           {editing && (
             <Button variant="ghost" onClick={typeForm.resetForm}>
               {t('common.cancel')}
             </Button>
           )}
-          <Button type="submit" loading={typeForm.isSaving}>
+          <Button type="submit" loading={typeForm.isSubmitting}>
             {editing ? t('common.save') : t('common.create')}
           </Button>
         </div>

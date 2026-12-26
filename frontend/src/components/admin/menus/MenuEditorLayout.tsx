@@ -5,10 +5,12 @@ import { menus as menusApi } from '../../../services/api';
 import type { MenuDetail } from '../../../types';
 import { useMenu } from '../../../queries/menus';
 import PageContainer from '../PageContainer';
+import Alert from '../../ui/Alert';
 import Button from '../../ui/Button';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
 import { isSystemMenu } from './isSystemMenu';
+import MenuConflictAlert from './MenuConflictAlert';
 import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
 import { sectionContents } from './sectionContents';
@@ -38,7 +40,7 @@ function BackToList() {
   );
 }
 
-/** Loads a menu and shows what both menu editors share: info form, sections, link back to the list. */
+/** Both pages key the entire editor by menu ID so a cached menu cannot inherit an open dialog. */
 export default function MenuEditorLayout({
   menuId,
   itemLabel,
@@ -48,6 +50,7 @@ export default function MenuEditorLayout({
 }: MenuEditorLayoutProps) {
   const { t } = useTranslation();
   const menuQuery = useMenu(menuId);
+  const titleRef = useRef<HTMLDivElement>(null);
   // Queued with the composition changes of the menu, so its refetch never hides one of them.
   const saveInfo = useMenuMutation<Partial<MenuInfoValues>>({
     menuId,
@@ -76,26 +79,41 @@ export default function MenuEditorLayout({
     );
   }
 
-  if (menuQuery.isError) {
+  const menu = menuQuery.data;
+  const retry = (
+    <Button
+      variant="secondary"
+      size="sm"
+      loading={menuQuery.isFetching}
+      onClick={() => menuQuery.refetch({ cancelRefetch: false })}
+    >
+      {t('common.retry')}
+    </Button>
+  );
+  if (!menu) {
     return (
       <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
-        <p className="text-danger">{t('menus.loadError')}</p>
-        <Button variant="secondary" size="sm" onClick={() => menuQuery.refetch()}>
-          {t('common.retry')}
-        </Button>
+        <p className="text-danger">{t(menu === null ? 'menus.notFound' : 'menus.loadError')}</p>
+        {menu === undefined && retry}
         <BackToList />
       </div>
     );
   }
 
-  const menu = menuQuery.data;
-
   return (
     <PageContainer width="form">
-      <PageTitle className="mb-6">{title(menu)}</PageTitle>
+      {/* Focusable by script only: takes the focus once a conflict is answered */}
+      <div ref={titleRef} tabIndex={-1} className="mb-6">
+        <PageTitle>{title(menu)}</PageTitle>
+      </div>
+      {menuQuery.isRefetchError && (
+        <Alert tone="danger" className="mb-6">
+          <p>{t('menus.refreshError')}</p>
+          {retry}
+        </Alert>
+      )}
       {header?.(menu)}
       <MenuInfoForm
-        key={menu.id}
         menu={menu}
         lockedFields={isSystemMenu(menu) ? ['slug'] : []}
         onSave={submitInfo}
@@ -111,6 +129,7 @@ export default function MenuEditorLayout({
       <div className="mt-6">
         <BackToList />
       </div>
+      <MenuConflictAlert menu={menu} onAnswered={() => titleRef.current?.focus()} />
     </PageContainer>
   );
 }

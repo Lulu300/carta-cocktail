@@ -181,6 +181,19 @@ describe('LoginPage', () => {
     expect(await screen.findByText(expectedMessage)).toBeInTheDocument();
   });
 
+  it('shows the French fallback error message when a network error occurs on /login', async () => {
+    await i18n.changeLanguage('fr');
+    mockLogin.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    render(<LoginPage />);
+
+    await user.type(screen.getByLabelText('Email'), 'admin@test.local');
+    await user.type(screen.getByLabelText('Mot de passe'), 'password123');
+    await user.click(screen.getByRole('button', { name: 'Se connecter' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Une erreur est survenue');
+  });
+
   it('says which account to use when opened after a backup restore', async () => {
     const { container } = renderAtUrl('/login?reason=backup-restored');
 

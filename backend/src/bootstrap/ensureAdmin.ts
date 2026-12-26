@@ -13,7 +13,7 @@ const RESET_FLAG_IGNORED_MESSAGE =
   "ADMIN_RESET_PASSWORD is ignored: only the exact value 'true' resets the admin credentials " +
   "(values such as 'TRUE' or '1' do not)";
 
-export type EnsureAdminResult = 'created' | 'reset' | 'unchanged';
+type EnsureAdminResult = { status: 'created' | 'unchanged' } | { status: 'reset'; email: string };
 
 /**
  * Returns ADMIN_PASSWORD, or throws when it is missing or weak.
@@ -77,23 +77,22 @@ async function warnIfDefaultPassword(passwordHash: string): Promise<void> {
  * environment overrides it only when ADMIN_RESET_PASSWORD=true.
  */
 export async function ensureAdmin(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'user'>,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<EnsureAdminResult> {
   const existingAdmin = await prisma.user.findFirst();
 
   if (!existingAdmin) {
     await prisma.user.create({ data: await credentialsFromEnv(env) });
-    return 'created';
+    return { status: 'created' };
   }
 
   if (!isResetRequested(env)) {
     await warnIfDefaultPassword(existingAdmin.passwordHash);
-    return 'unchanged';
+    return { status: 'unchanged' };
   }
 
   const credentials = await credentialsFromEnv(env);
   await prisma.user.update({ where: { id: existingAdmin.id }, data: credentials });
-  console.log(`Admin credentials reset from environment (login email: ${credentials.email})`);
-  return 'reset';
+  return { status: 'reset', email: credentials.email };
 }
