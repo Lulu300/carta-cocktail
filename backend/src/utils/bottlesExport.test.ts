@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildCsvPayload, protectFormula, unprotectFormula, UTF8_BOM } from './bottlesExport';
+import {
+  buildCsvPayload,
+  buildExportPayload,
+  protectFormula,
+  unprotectFormula,
+  UTF8_BOM,
+} from './bottlesExport';
 import { parseCsvBottles } from './bottlesImport';
 
 type ExportedBottle = Parameters<typeof buildCsvPayload>[0][number];
@@ -51,6 +57,21 @@ describe('protectFormula', () => {
     expect(protectFormula('Havana 7')).toBe('Havana 7');
     expect(protectFormula("'Ti Punch")).toBe("'Ti Punch");
     expect(unprotectFormula("'Ti Punch")).toBe("'Ti Punch");
+  });
+});
+
+describe('buildExportPayload', () => {
+  it('cuts a set of identical bottles into rows of 50 at most, side by side where the set starts', () => {
+    const full = Array.from({ length: 30 }, () => bottle({ remainingPercent: 100 }));
+    const half = bottle({ remainingPercent: 50 });
+
+    const { bottles } = buildExportPayload([...full, half, ...full]);
+
+    expect(bottles.map((row) => [row.remainingPercent, row.quantity])).toEqual([
+      [100, 50],
+      [100, 10],
+      [50, 1],
+    ]);
   });
 });
 

@@ -506,8 +506,8 @@ Calling the API with `curl`, with an API token or a session token: [`docs/operat
 | `GET/POST/PUT/DELETE /api/category-types` | Yes | Category types |
 | `GET/POST/PUT/DELETE /api/categories` | Yes | Category management |
 | `GET/POST/PUT/DELETE /api/bottles` | Yes | Bottle inventory |
-| `POST /api/bottles/import/*` | Yes | Bottle import preview and confirm (JSON, CSV) |
-| `GET /api/bottles/export` | Yes | Export the bottles the server's filters keep, all of them by default (JSON, CSV) |
+| `POST /api/bottles/import/*` | Yes | Bottle import preview and confirm (JSON, CSV or ZIP). The preview cuts a row of more than 50 bottles into rows of 50 at most, and refuses a file of more than 2,000 bottles |
+| `GET /api/bottles/export` | Yes | Export the bottles the server's filters keep, all of them by default (JSON, CSV). A row holds up to 50 identical bottles, more take several rows |
 | `POST /api/bottles/export` | Yes | Export the bottles of `ids` only, in that order, as the bottles page does (JSON, CSV). Refused with a 409 when the stock is no longer the one of `stockVersion`, the `X-Stock-Version` header of `GET /api/bottles` |
 | `GET/POST/PUT/DELETE /api/ingredients` | Yes | Free ingredients |
 | `GET/POST/PUT/DELETE /api/units` | Yes | Measurement units |

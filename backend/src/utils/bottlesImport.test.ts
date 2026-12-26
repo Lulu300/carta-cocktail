@@ -11,7 +11,7 @@ import {
   parseZipBottles,
   stripBom,
 } from './bottlesImport';
-import { MAX_IMPORT_ROWS } from '../validation/bottleImport';
+import { MAX_IMPORT_BOTTLES, MAX_IMPORT_ROWS } from '../validation/bottleImport';
 import { windows1252Bytes } from '../test/windows1252';
 
 const BOM = '\uFEFF';
@@ -207,12 +207,30 @@ describe('parseCsvBottles', () => {
     expect(located(payload.errors)).toEqual([]);
   });
 
-  it('caps the quantity between 1 and 50', () => {
+  it('reads at least one bottle per row, and whole bottles only', () => {
+    const rows = ['0', '-3', '0.5', '2.9', ''].map((n) => `A,Rhum,,700,${n},,,,,,,`);
+    const payload = parseCsvBottles(csvOf(...rows), 'en');
+    expect(payload.bottles.map((b) => b.quantity)).toEqual([1, 1, 1, 2, 1]);
+  });
+
+  it('reads a row of more than 50 bottles as rows of 50 at most, in its place', () => {
     const payload = parseCsvBottles(
-      csvOf('A,Rhum,,700,0,,,,,,,', 'B,Rhum,,700,80,,,,,,,', 'C,Rhum,,700,2.7,,,,,,,'),
+      csvOf(
+        'A,Rhum,,700,50,,,,,,,',
+        'B,Rhum,,700,60,,,,,,,',
+        'C,Rhum,,700,100.9,,,,,,,',
+        'D,Rhum,,700,1,,,,,,,',
+      ),
       'en',
     );
-    expect(payload.bottles.map((b) => b.quantity)).toEqual([1, 50, 2]);
+    expect(payload.bottles.map((b) => [b.name, b.quantity])).toEqual([
+      ['A', 50],
+      ['B', 50],
+      ['B', 10],
+      ['C', 50],
+      ['C', 50],
+      ['D', 1],
+    ]);
   });
 
   it.each([
@@ -474,6 +492,22 @@ describe('parseCsvBottles', () => {
   it('refuses rows that would create more than 2,000 bottles', () => {
     const rows = Array.from({ length: 41 }, (_, i) => `Bottle ${i},Rhum,,700,50,,,,,,,`);
     expect(parseError(() => parseCsvBottles(csvOf(...rows), 'en')).code).toBe('tooManyBottles');
+  });
+
+  it('counts the bottles the file gives, but not those of a row left out', () => {
+    const full = 'A,Rhum,,700,2000,,,,,,,';
+    const parse = (row: string) => parseCsvBottles(csvOf(full, row), 'en');
+
+    expect(parseError(() => parse('B,Rhum,,700,1,,,,,,,'))).toMatchObject({
+      code: 'tooManyBottles',
+      params: { max: MAX_IMPORT_BOTTLES },
+    });
+    // No capacity: the row creates nothing
+    const { bottles, errors } = parse('B,Rhum,,,3000,,,,,,,');
+    expect(bottles).toHaveLength(40);
+    expect(located(errors)).toEqual([
+      { source: 'bottles', line: 3, field: 'capacityMl', code: 'required' },
+    ]);
   });
 });
 

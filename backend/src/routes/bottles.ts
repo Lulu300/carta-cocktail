@@ -53,6 +53,7 @@ import {
   BottleImportConfirmResponse,
   BottleImportPreviewResponse,
   BottlesExport,
+  MAX_IMPORT_BOTTLES,
 } from '../validation/bottleImport';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { CaseInsensitiveIndex, previewMatch } from '../utils/uniqueness';
@@ -115,8 +116,7 @@ router.post(
   doc({
     operationId: 'previewBottleImport',
     summary: 'Preview the import of a bottle file',
-    description:
-      'Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the `payload` of the answer goes back to `POST /api/bottles/import/confirm`. Every language of the category names is proposed. A translation that is not a text is left out and listed in `warnings`.',
+    description: `Reads the file and compares its rows with the stored categories and bottles. Nothing is written: the \`payload\` of the answer goes back to \`POST /api/bottles/import/confirm\`. Every language of the category names is proposed. A translation that is not a text is left out and listed in \`warnings\`. A row of the file with more than ${MAX_BOTTLE_QUANTITY} bottles comes back as several rows of ${MAX_BOTTLE_QUANTITY} at most, in its place. A file of more than ${MAX_IMPORT_BOTTLES.toLocaleString('en')} bottles is refused whole.`,
     upload: {
       field: IMPORT_FILE_FIELD,
       description:
@@ -231,8 +231,7 @@ router.get(
   doc({
     operationId: 'exportBottles',
     summary: 'Export the bottles',
-    description:
-      'As a JSON or CSV file. The server applies the filters, and exports the whole stock without any. All identical bottles share one row, whatever their number and their place. The app exports the bottles it shows with `POST /api/bottles/export` instead.',
+    description: `As a JSON or CSV file. The server applies the filters, and exports the whole stock without any. Identical bottles share a row, wherever they are in the stock, up to ${MAX_BOTTLE_QUANTITY} of them: more take several rows, one after the other. The app exports the bottles it shows with \`POST /api/bottles/export\` instead.`,
     responses: { 200: EXPORT_FILE },
   }),
   validate(exportSchemas),
