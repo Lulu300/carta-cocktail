@@ -54,3 +54,7 @@ Mesures avant et après dans un navigateur, jsdom ne calculant pas la mise en pa
 ## Journal
 
 - 2026-12-26 — Fiche de diagnostic créée depuis la branche de [C-105](C-105-filtered-bottle-export.md), à partir d’une capture relevée pendant la relecture d’E-101 et de la lecture du code. Aucune mesure ni correction. Le contrôle de C-105 à 375 px pourra dire séparément si le défaut est réel.
+- 2026-12-26 — Premières mesures, prises pendant les essais de C-105 sur `5c25f39f` (base `1a7df2ee`), Chromium 159, 375 × 812, français et anglais. Le cadre du tableau montre 325 px et la page ne déborde jamais.
+  - **80 caractères sans espace.** Le nom occupe 720 px sur une ligne, pour un groupe, une bouteille du groupe ouvert, une bouteille isolée et l'historique. Le défilement en montre la fin, mais jamais le nom entier à la fois. Le tableau passe de 1010 à 1656 px en français, de 971 à 1619 en anglais, et l'historique d'environ 610 à 1239. Les autres colonnes et les boutons reculent d'autant.
+  - **80 caractères avec espaces.** Le nom se lit en entier sans défilement, sur 10 lignes pour un groupe ou l'historique, 7 pour une bouteille du groupe et 5 pour une bouteille isolée. La largeur du tableau ne change pas.
+  - Aucun texte n'est donc perdu. Restent à évaluer la gêne d'un nom sans espace, puis à mesurer Firefox et WebKit. La fiche reste à faire.
