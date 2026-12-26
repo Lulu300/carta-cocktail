@@ -3282,6 +3282,10 @@ describe('backup and the plurals of units (E-69)', () => {
 describe('backup import validation', () => {
   const validMetadata = JSON.stringify({ version: 1 });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('should answer 400 JSON without a file', async () => {
     const res = await request.post('/api/backup/import').set(authHeader());
 
@@ -3416,13 +3420,19 @@ describe('backup import validation', () => {
       await seedCocktail({ name: 'Live' });
       const copiesBefore = preRestoreCopies();
       const disconnect = vi.spyOn(prisma, '$disconnect');
+      const stat = vi.spyOn(fs, 'statSync');
 
       const res = await importBackup(backup, language);
 
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: expect.stringMatching(message) });
       expect(disconnect).not.toHaveBeenCalled();
-      disconnect.mockRestore();
+      // The restore reads the size of the file it received, which multer names with 32 hex digits
+      const received = stat.mock.calls
+        .map(([file]) => String(file))
+        .find((file) => /^[0-9a-f]{32}$/.test(path.basename(file)));
+      expect(received).toBeDefined();
+      expect(fs.existsSync(received!)).toBe(false);
       expect(await cocktailNames()).toEqual(['Archived', 'Live']);
       expect(uploadDirContent()).toEqual(['aa.jpg']);
       expect(fs.readFileSync(uploadedFile('aa.jpg'))).toEqual(jpeg);

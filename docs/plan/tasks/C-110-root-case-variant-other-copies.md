@@ -44,7 +44,7 @@ Les trois sortes de sources concernées :
 
 Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
 
-- Refuser toute la restauration (HTTP 400) avant toute bascule quand un fichier à la racine du ZIP, de casse différente, occupe effectivement sur le volume cible la place d’une copie régénérable absente sous son nom exact. La base, les photos et les sessions en place sont conservées. Le message existant `errors.backupPhotoNameCollision` convient.
+- Refuser toute la restauration (HTTP 400) avant toute bascule quand un fichier à la racine du ZIP, de casse différente, occupe effectivement sur le volume cible la place d’une copie régénérable absente sous son nom exact. La base, les photos et les accès (sessions et jetons d’API) en place sont conservés. Le message existant `errors.backupPhotoNameCollision` convient.
 - Demander au volume si les deux noms se confondent. Quand ils peuvent coexister, ne rien exclure : restaurer, conserver le fichier et recréer la copie.
 - Une copie est régénérable quand le rattrapage peut réellement la recréer : au moins une de ses sources disponibles se décode. Pour une copie partagée, examiner toutes les sources disponibles. Une source lisible suffit, même à côté d’une source illisible.
 - Quand aucune source ne permet de recréer la copie, restaurer et préserver le fichier : il est peut-être la seule image utilisable.
@@ -53,7 +53,7 @@ Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
 ## Critères d'acceptation
 
 - [x] La décision du propriétaire est consignée.
-- [ ] Sur un volume où les deux noms entrent en collision, les trois sortes de sources et les trois suffixes reçoivent 400 avant toute bascule, et la base, les photos et les sessions sont conservées.
+- [ ] Sur un volume où les deux noms entrent en collision, les trois sortes de sources et les trois suffixes reçoivent 400 avant toute bascule, et la base, les photos et les accès (sessions et jetons d’API) sont conservés.
 - [ ] Sur un volume où les deux noms coexistent, les mêmes cas sont restaurés, le fichier est conservé et la copie recréée.
 - [ ] Une copie partagée entre une source lisible et une source illisible est traitée comme régénérable.
 - [ ] Sans source capable de recréer la copie, le fichier est restauré et conservé sur les deux types de volumes.
@@ -64,6 +64,7 @@ Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
 Dans [backup.test.ts](../../../backend/src/routes/backup.test.ts) :
 
 - couvrir les trois sortes de sources avec les trois suffixes, sur un volume insensible à la casse (réel ou simulé par `foldSpelling`) et sur un volume sensible ;
+- à chaque refus, vérifier que la base, les photos, la session et un jeton d’API restent en place ;
 - pour le partage, couvrir des sources toutes lisibles, un mélange lisible et illisible, puis des sources toutes illisibles ;
 - adapter « still restores a root file alone in another case » : seul le cas sans source lisible reste restauré quand les noms se confondent.
 
