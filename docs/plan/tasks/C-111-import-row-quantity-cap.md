@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [C-105]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/utils/bottlesExport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/routes/bottleSelectionExport.test.ts, README.md, backend/src/validation/bottles.ts, backend/src/test/helpers.ts]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/utils/bottlesExport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/routes/bottleSelectionExport.test.ts, README.md, backend/src/validation/bottles.ts, backend/src/test/helpers.ts, backend/src/validation/bottleImport.ts, backend/src/app.ts, docs/plan/tasks/C-118-import-preview-repeated-duplicates.md, docs/plan/tasks/E-124-bottle-import-row-labels.md]
 sources: []
 branch: fix/C-111-import-row-quantity-cap
 pr:
@@ -53,7 +53,7 @@ Le parcours dans l’assistant d’import n’a pas été sondé.
 Travail sur une branche et une PR séparées, après l’intégration de C-105. Les trois choix viennent du propriétaire (voir le Journal).
 
 1. **Lire toute la ligne.** Répartir une ligne de plus de 50 bouteilles en lots de 50 au plus, à la suite et à sa place : 60 devient 50 + 10. Aucune bouteille n’est perdue, l’ordre du fichier est gardé.
-2. **Refuser au-delà de 2 000.** Additionner les quantités écrites dans le fichier, avant toute réduction. Au-delà de 2 000, refuser le fichier entier avec le message actuel (`tooManyBottles`), avant toute création. Vérifier ce total **avant** de créer les lots, pour qu’une quantité démesurée ne coûte rien.
+2. **Refuser au-delà de 2 000.** Additionner les quantités des lignes retenues, telles que le fichier les écrit, avant toute réduction et avant les choix de l’assistant. Une ligne écartée pour une erreur ne crée rien et ne compte pas. Au-delà de 2 000, refuser le fichier entier avec le message actuel (`tooManyBottles`), avant toute création. Vérifier ce total **avant** de créer les lots, pour qu’une quantité démesurée ne coûte rien.
 3. **Découper le `GET`.** Couper à 50 les groupes des futurs exports, sans changer les colonnes, les champs ni la version du format.
 
 Garder à 50 la création par le formulaire, `POST /api/bottles` et chaque ligne de la confirmation directe.
@@ -62,7 +62,8 @@ Garder à 50 la création par le formulaire, `POST /api/bottles` et chaque ligne
 
 - [x] Les trois décisions du propriétaire sont consignées.
 - [x] Un fichier JSON, CSV ou ZIP dont une ligne dépasse 50 donne toutes ses bouteilles, à l’aperçu comme à la confirmation, en lots de 50 au plus et dans l’ordre du fichier.
-- [x] Le total comparé à 2 000 est celui du fichier, avant toute réduction et avant la création des lots. Au-delà, le fichier entier est refusé, en français et en anglais, et le stock ne change pas.
+- [x] Le total comparé à 2 000 est celui des lignes retenues, avant toute réduction, avant la création des lots et avant les choix de l’assistant. Au-delà, le fichier entier est refusé, en français et en anglais, et le stock ne change pas.
+- [x] L’aperçu refuse, avec le 413 traduit existant, un fichier dont les lignes découpées dépasseraient à elles seules la limite de taille de la confirmation. Cette limite ne change pas.
 - [x] Le `GET` coupe ses groupes à 50. Colonnes, champs et version du format sont inchangés.
 - [x] Les fichiers du `GET` antérieurs à la correction s’importent en entier, et les notes de version le disent.
 - [x] Les fichiers du `POST` et les lignes de 1 à 50 donnent le même résultat qu’avant. Le formulaire et la confirmation directe refusent toujours plus de 50 par ligne.
@@ -78,6 +79,7 @@ Garder à 50 la création par le formulaire, `POST /api/bottles` et chaque ligne
 ## Points d'attention
 
 - La quantité a aussi un plancher. L’aperçu lit 0 et −3 comme 1, et 2,9 comme 2, sans avertissement. Ces valeurs ne viennent pas d’un export et restent hors du périmètre, sauf demande du propriétaire.
+- Une cellule écrite avec un séparateur de milliers à l’anglaise (`1,000`) est lue comme un nombre décimal, donc 1. L’export n’écrit jamais cette forme. Même famille que le point précédent, hors du périmètre et non modifié. Piste à garder pour une fiche sur les valeurs saisies à la main.
 - Aucun nouveau message n’est prévu, les lots apparaissent comme des lignes de l’aperçu. Une erreur doit toujours citer la ligne du fichier, pas le rang du lot.
 - Une instance plus ancienne perd encore des bouteilles en lisant un ancien fichier du `GET`. Le découpage du `GET` l’évite pour les nouveaux.
 - Les scripts qui comptent les lignes du `GET` en verront davantage au-delà de 50 bouteilles identiques. À mettre dans les notes de version.
@@ -128,13 +130,34 @@ Base `02538bc1` (C-105 intégrée), Node 26.15.0, données synthétiques. Travai
 
 **Contrôles** sur `b85ad0d4`, dernier commit qui touche le code de l’application. 2 981 tests backend réussis, les 3 scénarios de performance écartés. 99,64 % des lignes, 96,54 % des branches, 99,51 % des fonctions, 99,11 % des instructions. Lignes modifiées couvertes, 8 sur 8. Lint, formatage, types, compilation et `db:check` réussis. Types du frontend régénérés sans différence. Rapport de qualité sans nouveau constat en production, aucune fonction modifiée au-dessus de 10. `routes/bottles.ts` passe de 421 à 420 lignes, `bottlesImport.ts` de 859 à 862, `bottlesExport.ts` de 222 à 237.
 
-**Limite.** Chaque lot répète les textes de sa ligne. C’est sans effet pour de vrais noms (40 lots d’un nom de 1 000 caractères pèsent 48 Ko), mais l’import ne limite toujours pas la longueur des textes.
-
 **Reste à faire**, sur signal du coordinateur : `verify --targeted` et `--full` (parité Compose, Smoke et Playwright compris), PR et relecture indépendante.
 
 **Notes de version.**
 
 - Un fichier de bouteilles dont une ligne dépasse 50 s’importe en entier, y compris les exports déjà enregistrés. Avant, les bouteilles au-delà de 50 étaient perdues sans avertissement. L’aperçu montre plusieurs lignes de 50 au plus.
-- Un fichier de plus de 2 000 bouteilles est refusé en entier. Certains passaient avec une perte, il faut maintenant les répartir en plusieurs imports.
+- Un fichier dont les lignes à importer dépassent 2 000 bouteilles est refusé en entier. Certains passaient avec une perte, il faut maintenant les répartir en plusieurs imports.
 - `GET /api/bottles/export` écrit plusieurs lignes au-delà de 50 bouteilles identiques. Colonnes, champs et version ne changent pas. Un script doit additionner `quantity`, pas compter les lignes.
+- Un fichier dont les lignes sont trop lourdes pour être confirmées est refusé dès l’aperçu, et non plus à la confirmation.
 - Aucune action de mise à niveau.
+
+### 2026-12-26 · Suite de la relecture intermédiaire de `be0cf574`
+
+Relecture sans perte de bouteille ni défaut bloquant relevé. Toujours en local, sans `verify` réel.
+
+- **Poids des lignes découpées.** Les lots répètent les textes de leur ligne et l’assistant renvoie toutes les lignes, même ignorées. L’aperçu pouvait donc accepter un fichier que la confirmation refusait ensuite pour sa taille, une fois les choix faits. Il répond maintenant lui-même le 413 existant, traduit, quand les lignes à elles seules dépassent la limite de la confirmation.
+- **Mesure.** Taille exacte, en octets, du JSON de la liste des lignes découpées. Chaque ligne du fichier est pesée une ou deux fois, sans créer les lots. Le corps envoyé par l’assistant contient cette liste entière, donc aucun fichier qu’il aurait pu confirmer n’est refusé.
+- **Ordre.** Nombre de lignes, puis total des bouteilles, puis poids, puis découpage.
+- **Limite inchangée.** Toujours 5 Mio (`MAX_IMPORT_CONFIRM_BYTES`), définie une fois pour `app.ts` et l’aperçu. La taille des fichiers acceptés, leur format et les formulaires ne changent pas. Aucune longueur maximale de nom.
+- **Clients de l’API.** Un client qui réduisait lui-même le `payload` entre l’aperçu et la confirmation reçoit maintenant le refus dès l’aperçu. Il doit réduire son fichier avant.
+- **Limite restante.** Les catégories et les choix s’ajoutent aux lignes et ne sont pas connus à l’aperçu. Une confirmation peut donc encore être refusée pour sa taille, sans rien écrire.
+- **Total de 2 000.** Précisé dans la fiche, le README et l’API : il compte les lignes retenues, telles que le fichier les écrit, avant les choix. Une ligne écartée pour une erreur ne compte pas, comme avant C-111. Ce cas n’a pas été soumis au propriétaire, à lui signaler.
+- **Tests.** Poids comparé au JSON réel pour 13 quantités et pour les caractères accentués, sur quatre octets ou échappés. Limite exacte acceptée et un octet de plus refusé, pour 50, 51, 60 et 101 bouteilles. Par l’API, 413 en français et en anglais sans changement du stock, et confirmation réussie juste sous la limite. Les confirmations envoient maintenant un choix par ligne, comme l’assistant. Un ZIP réunit `categories.csv` et une ligne de 60. Sans la protection, avec un calcul multipliant la ligne d’origine ou avec les contrôles inversés, des tests échouent.
+- **Suites hors périmètre**, sans correction ici. [E-124](E-124-bottle-import-row-labels.md) pour les lignes appelées « bouteilles » à l’écran, à coordonner avec E-112. [C-118](C-118-import-preview-repeated-duplicates.md) pour le coût des doublons répétés dans l’aperçu. Les séparateurs de milliers sont notés dans les points d’attention.
+
+**`touches` étendu**, sans fichier commun avec C-101, C-110, E-100 et E-123.
+
+- `app.ts` : la limite de la confirmation y était écrite en dur.
+- `validation/bottleImport.ts` : limite partagée, à côté des autres plafonds de l’import et sans cycle d’imports, et deux commentaires qui prenaient un lot pour une ligne du fichier.
+- Fiches C-118 et E-124, créées ici. `app.test.ts` est un test associé.
+
+**Contrôles** sur `68893897`, dernier commit de code. Ils remplacent ceux de `b85ad0d4`. 3 007 tests backend réussis, les 3 scénarios de performance écartés. 99,64 % des lignes, 96,59 % des branches, 99,51 % des fonctions, 99,14 % des instructions. Lignes modifiées couvertes, 23 sur 23. Lint, formatage, types, compilation et `db:check` réussis. Types du frontend régénérés, identiques à ceux du dépôt. Rapport de qualité sans nouveau constat, tests compris. `routes/bottles.ts` compte 422 lignes, `bottlesImport.ts` 873 et `bottlesExport.ts` 256.
