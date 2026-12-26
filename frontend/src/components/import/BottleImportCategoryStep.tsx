@@ -71,7 +71,11 @@ export default function BottleImportCategoryStep({
                     {entry.ref.name}
                   </span>
                 </div>
-                <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
+                {/* The badge shrinks before wrapping below; the high grow factor gives it its
+                    natural width first, up to max-w-fit, before the name takes the rest. */}
+                <div className="flex items-center grow-9999 basis-[min-content] max-w-fit">
+                  <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
+                </div>
               </div>
               {isAmbiguous && (
                 <div className="wrap-anywhere">
@@ -125,7 +129,7 @@ export default function BottleImportCategoryStep({
                     hideLabel
                     hint={nameMessages.hint}
                     error={nameMessages.error}
-                    className="min-w-0 wrap-anywhere"
+                    className="wrap-anywhere"
                   >
                     <Input
                       value={resolution.data.name}
@@ -141,7 +145,6 @@ export default function BottleImportCategoryStep({
                   <Field
                     label={t('categories.type')}
                     hideLabel
-                    className="min-w-0"
                     error={
                       isMissingCategoryType(resolution.data.type, categoryTypes)
                         ? t('categories.typeRequired')

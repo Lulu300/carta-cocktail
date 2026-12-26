@@ -1190,52 +1190,98 @@ describe('ImportBottlesWizard - long names without spaces', () => {
     };
   };
 
-  it('keeps the whole 80-character name, badges and controls usable through confirmation', async () => {
-    const confirmed = captureRequest('post', '/api/bottles/import/confirm');
-    render(<ImportBottlesWizard onClose={() => undefined} />);
-    const user = await previewWith(buildLongPreview());
+  const LOCALE_LABELS = {
+    en: {
+      preview: { next: 'Next', bottles: 'Bottles' },
+      categories: 'Categories',
+      toCreate: 'To create',
+      nameLabel: 'Name',
+      categoryLabel: 'Category',
+      willCreate: 'will be created',
+      duplicate: '1 existing duplicate',
+      skip: (name: string) => `Skip ${name}`,
+      restore: (name: string) => `Restore ${name}`,
+      confirmTitle: 'Import summary',
+      confirmButton: 'Confirm import',
+      imported: '2 bottles imported',
+    },
+    fr: {
+      preview: { next: 'Suivant', bottles: 'Bouteilles' },
+      categories: 'Catégories',
+      toCreate: 'À créer',
+      nameLabel: 'Nom',
+      categoryLabel: 'Catégorie',
+      willCreate: 'à créer',
+      duplicate: '1 doublon existant',
+      skip: (name: string) => `Ignorer ${name}`,
+      restore: (name: string) => `Réactiver ${name}`,
+      confirmTitle: "Résumé de l'import",
+      confirmButton: "Confirmer l'import",
+      imported: '2 bouteilles importées',
+    },
+  } as const;
 
-    const categoriesSection = screen
-      .getByRole('heading', { name: 'Categories' })
-      .closest('section')!;
-    const bottlesSection = screen.getByRole('heading', { name: 'Bottles' }).closest('section')!;
+  const expectWrapsWithoutClipping = (element: HTMLElement, wrapClass: string) => {
+    expect(element).toHaveClass(wrapClass);
+    expect(element).not.toHaveClass('overflow-hidden');
+    expect(element).not.toHaveClass('truncate');
+  };
 
-    const categoryName = within(categoriesSection).getByText(longName);
-    expect(categoryName).not.toHaveClass('overflow-hidden', 'truncate');
-    expect(within(categoriesSection).getByText('To create')).toBeInTheDocument();
-    expect(within(categoriesSection).getByLabelText('Name')).toHaveValue(longName);
+  it.each(['en', 'fr'] as const)(
+    'keeps the whole 80-character name, badges and controls usable through confirmation in %s',
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const labels = LOCALE_LABELS[locale];
+      const confirmed = captureRequest('post', '/api/bottles/import/confirm');
+      render(<ImportBottlesWizard onClose={() => undefined} />);
+      const user = await previewWith(buildLongPreview(), labels.preview);
 
-    const bottleName = within(bottlesSection).getByText(longName);
-    expect(bottleName).not.toHaveClass('overflow-hidden', 'truncate');
-    expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
-    expect(within(bottlesSection).getByText('×2')).toBeInTheDocument();
-    expect(within(bottlesSection).getByText('1 existing duplicate')).toBeInTheDocument();
-    expect(within(bottlesSection).getByLabelText('Category')).toHaveDisplayValue(
-      `${longName} (will be created)`,
-    );
+      const categoriesSection = screen
+        .getByRole('heading', { name: labels.categories })
+        .closest('section')!;
+      const bottlesSection = screen
+        .getByRole('heading', { name: labels.preview.bottles })
+        .closest('section')!;
 
-    // Skip and restore remain reachable by the full bottle name
-    const skipButton = within(bottlesSection).getByRole('button', { name: `Skip ${longName}` });
-    await user.click(skipButton);
-    const restoreButton = within(bottlesSection).getByRole('button', {
-      name: `Restore ${longName}`,
-    });
-    expect(restoreButton).toHaveAttribute('aria-pressed', 'true');
-    await user.click(restoreButton);
+      const categoryName = within(categoriesSection).getByText(longName);
+      expectWrapsWithoutClipping(categoryName, 'wrap-break-word');
+      expect(within(categoriesSection).getByText(labels.toCreate)).toBeInTheDocument();
+      expect(within(categoriesSection).getByLabelText(labels.nameLabel)).toHaveValue(longName);
 
-    await user.click(screen.getAllByText('Next').at(-1)!);
-    expect(screen.getByText('Import summary')).toBeInTheDocument();
-    await user.click(screen.getByText('Confirm import'));
-    await screen.findByText('2 bottles imported');
-    expect(await confirmed.body).toMatchObject({
-      resolutions: {
-        categories: { [longName.toLowerCase()]: { action: 'create', data: { name: longName } } },
-        bottles: { 0: { action: 'import', categoryName: longName } },
-      },
-    });
-  });
+      const bottleName = within(bottlesSection).getByText(longName);
+      expectWrapsWithoutClipping(bottleName, 'wrap-break-word');
+      expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
+      expect(within(bottlesSection).getByText('×2')).toBeInTheDocument();
+      expect(within(bottlesSection).getByText(labels.duplicate)).toBeInTheDocument();
+      expect(within(bottlesSection).getByLabelText(labels.categoryLabel)).toHaveDisplayValue(
+        `${longName} (${labels.willCreate})`,
+      );
 
-  it('keeps long names whole in ambiguous matches, existing-name hints and collision errors', async () => {
+      // Skip and restore remain reachable by the full bottle name
+      const skipButton = within(bottlesSection).getByRole('button', {
+        name: labels.skip(longName),
+      });
+      await user.click(skipButton);
+      const restoreButton = within(bottlesSection).getByRole('button', {
+        name: labels.restore(longName),
+      });
+      expect(restoreButton).toHaveAttribute('aria-pressed', 'true');
+      await user.click(restoreButton);
+
+      await user.click(screen.getAllByText(labels.preview.next).at(-1)!);
+      expect(screen.getByText(labels.confirmTitle)).toBeInTheDocument();
+      await user.click(screen.getByText(labels.confirmButton));
+      await screen.findByText(labels.imported);
+      expect(await confirmed.body).toMatchObject({
+        resolutions: {
+          categories: { [longName.toLowerCase()]: { action: 'create', data: { name: longName } } },
+          bottles: { 0: { action: 'import', categoryName: longName } },
+        },
+      });
+    },
+  );
+
+  it('keeps long names whole and wrappable in ambiguous matches, existing-name hints and collision errors', async () => {
     const existingA = buildCategory({ id: 1, name: longName });
     const existingB = buildCategory({ id: 2, name: longName.toUpperCase() });
     const existingMatched = buildCategory({ id: 3, name: longMatched });
@@ -1271,8 +1317,9 @@ describe('ImportBottlesWizard - long names without spaces', () => {
     const ambiguousNotice = screen.getByText(
       `Several existing ones differ only by case: ${longName}, ${longName.toUpperCase()}. Use one of them, or create it under another name.`,
     );
-    expect(ambiguousNotice).toBeInTheDocument();
-    expect(ambiguousNotice).not.toHaveClass('overflow-hidden', 'truncate');
+    expectWrapsWithoutClipping(ambiguousNotice.parentElement!, 'wrap-anywhere');
+    expect(ambiguousNotice).not.toHaveClass('overflow-hidden');
+    expect(ambiguousNotice).not.toHaveClass('truncate');
 
     // Picking one of the long existing matches resolves the ambiguity
     const matchSelect = screen.getByLabelText('Existing entry to use');
@@ -1283,38 +1330,14 @@ describe('ImportBottlesWizard - long names without spaces', () => {
     await user.click(createMatched!);
     await user.click(createAmbiguous!);
 
-    expect(
-      screen.getByText(
-        `Already exists as "${longMatched}": it will be used as it is, and the other fields are ignored.`,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `Matches ${longName}, ${longName.toUpperCase()}, which differ only by case: use one of them, or change this value.`,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the full long name and card controls accessible in French', async () => {
-    await i18n.changeLanguage('fr');
-    render(<ImportBottlesWizard onClose={() => undefined} />);
-    await previewWith(buildLongPreview(), { next: 'Suivant', bottles: 'Bouteilles' });
-
-    const categoriesSection = screen
-      .getByRole('heading', { name: 'Catégories' })
-      .closest('section')!;
-    const bottlesSection = screen.getByRole('heading', { name: 'Bouteilles' }).closest('section')!;
-
-    expect(within(categoriesSection).getByText(longName)).toBeInTheDocument();
-    expect(within(categoriesSection).getByText('À créer')).toBeInTheDocument();
-    expect(within(bottlesSection).getByText(longName)).toBeInTheDocument();
-    expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
-    expect(within(bottlesSection).getByText('1 doublon existant')).toBeInTheDocument();
-    expect(within(bottlesSection).getByLabelText('Catégorie')).toHaveDisplayValue(
-      `${longName} (à créer)`,
+    const hint = screen.getByText(
+      `Already exists as "${longMatched}": it will be used as it is, and the other fields are ignored.`,
     );
-    expect(
-      within(bottlesSection).getByRole('button', { name: `Ignorer ${longName}` }),
-    ).toBeInTheDocument();
+    expectWrapsWithoutClipping(hint.parentElement!, 'wrap-anywhere');
+
+    const collisionError = screen.getByText(
+      `Matches ${longName}, ${longName.toUpperCase()}, which differ only by case: use one of them, or change this value.`,
+    );
+    expectWrapsWithoutClipping(collisionError.parentElement!, 'wrap-anywhere');
   });
 });

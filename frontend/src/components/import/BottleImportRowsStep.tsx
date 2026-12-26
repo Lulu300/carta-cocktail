@@ -51,21 +51,26 @@ export default function BottleImportRowsStep({
                 <span className="grow basis-[min-content] max-w-full wrap-break-word text-sm font-medium">
                   {entry.ref.name}
                 </span>
-                <span className="text-xs text-fg-muted">
-                  {t('units.ml', { value: entry.ref.capacityMl })}
-                </span>
-                {entry.ref.quantity > 1 && (
-                  <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
-                    ×{entry.ref.quantity}
+                {/* The badges shrink before wrapping below: only a name too long for both takes its
+                    own line. The high grow factor gives them their natural width up to max-w-fit
+                    before the name gets the rest. */}
+                <div className="flex items-center gap-2 grow-9999 basis-[min-content] max-w-fit">
+                  <span className="text-xs text-fg-muted">
+                    {t('units.ml', { value: entry.ref.capacityMl })}
                   </span>
-                )}
-                {entry.potentialDuplicates.length > 0 && !isSkipped && (
-                  <span className="bg-warning/10 text-warning text-xs px-2 py-0.5 rounded-full">
-                    {t('bottles.importWizard.duplicateFlag', {
-                      count: entry.potentialDuplicates.length,
-                    })}
-                  </span>
-                )}
+                  {entry.ref.quantity > 1 && (
+                    <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
+                      ×{entry.ref.quantity}
+                    </span>
+                  )}
+                  {entry.potentialDuplicates.length > 0 && !isSkipped && (
+                    <span className="bg-warning/10 text-warning text-xs px-2 py-0.5 rounded-full">
+                      {t('bottles.importWizard.duplicateFlag', {
+                        count: entry.potentialDuplicates.length,
+                      })}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-2">
@@ -74,7 +79,7 @@ export default function BottleImportRowsStep({
                   value={shownIndex === -1 ? '' : String(shownIndex)}
                   onChange={(e) => onChange(key, pickCategory(e.target.value))}
                   disabled={isSkipped}
-                  className="flex-1 min-w-0"
+                  className="flex-1"
                 >
                   <option value="">{t('bottles.importWizard.pickCategory')}</option>
                   {categories.options.map((option, optionIndex) => (
@@ -101,7 +106,7 @@ export default function BottleImportRowsStep({
                     )
                   }
                   className={cx(
-                    'shrink-0 text-xs px-3 py-1.5 rounded-control transition-colors border',
+                    'text-xs px-3 py-1.5 rounded-control transition-colors border',
                     isSkipped
                       ? 'bg-surface-2 text-fg-soft border-line-strong'
                       : 'text-fg-muted border-line hover:border-line-strong',
