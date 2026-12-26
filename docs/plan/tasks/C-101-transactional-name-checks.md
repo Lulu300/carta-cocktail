@@ -8,7 +8,7 @@ effort: M
 status: in-progress
 owner: agent
 depends_on: []
-touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts, backend/src/test/gate.test.ts]
+touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts, backend/src/test/gate.test.ts, docs/plan/tasks/C-113-write-lock-waits.md]
 sources: ["14-audit.md §BE-05", "14-audit.md §BE-10", "14-audit.md §BE-12"]
 branch: feature/C-101-transactional-name-checks
 pr:
@@ -85,3 +85,4 @@ Ne pas modifier le traitement des fichiers de C-93. Une expiration rendue en 500
   - **Type isolé.** Après le retrait du déclencheur, le test renvoie la même requête, attend 201 ou 200 et relit la catégorie et son type. Un refus de validation ne peut donc plus le faire réussir.
   - **Vérifications sur `e2e3afff`.** 2 861 tests backend, mêmes taux de couverture, lignes modifiées à 100 %. Lint, format, types, compilation et `db:check` réussis, aucun nouveau constat de qualité. Les nouveaux tests contre les routes de `8897327e` donnent toujours 18 échecs. `gate.ts` passe à 67 lignes, complexité 2.
 - 2026-12-26 — Relecture du delta jusqu’à `e8890d80`, sans correction demandée dans le code. Six précisions de texte traitées, ici et dans C-113. Le coordinateur garde les délais actuels et l’absence de renvoi automatique pour `P2028`. C-101 ne reçoit aucune modification globale. Les tests des conditions mesurées iront dans C-113.
+- 2026-12-26 — La fiche [C-113](C-113-write-lock-waits.md) entre dans `touches`. Elle isole l’arbitrage sur les verrous et ne modifie aucun comportement.
