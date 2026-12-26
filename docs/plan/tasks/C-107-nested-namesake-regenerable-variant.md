@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-106]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md, backend/src/services/cocktail/imageVariants.ts, docs/plan/tasks/C-109-root-case-variant-takes-copy-slot.md, backend/src/services/cocktail/imageVariants.test.ts]
@@ -59,10 +59,10 @@ La forme de la solution reste à choisir. Si elle impose d’abandonner, de dép
 
 ## Critères d'acceptation
 
-- [ ] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
-- [ ] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
-- [ ] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
-- [ ] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
+- [x] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
+- [x] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
+- [x] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
+- [x] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
 
 ## Tests à ajouter ou adapter
 
@@ -180,3 +180,22 @@ Les dossiers `-480.webp` et `-960.webp` d’une photo illisible ne demandent rie
 ### 2026-12-26 · Décision reçue pour C-109
 
 Le propriétaire a répondu « Oui » à l’extension du refus HTTP 400 au fichier racine seul, sur un volume qui le confond avec la copie à régénérer. La question exacte est au Journal de [C-109](C-109-root-case-variant-takes-copy-slot.md). La limite décrite plus haut reste celle du code de C-107 : la correction est distincte et se fera sur la branche de C-109 après l’intégration de C-107. Aucun code ni comportement de C-107 ne change.
+
+### 2026-12-26 · Intégration de C-76 et clôture
+
+Commit de fusion `10be716839b55dbe34973b58298a2c0aab8d6553`, avec `origin/develop` `8977e71c857cae5b32ac73436a4ba452e00473a6` (C-76, E-115, E-120), sans réécriture et sans conflit. Dans `en.json`, `fr.json`, `docs/operations.md` et `docs/agents/backend.md`, les lignes ajoutées et retirées par chaque côté sont conservées à l’identique. Les sources et les tests de C-107 ne changent pas à la fusion.
+
+**Après intégration.** Les tests de restauration, d’aperçu, de partage et de restauration d’une composition de menu (236 sur 6 fichiers) passent sur APFS et sur une image APFS sensible à la casse. Ils couvrent les refus avant bascule, `skippedFiles`, les octets conservés, l’aperçu et le dossier `.partial`.
+
+**Vérification ciblée** de `10be7168`, moteur Docker privé du lot : `verify --targeted` passe, arbre propre, aucun chemin hors périmètre. 2 828 tests backend sur 110 fichiers, Smoke et les 80 parcours des quatre profils passent. Quota d’API (600, réponses manquantes comprises) : `chromium-main` 321 requêtes, `chromium-menus` 187, `chromium-public` 344, `mobile` 348. Au moins 252 restent libres, aucun 429, aucune requête sans réponse. Le rapport qualité contre la nouvelle base ne change pas : production 47 → 47, tests 11 → 11.
+
+**Périmètre.** Le service et `imageVariants.ts` comptent 248 lignes ajoutées et 24 retirées avec `backup.ts` et les messages ; les deux fichiers de tests en ajoutent 716. Tailles et scores mesurés avant la fusion, toujours valables : `backupService.ts` 995 / 10, `imageVariants.ts` 280 / 9, `backup.test.ts` 3 339 / 9.
+
+**Limites.**
+
+- Une sauvegarde acceptée jusqu’ici peut maintenant recevoir 400 : fichiers déposés à la main dans des sous-dossiers, ou ZIP modifié.
+- Un fichier racine seul, de casse différente, prend toujours la place de la copie sur un volume insensible. Le propriétaire a décidé de le refuser ; [C-109](C-109-root-case-variant-takes-copy-slot.md) reste à implémenter après cette fusion.
+- [C-108](C-108-duplicate-zip-entry-names.md) reste ouverte, sans changement ici.
+- Aucune installation ni photo réelle n’a été examinée.
+
+La vérification complète porte sur la tête qui contient cette entrée. Son résultat est dans la PR #437, avec la CI. La relecture indépendante de cette tête reste à faire.
