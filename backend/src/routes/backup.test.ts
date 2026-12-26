@@ -3291,6 +3291,14 @@ describe('backup import validation', () => {
 
   it.each([
     ['that is not a zip', async () => Buffer.from('not a zip archive')],
+    [
+      'whose central directory is broken',
+      async () => {
+        const zip = zipWith({ 'metadata.json': validMetadata, 'database.db': 'x' });
+        zip.writeUInt32LE(0, zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])));
+        return zip;
+      },
+    ],
     ['without metadata.json', async () => zipWith({ 'database.db': 'x' })],
     [
       'with an unreadable metadata.json',
@@ -3385,6 +3393,52 @@ describe('backup import validation', () => {
     expect(uploadDirContent()).toEqual(['live.jpg']);
     expect(restoreLeftovers()).toEqual([]);
   });
+
+  // Each placeholder has the length of the name it takes: adm-zip cannot write a name twice
+  it.each([
+    ['uploads/bb.jpg', 'uploads/aa.jpg', 'en', /not a Carta Cocktail backup/],
+    ['database.dx', 'database.db', 'fr', /n'est pas une sauvegarde de Carta Cocktail/],
+    ['metadata.jsox', 'metadata.json', 'en', /not a Carta Cocktail backup/],
+  ])(
+    'should answer 400 and keep data and accesses when %s repeats %s (%s)',
+    async (placeholder, name, language, message) => {
+      const jpeg = await writeStoredPhoto('aa.jpg');
+      await seedCocktail({ name: 'Archived', imagePath: 'aa.jpg' });
+      const valid = await exportBackup();
+      const backup = withRawEntryName(
+        withEntries(valid, { [placeholder]: 'other bytes' }),
+        placeholder,
+        name,
+      );
+      expect(() => new AdmZip(backup).getEntries()).toThrow('Duplicate entry name');
+      const session = await currentSessionHeader();
+      const { header: apiToken } = await seedApiToken();
+      await seedCocktail({ name: 'Live' });
+      const copiesBefore = preRestoreCopies();
+      const disconnect = vi.spyOn(prisma, '$disconnect');
+
+      const res = await importBackup(backup, language);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: expect.stringMatching(message) });
+      expect(disconnect).not.toHaveBeenCalled();
+      disconnect.mockRestore();
+      expect(await cocktailNames()).toEqual(['Archived', 'Live']);
+      expect(uploadDirContent()).toEqual(['aa.jpg']);
+      expect(fs.readFileSync(uploadedFile('aa.jpg'))).toEqual(jpeg);
+      expect((await request.get('/api/units').set(session)).status).toBe(200);
+      expect((await request.get('/api/units').set(apiToken)).status).toBe(200);
+      expect(restoreLeftovers()).toEqual([]);
+      expect(preRestoreCopies()).toEqual(copiesBefore);
+      expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+
+      // The refusal released the restore: the archive without the second name goes through
+      expect((await importBackup(valid)).status).toBe(200);
+      expect(await cocktailNames()).toEqual(['Archived']);
+      // Queued after the backfill this restore started: keep that one out of the next test
+      await backfillImageVariants(prisma);
+    },
+  );
 
   it('should answer 400 for a backup made by a newer version of the application', async () => {
     await recordMigration('99999999999999_future');
