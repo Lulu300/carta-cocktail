@@ -3,14 +3,23 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { valid, validate } from '../validation/validate';
-import { IdParams, idRequest, MenuIdParams, MessageResponse } from '../validation/common';
+import { IdParams, idRequest, MenuIdParams } from '../validation/common';
+import { CompositionMessageResponse } from '../validation/menuComposition';
 import {
   MenuSection,
   MenuSectionCreate,
   MenuSectionReorder,
   MenuSectionUpdate,
+  MenuSectionWrite,
 } from '../validation/menuSections';
-import { nextPosition, reorder } from '../services/positions';
+import {
+  changesRow,
+  compositionAfter,
+  recordCompositionChange,
+  requireCompositionVersion,
+} from '../services/compositionVersion';
+import { MENU_ORDER, reorderComposition } from '../services/menuComposition';
+import { nextPosition } from '../services/positions';
 import { apiDocs } from '../openapi/routeDoc';
 
 const router = Router();
@@ -25,14 +34,15 @@ router.get(
   doc({
     operationId: 'listMenuSections',
     summary: 'List the sections of a menu',
-    description: 'In their order. An unknown menu has none.',
+    description:
+      'In their order. An unknown menu has none. To sort them, read the menu instead (`getMenu`): it also gives the version to send.',
     responses: { 200: z.array(MenuSection) },
   }),
   validate(menuSchemas),
   async (_req: AuthRequest, res: Response) => {
     const sections = await prisma.menuSection.findMany({
       where: { menuId: valid<typeof menuSchemas>(res).params.menuId },
-      orderBy: { position: 'asc' },
+      orderBy: MENU_ORDER,
     });
     res.json(sections);
   },
@@ -45,7 +55,7 @@ router.post(
   doc({
     operationId: 'createMenuSection',
     summary: 'Add a section at the end of a menu',
-    responses: { 201: MenuSection },
+    responses: { 201: MenuSectionWrite },
     errors: { 400: 'Invalid request, or the menu does not exist.' },
   }),
   validate(createSchemas),
@@ -56,11 +66,12 @@ router.post(
     } = valid<typeof createSchemas>(res);
 
     // One transaction for the read and the insert, so a concurrent insert cannot take the same position
-    const section = await prisma.$transaction(async (tx) =>
-      tx.menuSection.create({
+    const section = await prisma.$transaction(async (tx) => {
+      const created = await tx.menuSection.create({
         data: { menuId, name, position: await nextPosition(tx, 'menuSection', menuId) },
-      }),
-    );
+      });
+      return { ...created, composition: await recordCompositionChange(tx, menuId) };
+    });
 
     res.status(201).json(section);
   },
@@ -74,7 +85,7 @@ router.put(
     operationId: 'updateMenuSection',
     summary: 'Rename or move a section',
     description: 'Only the fields present in the body change.',
-    responses: { 200: MenuSection },
+    responses: { 200: MenuSectionWrite },
     errors: { 404: SECTION_NOT_FOUND },
   }),
   validate(updateSchemas),
@@ -83,10 +94,12 @@ router.put(
       params: { id },
       body: { name, position },
     } = valid<typeof updateSchemas>(res);
-    // Absent fields are undefined, which Prisma leaves untouched
-    const section = await prisma.menuSection.update({
-      where: { id },
-      data: { name, position },
+    const section = await prisma.$transaction(async (tx) => {
+      const before = await tx.menuSection.findUniqueOrThrow({ where: { id } });
+      // Absent fields are undefined, which Prisma leaves untouched
+      const updated = await tx.menuSection.update({ where: { id }, data: { name, position } });
+      const isChanged = changesRow(before, { name, position });
+      return { ...updated, composition: await compositionAfter(tx, updated.menuId, isChanged) };
     });
     res.json(section);
   },
@@ -98,16 +111,18 @@ router.delete(
     operationId: 'deleteMenuSection',
     summary: 'Delete a section',
     description: 'Its items stay in the menu, without a section.',
-    responses: { 200: MessageResponse },
+    responses: { 200: CompositionMessageResponse },
     errors: { 404: SECTION_NOT_FOUND },
   }),
   validate(idRequest),
   async (req: AuthRequest, res: Response) => {
-    // When a section is deleted, items will have their menuSectionId set to null (onDelete: SetNull)
-    await prisma.menuSection.delete({
-      where: { id: valid<typeof idRequest>(res).params.id },
+    const { id } = valid<typeof idRequest>(res).params;
+    const composition = await prisma.$transaction(async (tx) => {
+      // When a section is deleted, items will have their menuSectionId set to null (onDelete: SetNull)
+      const { menuId } = await tx.menuSection.delete({ where: { id } });
+      return recordCompositionChange(tx, menuId);
     });
-    res.json({ message: req.t('menuSections.deleted') });
+    res.json({ message: req.t('menuSections.deleted'), composition });
   },
 );
 
@@ -118,22 +133,27 @@ router.post(
   doc({
     operationId: 'reorderMenuSections',
     summary: 'Reorder the sections of a menu',
-    description: '`sectionIds` lists every section of the menu, in its new order.',
-    responses: { 200: MessageResponse },
+    description:
+      '`sectionIds` lists every section of the menu, in its new order, and `compositionVersion` is the version read with the menu (`getMenu`). It is checked even when the order stays the same.',
+    responses: { 200: CompositionMessageResponse },
     errors: {
-      400: 'Invalid request, or the ids are not exactly the sections of the menu.',
+      400: 'Invalid request, no `compositionVersion` (`details.reason` is `compositionVersionMissing`), or the ids are not exactly the sections of the menu.',
       404: 'No menu has this id.',
+      409: 'The composition changed since `compositionVersion` was read (`details.reason` is `compositionVersionStale`): read the menu again.',
     },
   }),
+  requireCompositionVersion,
   validate(reorderSchemas),
   async (req: AuthRequest, res: Response) => {
     // sectionIds lists every section of the menu, in its new order
     const {
       params: { menuId },
-      body: { sectionIds },
+      body: { sectionIds, compositionVersion },
     } = valid<typeof reorderSchemas>(res);
-    await prisma.$transaction((tx) => reorder(tx, 'menuSection', menuId, sectionIds));
-    res.json({ message: req.t('menuSections.reordered') });
+    const composition = await prisma.$transaction((tx) =>
+      reorderComposition(tx, 'menuSection', menuId, sectionIds, compositionVersion),
+    );
+    res.json({ message: req.t('menuSections.reordered'), composition });
   },
 );
 

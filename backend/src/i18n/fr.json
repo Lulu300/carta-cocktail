@@ -59,6 +59,8 @@
     "reorderDuplicateIds": "Le nouvel ordre contient deux fois le même élément",
     "reorderIncomplete": "Le nouvel ordre doit contenir tous les éléments de la carte",
     "reorderForeignIds": "Le nouvel ordre contient un élément qui n'est pas dans cette carte",
+    "compositionVersionMissing": "Cette carte a été ouverte avec une version antérieure du site : rechargez la page, puis refaites la modification. Un script ou un client MCP doit envoyer la compositionVersion lue avec la carte.",
+    "compositionVersionStale": "Cette carte a changé depuis sa lecture : rien n'a été enregistré. Relisez-la avant de la modifier.",
     "sectionNotInMenu": "Cette section n'appartient pas à cette carte",
     "unknownReference": "Une ligne de la recette désigne une unité, une bouteille, une catégorie ou un ingrédient qui n'existe pas (peut-être supprimé entre-temps) : rechargez la page et vérifiez la recette",
     "preferredBottleCategory": "Une bouteille préférée n’appartient pas à la catégorie de sa ligne de recette : retirez cette préférence ou choisissez une bouteille de la catégorie de la ligne",

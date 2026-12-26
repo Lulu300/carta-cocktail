@@ -1,7 +1,7 @@
 import { Navigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { menus as menusApi, menuBottles as menuBottlesApi } from '../../services/api';
-import type { MenuDetail } from '../../types';
+import type { CompositionChange, MenuDetail } from '../../types';
 import { isBottleMenu, type BottleMenuType } from '../../utils/menuType';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import Alert from '../../components/ui/Alert';
@@ -22,6 +22,8 @@ import {
   type MenuBottleGroup,
 } from '../../components/admin/menus/menuBottleGroups';
 import { useMenuBottles, type EntryChanges } from '../../components/admin/menus/useMenuBottles';
+import { moveBottles } from '../../components/admin/menus/compositionGestures';
+import { useCompositionGesture } from '../../components/admin/menus/useCompositionGesture';
 import { useMenuMutation } from '../../components/admin/menus/useMenuMutation';
 
 /** i18n keys of the texts that depend on the kind of menu. */
@@ -43,6 +45,11 @@ interface MenuTypeTexts {
 }
 
 type BottleMenu = MenuDetail & { type: BottleMenuType };
+
+interface SyncedMenu {
+  composition: CompositionChange;
+  menu: MenuDetail;
+}
 
 const TYPE_TEXTS: Record<BottleMenuType, MenuTypeTexts> = {
   APEROS: {
@@ -112,15 +119,24 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const mutations = useMenuBottles(menu.id);
+  const { save } = useCompositionGesture(menu.id);
   // Queued with the other changes of the menu. The menu read after the sync becomes the
   // confirmed state, so a change sent next already counts the bottles it added.
-  const sync = useMenuMutation<void, MenuDetail>({
+  const sync = useMenuMutation<void, SyncedMenu>({
     menuId: menu.id,
     mutationFn: async () => {
-      await menuBottlesApi.sync(menu.id);
-      return menusApi.get(menu.id);
+      const { composition } = await menuBottlesApi.sync(menu.id);
+      return { composition, menu: await menusApi.get(menu.id) };
     },
-    applyConfirmed: (state, _variables, syncedMenu) => ({ ...state, menu: syncedMenu }),
+    // The version stays the known one, which then follows the sync: a change made elsewhere
+    // before it, or before the read, still makes the server refuse a move already clicked.
+    applyConfirmed: (state, _variables, synced) => ({
+      ...state,
+      menu: {
+        ...synced.menu,
+        compositionVersion: state.menu?.compositionVersion ?? synced.menu.compositionVersion,
+      },
+    }),
   });
   const isSystem = isSystemMenu(menu);
   const { sections } = menu;
@@ -132,10 +148,6 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
 
   const updateGroup = (group: MenuBottleGroup, changes: EntryChanges) => {
     mutations.update.mutate({ entryIds: group.entries.map((entry) => entry.id), changes });
-  };
-
-  const reorder = (ordered: MenuBottleGroup[]) => {
-    mutations.reorder.mutate(ordered.flatMap((group) => group.entries.map((entry) => entry.id)));
   };
 
   const exclude = async (group: MenuBottleGroup) => {
@@ -181,7 +193,9 @@ function MenuBottles({ menu }: { menu: BottleMenu }) {
           <MenuComposition
             groups={groupBySection(groups, sections)}
             getKey={(group) => group.key}
-            onReorder={reorder}
+            onMove={({ bottle }, neighbour, move) =>
+              save(moveBottles(move, { name: bottle.name, neighbour: neighbour.bottle.name }))
+            }
             renderItem={(group, move) => (
               <MenuItemRow
                 label={group.bottle.name}

@@ -1,14 +1,13 @@
 import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cx } from '../../ui/classNames';
-import { moveWithinGroup, type SectionGroup } from './groupBySection';
+import type { Move, SectionGroup } from './groupBySection';
 import type { RowMove } from './MenuItemRow';
 
 interface MenuCompositionProps<T> {
   groups: SectionGroup<T>[];
-  getKey: (item: T) => string | number;
-  /** Receives every item of the menu in its new order, after a move. */
-  onReorder: (items: T[]) => void;
+  getKey: (item: T) => string;
+  onMove: (item: T, neighbour: T, move: Move) => void;
   renderItem: (item: T, move: RowMove) => ReactNode;
 }
 
@@ -16,22 +15,29 @@ interface MenuCompositionProps<T> {
 export default function MenuComposition<T>({
   groups,
   getKey,
-  onReorder,
+  onMove,
   renderItem,
 }: MenuCompositionProps<T>) {
   const { t } = useTranslation();
 
-  const moveFor = (groupIndex: number, index: number, count: number): RowMove => ({
-    onUp: () => onReorder(moveWithinGroup(groups, groupIndex, index, index - 1)),
-    onDown: () => onReorder(moveWithinGroup(groups, groupIndex, index, index + 1)),
-    disableUp: index === 0,
-    disableDown: index === count - 1,
-  });
+  const moveFor = (items: T[], index: number): RowMove => {
+    const goPast = (neighbour: T | undefined, direction: Move['direction']) => () => {
+      const item = items[index];
+      if (item === undefined || neighbour === undefined) return;
+      onMove(item, neighbour, { key: getKey(item), neighbour: getKey(neighbour), direction });
+    };
+    return {
+      onUp: goPast(items[index - 1], 'up'),
+      onDown: goPast(items[index + 1], 'down'),
+      disableUp: index === 0,
+      disableDown: index === items.length - 1,
+    };
+  };
 
   return (
     <div className="space-y-6">
       {groups.map(
-        (group, groupIndex) =>
+        (group) =>
           group.items.length > 0 && (
             <section key={group.section?.id ?? 'none'}>
               <h3
@@ -45,7 +51,7 @@ export default function MenuComposition<T>({
               <ul className="space-y-2">
                 {group.items.map((item, index) => (
                   <Fragment key={getKey(item)}>
-                    {renderItem(item, moveFor(groupIndex, index, group.items.length))}
+                    {renderItem(item, moveFor(group.items, index))}
                   </Fragment>
                 ))}
               </ul>

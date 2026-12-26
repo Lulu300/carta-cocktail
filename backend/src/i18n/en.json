@@ -59,6 +59,8 @@
     "reorderDuplicateIds": "The new order lists the same item twice",
     "reorderIncomplete": "The new order must list every item of the menu",
     "reorderForeignIds": "The new order lists an item that is not in this menu",
+    "compositionVersionMissing": "This menu was opened with an older version of the site: reload the page, then make the change again. A script or an MCP client must send the compositionVersion it read with the menu.",
+    "compositionVersionStale": "This menu has changed since it was read, so nothing was saved. Read it again before changing it.",
     "sectionNotInMenu": "This section is not one of this menu's sections",
     "unknownReference": "A recipe line names a unit, bottle, category or ingredient that does not exist (it may have just been deleted): reload the page and check the recipe",
     "preferredBottleCategory": "A preferred bottle does not belong to the category of its recipe line: remove this preference or choose a bottle from the category of the line",
