@@ -507,22 +507,36 @@ async function requireRoomForCopies(dir: string, photos: ReadonlySet<string>): P
 }
 
 /**
+ * Refuses a file in the place of a copy its photo can make again. The archive has
+ * no root entry of that exact name: what this volume finds under it once every flat
+ * file is written is another spelling, which the backfill would take for the copy.
+ */
+async function requireFreeCopyNames(
+  zip: AdmZip,
+  dir: string,
+  missing: ReadonlyMap<string, string>,
+): Promise<void> {
+  const taken = [...missing].filter(([copy]) => fs.existsSync(path.join(dir, copy)));
+  for (const photo of new Set(taken.map(([, original]) => original))) {
+    // A photo that cannot make its copies leaves the place to the file, as before
+    if (await canMakeCopies(zip.getEntry(`uploads/${photo}`)!)) {
+      throw new BadRequestError('errors.backupPhotoNameCollision');
+    }
+  }
+}
+
+/**
  * Puts the namesakes kept aside back in their folders once every flat file is
- * written, or refuses the restore. What this volume then finds under the name of
- * a copy to make again is another file, which would stand in for it.
+ * written, or refuses the restore.
  */
 async function putNamesakesBack(
-  kept: { entry: AdmZip.IZipEntry; copy: string }[],
+  kept: AdmZip.IZipEntry[],
   targetDir: string,
   entries: AdmZip.IZipEntry[],
   originals: ReadonlySet<string>,
 ): Promise<void> {
   if (kept.length === 0) return;
-  if (kept.some(({ copy }) => fs.existsSync(path.join(targetDir, copy)))) {
-    throw new BadRequestError('errors.backupPhotoNameCollision');
-  }
-  const namesakes = kept.map(({ entry }) => entry);
-  writeToOwnFolders(namesakes, targetDir, new Set(entries.map((entry) => entry.entryName)));
+  writeToOwnFolders(kept, targetDir, new Set(entries.map((entry) => entry.entryName)));
   await requireRoomForCopies(targetDir, originals);
 }
 
@@ -534,7 +548,8 @@ async function putNamesakesBack(
  * One exception to the flat folder: when a copy is missing from the root and its
  * photo can make it again, the nested files this volume takes for that copy go
  * back to their own folders, so that none of them takes its place. The restore is
- * refused when one cannot, or when a file or folder is left where a copy goes.
+ * refused when one cannot, or when a root file in another spelling or a folder is
+ * left where a copy goes.
  */
 async function extractUploads(
   zip: AdmZip,
@@ -555,7 +570,7 @@ async function extractUploads(
   const copies = createCopyLookup(targetDir, hasNested ? missing : new Map());
   const regenerable = await copiesToProtect(entries, missing, copies);
   const writtenNames = new Set<string>();
-  const kept: { entry: AdmZip.IZipEntry; copy: string }[] = [];
+  const kept: AdmZip.IZipEntry[] = [];
   let skippedFiles = 0;
 
   function writeFlat(entry: AdmZip.IZipEntry): void {
@@ -586,9 +601,10 @@ async function extractUploads(
     }
     const copy = isRootUpload(entry) ? undefined : copies.find(fileName);
     // Placed after every flat file, so that a folder never takes the name of one
-    if (copy && regenerable.has(copy)) kept.push({ entry, copy });
+    if (copy && regenerable.has(copy)) kept.push(entry);
     else writeFlat(entry);
   }
+  await requireFreeCopyNames(zip, targetDir, missing);
   await putNamesakesBack(kept, targetDir, entries, originals);
   copies.remove();
   return skippedFiles;
