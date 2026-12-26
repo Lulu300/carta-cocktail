@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: [C-109]
-touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/C-116-folder-before-unmakeable-copy.md]
+touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/C-116-folder-before-unmakeable-copy.md, docs/plan/tasks/C-117-keep-referenced-photos.md]
 sources: []
 branch:
 pr:
@@ -151,3 +151,11 @@ La relecture de `9967bb3ca38d409716784ab5805f479d352650cc` ne trouve aucun défa
 - Écart avec C-109 : une photo moderne lisible, mais dont la copie est impossible à encoder, passe de 400 à 200. Un vrai WebP ne peut pas être aussi haut, il faut un autre format renommé en `.webp`.
 
 **Pour les notes de version.** Sur un volume qui confond deux noms, une sauvegarde acceptée jusqu’ici peut recevoir HTTP 400 si un fichier à la racine de `uploads/` prend la place d’une copie réduite à recréer. Cela vaut maintenant aussi pour les photos anciennes, de même radical ou de plus de 5 Mio. Les données en place sont conservées. Aucune action de mise à niveau.
+
+### 2026-12-26 · Perte d’une photo principale : fiche séparée
+
+La sonde de C-115 montre que `removeImageFile('old.jpg')` supprime la photo principale d’une autre recette nommée `old-480.webp`. Ce comportement est antérieur à C-110, qui ne touche pas à la suppression. À la demande du coordinateur, il est suivi par [C-117](C-117-keep-referenced-photos.md), en priorité haute. C-115 garde le seul diagnostic de l’affichage.
+
+**Extension de `touches`** à cette fiche. L’identifiant est libre dans les références et worktrees locaux, et, par lecture de l’API GitHub sans fetch, sur `develop`, dans les branches et dans les 443 PR.
+
+**Guide.** L’avertissement de `docs/operations.md` précède maintenant toute manipulation. Les photos principales sont enregistrées et ouvertes hors de l’instance avant de remplacer ou supprimer quoi que ce soit. La recette de `old-480.webp` est traitée avant celle de `old.jpg`. Ce remède est vérifié par lecture de `setImage` et `removeImageFile`, sans être exécuté. Aucun code ni test ne change.

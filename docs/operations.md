@@ -401,21 +401,38 @@ zip -d copie.zip 'uploads/PHOTO-480.WEBP'
 
 ### Deux photos pour une même copie réduite
 
-Deux photos principales peuvent n’avoir qu’un fichier pour leurs copies réduites :
+> **Attention : risque de perte.** Quand une recette est supprimée ou que sa photo est remplacée, l’application supprime aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Dans les cas ci-dessous, cela peut effacer **la photo principale d’une autre recette**. Ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
 
-- `photo.jpg` et `photo.webp`, sur tous les volumes ;
-- `A.jpg` et `a.png`, sur un volume insensible à la casse ;
-- `photo.jpg` et une autre photo principale nommée `photo-480.webp`, sur tous les volumes.
+Des photos principales peuvent se partager un fichier :
+
+- `photo.jpg` et `photo.webp` ont les mêmes copies réduites, sur tous les volumes ;
+- `A.jpg` et `a.png` ont les mêmes copies, sur un volume insensible à la casse ;
+- `old-480.webp` est à la fois la photo principale d’une recette et la copie de `old.jpg`. Il en va de même avec `-960.webp` et `-og.jpg`, et avec une autre casse sur un volume qui l’ignore ;
+- deux recettes utilisent exactement la même photo principale.
 
 L’application donne un nom unique à chaque photo envoyée. Ces cas supposent donc une base ou des fichiers modifiés à la main.
 
-La restauration accepte le fichier commun, légitime sous son propre nom. **Une recette peut alors afficher la miniature ou l’aperçu de lien de l’autre**, alors que les deux photos principales sont intactes. Restaurer de nouveau, même sur un volume qui distingue la casse, ne suffit pas toujours : une copie présente dans le ZIP est remise en place telle quelle, même si elle montre l’autre photo.
+La restauration accepte le fichier commun, légitime sous son propre nom. **Une recette peut alors afficher la miniature ou l’aperçu de lien de l’autre**, même si les photos principales sont intactes. Restaurer de nouveau, même sur un volume qui distingue la casse, ne suffit pas toujours : une copie présente dans le ZIP est remise en place telle quelle, même si elle montre l’autre photo.
 
-Ne renommez pas une photo principale à la main : la recette garderait l’ancien nom et sa photo serait manquante. Passez par l’application :
+Ne renommez pas une photo principale à la main : la recette garderait l’ancien nom et sa photo serait manquante. Procédez dans cet ordre :
 
-1. **Mettez d’abord à l’abri les deux photos principales**, hors de l’instance, et non leurs copies réduites. Un export les contient toutes les deux dans `uploads/`, sous le nom enregistré dans la base ([commande `sqlite3`](#photos-principales-manquantes)). Ouvrez-les pour vérifier leur contenu. Quand l’application remplace ou supprime une photo, elle supprime aussi les fichiers qui portent le nom de ses copies. Cela peut être la photo principale de l’autre recette.
-2. Dans l’admin, renvoyez la photo de **chacune** des deux recettes depuis ces fichiers. Pour une photo de plus de 5 Mio, envoyez une version allégée et gardez l’original. Chaque recette reçoit un nouveau nom unique, avec ses propres copies.
-3. Vérifiez l’image des deux recettes sur la carte, puis faites un nouvel export. Gardez les originaux et l’ancien ZIP jusque-là.
+1. **Exportez une sauvegarde** et gardez ce ZIP intact. Dans un dossier vide et privé, relevez le nom de la photo principale de chaque recette concernée :
+
+   ```sh
+   unzip -p sauvegarde.zip database.db > database.db
+   sqlite3 -readonly database.db 'SELECT id, name, imagePath FROM Cocktail WHERE length(imagePath) > 0 ORDER BY imagePath'
+   ```
+
+2. **Enregistrez chaque photo principale hors de l’instance**, sous un nom qui ne prête pas à confusion. Prenez le nom exact relevé à l’étape 1, pas celui d’une copie réduite :
+
+   ```sh
+   unzip -p sauvegarde.zip 'uploads/old.jpg' > recette-a.jpg
+   unzip -p sauvegarde.zip 'uploads/old-480.webp' > recette-b.webp
+   ```
+
+3. **Ouvrez tous ces fichiers** et vérifiez que chacun montre la bonne recette en entier. S’il en manque un ou si l’un d’eux est illisible, arrêtez-vous là : ne remplacez et ne supprimez rien.
+4. Dans l’admin, renvoyez d’abord la photo de la recette dont le fichier porte le nom d’une copie, ici `old-480.webp`. Renvoyez ensuite celle de **chaque** autre recette concernée, ici `old.jpg`. Pour une photo de plus de 5 Mio, envoyez une version allégée et gardez l’original. Chaque recette reçoit un nouveau nom unique, avec ses propres copies.
+5. Vérifiez l’image de toutes ces recettes sur la carte, faites un nouvel export, puis [testez sa restauration](#tester-une-restauration). Gardez les originaux et l’ancien ZIP jusque-là.
 
 ### Examiner et retirer des photos orphelines
 
