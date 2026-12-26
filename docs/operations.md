@@ -371,16 +371,33 @@ La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces 
 
 La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
 
-La restauration est aussi refusée (HTTP 400), même sans sous-dossier, quand le volume cible prend un fichier à la racine du ZIP pour une copie que la photo permet de recréer. C’est le cas d’une copie `….webp` renommée à la main en `….WEBP`, sur un volume insensible à la casse. Sur un volume qui distingue les deux noms, la restauration réussit, garde le fichier et recrée la copie.
+### Fichier de casse différente à la place d’une copie réduite
 
-Si l’instance d’origine est disponible, regardez ce que contient ce fichier avant de le renommer, puis exportez de nouveau :
+La restauration est aussi refusée avant tout remplacement (HTTP 400), même sans sous-dossier, quand trois conditions sont réunies :
 
-- **C’est bien la copie réduite de la photo.** Rendez-lui son nom exact. L’export l’omet et la restauration la recrée.
-- **C’est une autre image, à garder.** Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export l’omettrait sans avertissement et elle manquerait après la restauration.
+- une copie réduite manque à la racine du ZIP sous son nom exact ;
+- le volume cible prend un autre fichier de la racine du ZIP pour cette copie. C’est le cas d’une copie `….webp` renommée à la main en `….WEBP`, sur un volume insensible à la casse ;
+- le backend peut recréer la copie depuis au moins une photo principale. L’âge et le poids de la photo ne comptent pas. Une seule photo utilisable suffit quand plusieurs partagent la copie, comme `photo.jpg` et `photo.webp`.
 
-Sinon, retirez ce fichier d’une copie du ZIP comme ci-dessus : le backend recrée la copie depuis la photo, et seul le ZIP d’origine garde le fichier.
+La restauration réussit et garde le fichier dans les autres cas :
 
-Ce contrôle suit les mêmes conditions que plus haut sur la photo principale. Il ne couvre donc pas les copies d’une photo ancienne, partagées par deux photos ou faites depuis une photo de plus de 5 Mio. Pour elles, un fichier à la racine sous une autre casse prend toujours la place de la copie sur un volume insensible, et la copie n’est pas recréée.
+- le volume distingue les deux noms. Le backend recrée alors la copie à côté du fichier ;
+- aucune photo principale ne permet de recréer la copie : photo illisible, ou trop haute pour le format WebP (plus de 16 383 pixels). Le fichier est peut-être la seule image utilisable ;
+- le fichier est lui-même une photo principale, ou la copie d’une autre photo sous son nom exact. Par exemple, `A.jpg` et `a.png` n’ont qu’un fichier pour `A-480.webp` et `a-480.webp` sur un volume insensible à la casse.
+
+En cas de refus, la base, les photos et les accès en place sont conservés. Gardez le ZIP d’origine intact. Si l’instance d’origine est disponible, regardez ce que contient le fichier avant de le renommer, puis exportez de nouveau :
+
+- **C’est bien la copie réduite de la photo.** Rendez-lui son nom exact. Selon la photo, l’export l’omet et la restauration la recrée, ou bien le ZIP la garde et la restauration la remet en place. Les deux cas sont décrits dans [Limites et récupération](#limites-et-récupération).
+- **C’est une autre image, à garder.** Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export pourrait l’omettre sans avertissement, ou la carte l’afficherait à la place de la copie.
+
+Sinon, travaillez sur une copie du ZIP. Mettez d’abord le fichier de côté, puis retirez-le de cette copie sous son nom exact :
+
+```sh
+unzip -p copie.zip 'uploads/PHOTO-480.WEBP' > fichier-mis-de-cote.webp
+zip -d copie.zip 'uploads/PHOTO-480.WEBP'
+```
+
+[Testez ensuite la restauration](#tester-une-restauration) : le backend recrée la copie réduite depuis la photo.
 
 ### Examiner et retirer des photos orphelines
 

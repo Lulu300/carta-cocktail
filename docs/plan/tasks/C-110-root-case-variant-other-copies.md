@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: [C-109]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md]
+touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch:
 pr:
