@@ -5,6 +5,19 @@ import { stack } from './support/stack';
 /** Pages a guest sees: they also run on a phone, where the public menu is mostly used. */
 const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
+/**
+ * Pages of a menu and of its items. They have a desktop stack of their own (C-76): with them,
+ * chromium-main went over 500 of the 600 requests. Any other file runs in chromium-main.
+ */
+const MENU_SPECS = [
+  'admin-phone-width',
+  'availability-warnings',
+  'menu-conflict',
+  'personal-bottle-menu',
+  'public-layout',
+  'publish-menu',
+].map((name) => `**/${name}.spec.ts`);
+
 /** Journeys of the browser matrix alone. */
 const MATRIX_ONLY = /@matrix-only/;
 
@@ -20,7 +33,14 @@ const profiles = [
   {
     name: 'chromium-main',
     testMatch: /\.spec\.ts$/,
-    testIgnore: PUBLIC_SPECS,
+    testIgnore: [PUBLIC_SPECS, ...MENU_SPECS],
+    grepInvert: MATRIX_ONLY,
+    use: { ...devices['Desktop Chrome'] },
+    dependencies: ['setup'],
+  },
+  {
+    name: 'chromium-menus',
+    testMatch: MENU_SPECS,
     grepInvert: MATRIX_ONLY,
     use: { ...devices['Desktop Chrome'] },
     dependencies: ['setup'],
@@ -43,13 +63,13 @@ const profiles = [
 ];
 
 const PROFILE_GROUPS: Record<string, string[]> = {
-  chromium: ['chromium-main', 'chromium-public'],
+  chromium: ['chromium-main', 'chromium-menus', 'chromium-public'],
 };
 
 /**
- * `E2E_PROFILE` picks one profile of the main suite, or `chromium` for both desktop profiles
- * (which the launcher expands onto two sequential stacks). Each profile runs on its own stack
- * so every launch stays well below the 600 req/min API limit (D-68, D-83).
+ * `E2E_PROFILE` picks one profile of the main suite, or `chromium` for the desktop ones (which
+ * the launcher expands onto three sequential stacks). Each profile runs on its own stack so
+ * every launch stays well below the 600 req/min API limit (D-68, D-83).
  */
 function mainSuite(profile?: string) {
   const wanted = profile

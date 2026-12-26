@@ -13,6 +13,7 @@ import * as common from '../validation/common';
 import * as errors from '../validation/errors';
 import * as ingredients from '../validation/ingredients';
 import * as menuBottles from '../validation/menuBottles';
+import * as menuComposition from '../validation/menuComposition';
 import * as menus from '../validation/menus';
 import * as menuSections from '../validation/menuSections';
 import * as openapi from '../validation/openapi';
@@ -48,6 +49,7 @@ export const VALIDATION_MODULES = {
   errors,
   ingredients,
   menuBottles,
+  menuComposition,
   menus,
   menuSections,
   openapi,

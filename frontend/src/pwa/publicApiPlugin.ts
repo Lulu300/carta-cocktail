@@ -2,7 +2,8 @@
  * Workbox runtime-caching callbacks for guest `/api/public/` reads.
  * Imported at build time by `vite.config.ts` and never bundled into the browser entry chunk.
  * Each callback is serialized standalone into `sw.js` by `workbox-build`, so none of them
- * may reference outer-scope variables or helpers.
+ * may reference outer-scope variables or helpers. No object spread either: `workbox-build`
+ * compiles it to a helper that `sw.js` cannot reach, which only the built worker shows.
  */
 
 interface LatestPublicEntry {
@@ -13,6 +14,8 @@ interface LatestPublicEntry {
 interface PublicApiTracker {
   epoch: string;
   seq: number;
+  /** The last request sent for each path, whatever its outcome. */
+  started: Map<string, number>;
   latest: Map<string, LatestPublicEntry>;
   waiters: Map<string, Map<string, number>>;
 }
@@ -28,8 +31,12 @@ interface SwGlobalScope {
     get(id: string): Promise<{ postMessage(message: unknown): void } | undefined>;
   };
   caches?: {
-    open(cacheName: string): Promise<{ match(request: Request): Promise<Response | undefined> }>;
+    open(cacheName: string): Promise<{
+      match(request: Request): Promise<Response | undefined>;
+      put(request: Request, response: Response): Promise<void>;
+    }>;
   };
+  navigator?: { onLine: boolean };
 }
 
 interface RouteMatchContext {
@@ -42,6 +49,17 @@ interface WorkboxCallbackContext {
   request: Request;
   event: Event;
   state?: Record<string, unknown>;
+}
+
+/** The callbacks `fetchDidFail` reaches through `this`, the plugin Workbox calls it on. */
+interface PublicApiResponseCallbacks {
+  requestWillFetch(context: Omit<WorkboxCallbackContext, 'event'>): Promise<Request>;
+  cacheWillUpdate(
+    context: WorkboxCallbackContext & { response: Response },
+  ): Promise<Response | null>;
+  cacheDidUpdate(
+    context: Omit<WorkboxCallbackContext, 'event'> & { newResponse: Response },
+  ): Promise<void>;
 }
 
 /**
@@ -87,6 +105,7 @@ export const publicApiCacheabilityPlugin = {
  * stamps direct and fallback responses with synthetic `X-Carta-Sw-*` headers so the page can
  * tie each result to its own request, keeps metadata bounded without retaining parsed JSON,
  * and delivers fresh 200/404 responses to waiting guest tabs without extra network traffic.
+ * Only a request that failed without any answer is sent again (see `fetchDidFail`).
  */
 export const publicApiRefreshPlugin = {
   requestWillFetch: async ({
@@ -100,11 +119,72 @@ export const publicApiRefreshPlugin = {
     const tracker = (scope.cartaPublicApi ??= {
       epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       seq: 0,
+      started: new Map(),
       latest: new Map(),
       waiters: new Map(),
     });
-    (state as PublicApiPluginState).seq = ++tracker.seq;
+    const seq = ++tracker.seq;
+    (state as PublicApiPluginState).seq = seq;
+    const path = new URL(request.url).pathname;
+    tracker.started.delete(path);
+    tracker.started.set(path, seq);
+    if (tracker.started.size > 100) {
+      const oldest = tracker.started.keys().next().value;
+      if (oldest !== undefined) tracker.started.delete(oldest);
+    }
     return request;
+  },
+
+  /**
+   * When a connection comes back, the page can be online a moment before this worker: its
+   * single read then fails here, and no other `online` event follows. The page already has the
+   * fallback, so try again in the background, at most three times and only while a tab still
+   * waits and no newer request for the path has started. A device that reports itself offline
+   * sends nothing: the page asks again on its `online` event.
+   * Not an arrow function: `this` is the plugin, whose other callbacks order and deliver the answer.
+   */
+  fetchDidFail: async function (
+    this: PublicApiResponseCallbacks,
+    { request, event, state }: WorkboxCallbackContext,
+  ): Promise<void> {
+    const scope = globalThis as unknown as SwGlobalScope;
+    const tracker = scope.cartaPublicApi;
+    let seq = (state as PublicApiPluginState | undefined)?.seq;
+    const path = new URL(request.url).pathname;
+    const isDetail = /^\/api\/public\/(menus|cocktails)\/[^/]+$/.test(path);
+    // The paths the page refreshes in place (publicGuestQueryForPath in src/queries/keys.ts)
+    const isRefreshed = isDetail || /^\/api\/public\/(menus|units)$/.test(path);
+    if (!tracker || !seq || !isRefreshed || request.signal.aborted) return;
+
+    const retry = async () => {
+      for (const delay of [500, 1500, 4000]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (scope.navigator?.onLine === false) continue;
+        const waiting = [...(tracker.waiters.get(path)?.keys() ?? [])];
+        const tabs = await Promise.all(waiting.map((id) => scope.clients?.get(id)));
+        if (!tabs.some(Boolean) || tracker.started.get(path) !== seq) return;
+
+        const retryState: Record<string, unknown> = {};
+        await this.requestWillFetch({ request, state: retryState });
+        seq = (retryState as PublicApiPluginState).seq;
+        let response: Response;
+        try {
+          response = await fetch(request.clone());
+        } catch {
+          continue; // Still no network
+        }
+        // The server answered: an error is its own, as for a first request
+        if (response.status !== 200 && !(isDetail && response.status === 404)) return;
+        const kept = await this.cacheWillUpdate({ request, response, event, state: retryState });
+        if (!kept) return;
+        const cache = await scope.caches?.open('public-api');
+        await cache?.put(request, kept.clone());
+        await this.cacheDidUpdate({ request, newResponse: kept, state: retryState });
+        return;
+      }
+    };
+    // Keeps the worker alive without delaying the fallback, which Workbox serves on return.
+    (event as unknown as { waitUntil(promise: Promise<void>): void }).waitUntil(retry());
   },
 
   fetchDidSucceed: async ({
@@ -143,6 +223,7 @@ export const publicApiRefreshPlugin = {
     const tracker = (scope.cartaPublicApi ??= {
       epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       seq: 0,
+      started: new Map(),
       latest: new Map(),
       waiters: new Map(),
     });
@@ -204,6 +285,7 @@ export const publicApiRefreshPlugin = {
     const tracker = (scope.cartaPublicApi ??= {
       epoch: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       seq: 0,
+      started: new Map(),
       latest: new Map(),
       waiters: new Map(),
     });

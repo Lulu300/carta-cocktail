@@ -9,6 +9,7 @@ import type { MenuBottleExclusion, MenuDetail } from '../../../types';
 import { qk } from '../../../queries/keys';
 import { describeMutationError } from '../../../queries/deletionImpact';
 import { toast } from '../../ui/ToastStore';
+import { followVersion } from './compositionVersion';
 
 /** The cached data of a menu editor; a part never loaded stays undefined. */
 export interface MenuState {
@@ -24,6 +25,8 @@ interface MenuMutationOptions<Variables, Data> {
   applyOptimistic?: (state: MenuState, variables: Variables) => MenuState;
   /** What the server holds after a success; the optimistic change by default. */
   applyConfirmed?: (state: MenuState, variables: Variables, data: Data) => MenuState;
+  /** Handles a change that failed on `confirmed`. Returns what to toast, undefined for nothing. */
+  onFailure?: (error: Error, variables: Variables, confirmed: MenuState) => unknown;
   /** i18n key of a success toast. */
   successMessage?: string;
   errorFeedback?: 'toast' | 'dialog';
@@ -102,6 +105,7 @@ export function useMenuMutation<Variables, Data = unknown>({
   mutationFn,
   applyOptimistic,
   applyConfirmed = applyOptimistic,
+  onFailure,
   successMessage,
   errorFeedback,
 }: MenuMutationOptions<Variables, Data>): MenuMutation<Variables, Data> {
@@ -139,10 +143,14 @@ export function useMenuMutation<Variables, Data = unknown>({
     onSuccess: (data, variables) => {
       const queue = queueOf();
       if (applyConfirmed) queue.confirmed = applyConfirmed(queue.confirmed, variables, data);
+      queue.confirmed = updateMenu(queue.confirmed, (menu) => followVersion(menu, data));
       if (successMessage) toast.success(t(successMessage));
     },
-    onError: (error) => {
-      if (errorFeedback !== 'dialog') toast.error(describeMutationError(error, t));
+    onError: (error, variables) => {
+      const message = onFailure
+        ? onFailure(error, variables, queueOf().confirmed)
+        : describeMutationError(error, t);
+      if (message !== undefined && errorFeedback !== 'dialog') toast.error(message);
     },
     onSettled: async (_data, _error, _variables, change) => {
       const queue = queueOf();

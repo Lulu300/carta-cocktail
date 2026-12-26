@@ -221,8 +221,10 @@ request POST /api/menus "${auth[@]}" -H 'Content-Type: application/json' \
   --data "{\"name\":\"Smoke menu\",\"slug\":\"$menu_slug\",\"isPublic\":true}"
 expect_status 201
 menu_id="$(json_field .id)"
+# A list replaces the composition read at this version
+composition_version="$(json_field .compositionVersion)"
 request PUT "/api/menus/$menu_id" "${auth[@]}" -H 'Content-Type: application/json' \
-  --data "{\"cocktails\":[{\"cocktailId\":$cocktail_id}]}"
+  --data "{\"compositionVersion\":\"$composition_version\",\"cocktails\":[{\"cocktailId\":$cocktail_id}]}"
 expect_status 200
 
 step "A link preview robot gets the Open Graph tags of /menu/$menu_slug"

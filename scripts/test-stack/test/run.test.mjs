@@ -235,33 +235,39 @@ test('each profile runs on its own stack, one after the other', (t) => {
   assert.equal(status, 0, stderr);
   assert.equal(
     readFileSync(join(dir, 'profiles'), 'utf8'),
-    'chromium-main\nchromium-public\nmobile\n',
+    'chromium-main\nchromium-menus\nchromium-public\nmobile\n',
+  );
+  assert.equal(projects.length, 4);
+  assert.deepEqual(steps, [...lifecycle, ...lifecycle, ...lifecycle, ...lifecycle]);
+  assert.deepEqual(dirs, []);
+});
+
+test('E2E_PROFILE=chromium expands to the three desktop stacks sequentially', (t) => {
+  const { dir, run } = fixture(t, 'success');
+  const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: 'chromium' });
+  assert.equal(status, 0, stderr);
+  assert.equal(
+    readFileSync(join(dir, 'profiles'), 'utf8'),
+    'chromium-main\nchromium-menus\nchromium-public\n',
   );
   assert.equal(projects.length, 3);
   assert.deepEqual(steps, [...lifecycle, ...lifecycle, ...lifecycle]);
   assert.deepEqual(dirs, []);
 });
 
-test('E2E_PROFILE=chromium expands to both desktop stacks sequentially', (t) => {
-  const { dir, run } = fixture(t, 'success');
-  const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: 'chromium' });
-  assert.equal(status, 0, stderr);
-  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium-main\nchromium-public\n');
-  assert.equal(projects.length, 2);
-  assert.deepEqual(steps, [...lifecycle, ...lifecycle]);
-  assert.deepEqual(dirs, []);
-});
-
-test('E2E_PROFILE=chromium still runs chromium-public when chromium-main fails', (t) => {
+test('E2E_PROFILE=chromium still runs the other desktop profiles when chromium-main fails', (t) => {
   const { dir, run } = fixture(t, 'fail-first');
   const { status, dirs, projects } = run(undefined, { E2E_PROFILE: 'chromium' });
   assert.equal(status, 1);
-  assert.equal(readFileSync(join(dir, 'profiles'), 'utf8'), 'chromium-main\nchromium-public\n');
-  assert.equal(projects.length, 2);
+  assert.equal(
+    readFileSync(join(dir, 'profiles'), 'utf8'),
+    'chromium-main\nchromium-menus\nchromium-public\n',
+  );
+  assert.equal(projects.length, 3);
   assert.deepEqual(dirs, []);
 });
 
-for (const profile of ['chromium-main', 'chromium-public', 'mobile']) {
+for (const profile of ['chromium-main', 'chromium-menus', 'chromium-public', 'mobile']) {
   test(`E2E_PROFILE=${profile} runs that profile alone on one stack`, (t) => {
     const { dir, run } = fixture(t, 'success');
     const { status, stderr, steps, dirs, projects } = run(undefined, { E2E_PROFILE: profile });
@@ -277,22 +283,22 @@ for (const [label, extra, message] of [
   [
     'unknown E2E_PROFILE',
     { E2E_PROFILE: 'tablet' },
-    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-menus, chromium-public, mobile/,
   ],
   [
     'typo in E2E_PROFILE',
     { E2E_PROFILE: 'chromium-pub' },
-    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-menus, chromium-public, mobile/,
   ],
   [
     'inherited key in E2E_PROFILE (toString)',
     { E2E_PROFILE: 'toString' },
-    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-menus, chromium-public, mobile/,
   ],
   [
     'inherited key in E2E_PROFILE (constructor)',
     { E2E_PROFILE: 'constructor' },
-    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/,
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-menus, chromium-public, mobile/,
   ],
   [
     'unknown E2E_BROWSER',
@@ -338,10 +344,10 @@ test('a failed profile fails the run, still shows the others and keeps all logs'
   assert.equal(status, 1);
   assert.equal(
     readFileSync(join(dir, 'profiles'), 'utf8'),
-    'chromium-main\nchromium-public\nmobile\n',
+    'chromium-main\nchromium-menus\nchromium-public\nmobile\n',
   );
   const logs = readFileSync(join(dir, 'compose.log'), 'utf8');
-  assert.ok(projects.length === 3 && projects.every((project) => logs.includes(project)));
+  assert.ok(projects.length === 4 && projects.every((project) => logs.includes(project)));
   assert.deepEqual(dirs, []);
 });
 
@@ -351,9 +357,9 @@ test('a failure in the first profile still runs the following profiles to comple
   assert.equal(status, 1);
   assert.equal(
     readFileSync(join(dir, 'profiles'), 'utf8'),
-    'chromium-main\nchromium-public\nmobile\n',
+    'chromium-main\nchromium-menus\nchromium-public\nmobile\n',
   );
-  assert.equal(projects.length, 3);
+  assert.equal(projects.length, 4);
   assert.deepEqual(dirs, []);
 });
 

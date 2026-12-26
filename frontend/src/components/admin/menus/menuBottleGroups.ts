@@ -33,7 +33,7 @@ export interface BottleChoiceGroup {
 }
 
 /** Entries not saved yet get a temporary negative id (see useMenuBottles). */
-export function isSavedEntry(entry: MenuBottle): boolean {
+function isSavedEntry(entry: MenuBottle): boolean {
   return entry.id > 0;
 }
 

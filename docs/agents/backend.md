@@ -47,6 +47,17 @@ For `CATEGORY` sources, `CocktailPreferredBottle` records can specify preferred 
 - A missing line carries its `sourceId` and its `missingReason` (`noBottle`, `emptyBottles` with the `emptyBottleNames` of a category, `unavailable`, `notEnough`), a low stock resource its `sourceType` and `sourceId`: the admin names the cause and links to the source
 - `withManualSwitch()` adds `offered` (the manual switch, `Cocktail.isAvailable`) and `availableToGuests` (switch on and at least one serving in stock): the admin pages show it and the public endpoints answer it as `available`, one rule for both
 
+## Menu composition
+
+The composition of a menu is its sections, cocktails and bottles, with their order, section and visibility. `Menu.compositionVersion` changes with each of them (C-76):
+
+- A request that sends a whole list, or a complete order, requires the version its client read. Write it in `services/menuComposition.ts`, on top of `claimComposition()`, which checks and replaces the version in one statement. Call it first in the transaction
+- Any other write calls `recordCompositionChange()` in its transaction, once per menu it changes, even through a cascade or from another resource, and answers `composition`. A write that changes nothing in the menu leaves the version: `compositionAfter()` decides which. An accepted sort always changes it, even to the same order
+- `PUT /menus/:id` without a list checks and answers no version: its client may not have read the current composition. Never add `compositionVersion` to that answer
+- Read a menu with its version through `readMenuDetail()`, outside a transaction: Prisma reads the row of the menu before its relations, so the version is never newer than the items
+- Never read `updatedAt` for this: it moves the public list of menus, and a section does not touch it. Guests never receive the version
+- Read sections and items with `MENU_ORDER`, for the admin and guests alike: two of them can share a position
+
 ## Translations
 
 Entity names support multi-language via JSON strings stored in SQLite (`'{"fr": "Rhum", "en": "Rum"}'`).
@@ -103,6 +114,7 @@ nginx (`frontend/nginx.conf.template`) limits the whole multipart body, so its `
 - Every copy is named after `imagePath` (`derivedVariantNames()`), with no schema change: `frontend/src/utils/uploads.ts` builds the same names. Deleting or replacing a photo deletes its copies
 - Photos stored before the copies existed keep their original file, never rewritten. `backfillImageVariants()` adds the missing copies in the background at startup (`src/index.ts`) and after a backup restore; until then the public pages and link previews use the photo itself
 - Stored at the root of `config.uploadDir`: `UPLOAD_DIR`, or `<repo>/uploads` when it is not set. The Docker image and both compose files set `UPLOAD_DIR=/app/uploads` (the `uploads` volume)
+- A backup restore flattens `uploads/` (C-05), with one exception (C-107): when the archive has no root copy that its photo can make again, the nested files the volume takes for that copy keep their own path. A path that cannot be made, or a file or folder left where the backfill writes a copy (or, while that copy is missing, its `partialName()`), refuses the whole restore before the switch (400)
 - Served statically at `/uploads/*`
 - Tests build real images with `src/test/images.ts` (`testImage()`, `jpegOfSize()`, `writeStoredPhoto()`)
 

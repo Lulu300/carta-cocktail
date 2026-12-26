@@ -1,26 +1,23 @@
 import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { Menu, Prisma } from '../generated/prisma/client';
+import type { Menu } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../errors';
 import { valid, validate } from '../validation/validate';
 import { IdParams, idRequest, MessageResponse } from '../validation/common';
 import {
+  CreatedMenu,
   MenuCreate,
   MenuDetail,
   MenuOverview,
-  MenuRow,
   MenuUpdate,
   UpdatedMenu,
 } from '../validation/menus';
 import { apiDocs } from '../openapi/routeDoc';
-import {
-  assertBottlesAllowed,
-  assertCocktailsAllowed,
-  isSystemMenu,
-} from '../services/menuSyncService';
+import { MENU_ORDER, readMenuDetail, replaceComposition } from '../services/menuComposition';
+import { isSystemMenu } from '../services/menuSyncService';
 import { VISIBLE_ITEMS_COUNT } from '../services/menuVisibility';
 import { parseNameTranslations } from '../utils/translations';
 
@@ -28,10 +25,6 @@ const router = Router();
 const doc = apiDocs('Menus');
 
 const NOT_FOUND = 'No menu has this id.';
-
-interface MenuItemInput {
-  menuSectionId?: number | null;
-}
 
 function normalizeSlug(slug: string): string {
   return slug.toLowerCase().replace(/[^a-z0-9-]/g, '-');
@@ -48,22 +41,6 @@ function changesSystemMenuIdentity(
   return slugChanged || typeChanged;
 }
 
-async function assertSectionsBelongToMenu(
-  tx: Prisma.TransactionClient,
-  menuId: number,
-  items: MenuItemInput[],
-): Promise<void> {
-  const sectionIds = items
-    .map((item) => item.menuSectionId)
-    .filter((id): id is number => id != null);
-  const uniqueIds = [...new Set(sectionIds)];
-  if (uniqueIds.length === 0) return;
-
-  const owned = await tx.menuSection.count({ where: { id: { in: uniqueIds }, menuId } });
-  // Thrown inside the transaction, so it also rolls it back
-  if (owned !== uniqueIds.length) throw new BadRequestError();
-}
-
 router.get(
   '/',
   doc({
@@ -77,6 +54,7 @@ router.get(
     // Two counts of the same relations cannot share one `_count`: the visible ones come from a second query.
     const [menus, visibleCounts] = await parallelReads([
       prisma.menu.findMany({
+        omit: { compositionVersion: true },
         include: { _count: { select: { cocktails: true, bottles: true } } },
         orderBy: { createdAt: 'desc' },
       }),
@@ -97,41 +75,15 @@ router.get(
   doc({
     operationId: 'getMenu',
     summary: 'Get a menu',
-    description: 'With its sections, cocktails and bottles, hidden ones included.',
+    description:
+      'With its sections, cocktails and bottles, hidden ones included. `compositionVersion` is the version of that composition: send it back to replace a list (`updateMenu`) or to sort one (`reorderMenuBottles`, `reorderMenuSections`).',
     responses: { 200: MenuDetail },
     errors: { 404: NOT_FOUND },
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
-    const menu = await prisma.menu.findUnique({
-      where: { id: valid<typeof idRequest>(res).params.id },
-      include: {
-        sections: {
-          orderBy: { position: 'asc' },
-        },
-        cocktails: {
-          include: {
-            cocktail: {
-              include: {
-                ingredients: {
-                  include: { unit: true, bottle: true, category: true, ingredient: true },
-                  orderBy: { position: 'asc' },
-                },
-              },
-            },
-          },
-          orderBy: { position: 'asc' },
-        },
-        bottles: {
-          include: {
-            bottle: {
-              include: { category: true },
-            },
-          },
-          orderBy: { position: 'asc' },
-        },
-      },
-    });
+    const { id } = valid<typeof idRequest>(res).params;
+    const menu = await readMenuDetail(id);
     if (!menu) throw new NotFoundError();
     res.json(parseNameTranslations(menu));
   },
@@ -144,7 +96,7 @@ router.post(
   doc({
     operationId: 'createMenu',
     summary: 'Create a menu',
-    responses: { 201: MenuRow },
+    responses: { 201: CreatedMenu },
     errors: { 409: 'Another menu has this slug.' },
   }),
   validate(createSchemas),
@@ -171,13 +123,13 @@ router.put(
     operationId: 'updateMenu',
     summary: 'Update a menu',
     description:
-      'Only the fields present in the body change. A list of cocktails or bottles replaces the whole composition of the menu.',
+      'Only the fields present in the body change. A list of cocktails or bottles replaces the whole list of the menu, and then requires `compositionVersion`, read with the menu (`getMenu`). The answer then carries `composition`, as every write of the composition does. Without a list, no version is needed, checked or answered: the composition may have changed since you read it. A refused request changes nothing, the other fields included.',
     responses: { 200: UpdatedMenu },
     errors: {
-      400: 'Invalid request, an item the menu type does not allow, a section of another menu, a new type, or bottles sent to a system menu.',
+      400: 'Invalid request, a list without `compositionVersion` (`details.reason` is `compositionVersionMissing`), an item the menu type does not allow, a section of another menu, a new type, or bottles sent to a system menu.',
       403: 'The slug or the type of a system menu cannot change.',
       404: NOT_FOUND,
-      409: 'Another menu has this slug.',
+      409: 'The composition changed since `compositionVersion` was read (`details.reason` is `compositionVersionStale`): read the menu again. Or another menu has this slug.',
     },
   }),
   validate(updateSchemas),
@@ -186,7 +138,8 @@ router.put(
       params: { id: menuId },
       body,
     } = valid<typeof updateSchemas>(res);
-    const { name, description, slug, isPublic, type, cocktails, bottles } = body;
+    const { name, description, slug, isPublic, type, cocktails, bottles, compositionVersion } =
+      body;
 
     const existing = await prisma.menu.findUnique({ where: { id: menuId } });
     if (!existing) throw new NotFoundError();
@@ -201,45 +154,12 @@ router.put(
       throw new BadRequestError('errors.menuTypeImmutable');
     }
 
-    // One transaction: a failure at any step (foreign section, duplicate slug...)
+    // One transaction: a failure at any step (outdated version, foreign section, duplicate slug...)
     // must leave the existing associations untouched.
     const menu = await prisma.$transaction(async (tx) => {
-      await assertSectionsBelongToMenu(tx, menuId, [...(cocktails ?? []), ...(bottles ?? [])]);
-      if (cocktails) assertCocktailsAllowed(existing, cocktails);
-      if (bottles)
-        await assertBottlesAllowed(
-          tx,
-          existing,
-          bottles.map((b) => b.bottleId),
-        );
-
-      if (cocktails) {
-        await tx.menuCocktail.deleteMany({ where: { menuId } });
-        await tx.menuCocktail.createMany({
-          data: cocktails.map((c, index) => ({
-            menuId,
-            cocktailId: c.cocktailId,
-            menuSectionId: c.menuSectionId ?? null,
-            position: c.position ?? index,
-            isHidden: c.isHidden ?? false,
-          })),
-        });
-      }
-
-      if (bottles) {
-        await tx.menuBottle.deleteMany({ where: { menuId } });
-        await tx.menuBottle.createMany({
-          data: bottles.map((b, index) => ({
-            menuId,
-            bottleId: b.bottleId,
-            menuSectionId: b.menuSectionId ?? null,
-            position: b.position ?? index,
-            isHidden: b.isHidden ?? false,
-          })),
-        });
-      }
-
-      return tx.menu.update({
+      const items = { cocktails, bottles };
+      const composition = await replaceComposition(tx, existing, items, compositionVersion);
+      const updated = await tx.menu.update({
         where: { id: menuId },
         // Absent fields are undefined, which Prisma leaves untouched
         data: {
@@ -252,14 +172,16 @@ router.put(
         include: {
           cocktails: {
             include: { cocktail: true },
-            orderBy: { position: 'asc' },
+            orderBy: MENU_ORDER,
           },
           bottles: {
             include: { bottle: { include: { category: true } } },
-            orderBy: { position: 'asc' },
+            orderBy: MENU_ORDER,
           },
         },
+        omit: { compositionVersion: true },
       });
+      return { ...updated, composition };
     });
     res.json(parseNameTranslations(menu));
   },

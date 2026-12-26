@@ -10,6 +10,7 @@ import Button from '../../ui/Button';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
 import { isSystemMenu } from './isSystemMenu';
+import MenuConflictAlert from './MenuConflictAlert';
 import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
 import { sectionContents } from './sectionContents';
@@ -49,6 +50,7 @@ export default function MenuEditorLayout({
 }: MenuEditorLayoutProps) {
   const { t } = useTranslation();
   const menuQuery = useMenu(menuId);
+  const titleRef = useRef<HTMLDivElement>(null);
   // Queued with the composition changes of the menu, so its refetch never hides one of them.
   const saveInfo = useMenuMutation<Partial<MenuInfoValues>>({
     menuId,
@@ -100,7 +102,10 @@ export default function MenuEditorLayout({
 
   return (
     <PageContainer width="form">
-      <PageTitle className="mb-6">{title(menu)}</PageTitle>
+      {/* Focusable by script only: takes the focus once a conflict is answered */}
+      <div ref={titleRef} tabIndex={-1} className="mb-6">
+        <PageTitle>{title(menu)}</PageTitle>
+      </div>
       {menuQuery.isRefetchError && (
         <Alert tone="danger" className="mb-6">
           <p>{t('menus.refreshError')}</p>
@@ -124,6 +129,7 @@ export default function MenuEditorLayout({
       <div className="mt-6">
         <BackToList />
       </div>
+      <MenuConflictAlert menu={menu} onAnswered={() => titleRef.current?.focus()} />
     </PageContainer>
   );
 }

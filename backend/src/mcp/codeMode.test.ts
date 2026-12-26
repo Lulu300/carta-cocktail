@@ -12,6 +12,8 @@ import {
   seedApiToken,
   seedBottle,
   seedCategory,
+  seedMenu,
+  seedMenuSection,
   listenOnLoopback,
   type ListeningServer,
   prisma,
@@ -251,6 +253,35 @@ describe('execute', () => {
     expect(
       (await prisma.bottle.findUniqueOrThrow({ where: { id: bottle.id } })).remainingPercent,
     ).toBe(35);
+  });
+
+  it('should sort a menu with the version read in the same run, and refuse an outdated one', async () => {
+    const menu = await seedMenu();
+    for (const position of [0, 1]) await seedMenuSection(menu.id, { position });
+    const code = `async () => {
+      const read = async () => (await codemode.request({ method: 'GET', path: '/api/menus/${menu.id}' })).body;
+      const { sections, compositionVersion } = await read();
+      const sectionIds = sections.map((section) => section.id).reverse();
+      const body = { sectionIds, compositionVersion };
+      const sort = () => codemode.request({ method: 'POST', path: '/api/menu-sections/menu/${menu.id}/sections/reorder', body });
+      const { composition } = (await sort()).body;
+      const published = (await codemode.request({ method: 'PUT', path: '/api/menus/${menu.id}', body: { isPublic: true } })).body;
+      const after = await read();
+      const outdated = await sort().catch((error) => ({ status: error.status, reason: error.body.details.reason }));
+      return {
+        isSorted: after.sections.every((section, index) => section.id === sectionIds[index]),
+        isFollowed: composition.previousVersion === compositionVersion && composition.version === after.compositionVersion,
+        isPublishedWithoutVersion: published.isPublic && !JSON.stringify(published).includes(composition.version),
+        outdated,
+      };
+    }`;
+
+    expect(await valueOf(await readWrite(), 'execute', code)).toEqual({
+      isSorted: true,
+      isFollowed: true,
+      isPublishedWithoutVersion: true,
+      outdated: { status: 409, reason: 'compositionVersionStale' },
+    });
   });
 
   it('should reject an error answer with the status and body of the API', async () => {
