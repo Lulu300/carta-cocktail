@@ -697,11 +697,16 @@ describe('publicApiPlugin (Workbox callbacks)', () => {
   });
 });
 
-describe('fetchDidFail (background retry after a failed request)', () => {
-  // Rebuilt from their source, on one object, as Workbox calls them in sw.js
-  const plugin = Object.fromEntries(
-    Object.entries(publicApiRefreshPlugin).map(([name, fn]) => [name, serializeCallback(fn)]),
-  ) as typeof publicApiRefreshPlugin;
+// Rebuilt from their source, on one object, as Workbox calls them in sw.js
+const serializedPlugin = Object.fromEntries(
+  Object.entries(publicApiRefreshPlugin).map(([name, fn]) => [name, serializeCallback(fn)]),
+) as typeof publicApiRefreshPlugin;
+
+// Coverage only counts the source, and only the copy proves that nothing outside is needed
+describe.each([
+  { form: 'source', plugin: publicApiRefreshPlugin },
+  { form: 'serialized', plugin: serializedPlugin },
+])('fetchDidFail (background retry after a failed request, $form)', ({ plugin }) => {
   const MENU = '/api/public/menus/summer';
   const network = vi.fn<(request: Request) => Promise<Response>>();
   let env: MockSwEnv;
