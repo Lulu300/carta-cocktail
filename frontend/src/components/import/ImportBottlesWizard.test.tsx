@@ -1152,3 +1152,149 @@ describe('ImportBottlesWizard - categories equal ignoring case', () => {
     expect(screen.getByLabelText('Category')).toHaveDisplayValue('Rhum');
   });
 });
+
+// A single 80-character word from the file must wrap inside its card rather than stretch the scroll area (E-101)
+describe('ImportBottlesWizard - long names without spaces', () => {
+  const longName =
+    'RhumAgricoleExtraVieuxCaskStrengthEditionSpecialeMillessimeDistillerieMartinique';
+  const longMatched =
+    'WhiskySingleMaltTourbeFutsDeSherryOlorosoEditionLimiteeDistillerieDesHighlands80';
+
+  const buildLongPreview = (): BottleImportPreviewResponse => {
+    const categoryRef = { ...samplePreview.categories[0]!.ref, name: longName };
+    const bottleRef = {
+      ...samplePreview.bottles[0]!.ref,
+      name: longName,
+      categoryName: longName,
+    };
+    return {
+      payload: { version: 1, categories: [categoryRef], bottles: [bottleRef] },
+      categories: [{ ref: categoryRef, existingMatch: null, status: 'missing' }],
+      bottles: [
+        {
+          ref: bottleRef,
+          needsCategory: false,
+          potentialDuplicates: [
+            {
+              id: 99,
+              name: longName,
+              capacityMl: 700,
+              categoryName: longName,
+              remainingPercent: 50,
+            },
+          ],
+        },
+      ],
+      errors: [],
+      warnings: [],
+    };
+  };
+
+  it('shows the whole 80-character name with wrapping rules on both category and bottle cards', async () => {
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    const user = await previewWith(buildLongPreview());
+
+    const categoriesSection = screen
+      .getByRole('heading', { name: 'Categories' })
+      .closest('section')!;
+    const bottlesSection = screen.getByRole('heading', { name: 'Bottles' }).closest('section')!;
+
+    const categoryName = within(categoriesSection).getByText(longName);
+    expect(categoryName).toHaveClass('min-w-0', 'wrap-anywhere');
+    expect(categoryName).not.toHaveClass('overflow-hidden', 'truncate');
+    expect(within(categoriesSection).getByText('To create')).toBeInTheDocument();
+    expect(within(categoriesSection).getByLabelText('Name')).toHaveValue(longName);
+
+    const bottleName = within(bottlesSection).getByText(longName);
+    expect(bottleName).toHaveClass('flex-auto', 'min-w-0', 'wrap-anywhere');
+    expect(bottleName).not.toHaveClass('overflow-hidden', 'truncate');
+    expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
+    expect(within(bottlesSection).getByText('×2')).toBeInTheDocument();
+    expect(within(bottlesSection).getByText('1 existing duplicate')).toBeInTheDocument();
+    expect(within(bottlesSection).getByLabelText('Category')).toHaveClass('flex-1', 'min-w-0');
+    expect(within(bottlesSection).getByRole('button', { name: `Skip ${longName}` })).toHaveClass(
+      'shrink-0',
+    );
+
+    // Can proceed cleanly to the confirm step with the long name
+    await user.click(screen.getAllByText('Next').at(-1)!);
+    expect(screen.getByText('Import summary')).toBeInTheDocument();
+  });
+
+  it('wraps long names in ambiguous matches, existing-name hints and collision errors', async () => {
+    const existingA = buildCategory({ id: 1, name: longName });
+    const existingB = buildCategory({ id: 2, name: longName.toUpperCase() });
+    const existingMatched = buildCategory({ id: 3, name: longMatched });
+    mockApiResponse('get', '/api/categories', [existingA, existingB, existingMatched]);
+
+    const matchedRef = { ...samplePreview.categories[0]!.ref, name: longMatched };
+    const ambigRef = { ...samplePreview.categories[0]!.ref, name: longName.toLowerCase() };
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    const user = await previewWith({
+      ...buildLongPreview(),
+      payload: {
+        ...samplePreview.payload,
+        categories: [matchedRef, ambigRef],
+      },
+      categories: [
+        {
+          ref: matchedRef,
+          existingMatch: { id: 3, name: longMatched, type: 'SPIRIT', desiredStock: 1 },
+          status: 'matched',
+        },
+        {
+          ref: ambigRef,
+          existingMatch: null,
+          status: 'ambiguous',
+          ambiguousMatches: [
+            { id: 1, name: longName, type: 'SPIRIT', desiredStock: 1 },
+            { id: 2, name: longName.toUpperCase(), type: 'SPIRIT', desiredStock: 1 },
+          ],
+        },
+      ],
+    });
+
+    const ambiguousNotice = screen.getByText(
+      `Several existing ones differ only by case: ${longName}, ${longName.toUpperCase()}. Use one of them, or create it under another name.`,
+    );
+    expect(ambiguousNotice.parentElement).toHaveClass('wrap-anywhere');
+
+    const [createMatched, createAmbiguous] = screen.getAllByRole('button', { name: 'Create' });
+    await user.click(createMatched!);
+    await user.click(createAmbiguous!);
+
+    const hint = screen.getByText(
+      `Already exists as "${longMatched}": it will be used as it is, and the other fields are ignored.`,
+    );
+    expect(hint.parentElement).toHaveClass('min-w-0', 'wrap-anywhere');
+
+    const collisionError = screen.getByText(
+      `Matches ${longName}, ${longName.toUpperCase()}, which differ only by case: use one of them, or change this value.`,
+    );
+    expect(collisionError.parentElement).toHaveClass('min-w-0', 'wrap-anywhere');
+  });
+
+  it('keeps the full long name and card controls accessible in French', async () => {
+    await i18n.changeLanguage('fr');
+    render(<ImportBottlesWizard onClose={() => undefined} />);
+    await previewWith(buildLongPreview(), { next: 'Suivant', bottles: 'Bouteilles' });
+
+    const categoriesSection = screen
+      .getByRole('heading', { name: 'Catégories' })
+      .closest('section')!;
+    const bottlesSection = screen.getByRole('heading', { name: 'Bouteilles' }).closest('section')!;
+
+    expect(within(categoriesSection).getByText(longName)).toHaveClass('min-w-0', 'wrap-anywhere');
+    expect(within(categoriesSection).getByText('À créer')).toBeInTheDocument();
+    expect(within(bottlesSection).getByText(longName)).toHaveClass(
+      'flex-auto',
+      'min-w-0',
+      'wrap-anywhere',
+    );
+    expect(within(bottlesSection).getByText('700 ml')).toBeInTheDocument();
+    expect(within(bottlesSection).getByText('1 doublon existant')).toBeInTheDocument();
+    expect(
+      within(bottlesSection).getByRole('button', { name: `Ignorer ${longName}` }),
+    ).toBeInTheDocument();
+  });
+});

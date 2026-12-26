@@ -64,13 +64,21 @@ export default function BottleImportCategoryStep({
               : {};
           return (
             <div key={key} className="border border-line rounded-control p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                <MatchDot status={entry.status} />
-                <span className="flex-1 text-sm font-medium">{entry.ref.name}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 flex-auto min-w-0">
+                  <MatchDot status={entry.status} />
+                  <span className="min-w-0 wrap-anywhere text-sm font-medium">
+                    {entry.ref.name}
+                  </span>
+                </div>
                 <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
               </div>
-              {isAmbiguous && <AmbiguousMatches matches={entry.ambiguousMatches ?? []} />}
-              <div className="flex gap-2">
+              {isAmbiguous && (
+                <div className="wrap-anywhere">
+                  <AmbiguousMatches matches={entry.ambiguousMatches ?? []} />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
                 {(match || isAmbiguous) && (
                   <ChoiceButton
                     selected={choice === 'use_existing'}
@@ -117,6 +125,7 @@ export default function BottleImportCategoryStep({
                     hideLabel
                     hint={nameMessages.hint}
                     error={nameMessages.error}
+                    className="min-w-0 wrap-anywhere"
                   >
                     <Input
                       value={resolution.data.name}
@@ -132,6 +141,7 @@ export default function BottleImportCategoryStep({
                   <Field
                     label={t('categories.type')}
                     hideLabel
+                    className="min-w-0"
                     error={
                       isMissingCategoryType(resolution.data.type, categoryTypes)
                         ? t('categories.typeRequired')

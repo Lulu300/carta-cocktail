@@ -47,8 +47,10 @@ export default function BottleImportRowsStep({
                 !isSkipped && (needsCategory ? 'border-warning/40' : 'border-line'),
               )}
             >
-              <div className="flex items-center gap-2">
-                <span className="flex-1 text-sm font-medium">{entry.ref.name}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex-auto min-w-0 wrap-anywhere text-sm font-medium">
+                  {entry.ref.name}
+                </span>
                 <span className="text-xs text-fg-muted">
                   {t('units.ml', { value: entry.ref.capacityMl })}
                 </span>
@@ -72,7 +74,7 @@ export default function BottleImportRowsStep({
                   value={shownIndex === -1 ? '' : String(shownIndex)}
                   onChange={(e) => onChange(key, pickCategory(e.target.value))}
                   disabled={isSkipped}
-                  className="flex-1"
+                  className="flex-1 min-w-0"
                 >
                   <option value="">{t('bottles.importWizard.pickCategory')}</option>
                   {categories.options.map((option, optionIndex) => (
@@ -99,7 +101,7 @@ export default function BottleImportRowsStep({
                     )
                   }
                   className={cx(
-                    'text-xs px-3 py-1.5 rounded-control transition-colors border',
+                    'shrink-0 text-xs px-3 py-1.5 rounded-control transition-colors border',
                     isSkipped
                       ? 'bg-surface-2 text-fg-soft border-line-strong'
                       : 'text-fg-muted border-line hover:border-line-strong',
