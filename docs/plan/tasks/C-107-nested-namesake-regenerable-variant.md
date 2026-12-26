@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: done
+status: review
 owner: agent
 depends_on: [C-106]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md, backend/src/services/cocktail/imageVariants.ts, docs/plan/tasks/C-109-root-case-variant-takes-copy-slot.md]
 sources: []
 branch: feature/C-107-nested-namesake-regenerable-variant
 pr: 437
@@ -55,12 +55,14 @@ La forme de la solution reste à choisir. Si elle impose d’abandonner, de dép
 - Chemin ambigu ou impossible à recréer sans collision : HTTP 400 avant toute bascule, base, photos et accès conservés.
 - Aucune substitution ni suppression silencieuse.
 
+**Application aux noms de casse différente**, précisée par le coordinateur après la relecture du 2026-12-26, sans nouvelle réponse du propriétaire : la décision porte sur les chemins réellement conservés. Un fichier de sous-dossier que le volume prend pour la copie garde son chemin s’il est libre. Le refus est réservé aux chemins qui se confondent et à la place d’une copie à recréer déjà occupée.
+
 ## Critères d'acceptation
 
-- [x] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
-- [x] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
-- [x] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
-- [x] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
+- [ ] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
+- [ ] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
+- [ ] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
+- [ ] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
 
 ## Tests à ajouter ou adapter
 
@@ -135,3 +137,24 @@ Restent inchangés : les originaux illisibles, trop grands ou partagés (aplatis
 `chromium-main` garde 118 requêtes libres pour 100 exigées. Ce changement n’en ajoute aucune.
 
 PR [#437](https://github.com/Lulu300/carta-cocktail/pull/437) ouverte vers `develop`, label `fix`. `verify --full` n’est pas lancé : il attend les PR #435 et #436, et son bilan sera reporté dans la description de la PR. Aucune action de mise à niveau.
+
+### 2026-12-26 · Relecture intermédiaire et corrections locales
+
+Fiche rouverte en `review` sur la PR #437. La relecture intermédiaire de `55eb0ee1d8dabb37a9e0a2054f819f2ee15a8919` demande des changements. Les critères restent décochés jusqu’à la vérification sur la base finale. Corrections locales, ni poussées ni vérifiées par `verify`, sans Docker, navigateur ni suite Node appelant Compose.
+
+1. **Régression.** Sur un volume insensible à la casse, un fichier racine `U-480.WEBP` avec l’homonyme `sub/u-480.webp` recevait 400 sur la base et 200 sur la tête relue, le fichier racine prenant la place de la copie. Une fois tous les fichiers à plat écrits, la place de chaque copie protégée est vérifiée avec les règles du volume. Refus 400 `errors.backupPhotoNameCollision` dans les deux ordres et pour les trois suffixes.
+2. **Dossiers bloquants.** Après écriture des dossiers, aucune copie que le rattrapage peut créer, anciennes et partagées comprises, ni son fichier temporaire `.partial`, ne doit être un dossier. Le refus n’a lieu que si la photo se décode, sans plafond de taille, comme le rattrapage. Aucun chemin n’est écrit à partir d’une valeur lue en base : les noms sont ceux des entrées racine de l’archive, et `partialName()` est désormais partagé avec `imageVariants.ts`.
+3. **Refus trop large.** `other/U-480.WEBP` garde maintenant son chemin et la copie est recréée, seul ou avec l’homonyme exact. Sur un volume sensible à la casse, il est aplati comme avant.
+4. **Originaux d’abord.** Leur présence à la racine est vérifiée avant le dossier de correspondance et toute extraction. Une archive qui a à la fois une collision et une photo manquante reçoit maintenant le message de la photo manquante.
+
+**Écart trouvé pendant la correction.** La tête relue reportait à la fin certains homonymes dont la photo ne peut pas recréer la copie, ce qui inversait la règle « premier gagne » entre deux doublons. La photo est maintenant vérifiée dans l’archive avant l’extraction, et ces fichiers suivent l’ordre du ZIP comme sur la base.
+
+**Limite préexistante, hors périmètre.** Un fichier racine seul, de casse différente, prend toujours la place de la copie sur un volume insensible : reproduit à l’identique sur la base et après correction, consigné dans [C-109](C-109-root-case-variant-takes-copy-slot.md). La formulation de la première seconde phase, plus haut, ne signalait pas le cas combiné du point 1.
+
+**Avant et après.** Avec le fichier de tests final, 178 cas : tête relue 22 échecs, base 47 échecs sur APFS et 53 sur une image APFS sensible à la casse, après correction 178 réussites sur les deux. Sur la tête et la base, certains échecs peuvent être en cascade d’un refus manqué. Vingt-cinq mutations du service sur chaque volume : 24 détectées. La survivante retire la garde des segments `.`, `..` et vides, que la création dossier par dossier refuse aussi avec le même 400 ; la garde explicite est conservée.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check` et 2 733 tests sur 105 fichiers passent, les trois cas du banc `scripts/performance` écartés. Couverture : lignes 99,63 % (4320/4336), branches 96,50 % (2512/2603), fonctions 99,49 % (1191/1197), instructions 99,11 % (4919/4963). Lignes modifiées depuis la base : 88/88 (estimation sur l’arbre de travail). Frontend inchangé. Rapport qualité : production 47 → 47, tests 11 → 11, aucun nouveau.
+
+**Tailles et scores ESLint (lignes / score).** `backupService.ts` 988 / 10, `backup.test.ts` 3 291 / 9. `extractUploads` passe de 67 / 8 à 57 / 9, l’étape de placement sortie dans `putNamesakesBack` 14 / 3. Nouvelles fonctions : `copiesToProtect` 14 / 3, `requireRoomForCopies` 14 / 4, `canMakeCopies` 4 / 2.
+
+**Reprise.** Après #435 et #436 et sur signal : intégrer la base, `verify --targeted`, publier sur #437 avec la description corrigée, `verify --full`, nouvelle relecture indépendante. Les quotas E2E seront à remesurer avec la pile ajoutée par #436.
