@@ -5,14 +5,19 @@ import { ADMIN_STATE_FILE, AdminApi, adminToken, uniqueName } from '../support/a
 interface Signal {
   fired: Promise<void>;
   fire: () => void;
+  fail: (reason: unknown) => void;
 }
 
 function signal(): Signal {
   let fire = () => {};
-  const fired = new Promise<void>((resolve) => {
+  let fail: Signal['fail'] = () => {};
+  const fired = new Promise<void>((resolve, reject) => {
     fire = resolve;
+    fail = reject;
   });
-  return { fired, fire };
+  // The test may not await this one: its rejection must not go unobserved
+  fired.catch(() => {});
+  return { fired, fire, fail };
 }
 
 /** An answer to the service worker that arrives when the test says so. */
@@ -39,6 +44,7 @@ interface WorkerRequests {
 const test = base.extend<{ workerRequests: (path: string) => Promise<WorkerRequests> }>({
   workerRequests: async ({ context }, use) => {
     const gates: Signal[] = [];
+    const failures: unknown[] = [];
     await use(async (path) => {
       const pattern = `**${path}`;
       const queue: { status?: number; asked: Signal; gate: Signal; sent: Signal }[] = [];
@@ -48,17 +54,25 @@ const test = base.extend<{ workerRequests: (path: string) => Promise<WorkerReque
         count += 1;
         const held = queue.shift();
         if (!held) return route.continue();
-        const answer = held.status
-          ? {
-              status: held.status,
-              contentType: 'application/json',
-              body: JSON.stringify({ error: 'Transient error' }),
-            }
-          : { response: await route.fetch() };
-        held.asked.fire();
-        await held.gate.fired;
-        await route.fulfill(answer);
-        held.sent.fire();
+        try {
+          const answer = held.status
+            ? {
+                status: held.status,
+                contentType: 'application/json',
+                body: JSON.stringify({ error: 'Transient error' }),
+              }
+            : { response: await route.fetch() };
+          held.asked.fire();
+          await held.gate.fired;
+          await route.fulfill(answer);
+          held.sent.fire();
+        } catch (error) {
+          // The waits end with the cause, and the worker's request does not stay open
+          held.asked.fail(error);
+          held.sent.fail(error);
+          failures.push(error);
+          await route.abort().catch(() => {});
+        }
       };
       await context.route(pattern, handle);
       return {
@@ -86,12 +100,14 @@ const test = base.extend<{ workerRequests: (path: string) => Promise<WorkerReque
     // Runs after a failure too: nothing stays held and no route outlives the test
     gates.forEach((gate) => gate.fire());
     await context.unrouteAll({ behavior: 'wait' });
+    // Also when the test awaited neither wait: a failed answer must not pass unnoticed
+    if (failures.length > 0) throw failures[0];
   },
 });
 
 /**
- * Listens for the service worker's next update of `path`. The function it returns resolves once
- * the page has received the update and run what that scheduled.
+ * Listens for the service worker's next update of `path`. The function it returns resolves as
+ * soon as the page has received the message, which says nothing yet about what it renders.
  */
 async function listenForUpdate(page: Page, path: string) {
   const listener = await page.evaluateHandle(
@@ -100,8 +116,7 @@ async function listenForUpdate(page: Page, path: string) {
         const handler = (event: MessageEvent) => {
           if (event.data?.type === 'carta:public-updated' && event.data?.path === targetPath) {
             navigator.serviceWorker.removeEventListener('message', handler);
-            // The page's own listener came first: let the render it queued happen
-            setTimeout(() => resolve(event.data as { seq?: string }), 0);
+            resolve(event.data as { seq?: string });
           }
         };
         navigator.serviceWorker.addEventListener('message', handler);
@@ -109,7 +124,19 @@ async function listenForUpdate(page: Page, path: string) {
     }),
     path,
   );
-  return () => listener.evaluate(({ received }) => received);
+  // Bounded like an assertion: a missing message is named instead of timing the test out
+  return () =>
+    listener.evaluate(
+      ({ received }, targetPath) =>
+        Promise.race([
+          received,
+          new Promise<never>((_, reject) => {
+            const error = new Error(`No carta:public-updated for ${targetPath} within 5 s`);
+            setTimeout(() => reject(error), 5000);
+          }),
+        ]),
+      path,
+    );
 }
 
 async function replaceMenuCocktails(
@@ -242,6 +269,11 @@ test('a slow network shows the 3 s fallback then refreshes in place, applies 404
   const leftMenuUpdated = await listenForUpdate(page, menuData);
   await lateForLeftMenu.release();
   await leftMenuUpdated();
+  // Received is not rendered: two frames give the page a chance to render what the message
+  // changed. A render deferred further would still escape.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   // Wait until the service worker has actually updated Cache Storage before checking the active slug
   await expect
     .poll(() =>
