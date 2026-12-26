@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/routes/cocktails.test.ts, docs/operations.md, docs/agents/backend.md]
+touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
-branch:
+branch: feature/C-117-keep-referenced-photos
 pr:
 ---
 
@@ -95,3 +95,73 @@ Le volume insensible peut être simulé comme dans [backup.test.ts](../../../bac
 ### 2026-12-26 · Découverte pendant C-110
 
 Fiche ouverte à la demande du coordinateur, séparée de C-115 parce qu’elle porte sur une perte de données. La sonde a été retirée du worktree. Aucun code écrit.
+
+### 2026-12-26 · Première phase, locale et sans Docker
+
+Base `69c3ee69d6861eeeb2a3373abb6387b95ea34966`, code au commit local `2c30cb1db3fe9d18044982bfb72c46a60807dae7`, Node 26.15.0. Données synthétiques seulement. Ni Docker, ni navigateur, ni banc, ni publication. Les critères restent décochés jusqu’à la vérification réelle.
+
+**Reproduction par les deux routes, avant tout correctif.** Sonde temporaire, douze situations pour chaque opération, sur l’APFS ordinaire du Mac et sur une image disque APFS sensible à la casse. Les deux volumes sont réels, rien n’est simulé dans ce tableau. « Perdue » : la route répond 200, la recette voisine garde sa référence, son fichier n’existe plus et l’export suivant est refusé (HTTP 400, `missingPhotos: 1`). Résultats identiques pour la suppression et le remplacement.
+
+| Photo traitée, photo principale de l’autre recette | Insensible, avant | Sensible, avant | Après, sur les deux |
+| --- | --- | --- | --- |
+| `old.jpg`, `old-960.webp`, `old-480.webp` ou `old-og.jpg` | perdue | perdue | mêmes octets |
+| `old.jpg`, les trois mêmes noms en majuscules | perdue | conservée | mêmes octets |
+| `café.jpg`, `café-480.webp` sous une autre forme Unicode | perdue | perdue | mêmes octets |
+| même `imagePath` | perdue | perdue | mêmes octets |
+| `old-480.webp`, `old.jpg` (ordre inverse) | conservée | conservée | mêmes octets |
+| `photo.jpg` et `photo.webp`, dans les deux ordres | conservée | conservée | mêmes octets |
+| envois de l’application | conservée | conservée | mêmes octets |
+
+Soit 16 pertes sur 24 sur le volume insensible et 10 sur 24 sur le volume sensible, puis aucune. Après correction, les 48 exports et restaurations répondent 200 et rendent les octets de la photo restante. APFS confond toujours les formes Unicode, d’où la perte sur les deux volumes.
+
+**Correction.** `removeImageFile` lit les références restantes une fois la recette supprimée ou modifiée, puis demande au volume l’identité (`dev` et `ino`) de chaque photo référencée et de chaque fichier à supprimer. Même identité : même fichier, quelle que soit l’écriture du nom. Toutes les vérifications passent avant la première suppression. Si la base ou le volume répond par une erreur, tout est gardé, une ligne `[uploads] Kept …` part au journal et la route répond comme avant. `safeUploadPath` reste le seul passage d’un nom de la base vers un chemin, et rien n’est créé.
+
+**Choix à relire.**
+
+- **Tant qu’une recette utilise la même photo, ses copies restent aussi.** Elles montrent la bonne image.
+- **Les copies communes à deux photos différentes partent comme avant**, sauf si l’une est elle-même une photo principale. Leur sort relève de [C-115](C-115-photos-sharing-reduced-copies.md).
+- **Un envoi raté est nettoyé sans vérification.** Son nom est un UUID neuf qu’aucune recette n’a reçu, et une base en panne ferait aussi échouer la vérification.
+
+Aucun arbitrage produit n’est apparu. Ni règle de refus, ni migration, ni changement de contrat.
+
+**Accès concurrents.** Garantie : une suppression faite par l’application ne retire pas une photo principale référencée au moment de la vérification, ni après.
+
+- Aucune requête ne donne à une recette le nom d’une photo existante : seul `setImage` écrit `imagePath`, avec un UUID neuf. Pendant la vérification, une référence peut donc disparaître, jamais apparaître.
+- Chaque opération lit les références après sa propre écriture. De deux recettes qui partagent une photo, la dernière écrite n’en voit plus aucune et supprime le fichier. Il ne reste pas d’orphelin.
+- Une restauration attend la fin des écritures en cours, suppression des fichiers comprise, et refuse les nouvelles (HTTP 503). Une suppression ne touche donc jamais les photos restaurées.
+
+Ces trois ordres sont forcés dans les tests en retenant la lecture des références. La garantie repose sur un seul processus backend. Elle ne couvre ni une base modifiée de l’extérieur pendant la vérification, ni un second processus.
+
+**Extension de `touches`.** `foldSpelling` passe de `backup.test.ts` à `src/test/volume.ts` pour servir aux deux fichiers de tests, et couvre en plus `fs.promises.stat` et `unlink`. `cocktailService.ts` n’a pas eu besoin de changer.
+
+**Tests.** `cocktails.test.ts` et `cocktailImage.test.ts`, 218 cas. Chaque cas compare la référence, les octets et la liste exacte des fichiers. Les cas où une photo reste sont ensuite exportés et restaurés.
+
+| Service | Volume insensible | Volume sensible |
+| --- | ---: | ---: |
+| base | 37 échecs, 6 ignorés | 37 échecs (les mêmes) |
+| corrigé | 212 réussites, 6 ignorés | 218 réussites |
+
+Parmi les 37 échecs de la base, 21 montrent un fichier perdu et 8 l’absence de vérification à faire échouer. Les 8 derniers, sur les accès concurrents, échouent parce que l’ancien code n’a aucune lecture à retenir : ils ne prouvent pas une perte. Quinze mutations de la correction sont détectées sur chaque volume. La suite backend complète, sans `scripts/performance`, passe aussi sur les deux : 3 006 réussites et 9 cas ignorés, puis 3 012 et 3.
+
+**Mesuré ou simulé.** Volume insensible : les collisions de casse et d’Unicode sont réelles. Volume sensible : celles de casse sont simulées par `foldSpelling`, celle d’Unicode est réelle, et la coexistence de `old-480.webp` et `OLD-480.WEBP` est réelle. Ces six derniers cas sont ignorés sur un volume insensible, qui ne peut pas contenir les deux fichiers. En CI sous Linux, casse et Unicode sont simulées. Les erreurs de lecture sont toujours simulées.
+
+**Durée de la vérification**, volume ordinaire, machine chargée, médiane de quinze appels directs : 0,4 ms sans autre photo, 3,2 ms avec 500, 23,7 ms avec 5 000.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check` et `contracts:generate` sans différence. Couverture : lignes 99,64 % (4473/4489), branches 96,53 % (2564/2656), fonctions 99,51 % (1235/1241), instructions 99,12 % (5092/5137). Lignes modifiées : 20/20. Rapport qualité : production 92 → 92, tests 22 → 22, aucun nouveau constat. Sur 210 tests Node sans Docker, 171 passent et 39 sont ignorés (`yq` absent). `build.mjs --check` passe. `verify --targeted --dry-run` seulement. Frontend inchangé, sans mesure.
+
+**Écart à la consigne.** Un premier passage de la suite backend a exécuté les trois cas `scripts/performance` de `public.test.ts`, qui devaient être écartés. Ils n’utilisent pas Docker, ont réussi et n’ont rien laissé. Les mesures ci-dessus viennent des passages suivants, sans eux.
+
+**Tailles et scores ESLint (lignes / score).** `cocktailImage.ts` passe de 84 / 4 à 138 / 4, `cocktails.test.ts` de 2 789 à 3 106 lignes, `backup.test.ts` de 3 645 à 3 610, `cocktailImage.test.ts` de 82 à 163. Le diff dépasse 200 lignes par les tests, qui croisent opérations, suffixes et volumes.
+
+**Limites.**
+
+- Un volume qui donnerait deux numéros au même fichier, ou des numéros instables, tromperait la comparaison. Seul APFS a été essayé, ni montage Docker ni partage réseau.
+- Un nom en base que le volume refuse (trop long, octet nul) fait échouer chaque vérification : plus aucun fichier n’est supprimé tant qu’il reste, avec une ligne au journal à chaque fois.
+- La commande des photos orphelines ne reconnaît que les noms produits par l’application. Un nom ancien laissé après un échec est à examiner à la main. La fiche supposait le contraire, le guide le précise.
+- Deux recettes qui écrivent différemment le nom d’une même photo ne peuvent toujours pas être exportées : l’export compare les noms exacts.
+
+**Guides.** L’avertissement de `docs/operations.md` vise maintenant les versions jusqu’à 1.24.0 incluse, dernière publiée sans la correction. À ajuster si une autre sort avant. Il distingue les noms anciens ou modifiés à la main, à risque, de ceux des photos envoyées depuis l’admin.
+
+**Pour les notes de version.** Supprimer une recette ou remplacer sa photo ne retire plus la photo principale d’une autre recette. Aucune action de mise à niveau. Une photo déjà perdue ne revient pas.
+
+**Reprise.** Sur signal du coordinateur : intégration de `develop`, `verify --targeted`, publication, puis `verify --full` et relecture indépendante.
