@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: todo
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [E-108]
 touches: [backend/src/routes/bottles.ts, backend/src/validation/bottles.ts, backend/src/utils/bottlesExport.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/ExportMenu.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/BottlesPage.test.tsx, backend/src/routes/bottles.test.ts, backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/bottleExport.ts, frontend/src/types/index.ts, README.md, docs/plan/tasks/C-111-import-row-quantity-cap.md]
 sources: ["14-audit.md §V7", "14-audit.md §Accords"]
@@ -54,3 +54,13 @@ Ne pas reconstituer indépendamment la recherche dans les deux paquets. Préserv
 - Contrôles locaux sans Docker, navigateur ni banc. Backend, 2 851 tests réussis, les 3 scénarios de performance écartés, 99,64 % des lignes et 96,52 % des branches. Frontend, 2 616 tests réussis, 99,58 % et 95,49 %. Lignes modifiées couvertes, 51 sur 51 et 10 sur 10. Lint, formatage, types, compilations, contrats et `db:check` réussis. JavaScript public à 139 860 octets gzip sur 140 000. Restent la parité Compose, les essais isolés, le contrôle visuel à 375 px, la validation complète et la relecture.
 - Constat hors périmètre, suivi par [C-111](C-111-import-row-quantity-cap.md). Le `GET` écrit une seule ligne pour 60 bouteilles identiques. L’aperçu la ramène à 50 et la confirmation en crée 50, sans erreur ni avertissement, en JSON comme en CSV. Le `POST` coupe à 50 et redonne les 60 bouteilles. L’écran n’est donc plus concerné pour ses nouveaux fichiers, un script utilisant le `GET` et les fichiers déjà enregistrés le restent.
 - Notes de version. L’export des bouteilles contient exactement la liste affichée, dans son ordre, et le bouton en donne le nombre. Aucune action de mise à niveau.
+
+### 2026-12-26 · En attente de la décision du propriétaire
+
+Relecture indépendante de `7cea2d30`, sans constat bloquant dans le code. Un point demande un choix du propriétaire, que le coordinateur lui a soumis.
+
+**Question posée.** Le filtre affiche les 12 bouteilles du « Bar ». Avant l’export, un autre onglet en déplace une vers « Cave ». L’export réussit, annonce 12 et contient une ligne « Cave ». Faut-il accepter cette limite et l’écrire, ou refuser ou signaler l’export d’une bouteille qui ne correspond plus à ce que montre l’écran ?
+
+Aucun choix n’est fait par défaut. Le comportement décrit plus haut reste en place sans valoir décision.
+
+**Reprise.** Quand le propriétaire a répondu. La réponse est alors consignée ici, la fiche repasse en `todo`, `owner: agent`, et le code et les tests suivent son choix. Les autres constats de la relecture n’en dépendent pas et sont traités entre-temps.
