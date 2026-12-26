@@ -57,7 +57,8 @@ async function renderStock(path = '/admin/bottles') {
   await screen.findAllByRole('button', { name: 'Edit' });
 }
 
-const exportButton = () => screen.getByRole('button', { name: /^Export(er)?\b/ });
+// Not the choices of its menu, "Export (JSON)" and "Export (CSV)"
+const exportButton = () => screen.getByRole('button', { name: /^Export(er)?( \d+ .+)?$/ });
 
 /** What the export of the page sends, in both formats. */
 async function exportedIds(user: User): Promise<number[]> {
@@ -77,19 +78,30 @@ async function exportedIds(user: User): Promise<number[]> {
 const typeCategory = (user: User, text: string) =>
   user.type(screen.getByRole('combobox', { name: 'Filter by category' }), text);
 
-/** Names of the first column, row after row: open groups, then the history. */
-async function displayedNames(user: User): Promise<string[]> {
+/**
+ * The bottles of the page shown, one line each: the groups opened, then the history. Every bottle
+ * of these tests has its own place or, in the history, its own name: two rows never look alike.
+ */
+async function displayedBottles(user: User): Promise<string[]> {
   for (const toggle of screen.queryAllByRole('button', { expanded: false })) {
     if (/×|history/i.test(toggle.textContent)) await user.click(toggle);
   }
   return screen.getAllByRole('row').flatMap((row) => {
-    // The rows of single bottles: the headers and the row of a group have no such button
+    // The headers and the row of a group have no such button
     if (!within(row).queryByRole('button', { name: 'Edit' })) return [];
-    return [within(row).getAllByRole('cell')[0]!.textContent];
+    const cells = within(row).getAllByRole('cell');
+    const name = cells[0]!.textContent.replace('└', '').trim();
+    // The history has no column for the place
+    return [cells.length > 5 ? `${name} @ ${cells[2]!.textContent}` : name];
   });
 }
 
-const nameOf = (id: number) => STOCK.find((bottle) => bottle.id === id)!.name;
+/** What `displayedBottles` should read for these ids. */
+const linesOf = (ids: number[], stock: Bottle[]) =>
+  ids.map((id) => {
+    const { name, location, remainingPercent } = stock.find((bottle) => bottle.id === id)!;
+    return remainingPercent > 0 ? `${name} @ ${location}` : name;
+  });
 
 describe('export of the bottles shown', () => {
   it('exports the whole stock in the order of the page: groups together, then the history', async () => {
@@ -100,9 +112,7 @@ describe('export of the bottles shown', () => {
     const ids = await exportedIds(user);
 
     expect(ids).toEqual([11, 15, 12, 13, 14, 16, 17]);
-    const names = await displayedNames(user);
-    expect(names).toHaveLength(7);
-    ids.forEach((id, index) => expect(names[index]).toContain(nameOf(id)));
+    expect(await displayedBottles(user)).toEqual(linesOf(ids, STOCK));
   });
 
   it('follows the column the table is sorted on, in both directions', async () => {
@@ -179,6 +189,38 @@ describe('export of the bottles shown', () => {
     expect(await exportedIds(user)).toEqual(many.map((bottle) => bottle.id));
   });
 
+  it('follows the sorted groups through every page, then the history', async () => {
+    const user = userEvent.setup();
+    // 30 products of 1 to 3 bottles, the bottles of a group far apart, and 5 empty ones
+    const many: Bottle[] = Array.from({ length: 65 }, (_, index) => {
+      const id = 200 + index;
+      const product = String((index * 7) % 30).padStart(2, '0');
+      return index % 13 === 0
+        ? buildBottle({ id, category: rum, name: `Empty ${id}`, remainingPercent: 0 })
+        : buildBottle({ id, category: gin, name: `Gin ${product}`, location: `Shelf ${id}` });
+    });
+    mockApiResponse('get', '/api/bottles', many);
+    await renderStock();
+    // Name, from Z to A
+    await user.click(screen.getByRole('button', { name: /^Name/ }));
+    await user.click(screen.getByRole('button', { name: /^Name/ }));
+
+    const ids = await exportedIds(user);
+    const firstPage = await displayedBottles(user);
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    const secondPage = await displayedBottles(user);
+
+    expect(exportButton()).toHaveAccessibleName('Export 65 bottles');
+    // The history shows below the table on both pages
+    const history = many.filter((bottle) => bottle.remainingPercent === 0).map(({ name }) => name);
+    expect(history).toHaveLength(5);
+    expect(firstPage.slice(-5)).toEqual(history);
+    const displayed = [...firstPage.slice(0, -5), ...secondPage];
+    expect(displayed).toHaveLength(65);
+    expect(linesOf(ids, many)).toEqual(displayed);
+    expect(new Set(ids).size).toBe(65);
+  });
+
   it('exports the history alone when only empty bottles match', async () => {
     const user = userEvent.setup();
     await renderStock();
@@ -198,9 +240,10 @@ describe('nothing to export', () => {
 
     await user.type(screen.getByRole('searchbox'), 'zzz');
 
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
     expect(exportButton()).toHaveAccessibleName('Export');
     await user.click(exportButton());
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Export (JSON)' })).not.toBeInTheDocument();
     expect(exported.count()).toBe(0);
   });
@@ -209,7 +252,30 @@ describe('nothing to export', () => {
     mockApiPending('get', '/api/bottles');
     renderWithFeedback(<BottlesPage />);
 
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('closes its open menu for good once the search leaves nothing, without taking the focus', async () => {
+    const user = userEvent.setup();
+    await renderStock();
+    exportButton().focus();
+    await user.keyboard('{Enter}');
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'true');
+    // By keyboard: a click on the search would close the menu
+    const search = screen.getByRole('searchbox');
+    while (document.activeElement !== search) await user.tab();
+
+    await user.keyboard('zzz');
+
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(search).toHaveFocus();
+
+    await user.keyboard('{Backspace}{Backspace}{Backspace}');
+
+    expect(exportButton()).toHaveAccessibleName('Export 7 bottles');
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Export (JSON)' })).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
   });
 });
 
@@ -228,6 +294,28 @@ describe('a bottle deleted since the list was read', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('These bottles no longer exist');
     await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 3 bottles'));
     expect(await exportedIds(user)).toEqual([11, 12, 13]);
+  });
+
+  it('keeps the focus on the button when the last bottle is gone', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/bottles', STOCK.slice(0, 1));
+    await renderStock();
+    server.use(
+      http.post('/api/bottles/export', () => errorResponse(409, 'These bottles no longer exist')),
+      http.get('/api/bottles', () => HttpResponse.json([])),
+    );
+
+    exportButton().focus();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('These bottles no longer exist');
+    expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(exportButton()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('does not read the list again for another failure', async () => {

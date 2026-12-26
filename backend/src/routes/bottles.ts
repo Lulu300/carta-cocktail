@@ -116,7 +116,7 @@ router.post(
     upload: {
       field: IMPORT_FILE_FIELD,
       description:
-        'A `.csv`, `.json` or `.zip` file (an export of `GET /api/bottles/export`), read by its extension.',
+        'A `.csv`, `.json` or `.zip` file, read by its extension, such as an export of `/api/bottles/export` (`GET` or `POST`).',
       maxBytes: MAX_BOTTLE_IMPORT_BYTES,
     },
     responses: { 200: BottleImportPreviewResponse },
@@ -227,7 +227,8 @@ router.get(
   doc({
     operationId: 'exportBottles',
     summary: 'Export the bottles',
-    description: 'As a JSON or CSV file, filtered like the list.',
+    description:
+      'As a JSON or CSV file. The server applies the filters, and exports the whole stock without any. All identical bottles share one row, whatever their number and their place. The app exports the bottles it shows with `POST /api/bottles/export` instead.',
     responses: { 200: EXPORT_FILE },
   }),
   validate(exportSchemas),
@@ -251,6 +252,8 @@ router.get(
 );
 
 const exportSelectionSchemas = { body: BottleExportSelection };
+// One bad id per issue: 1 MB of them would make an answer of tens of MB
+const MAX_SELECTION_ISSUES = 20;
 
 // The admin's export: the page sends the bottles its own filters keep, so that no second search
 // here can disagree with them. A POST, as thousands of ids do not fit in a URL.
@@ -263,10 +266,10 @@ router.post(
     responses: { 200: EXPORT_FILE },
     errors: {
       400: 'Invalid request: no bottle, a bottle listed twice or too many bottles.',
-      409: 'Some bottles no longer exist: `details.missingIds` lists them. Nothing is exported.',
+      409: 'Some bottles no longer exist: `details` gives their number (`missingCount`) and the first 100 ids (`missingIds`). Nothing is exported.',
     },
   }),
-  validate(exportSelectionSchemas),
+  validate(exportSelectionSchemas, { maxIssues: MAX_SELECTION_ISSUES }),
   async (_req: AuthRequest, res: Response) => {
     const { ids, format } = valid<typeof exportSelectionSchemas>(res).body;
     sendExport(res, format, await loadBottleSelection(ids), groupNeighbours);

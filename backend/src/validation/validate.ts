@@ -36,9 +36,13 @@ export function validatedSchemas(handler: unknown): Schemas | undefined {
 /**
  * Parses the request parts against their schemas. On success the parsed values are
  * stored in `res.locals.valid` (read them with `valid(res)`); on failure the request
- * ends with a 400 whose `details` lists every issue of every part.
+ * ends with a 400 whose `details` lists every issue of every part, or the first `maxIssues`
+ * of each: a route that takes a very long list sets it, as each bad item is an issue.
  */
-export function validate(schemas: Schemas): RequestHandler {
+export function validate(
+  schemas: Schemas,
+  { maxIssues }: { maxIssues?: number } = {},
+): RequestHandler {
   const middleware: RequestHandler = (req, res, next) => {
     const parsed: Record<string, unknown> = {};
     const issues: ValidationIssue[] = [];
@@ -49,7 +53,8 @@ export function validate(schemas: Schemas): RequestHandler {
       if (result.success) {
         parsed[part] = result.data;
       } else {
-        issues.push(...result.error.issues.map((issue) => toValidationIssue([part], issue)));
+        const listed = result.error.issues.slice(0, maxIssues);
+        issues.push(...listed.map((issue) => toValidationIssue([part], issue)));
       }
     }
     if (issues.length > 0) {

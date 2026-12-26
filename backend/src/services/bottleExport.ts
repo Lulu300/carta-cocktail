@@ -7,6 +7,9 @@ import { BadRequestError, ConflictError } from '../errors';
  */
 export const MAX_EXPORT_SELECTION = 50_000;
 
+/** Most deleted bottles a refusal names: it counts them all, but stays short. */
+const MAX_LISTED_IDS = 100;
+
 /**
  * The bottles of `ids` with their category, in that order. All of them or none: a file missing
  * the bottles deleted since the admin's list was read would not hold the number it announced.
@@ -27,6 +30,11 @@ export async function loadBottleSelection(ids: number[]) {
     if (bottle) selection.push(bottle);
     else missingIds.push(id);
   }
-  if (missingIds.length > 0) throw new ConflictError('errors.bottleSelectionStale', { missingIds });
+  if (missingIds.length > 0) {
+    throw new ConflictError('errors.bottleSelectionStale', {
+      missingCount: missingIds.length,
+      missingIds: missingIds.slice(0, MAX_LISTED_IDS),
+    });
+  }
   return selection;
 }

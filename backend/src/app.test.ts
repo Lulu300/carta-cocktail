@@ -143,6 +143,26 @@ describe('Request body errors', () => {
     expectJsonError(res);
   });
 
+  it('answers 413 JSON for a bottle selection over its own 1 MB limit, and reads one at the limit', async () => {
+    const exportBody = (bytes: number) => {
+      const envelope = JSON.stringify({ padding: '' }).length;
+      return request
+        .post('/api/bottles/export')
+        .set(authHeader())
+        .set('Accept-Language', 'fr')
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ padding: 'x'.repeat(bytes - envelope) }));
+    };
+
+    // Read, then refused for its missing list
+    expect((await exportBody(1024 * 1024)).status).toBe(400);
+    const res = await exportBody(1024 * 1024 + 1);
+
+    expect(res.status).toBe(413);
+    expectJsonError(res);
+    expect(res.body.error).toBe('Le fichier ou la requête est trop volumineux');
+  });
+
   it('answers 413 JSON for a cocktail image over its limit', async () => {
     const cocktail = await prisma.cocktail.create({ data: { name: 'Big Picture' } });
     const tooLarge = Buffer.alloc(MAX_IMAGE_BYTES + 1);

@@ -16,13 +16,27 @@ interface ExportMenuProps {
   bottleIds: number[];
 }
 
-/** Button that names how many bottles it exports, with its JSON / CSV choices. Disabled without any. */
+/**
+ * Button that names how many bottles it exports, with its JSON / CSV choices. Without any it stays
+ * focusable (`aria-disabled`): the last bottle can go while the button holds the focus.
+ */
 export default function ExportMenu({ bottleIds }: ExportMenuProps) {
   const { t } = useTranslation();
   const invalidateQueries = useInvalidateQueries();
   const count = bottleIds.length;
-  const { isOpen, closeAndFocusTrigger, panelId, containerRef, handleKeyDown, triggerProps } =
-    useDisclosure();
+  const isEmpty = count === 0;
+  const {
+    isOpen,
+    close,
+    closeAndFocusTrigger,
+    panelId,
+    containerRef,
+    handleKeyDown,
+    triggerProps,
+  } = useDisclosure();
+  // Closed for good, not hidden: the menu must not come back with the next bottle. This also undoes
+  // a press on the button without a bottle. The focus stays where it is, often in a filter.
+  if (isEmpty && isOpen) close();
 
   const handleExport = async (format: ExportFormat) => {
     closeAndFocusTrigger();
@@ -37,10 +51,15 @@ export default function ExportMenu({ bottleIds }: ExportMenuProps) {
 
   return (
     <div ref={containerRef} onKeyDown={handleKeyDown} className="relative">
-      <Button variant="secondary" disabled={count === 0} {...triggerProps}>
-        {count === 0 ? t('bottles.export') : t('bottles.exportCount', { count })}
+      <Button
+        variant="secondary"
+        aria-disabled={isEmpty || undefined}
+        className={isEmpty ? 'opacity-50 cursor-not-allowed' : undefined}
+        {...triggerProps}
+      >
+        {isEmpty ? t('bottles.export') : t('bottles.exportCount', { count })}
       </Button>
-      {isOpen && count > 0 && (
+      {isOpen && (
         <div
           id={panelId}
           className="absolute right-0 mt-1 bg-surface border border-line-strong rounded-control shadow-lg z-20 min-w-36"

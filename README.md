@@ -507,8 +507,8 @@ Calling the API with `curl`, with an API token or a session token: [`docs/operat
 | `GET/POST/PUT/DELETE /api/categories` | Yes | Category management |
 | `GET/POST/PUT/DELETE /api/bottles` | Yes | Bottle inventory |
 | `POST /api/bottles/import/*` | Yes | Bottle import preview and confirm (JSON, CSV) |
-| `GET /api/bottles/export` | Yes | Bottle export (JSON, CSV) |
-| `POST /api/bottles/export` | Yes | Export the bottles of `ids`, in that order (JSON, CSV) |
+| `GET /api/bottles/export` | Yes | Export the bottles the server's filters keep, all of them by default (JSON, CSV) |
+| `POST /api/bottles/export` | Yes | Export the bottles of `ids` only, in that order, as the bottles page does (JSON, CSV) |
 | `GET/POST/PUT/DELETE /api/ingredients` | Yes | Free ingredients |
 | `GET/POST/PUT/DELETE /api/units` | Yes | Measurement units |
 | `GET/POST/PUT/DELETE /api/cocktails` | Yes | Cocktail recipes |

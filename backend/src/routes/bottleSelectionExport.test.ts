@@ -227,7 +227,7 @@ describe('POST /api/bottles/export', () => {
 
           expect(res.status).toBe(409);
           expect(res.body.error).toMatch(message);
-          expect(res.body.details).toEqual({ missingIds: [deleted.id] });
+          expect(res.body.details).toEqual({ missingCount: 1, missingIds: [deleted.id] });
           expect(res.headers).not.toHaveProperty('content-disposition');
         }
       },
@@ -267,7 +267,22 @@ describe('POST /api/bottles/export', () => {
       const res = await exportSelection({ ids, format: 'json' });
 
       expect(res.status).toBe(409);
-      expect(res.body.details.missingIds).toHaveLength(MAX_EXPORT_SELECTION);
+      // All counted, but only the first ones named: the refusal stays short
+      expect(res.body.details.missingCount).toBe(MAX_EXPORT_SELECTION);
+      expect(res.body.details.missingIds).toEqual(ids.slice(0, 100));
+    });
+
+    it('should refuse the most invalid ids a body can hold with a few issues, not one per id', async () => {
+      await seedBottle();
+      const ids = Array.from({ length: 340_000 }, () => '');
+      expect(JSON.stringify({ ids }).length).toBeGreaterThan(1_000_000);
+
+      const res = await exportSelection({ ids });
+
+      expect(res.status).toBe(400);
+      expect(res.body.details).toHaveLength(20);
+      expect(res.body.details[0]).toMatchObject({ path: 'body.ids.0', code: 'invalid_type' });
+      expect(res.text.length).toBeLessThan(5_000);
     });
 
     it.each([

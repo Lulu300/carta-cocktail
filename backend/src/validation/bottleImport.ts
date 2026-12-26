@@ -225,7 +225,10 @@ export const BottleImportConfirmResponse = z.strictObject({
   skippedNoCategory: z.number().int(),
 });
 
-/** GET /bottles/export?format=json. The frontend only downloads it, as a file. */
+/**
+ * The JSON file of both exports, GET and POST /bottles/export: they differ by the bottles they take
+ * and how they share them out between the rows. The frontend only downloads it.
+ */
 export const BottlesExport = z.strictObject({
   version: z.literal(1),
   exportedAt: Timestamp,
