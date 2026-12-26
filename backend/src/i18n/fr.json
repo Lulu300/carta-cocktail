@@ -41,6 +41,7 @@
     "backupUnsupportedUpload": "Le dossier des photos contient un type de fichier non pris en charge. Vérifiez le dossier avant de relancer l’export.",
     "backupUploadsChanged": "Un fichier du dossier des photos a disparu pendant l’export. Attendez la fin des modifications de photos et relancez l’export.",
     "backupPhotoNameCollision": "Deux noms de photos désignent le même fichier sur ce volume. Aucune donnée remplacée. Restaurez sur un volume qui distingue les deux noms. Consultez docs/operations.md pour la récupération.",
+    "backupPhotoPathConflict": "Une photo d’un sous-dossier de uploads ne peut pas être remise dans son dossier sans ambiguïté ni collision. Aucune donnée remplacée. Consultez docs/operations.md pour la récupération.",
     "backupSchemaTooNew": "Cette sauvegarde vient d’une version plus récente de Carta Cocktail : mettez l’application à jour avant de la restaurer",
     "restoreMaintenance": "Restauration en cours. Cette opération est temporairement indisponible. Réessayez après la restauration.",
     "restoreInProgress": "Une restauration de sauvegarde est déjà en cours : attendez qu’elle se termine, puis rechargez la page et reconnectez-vous (la restauration ferme toutes les sessions)",

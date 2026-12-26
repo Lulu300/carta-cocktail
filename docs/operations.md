@@ -357,6 +357,19 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Fichiers des sous-dossiers de `uploads/`
+
+L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Il peut porter le nom d’une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) absente de la racine du ZIP, que la photo principale permet de recréer. Il reste alors dans son dossier, et le backend recrée la copie depuis la photo. La photo principale doit pour cela se lire et ne pas dépasser 5 Mio. Elle doit aussi être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie.
+
+La restauration est refusée avant tout remplacement (HTTP 400) quand un tel fichier ne peut pas retrouver son dossier sans ambiguïté ni collision :
+
+- son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
+- un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP, ou d’une copie à recréer ;
+- le volume refuse le nom, par exemple parce qu’il est trop long ;
+- le volume confond deux noms, qui ne diffèrent que par la casse ou par la forme Unicode.
+
+La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou son dossier, puis exportez de nouveau. Sinon, listez les fichiers concernés sur une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/.*/.'`, retirez celui qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+
 ### Examiner et retirer des photos orphelines
 
 Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens, puis ignorés à la restauration.
