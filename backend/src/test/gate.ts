@@ -28,28 +28,40 @@ export function gate(): Hold & { wait: () => Promise<void> } {
 }
 
 /**
- * Sends `requests` in order while a transaction is open on `client`, and ends it once they all wait
- * for the database. Their queries then alternate, where requests sent to an idle database run one
- * after the other: two routes that check then write outside a transaction both pass their check.
- * Every request must be authenticated by a session: reading its user tells that it has arrived.
+ * Sends `requests` in order while a transaction is open on `client`, each one once the one before
+ * has asked for its user, and then ends the transaction. That first query of a session waits for
+ * the transaction: the queries of the requests then alternate, where requests sent to an idle
+ * database run one after the other. Two routes that check then write outside a transaction both
+ * pass their check. The spy sees the call to Prisma, not the place in the queue of the database.
+ *
+ * On an error, the transaction and the requests already sent end before it is thrown, so nothing
+ * runs on into the next test.
  */
 export async function sendTogether(client: PrismaClient, requests: Test[]): Promise<Response[]> {
   const hold = gate();
-  const authentication = vi.spyOn(client.user, 'findUnique');
-  const transaction = client.$transaction(hold.wait);
   const responses: Promise<Response>[] = [];
+  const authentication = vi.spyOn(client.user, 'findUnique');
   try {
-    await hold.held;
-    for (const request of requests) {
-      responses.push(request.then((response) => response));
-      await vi.waitFor(() => expect(authentication).toHaveBeenCalledTimes(responses.length), {
-        interval: 5,
-      });
+    const transaction = client.$transaction(hold.wait);
+    try {
+      // The transaction comes first only when it cannot start: `held` would then never resolve
+      await Promise.race([hold.held, transaction]);
+      for (const request of requests) {
+        const response = request.then((answer) => answer);
+        // Read below. Until then, a failed request must not count as an unhandled rejection
+        response.catch(() => {});
+        responses.push(response);
+        await vi.waitFor(() => expect(authentication).toHaveBeenCalledTimes(responses.length), {
+          interval: 5,
+        });
+      }
+    } finally {
+      hold.release();
+      await Promise.allSettled([transaction, ...responses]);
     }
-  } finally {
-    hold.release();
     await transaction;
+    return await Promise.all(responses);
+  } finally {
     authentication.mockRestore();
   }
-  return Promise.all(responses);
 }

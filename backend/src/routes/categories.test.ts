@@ -805,24 +805,34 @@ describe('Category writes that arrive together', () => {
   });
 
   it.each([
-    ['INSERT', () => create('Mint', 'NEW')],
-    ['UPDATE', (id: number) => rename(id, 'Mint', 'NEW')],
-  ])('should leave no new type behind when the %s fails after it', async (statement, send) => {
-    const cassis = await seedCategory({ name: 'Cassis' });
-    // Fails only once the new type is there: the statement comes after its creation
-    await prisma.$executeRawUnsafe(
-      `CREATE TRIGGER fail_category_write BEFORE ${statement} ON Category
-       WHEN EXISTS (SELECT 1 FROM CategoryType WHERE name = 'NEW')
-       BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`,
-    );
-    try {
-      const res = await send(cassis.id);
-      // SQLite reports the trigger abort as a constraint failure: any error status will do
-      expect(res.status).toBeGreaterThanOrEqual(400);
-    } finally {
-      await prisma.$executeRawUnsafe('DROP TRIGGER fail_category_write');
-    }
-    expect(await newTypes()).toEqual([]);
-    expect(await prisma.category.findMany()).toEqual([cassis]);
-  });
+    ['INSERT', () => create('Mint', 'NEW'), 201, ['Cassis', 'Mint']],
+    ['UPDATE', (id: number) => rename(id, 'Mint', 'NEW'), 200, ['Mint']],
+  ])(
+    'should leave no new type behind when the %s fails after it, and accept the same request later',
+    async (statement, send, success, names) => {
+      const cassis = await seedCategory({ name: 'Cassis' });
+      // Fails only once the new type is there: the statement comes after its creation
+      await prisma.$executeRawUnsafe(
+        `CREATE TRIGGER fail_category_write BEFORE ${statement} ON Category
+         WHEN EXISTS (SELECT 1 FROM CategoryType WHERE name = 'NEW')
+         BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`,
+      );
+      try {
+        const refused = await send(cassis.id);
+        // SQLite reports the trigger abort as a constraint failure: any error status will do
+        expect(refused.status).toBeGreaterThanOrEqual(400);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER fail_category_write');
+      }
+      expect(await newTypes()).toEqual([]);
+      expect(await prisma.category.findMany()).toEqual([cassis]);
+
+      // The trigger alone refused it: the request itself is valid
+      const accepted = await send(cassis.id);
+      expect(accepted.status).toBe(success);
+      expect(accepted.body).toMatchObject({ name: 'Mint', type: 'NEW' });
+      expect(await storedNames()).toEqual(names);
+      expect(await newTypes()).toEqual(['NEW']);
+    },
+  );
 });
