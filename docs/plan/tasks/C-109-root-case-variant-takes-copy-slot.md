@@ -8,7 +8,7 @@ effort: S
 status: in-progress
 owner: agent
 depends_on: [C-107]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/plan/tasks/C-110-root-case-variant-other-copies.md]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-110-root-case-variant-other-copies.md]
 sources: []
 branch: fix/C-109-root-case-variant-takes-copy-slot
 pr:
@@ -100,6 +100,17 @@ Sept mutations du contrôle sont détectées sur le volume sensible, six sur l�
 
 **Tailles et scores ESLint (lignes / score).** `backupService.ts` passe de 995 / 10 à 1 011 / 10, `backup.test.ts` de 3 339 / 9 à 3 401 / 9. `requireFreeCopyNames` 13 / 3, `putNamesakesBack` de 14 / 3 à 10 / 2, `extractUploads` de 57 / 9 à 58 / 9.
 
-**Limites.** Une sauvegarde acceptée jusqu’ici peut recevoir 400, comme décidé. Une photo illisible qui a un tel fichier est décodée deux fois quand un homonyme de sous-dossier existe aussi. Seul `verify --targeted --dry-run` a été lancé.
+**Limites.** Une sauvegarde acceptée jusqu’ici peut recevoir 400, comme décidé. Une photo dont un fichier occupe la place d’une copie est décodée deux fois quand un homonyme de sous-dossier existe aussi. Seul `verify --targeted --dry-run` a été lancé.
 
 **Reprise.** Sur signal du coordinateur : `verify --targeted`, publication, puis `verify --full` et relecture indépendante.
+
+### 2026-12-26 · Relecture intermédiaire
+
+La relecture de `8fc11d55b7ab48cfc6d51b0930c4436e4ad6236a` ne trouve aucun défaut dans le code. Quatre points de documentation sont corrigés, sans changer le code ni les tests.
+
+1. **Conseil de récupération.** Le guide proposait sans condition de rendre au fichier le nom exact de la copie. Si c’était une autre image, l’export suivant l’aurait omise sans avertissement. Le nom exact est maintenant réservé à la vraie copie réduite. Une image à garder reçoit un nom entièrement distinct.
+2. **Portée dans `docs/agents/backend.md`**, ajouté à `touches`. Le contrôle du fichier racine vaut pour toute archive, mais pour les seules copies de C-107. Celui des dossiers ne s’applique qu’aux homonymes remis en place et couvre aussi les copies anciennes et partagées.
+3. **Lignes modifiées.** Le 8/8 annoncé plus haut avait été affiché sans être enregistré. La mesure est refaite après intégration et son journal conservé.
+4. **Titre de C-110.** Il cite maintenant les photos de plus de 5 Mio. La fiche attend toujours la réponse du propriétaire.
+
+Le Journal limitait le second décodage aux photos illisibles : il concerne toute photo dont la place d’une copie est occupée, avec un homonyme en sous-dossier. La phrase est rectifiée.

@@ -1,6 +1,6 @@
 ---
 id: C-110
-title: "Décider du sort d’un fichier racine de casse différente à la place d’une copie ancienne ou partagée"
+title: "Décider du sort d’un fichier racine de casse différente à la place d’une copie de photo ancienne, partagée ou de plus de 5 Mio"
 phase: C
 lane: backend
 criticite: basse
