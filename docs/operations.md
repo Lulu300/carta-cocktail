@@ -382,13 +382,13 @@ La restauration est aussi refusée avant tout remplacement (HTTP 400), même san
 La restauration réussit et garde le fichier dans les autres cas :
 
 - le volume distingue les deux noms. Le backend recrée alors la copie à côté du fichier ;
-- aucune photo principale ne permet de recréer la copie : photo illisible, ou trop haute pour le format WebP (plus de 16 383 pixels). Le fichier est peut-être la seule image utilisable ;
-- le fichier est lui-même une photo principale, ou la copie d’une autre photo sous son nom exact. Par exemple, `A.jpg` et `a.png` n’ont qu’un fichier pour `A-480.webp` et `a-480.webp` sur un volume insensible à la casse.
+- aucune photo principale ne permet de recréer la copie : photo illisible, ou si étroite et haute qu’une de ses copies WebP manquantes dépasserait encore 16 383 pixels de haut après réduction. La hauteur de la photo elle-même ne compte pas : une photo de 1 200 × 17 000 pixels donne une copie de 960 × 13 600, que le backend peut faire. Le fichier est peut-être la seule image utilisable ;
+- le fichier est lui-même une photo principale, ou la copie d’une autre photo sous son nom exact. Une recette peut alors afficher la miniature de l’autre : voir [Deux photos pour une même copie réduite](#deux-photos-pour-une-même-copie-réduite).
 
 En cas de refus, la base, les photos et les accès en place sont conservés. Gardez le ZIP d’origine intact. Si l’instance d’origine est disponible, regardez ce que contient le fichier avant de le renommer, puis exportez de nouveau :
 
 - **C’est bien la copie réduite de la photo.** Rendez-lui son nom exact. Selon la photo, l’export l’omet et la restauration la recrée, ou bien le ZIP la garde et la restauration la remet en place. Les deux cas sont décrits dans [Limites et récupération](#limites-et-récupération).
-- **C’est une autre image, à garder.** Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export pourrait l’omettre sans avertissement, ou la carte l’afficherait à la place de la copie.
+- **C’est une autre image, à garder.** Aucune recette ne la référence, sinon la restauration l’aurait acceptée. Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export pourrait l’omettre sans avertissement, ou la carte l’afficherait à la place de la copie.
 
 Sinon, travaillez sur une copie du ZIP. Mettez d’abord le fichier de côté, puis retirez-le de cette copie sous son nom exact :
 
@@ -397,7 +397,25 @@ unzip -p copie.zip 'uploads/PHOTO-480.WEBP' > fichier-mis-de-cote.webp
 zip -d copie.zip 'uploads/PHOTO-480.WEBP'
 ```
 
-[Testez ensuite la restauration](#tester-une-restauration) : le backend recrée la copie réduite depuis la photo.
+[Testez ensuite la restauration](#tester-une-restauration). Si aucun autre contrôle ne la refuse, le backend recrée la copie réduite depuis la photo.
+
+### Deux photos pour une même copie réduite
+
+Deux photos principales peuvent n’avoir qu’un fichier pour leurs copies réduites :
+
+- `photo.jpg` et `photo.webp`, sur tous les volumes ;
+- `A.jpg` et `a.png`, sur un volume insensible à la casse ;
+- `photo.jpg` et une autre photo principale nommée `photo-480.webp`, sur tous les volumes.
+
+L’application donne un nom unique à chaque photo envoyée. Ces cas supposent donc une base ou des fichiers modifiés à la main.
+
+La restauration accepte le fichier commun, légitime sous son propre nom. **Une recette peut alors afficher la miniature ou l’aperçu de lien de l’autre**, alors que les deux photos principales sont intactes. Restaurer de nouveau, même sur un volume qui distingue la casse, ne suffit pas toujours : une copie présente dans le ZIP est remise en place telle quelle, même si elle montre l’autre photo.
+
+Ne renommez pas une photo principale à la main : la recette garderait l’ancien nom et sa photo serait manquante. Passez par l’application :
+
+1. **Mettez d’abord à l’abri les deux photos principales**, hors de l’instance, et non leurs copies réduites. Un export les contient toutes les deux dans `uploads/`, sous le nom enregistré dans la base ([commande `sqlite3`](#photos-principales-manquantes)). Ouvrez-les pour vérifier leur contenu. Quand l’application remplace ou supprime une photo, elle supprime aussi les fichiers qui portent le nom de ses copies. Cela peut être la photo principale de l’autre recette.
+2. Dans l’admin, renvoyez la photo de **chacune** des deux recettes depuis ces fichiers. Pour une photo de plus de 5 Mio, envoyez une version allégée et gardez l’original. Chaque recette reçoit un nouveau nom unique, avec ses propres copies.
+3. Vérifiez l’image des deux recettes sur la carte, puis faites un nouvel export. Gardez les originaux et l’ancien ZIP jusque-là.
 
 ### Examiner et retirer des photos orphelines
 

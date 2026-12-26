@@ -8,7 +8,7 @@ effort: S
 status: todo
 owner: agent
 depends_on: [C-109]
-touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md]
+touches: [backend/src/services/backupService.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/routes/backup.test.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/C-116-folder-before-unmakeable-copy.md]
 sources: []
 branch:
 pr:
@@ -46,7 +46,7 @@ Les trois suffixes : `-960.webp`, `-480.webp` et `-og.jpg`.
 
 - Refuser toute la restauration (HTTP 400) avant toute bascule quand un fichier à la racine du ZIP, de casse différente, occupe effectivement sur le volume cible la place d’une copie régénérable absente sous son nom exact. La base, les photos et les accès (sessions et jetons d’API) en place sont conservés. Le message existant `errors.backupPhotoNameCollision` convient.
 - Demander au volume si les deux noms se confondent. Quand ils peuvent coexister, ne rien exclure : restaurer, conserver le fichier et recréer la copie.
-- Une copie est régénérable quand le rattrapage peut réellement la recréer : au moins une de ses sources disponibles se décode. Pour une copie partagée, examiner toutes les sources disponibles. Une source lisible suffit, même à côté d’une source illisible.
+- Une copie est régénérable quand le rattrapage peut réellement la recréer : au moins une de ses sources disponibles se décode et donne, une fois réduite, une image que le format de la copie accepte (WebP : 16 383 pixels par côté). Pour une copie partagée, examiner toutes les sources disponibles. Une source utilisable suffit, même à côté d’une source illisible.
 - Quand aucune source ne permet de recréer la copie, restaurer et préserver le fichier : il est peut-être la seule image utilisable.
 - Ne déduire le comportement ni de la seule taille ni de la seule extension. Une photo ancienne ou de plus de 5 Mio peut se décoder ou non.
 
@@ -128,3 +128,26 @@ Chaque refus vérifie la base, les octets des photos, la session, un jeton d’A
 **Limites.** Une sauvegarde acceptée jusqu’ici peut recevoir 400, comme décidé. Les volumes montés par Docker et les systèmes de fichiers autres qu’APFS n’ont pas été essayés. Seul `verify --targeted --dry-run` a été lancé. [C-114](C-114-backup-read-error-invalid.md) n’est pas traitée.
 
 **Reprise.** Sur signal du coordinateur : `verify --targeted`, publication, puis `verify --full` et relecture indépendante.
+
+### 2026-12-26 · Relecture intermédiaire
+
+La relecture de `9967bb3ca38d409716784ab5805f479d352650cc` ne trouve aucun défaut dans le code. Le coordinateur retient les deux lectures de la décision. Le code de production ne change pas.
+
+1. **Hauteur WebP.** Le guide faisait porter la limite de 16 383 pixels sur la photo. Elle porte sur la copie réduite. La règle de « Ce qu’il faut faire » disait « se décode » : elle dit maintenant ce que le code vérifie.
+2. **Miniature de l’autre recette.** Le guide décrit l’effet, la limite du fichier déjà légitime et un remède par l’application, à partir des deux originaux mis à l’abri. Il ne conseille ni renommage à la main ni simple restauration.
+3. **Témoin ajouté.** Une photo de 1 200 × 17 000 pixels (20,4 Mpx, pour 100 Mpx admis) donne une copie `-960.webp` de 960 × 13 600. Un fichier à sa place reçoit bien 400.
+
+**Extension de `touches`** à deux fiches, aucune n’existait pour ces sujets et les deux identifiants étaient libres dans les références et worktrees locaux, sans fetch :
+
+- [C-115](C-115-photos-sharing-reduced-copies.md) : photos différentes qui partagent leurs copies ;
+- [C-116](C-116-folder-before-unmakeable-copy.md) : dossier de C-107 à la place d’une copie impossible à créer.
+
+**Preuves.** `backup.test.ts` et `imageVariants.test.ts` : 260 réussites sur l’APFS insensible, 260 sur l’image APFS sensible. Le nouveau témoin échoue, et lui seul parmi les quatre cas de hauteur, si le contrôle porte sur la hauteur de la photo (mutation temporaire, volume insensible). Typecheck, ESLint et format des fichiers changés, plan, liens et 33 tests Node des documents passent. La couverture n’est pas remesurée : la production est identique à `0fe05fc9e654b4f5941c97c3c29c06ba09187e85`.
+
+**Pour la PR.**
+
+- Tailles : `backupService.ts` 1 034 lignes, le contrôle reste avec l’extraction dont il partage l’état. `backup.test.ts` 3 645 lignes, les cas croisent photos, suffixes et volumes avec les aides de C-107.
+- Limites des tests : collision réelle sur APFS insensible, simulée sur APFS sensible. Ni montage Docker, ni autre système de fichiers, ni navigateur. Aucun cas n’échoue pendant la lecture de la photo dans ce contrôle.
+- Écart avec C-109 : une photo moderne lisible, mais dont la copie est impossible à encoder, passe de 400 à 200. Un vrai WebP ne peut pas être aussi haut, il faut un autre format renommé en `.webp`.
+
+**Pour les notes de version.** Sur un volume qui confond deux noms, une sauvegarde acceptée jusqu’ici peut recevoir HTTP 400 si un fichier à la racine de `uploads/` prend la place d’une copie réduite à recréer. Cela vaut maintenant aussi pour les photos anciennes, de même radical ou de plus de 5 Mio. Les données en place sont conservées. Aucune action de mise à niveau.

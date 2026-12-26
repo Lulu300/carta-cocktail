@@ -50,6 +50,7 @@ import {
   backfillImageVariants,
   canDecodeStoredPhoto,
   derivedVariantNames,
+  MAX_INPUT_PIXELS,
   previewImageName,
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
@@ -1538,6 +1539,24 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         }
       },
     );
+
+    it('refuses a root file in the place of a copy that fits WebP once a taller photo is reduced', async () => {
+      // Above the 16383 pixels WebP allows on a side, but not once 960 px wide
+      const size = { width: 1200, height: 17000 };
+      const photo = await testImage(size);
+      expect(await sharp(photo).metadata()).toMatchObject(size);
+      expect(size.width * size.height).toBeLessThan(MAX_INPUT_PIXELS);
+      await writeStoredPhoto('old.jpg', photo);
+      await seedCocktail({ imagePath: 'old.jpg' });
+      await backfillImageVariants(prisma);
+      const copies = derivedVariantNames('old.jpg');
+      const reduced = { format: 'webp', width: 960, height: 13600 };
+      expect(await sharp(readUpload(copies[0])).metadata()).toMatchObject(reduced);
+      const { renamed, archive } = await exportWithRenamedCopy(copies, copies[0]);
+      foldSpelling(renamed, copies[0]);
+
+      await expectRefused(archive, /Two photo names/);
+    });
 
     it.each([
       ['refuses', 'has', ['old-960.webp']],
