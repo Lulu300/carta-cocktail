@@ -1,9 +1,11 @@
+import { MAX_BOTTLE_QUANTITY } from '../validation/bottles';
 import { parseTranslations } from './translations';
 
 /**
  * Serialization helpers for bottle export (JSON + CSV).
- * Identical bottles (same attributes) are aggregated under a single entry
- * with a `quantity` field, matching the import schema.
+ * Identical bottles (same attributes) share an entry with a `quantity` field, matching the
+ * import schema: all of them (`aggregateBottles`), or the neighbours only, to keep the order
+ * of a selection (`groupNeighbours`).
  */
 
 export const BOTTLE_EXPORT_VERSION = 1;
@@ -37,7 +39,7 @@ export interface BottlesExportPayload {
   bottles: BottleExportRecord[];
 }
 
-type BottleWithCategory = {
+export type BottleWithCategory = {
   name: string;
   capacityMl: number;
   remainingPercent: number;
@@ -56,43 +58,60 @@ type BottleWithCategory = {
   };
 };
 
-function aggregateBottles(bottles: BottleWithCategory[]): BottleExportRecord[] {
-  const map = new Map<string, BottleExportRecord>();
-  for (const b of bottles) {
-    const openedAtIso = b.openedAt ? b.openedAt.toISOString() : null;
-    const key = [
-      b.name,
-      b.category.name,
-      b.capacityMl,
-      b.remainingPercent,
-      b.alcoholPercentage ?? '',
-      b.purchasePrice ?? '',
-      b.location ?? '',
-      openedAtIso ?? '',
-      b.isApero ? '1' : '0',
-      b.isDigestif ? '1' : '0',
-    ].join('|');
-    const existing = map.get(key);
-    if (existing) {
-      existing.quantity += 1;
+function toRecord(b: BottleWithCategory): BottleExportRecord {
+  return {
+    name: b.name,
+    categoryName: b.category.name,
+    capacityMl: b.capacityMl,
+    remainingPercent: b.remainingPercent,
+    alcoholPercentage: b.alcoholPercentage,
+    purchasePrice: b.purchasePrice,
+    location: b.location,
+    openedAt: b.openedAt ? b.openedAt.toISOString() : null,
+    isApero: b.isApero,
+    isDigestif: b.isDigestif,
+    quantity: 1,
+  };
+}
+
+/** Same key, same attributes: a missing location and an empty one count as equal. */
+function recordKey(record: BottleExportRecord): string {
+  return JSON.stringify({ ...record, location: record.location ?? '' });
+}
+
+/** Turns the bottles of an export into its rows. */
+export type ToRows = (bottles: BottleWithCategory[]) => BottleExportRecord[];
+
+/** One row per set of identical bottles, wherever they are in the list. */
+const aggregateBottles: ToRows = (bottles) => {
+  const rows = new Map<string, BottleExportRecord>();
+  for (const record of bottles.map(toRecord)) {
+    const key = recordKey(record);
+    const existing = rows.get(key);
+    if (existing) existing.quantity += 1;
+    else rows.set(key, record);
+  }
+  return Array.from(rows.values());
+};
+
+/**
+ * One row per run of identical bottles: read row by row, the file gives the bottles in their
+ * order. A run past the quantity the import reads (it caps a larger one) goes on in another row.
+ */
+export const groupNeighbours: ToRows = (bottles) => {
+  const rows: BottleExportRecord[] = [];
+  let last: { key: string; row: BottleExportRecord } | undefined;
+  for (const record of bottles.map(toRecord)) {
+    const key = recordKey(record);
+    if (last?.key === key && last.row.quantity < MAX_BOTTLE_QUANTITY) {
+      last.row.quantity += 1;
     } else {
-      map.set(key, {
-        name: b.name,
-        categoryName: b.category.name,
-        capacityMl: b.capacityMl,
-        remainingPercent: b.remainingPercent,
-        alcoholPercentage: b.alcoholPercentage,
-        purchasePrice: b.purchasePrice,
-        location: b.location,
-        openedAt: openedAtIso,
-        isApero: b.isApero,
-        isDigestif: b.isDigestif,
-        quantity: 1,
-      });
+      rows.push(record);
+      last = { key, row: record };
     }
   }
-  return Array.from(map.values());
-}
+  return rows;
+};
 
 function collectCategories(bottles: BottleWithCategory[]): CategoryExportRecord[] {
   const seen = new Map<string, CategoryExportRecord>();
@@ -109,12 +128,15 @@ function collectCategories(bottles: BottleWithCategory[]): CategoryExportRecord[
   return Array.from(seen.values());
 }
 
-export function buildExportPayload(bottles: BottleWithCategory[]): BottlesExportPayload {
+export function buildExportPayload(
+  bottles: BottleWithCategory[],
+  toRows: ToRows = aggregateBottles,
+): BottlesExportPayload {
   return {
     version: BOTTLE_EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     categories: collectCategories(bottles),
-    bottles: aggregateBottles(bottles),
+    bottles: toRows(bottles),
   };
 }
 
@@ -164,8 +186,11 @@ function escapeCsvField(value: unknown): string {
   return str;
 }
 
-export function buildCsvPayload(bottles: BottleWithCategory[]): string {
-  const records = aggregateBottles(bottles);
+export function buildCsvPayload(
+  bottles: BottleWithCategory[],
+  toRows: ToRows = aggregateBottles,
+): string {
+  const records = toRows(bottles);
   // Build a lookup of categoryName -> type
   const typeByCategoryName = new Map<string, string>();
   for (const b of bottles) {

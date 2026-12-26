@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 import { captureRequest, mockApiError, mockApiPending, mockApiResponse } from '../test/msw/utils';
 import { createTestQueryClient, renderHook, waitFor } from '../test/test-utils';
 import { qk } from './keys';
-import { useBottles } from './bottles';
+import { useBottles, useBottleStock } from './bottles';
 import { useCategories } from './categories';
 import { useCategoryTypes } from './categoryTypes';
 import { useCocktail, useCocktails } from './cocktails';
@@ -23,6 +23,8 @@ interface ReadHookCase {
   /** Path the hook must request. */
   requestedPath: string;
   key: readonly unknown[];
+  /** What the cache holds for an answer, when it is not the answer itself. */
+  cached?: (payload: unknown) => unknown;
 }
 
 const cases: ReadHookCase[] = [
@@ -53,6 +55,7 @@ const cases: ReadHookCase[] = [
     route: '/api/bottles',
     requestedPath: '/api/bottles',
     key: qk.bottles,
+    cached: (bottles) => ({ bottles, version: '' }),
   },
   {
     name: 'useIngredients',
@@ -105,7 +108,7 @@ const cases: ReadHookCase[] = [
   },
 ];
 
-describe.each(cases)('$name', ({ useHook, route, requestedPath, key }) => {
+describe.each(cases)('$name', ({ useHook, route, requestedPath, key, cached }) => {
   it('loads the data from the API and caches it under its key', async () => {
     const payload = [{ id: 1 }];
     mockApiResponse('get', route, payload);
@@ -119,7 +122,7 @@ describe.each(cases)('$name', ({ useHook, route, requestedPath, key }) => {
     // No query string: the query context must not leak into list(params)
     const url = await request.url;
     expect(url.pathname + url.search).toBe(requestedPath);
-    expect(queryClient.getQueryData(key)).toEqual(payload);
+    expect(queryClient.getQueryData(key)).toEqual(cached ? cached(payload) : payload);
   });
 
   it('exposes the API error', async () => {
@@ -129,6 +132,25 @@ describe.each(cases)('$name', ({ useHook, route, requestedPath, key }) => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe('boom');
+  });
+});
+
+describe('useBottleStock', () => {
+  it('reads the bottles with their version, in one request shared with useBottles', async () => {
+    let reads = 0;
+    server.use(
+      http.get('/api/bottles', () => {
+        reads += 1;
+        return HttpResponse.json([{ id: 1 }], { headers: { 'X-Stock-Version': 'v1' } });
+      }),
+    );
+
+    const { result } = renderHook(() => ({ stock: useBottleStock(), bottles: useBottles() }));
+
+    await waitFor(() => expect(result.current.stock.isSuccess).toBe(true));
+    expect(result.current.stock.data).toEqual({ bottles: [{ id: 1 }], version: 'v1' });
+    expect(result.current.bottles.data).toEqual([{ id: 1 }]);
+    expect(reads).toBe(1);
   });
 });
 
