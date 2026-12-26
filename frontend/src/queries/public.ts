@@ -1,10 +1,22 @@
+import { useLayoutEffect } from 'react';
 import {
+  onlineManager,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryKey,
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  beginGuestRead,
+  endGuestRead,
+  hasPublicFallbackPath,
+  readGuestResponseMeta,
+  resolveGuestRead,
+  subscribePublicRefresh,
+  type GuestResponseMeta,
+} from '../pwa/menuRefresh';
 import { ApiError, publicReadApi as publicApi } from '../services/http';
 import type { PublicCocktail, PublicMenu, MenuSummary, Unit } from '../types';
 import { qk, type PublicViewer } from './keys';
@@ -43,12 +55,59 @@ export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+/**
+ * Subscribes guest views to service-worker fallback/late-update messages before the
+ * query's first fetch runs, and detaches when an admin session is active.
+ */
+function useGuestRefreshSync(viewer: PublicViewer): void {
+  const queryClient = useQueryClient();
+  useLayoutEffect(() => {
+    if (viewer !== 'guest') return;
+    return subscribePublicRefresh(queryClient);
+  }, [queryClient, viewer]);
+}
+
+async function runGuestRead<T>(
+  queryClient: QueryClient,
+  viewer: PublicViewer,
+  path: string,
+  load: (onResponse?: (res: Response) => void) => Promise<T>,
+): Promise<T> {
+  if (viewer !== 'guest') return load();
+  let meta: GuestResponseMeta | undefined;
+  const read = beginGuestRead(queryClient, path);
+  try {
+    const result = await load((res) => {
+      meta = readGuestResponseMeta(res);
+    });
+    return resolveGuestRead(queryClient, path, read, result, meta, onlineManager.isOnline());
+  } finally {
+    endGuestRead(queryClient, path);
+  }
+}
+
+function guestAwareStaleTime(
+  queryClient: QueryClient,
+  viewer: PublicViewer,
+  path: string,
+  isAbsent = false,
+): number {
+  if (isAbsent || (viewer === 'guest' && hasPublicFallbackPath(queryClient, path))) return 0;
+  return staleTimeFor(viewer);
+}
+
 export function usePublicMenus(): UseQueryResult<MenuSummary[], Error> {
   const viewer = usePublicViewer();
+  const queryClient = useQueryClient();
+  const path = '/api/public/menus';
+  useGuestRefreshSync(viewer);
   return useQuery({
     queryKey: qk.publicMenus,
-    queryFn: ({ signal }) => publicApi.listMenus(signal),
-    staleTime: staleTimeFor(viewer),
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, (onResponse) =>
+        publicApi.listMenus(signal, onResponse),
+      ),
+    staleTime: () => guestAwareStaleTime(queryClient, viewer, path),
     ...OFFLINE_FIRST,
   });
 }
@@ -61,27 +120,34 @@ export function usePublicMenus(): UseQueryResult<MenuSummary[], Error> {
 function usePublicDetail<T>(
   viewer: PublicViewer,
   queryKey: QueryKey,
-  load: (signal: AbortSignal) => Promise<T>,
+  path: string,
+  load: (signal: AbortSignal, onResponse?: (res: Response) => void) => Promise<T>,
 ): UseQueryResult<T | null, Error> {
+  const queryClient = useQueryClient();
+  useGuestRefreshSync(viewer);
   return useQuery({
     queryKey,
-    queryFn: async ({ signal }) => {
-      try {
-        return await load(signal);
-      } catch (error) {
-        if (isNotFoundError(error)) return null;
-        throw error;
-      }
-    },
-    staleTime: ({ state }) => (state.data === null ? 0 : staleTimeFor(viewer)),
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, async (onResponse) => {
+        try {
+          return await load(signal, onResponse);
+        } catch (error) {
+          if (isNotFoundError(error)) return null;
+          throw error;
+        }
+      }),
+    staleTime: ({ state }) => guestAwareStaleTime(queryClient, viewer, path, state.data === null),
     ...OFFLINE_FIRST,
   });
 }
 
 export function usePublicMenu(slug: string): UseQueryResult<PublicMenu | null, Error> {
   const viewer = usePublicViewer();
-  return usePublicDetail(viewer, qk.publicMenu(slug, viewer), (signal) =>
-    publicApi.getMenu(slug, signal),
+  return usePublicDetail(
+    viewer,
+    qk.publicMenu(slug, viewer),
+    `/api/public/menus/${slug}`,
+    (signal, onResponse) => publicApi.getMenu(slug, signal, onResponse),
   );
 }
 
@@ -98,8 +164,11 @@ export function useCachedPublicMenu(slug: string | undefined): PublicMenu | unde
 
 export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail | null, Error> {
   const viewer = usePublicViewer();
-  return usePublicDetail(viewer, qk.publicCocktail(id, viewer), (signal) =>
-    publicApi.getCocktail(id, signal),
+  return usePublicDetail(
+    viewer,
+    qk.publicCocktail(id, viewer),
+    `/api/public/cocktails/${id}`,
+    (signal, onResponse) => publicApi.getCocktail(id, signal, onResponse),
   );
 }
 
@@ -109,10 +178,16 @@ export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail | n
  */
 export function usePublicUnits(enabled: boolean): UseQueryResult<Unit[], Error> {
   const viewer = usePublicViewer();
+  const queryClient = useQueryClient();
+  const path = '/api/public/units';
+  useGuestRefreshSync(viewer);
   return useQuery({
     queryKey: qk.publicUnits,
-    queryFn: ({ signal }) => publicApi.listUnits(signal),
-    staleTime: staleTimeFor(viewer),
+    queryFn: ({ signal }) =>
+      runGuestRead(queryClient, viewer, path, (onResponse) =>
+        publicApi.listUnits(signal, onResponse),
+      ),
+    staleTime: () => guestAwareStaleTime(queryClient, viewer, path),
     enabled,
     ...OFFLINE_FIRST,
   });

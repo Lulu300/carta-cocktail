@@ -100,12 +100,17 @@ function errorMessage(status: number, body: { error?: unknown }): string {
 }
 
 /** Sends an API request and throws an ApiError carrying the server message on failure. */
-export async function send(url: string, init: RequestInit = {}): Promise<Response> {
+export async function send(
+  url: string,
+  init: RequestInit = {},
+  onResponse?: (res: Response) => void,
+): Promise<Response> {
   const token = readSessionToken();
   const res = await fetch(`${API_BASE}${url}`, {
     ...init,
     headers: buildHeaders(init, token),
   });
+  onResponse?.(res);
 
   if (res.ok) return res;
 
@@ -118,8 +123,12 @@ export async function send(url: string, init: RequestInit = {}): Promise<Respons
   throw new ApiError(res.status, errorMessage(res.status, body), body, readRetryAfter(res));
 }
 
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await send(url, init);
+export async function request<T>(
+  url: string,
+  init?: RequestInit,
+  onResponse?: (res: Response) => void,
+): Promise<T> {
+  const res = await send(url, init, onResponse);
   // 204 No Content has no body to parse
   if (res.status === 204) return undefined as T;
   return res.json();
@@ -137,13 +146,15 @@ export const authSession = {
 
 // Public read endpoints loaded on guest pages.
 export const publicReadApi = {
-  listMenus: (signal?: AbortSignal) => request<MenuSummary[]>('/public/menus', { signal }),
-  getMenu: (slug: string, signal?: AbortSignal) =>
-    request<PublicMenu>(`/public/menus/${slug}`, { signal }),
-  getCocktail: (id: number, signal?: AbortSignal) =>
-    request<PublicCocktail>(`/public/cocktails/${id}`, { signal }),
+  listMenus: (signal?: AbortSignal, onResponse?: (res: Response) => void) =>
+    request<MenuSummary[]>('/public/menus', { signal }, onResponse),
+  getMenu: (slug: string, signal?: AbortSignal, onResponse?: (res: Response) => void) =>
+    request<PublicMenu>(`/public/menus/${slug}`, { signal }, onResponse),
+  getCocktail: (id: number, signal?: AbortSignal, onResponse?: (res: Response) => void) =>
+    request<PublicCocktail>(`/public/cocktails/${id}`, { signal }, onResponse),
   getSettings: () => request<SiteSettings>('/public/settings'),
-  listUnits: (signal?: AbortSignal) => request<Unit[]>('/public/units', { signal }),
+  listUnits: (signal?: AbortSignal, onResponse?: (res: Response) => void) =>
+    request<Unit[]>('/public/units', { signal }, onResponse),
 };
 
 // Availability read endpoint shared with the public menu when an admin is signed in.

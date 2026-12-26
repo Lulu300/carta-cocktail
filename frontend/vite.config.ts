@@ -3,6 +3,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { ADMIN_PAGES } from './src/pwa/adminPages';
+import {
+  isPublicApiCacheableRequest,
+  publicApiCacheabilityPlugin,
+  publicApiRefreshPlugin,
+} from './src/pwa/publicApiPlugin';
 
 // The browsers of v1.11 (Vite 7's default target), down from Vite 8's Safari 16.4: tablets
 // stuck on iPadOS 16.0 to 16.3 still serve as menu displays and for the admin. With Safari
@@ -122,12 +127,7 @@ export default defineConfig({
         // src/pwa/registerServiceWorker.ts lists the same two paths.
         runtimeCaching: [
           {
-            urlPattern: ({ url, request, sameOrigin }) =>
-              sameOrigin &&
-              url.pathname.startsWith('/api/public/') &&
-              !request.headers.has('Authorization') &&
-              // The link preview pages of /api/public/share/ are documents, not menu data
-              request.mode !== 'navigate',
+            urlPattern: isPublicApiCacheableRequest,
             // Fresh data whenever the network answers within 3 s (human decision, 2026-11-26)
             handler: 'NetworkFirst',
             options: {
@@ -136,18 +136,9 @@ export default defineConfig({
               expiration: { maxEntries: 100, maxAgeSeconds: THIRTY_DAYS_IN_SECONDS },
               // A 404 for a menu or recipe supersedes the last 200 even offline. NetworkFirst
               // still checks for a newly published version as soon as the network is back.
-              plugins: [
-                {
-                  cacheWillUpdate: async ({ request, response }) => {
-                    if (response.status === 200) return response;
-                    const path = new URL(request.url).pathname;
-                    return response.status === 404 &&
-                      /^\/api\/public\/(menus|cocktails)\/[^/]+$/.test(path)
-                      ? response
-                      : null;
-                  },
-                },
-              ],
+              // When the 3 s fallback answered first, propagate the late network response to
+              // waiting guest tabs so they do not wait 5 minutes for staleTime to expire.
+              plugins: [publicApiCacheabilityPlugin, publicApiRefreshPlugin],
             },
           },
           {
