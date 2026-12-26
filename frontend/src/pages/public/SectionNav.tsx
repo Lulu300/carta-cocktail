@@ -85,6 +85,8 @@ function useCenterActiveLink(
       [
         'focusin',
         (event) => {
+          // Ignore focus landing on the active link itself (e.g. click or Enter) so only moving
+          // keyboard focus to another link counts as a manual gesture during smooth scroll.
           if (event.target !== link) manualGesture = true;
         },
       ],
