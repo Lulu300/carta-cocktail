@@ -82,6 +82,7 @@ Aucun code ni format ne change avant les réponses du propriétaire.
 
 - La quantité a aussi un plancher. L’aperçu lit 0 et −3 comme 1, et 2,9 comme 2, sans avertissement. Ces valeurs ne viennent pas d’un export et restent hors du périmètre, sauf demande du propriétaire.
 - Un nouveau message d’aperçu demanderait d’étendre `touches` aux types générés, à l’assistant d’import et à ses traductions.
+- Le plafond de 50 est écrit deux fois, `MAX_BOTTLE_QUANTITY` dans `validation/bottles.ts` (création, confirmation, export par sélection) et `MAX_ROW_QUANTITY` dans `bottlesImport.ts` (lecture d’un fichier). Les rapprocher ou les séparer explicitement selon la décision 1.
 - La borne de la confirmation protège les appels directs. Ne pas la supprimer sans autre limite par ligne.
 
 ## Journal

@@ -8,9 +8,9 @@ effort: M
 status: blocked
 owner: mixed
 depends_on: [E-108]
-touches: [backend/src/routes/bottles.ts, backend/src/validation/bottles.ts, backend/src/utils/bottlesExport.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/ExportMenu.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/BottlesPage.test.tsx, backend/src/routes/bottles.test.ts, backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/bottleExport.ts, frontend/src/types/index.ts, README.md, docs/plan/tasks/C-111-import-row-quantity-cap.md]
+touches: [backend/src/routes/bottles.ts, backend/src/validation/bottles.ts, backend/src/utils/bottlesExport.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/ExportMenu.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/BottlesPage.test.tsx, backend/src/routes/bottles.test.ts, backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/bottleExport.ts, frontend/src/types/index.ts, README.md, docs/plan/tasks/C-111-import-row-quantity-cap.md, docs/plan/tasks/C-112-import-confirm-bounded-diagnostics.md, backend/src/validation/validate.ts, backend/src/validation/bottleImport.ts, e2e/tests/bottle-export.spec.ts, e2e/support/bottleFile.ts, e2e/support/labels.ts]
 sources: ["14-audit.md §V7", "14-audit.md §Accords"]
-branch:
+branch: feature/C-105-filtered-bottle-export
 pr:
 ---
 
@@ -64,3 +64,22 @@ Relecture indépendante de `7cea2d30`, sans constat bloquant dans le code. Un po
 Aucun choix n’est fait par défaut. Le comportement décrit plus haut reste en place sans valoir décision.
 
 **Reprise.** Quand le propriétaire a répondu. La réponse est alors consignée ici, la fiche repasse en `todo`, `owner: agent`, et le code et les tests suivent son choix. Les autres constats de la relecture n’en dépendent pas et sont traités entre-temps.
+
+### 2026-12-26 · Autres constats de la relecture
+
+- **Réponses de refus.** Avant correction, une très longue sélection invalide pouvait finir en erreur 500. Elle donne maintenant 400 avec 20 erreurs au plus, par une option de `validate()` réservée à cette route. Les autres routes listent toujours toutes leurs erreurs. Le 409 compte toutes les bouteilles absentes (`missingCount`) et nomme les 100 premières (`missingIds`).
+- **Limite de 1 Mo.** Une requête d’exactement 1 048 576 octets est lue, un octet de plus donne 413, traduit.
+- **Menu d’export.** Quand un filtre ne laisse aucune bouteille, le menu se ferme pour de bon et le focus reste dans la recherche. Avant correction, `aria-expanded` restait à `true` et le menu revenait seul. Sans bouteille, le bouton passe à `aria-disabled` au lieu de `disabled`. Il garde ainsi le focus si la dernière bouteille a été supprimée ailleurs (409). jsdom ne simule pas la perte de focus d’un bouton désactivé, ce point reste à confirmer dans un navigateur.
+- **Tests d’écran.** Chaque bouteille affichée est distinguée par son emplacement, ou par son nom dans l’historique. Un nouveau cas compare 65 bouteilles triées, en groupes, sur deux pages et avec un historique.
+- **Parcours Playwright**, écrit mais **pas encore exécuté**. `bottle-export.spec.ts` tape une catégorie, télécharge les deux fichiers, les décode avec un lecteur indépendant de l’application et compare noms, niveaux, ordre et total à l’écran. Il tourne à 375 px, en anglais dans `chromium-main` et en français dans la matrice (`@matrix`). Environ 17 requêtes estimées, à mesurer.
+- **Documentation.** L’API et le README distinguent les deux routes, filtres du serveur pour le `GET`, bouteilles et ordre de la page pour le `POST`.
+- **Plafond de 50.** Il est écrit deux fois, `MAX_BOTTLE_QUANTITY` (création, confirmation, export) et `MAX_ROW_QUANTITY` (lecture d’un fichier). Les valeurs concordent et le test des 102 bouteilles échouerait si l’import descendait sous 50. Le rapprochement est laissé à [C-111](C-111-import-row-quantity-cap.md), qui peut changer la seconde.
+- **Extensions de `touches`.** `validation/validate.ts` pour borner les erreurs, `validation/bottleImport.ts` pour un commentaire qui ne citait que le `GET`, trois fichiers `e2e/` pour le parcours. Aucun fichier commun avec les branches locales d’E-101, C-109 et D-74.
+- **Constat hors périmètre**, antérieur à C-105 et suivi par [C-112](C-112-import-confirm-bounded-diagnostics.md). La confirmation d’import de bouteilles ne borne pas non plus les erreurs qu’elle décrit. Rien n’est corrigé ici.
+- **Contrôles préliminaires** sur `c2ebf620`, Node 26.15.0. Backend, 2 854 tests réussis, 3 scénarios de performance écartés, 99,64 % des lignes et 96,52 % des branches. Frontend, 2 619 tests réussis, 99,58 % et 95,49 %. Lignes modifiées couvertes, 56 sur 56 et 13 sur 13. JavaScript public à 139 862 octets gzip, contre 139 868 sur la base mesurée de la même façon. Ces résultats remplacent ceux de `f2093772`, pas les futurs `verify --targeted` et `--full`.
+
+### 2026-12-26 · Compléments techniques
+
+- **Réglage de `maxIssues`.** Une borne de 0, `NaN` ou moins de 1 aurait vidé la liste d’erreurs, et `validate()` aurait laissé passer la requête invalide. `validate()` lève maintenant une erreur dès la déclaration de la route si la borne n’est pas un entier strictement positif. La seule borne utilisée, 20, n’a jamais été concernée. Réponses et contrats inchangés.
+- **Tests.** Six bornes refusées (0, −1, 0,5, 1,5, `NaN`, `Infinity`), qui échouaient avant la correction. Sans borne, avec 1 et avec 20, une requête invalide reçoit 400 et une requête valide passe.
+- **`touches`** étendu à la fiche C-112. C-105 et C-111 restent bloquées, leurs décisions sont toujours attendues.
