@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: haute
 effort: L
-status: review
+status: done
 owner: agent
 depends_on: [C-70, C-71]
 touches: [backend/src/routes/menus.ts, backend/src/validation/menus.ts, frontend/src/components/admin/menus/, frontend/src/services/api.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/prisma/schema.prisma, backend/prisma/migrations/, backend/src/routes/menuSections.ts, backend/src/routes/menuBottles.ts, backend/src/services/menuSyncService.ts, e2e/tests/menu-conflict.spec.ts, backend/src/services/menuComposition.ts, backend/src/routes/public.ts, backend/src/services/compositionVersion.ts, backend/src/validation/menuComposition.ts, backend/src/validation/menuSections.ts, backend/src/validation/menuBottles.ts, backend/src/services/deletionService.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/openapi/jsonSchemas.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, docs/operations.md, docs/agents/backend.md, scripts/smoke/smoke.sh, e2e/support/api.ts, e2e/support/labels.ts, e2e/tests/offline.public.spec.ts, e2e/playwright.config.ts, e2e/support/stack.test.mjs, scripts/test-stack/stack.mjs, scripts/test-stack/run.mjs, scripts/test-stack/README.md, scripts/test-stack/test/run.test.mjs]
@@ -143,6 +143,7 @@ Vérifier la file de sauvegarde rapide, le tri, la suppression d’une section e
   - **Budget et précache.** Premier chargement invité : 139 868 octets sur 140 000, inchangé. Précache de 22 fichiers, sans code d’administration.
   - **Maintenabilité.** Aucun nouveau constat : 92 en production et 24 dans les tests, comme la base. Le rapport signalait l’`export` de `isSavedEntry` (`menuBottleGroups.ts`), devenu inutile avec ce lot, qui est retiré.
   - **Chemins hors `touches`.** 18, tous des tests ou leurs outils : contrats, MCP et Code Mode, migration et restauration côté backend, fabriques, serveur simulé et scénarios de conflit côté frontend, un parcours de publication. Ils suivent les fichiers modifiés et n’ajoutent aucun comportement.
+  - **Contrôle ciblé sous garde.** `verify --targeted --json` réussi sur `5b8e6411`, base `c86806ad`, arbre propre, 29 commandes sur 29 : 2 755 tests backend, 2 603 frontend, toutes les suites Node, Smoke et les quatre profils (320, 188, 345 et 348 requêtes, soit au moins 252 libres, aucun 429). Le commit de clôture ne change que cette fiche. Le rapport `--full` de ce commit figure dans la PR, avant la relecture finale.
 - **Tailles et complexité** maximale ESLint (lignes / score, avant → après). Aucun score au-dessus de 10. Les fichiers au-delà de 200 lignes l’étaient déjà, sauf `deletionService.ts`, qui gagne la version des suppressions en cascade, et `compositionGestures.ts`, qui garde ensemble le nom, l’effet et l’envoi de chaque geste. Les longs fichiers de tests gardent leurs préparations avec leurs scénarios, et le faux serveur versionné des deux suites de l’alerte est partagé dans `test/menuConflict.tsx`.
 
   | Fichier | Avant | Après |
