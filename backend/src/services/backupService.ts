@@ -143,7 +143,10 @@ export async function buildMetadata(client: PrismaClient = prisma): Promise<Back
 
 function openArchive(zipPath: string): AdmZip {
   try {
-    return new AdmZip(zipPath);
+    const zip = new AdmZip(zipPath);
+    // The entry table is read on first use: a repeated name or a broken header only throws there
+    zip.getEntries();
+    return zip;
   } catch {
     throw new BadRequestError('errors.invalidBackup');
   }
