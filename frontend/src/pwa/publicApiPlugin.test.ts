@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   isPublicApiCacheableRequest,
   publicApiCacheabilityPlugin,
@@ -79,6 +79,7 @@ function installSwGlobals(): MockSwEnv {
             const hit = state.cacheStore.get(new URL(req.url).pathname);
             return hit ? hit.clone() : undefined;
           },
+          put: async (req: Request, res: Response) => state.putCache(req, res),
         };
       },
     },
@@ -693,5 +694,202 @@ describe('publicApiPlugin (Workbox callbacks)', () => {
       newResponse: keptClosed!.clone(),
       state: closedState,
     });
+  });
+});
+
+describe('fetchDidFail (background retry after a failed request)', () => {
+  // Rebuilt from their source, on one object, as Workbox calls them in sw.js
+  const plugin = Object.fromEntries(
+    Object.entries(publicApiRefreshPlugin).map(([name, fn]) => [name, serializeCallback(fn)]),
+  ) as typeof publicApiRefreshPlugin;
+  const MENU = '/api/public/menus/summer';
+  const network = vi.fn<(request: Request) => Promise<Response>>();
+  let env: MockSwEnv;
+  let isOnline: boolean;
+
+  beforeEach(() => {
+    env = installSwGlobals();
+    isOnline = true;
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', network);
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => isOnline);
+    network.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(globalThis, 'cartaPublicApi');
+    Reflect.deleteProperty(globalThis, 'clients');
+    Reflect.deleteProperty(globalThis, 'caches');
+  });
+
+  /** A guest read that fails in the worker, then gets the cached answer, as NetworkFirst does. */
+  async function failThenFallBack(path = MENU, clientId = 'tabA', request = makeRequest(path)) {
+    const waitUntil = vi.fn<(promise: Promise<void>) => void>();
+    const event = Object.assign(makeEvent(clientId), { waitUntil });
+    const state: Record<string, unknown> = {};
+    await plugin.requestWillFetch({ request, state });
+    await plugin.fetchDidFail({ request, event, state });
+    await plugin.cachedResponseWillBeUsed({
+      request,
+      cachedResponse: makeJsonResponse({ slug: 'summer', name: 'Old' }),
+      event,
+      state,
+    });
+    return waitUntil;
+  }
+
+  const updatesOf = (tab: string) =>
+    env.sent[tab]!.filter((msg) => (msg as { type: string }).type === 'carta:public-updated');
+
+  it('delivers the menu to the waiting tab with one more request', async () => {
+    network.mockImplementation(async () => makeJsonResponse({ slug: 'summer', name: 'Fresh' }));
+    const waitUntil = await failThenFallBack();
+    expect(waitUntil).toHaveBeenCalledOnce();
+    expect(network).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(updatesOf('tabA')).toEqual([
+      {
+        type: 'carta:public-updated',
+        path: MENU,
+        seq: expect.stringMatching(/:2$/),
+        status: 200,
+        data: { slug: 'summer', name: 'Fresh' },
+      },
+    ]);
+    expect(await env.cacheStore.get(MENU)?.json()).toEqual({ slug: 'summer', name: 'Fresh' });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).toHaveBeenCalledOnce();
+    await expect(waitUntil.mock.calls[0]![0]).resolves.toBeUndefined();
+  });
+
+  it('applies a confirmed absence once the network answers', async () => {
+    network
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementation(async () => makeJsonResponse({ error: 'Not found' }, 404));
+    await failThenFallBack();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(updatesOf('tabA')).toMatchObject([{ status: 404, data: null }]);
+    expect(env.cacheStore.get(MENU)?.status).toBe(404);
+  });
+
+  it('stops after three attempts when the network never answers', async () => {
+    const waitUntil = await failThenFallBack();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(network).toHaveBeenCalledTimes(3);
+    expect(updatesOf('tabA')).toEqual([]);
+    await expect(waitUntil.mock.calls[0]![0]).resolves.toBeUndefined();
+  });
+
+  it('sends nothing while the device is offline, then uses the attempts left', async () => {
+    isOnline = false;
+    network.mockImplementation(async () => makeJsonResponse({ slug: 'summer', name: 'Fresh' }));
+    await failThenFallBack();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(network).not.toHaveBeenCalled();
+    isOnline = true;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(network).toHaveBeenCalledOnce();
+    expect(updatesOf('tabA')).toHaveLength(1);
+
+    isOnline = false;
+    await failThenFallBack('/api/public/menus/winter');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the refresh to a newer request for the same path', async () => {
+    await failThenFallBack();
+    await plugin.requestWillFetch({ request: makeRequest(MENU), state: {} });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it('shares one retry between the tabs waiting for a path, even once the last one closes', async () => {
+    network.mockImplementation(async () => makeJsonResponse({ slug: 'summer', name: 'Fresh' }));
+    await failThenFallBack(MENU, 'tabA');
+    await failThenFallBack(MENU, 'tabB');
+    delete env.sent.tabB;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).toHaveBeenCalledOnce();
+    expect(updatesOf('tabA')).toHaveLength(1);
+  });
+
+  it('sends nothing once every waiting tab is closed', async () => {
+    await failThenFallBack();
+    delete env.sent.tabA;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { path: MENU, status: 503 },
+    { path: MENU, status: 429 },
+    { path: '/api/public/menus', status: 404 },
+  ])('takes a $status on $path as an answer and keeps the cached one', async ({ path, status }) => {
+    network.mockImplementation(async () => makeJsonResponse({ error: 'No' }, status));
+    await failThenFallBack(path);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(network).toHaveBeenCalledOnce();
+    expect(updatesOf('tabA')).toEqual([]);
+    expect(env.cacheStore.has(path)).toBe(false);
+  });
+
+  it('never replaces a newer 404 with the answer of a retry sent before it', async () => {
+    let answerRetry!: (response: Response) => void;
+    network.mockReturnValue(
+      new Promise((resolve) => {
+        answerRetry = resolve;
+      }),
+    );
+    await failThenFallBack();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(network).toHaveBeenCalledOnce();
+
+    const request = makeRequest(MENU);
+    const state: Record<string, unknown> = {};
+    await plugin.requestWillFetch({ request, state });
+    const response = makeJsonResponse({ error: 'Not found' }, 404);
+    const kept = await plugin.cacheWillUpdate({ request, response, event: makeEvent(), state });
+    env.putCache(request, kept!);
+    await plugin.cacheDidUpdate({ request, newResponse: kept!, state });
+
+    answerRetry(makeJsonResponse({ slug: 'summer', name: 'Outdated' }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(updatesOf('tabA')).toMatchObject([{ status: 404 }]);
+    expect(env.cacheStore.get(MENU)?.status).toBe(404);
+    expect(network).toHaveBeenCalledOnce();
+  });
+
+  it.each(['/api/public/menus', '/api/public/units', '/api/public/cocktails/7'])(
+    'also retries %s',
+    async (path) => {
+      expect(await failThenFallBack(path)).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('ignores the data no page refreshes in place and the requests a page cancelled', async () => {
+    expect(await failThenFallBack('/api/public/settings')).not.toHaveBeenCalled();
+    const cancelled = new Request(`${ORIGIN}${MENU}`, { signal: AbortSignal.abort() });
+    expect(await failThenFallBack(MENU, 'tabA', cancelled)).not.toHaveBeenCalled();
+  });
+
+  it('remembers the last request of 100 paths at most', async () => {
+    for (let i = 0; i < 105; i += 1) {
+      await plugin.requestWillFetch({
+        request: makeRequest(`/api/public/menus/m-${i}`),
+        state: {},
+      });
+    }
+    const { started } = (
+      globalThis as unknown as { cartaPublicApi: { started: Map<string, number> } }
+    ).cartaPublicApi;
+    expect(started.size).toBe(100);
+    expect(started.get('/api/public/menus/m-104')).toBe(105);
   });
 });

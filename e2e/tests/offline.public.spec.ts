@@ -323,6 +323,84 @@ test('reconnecting after a real outage refreshes once without cancellation and d
   await restricted.close();
 });
 
+test('a service worker still offline when the page reconnects refreshes the view by itself', async ({
+  page,
+  context,
+  request,
+}) => {
+  const api = new AdminApi(request);
+  const beforeName = uniqueName('BeforeLag');
+  const afterName = uniqueName('AfterLag');
+  const beforeCocktail = await api.createCocktail(beforeName, 'cl');
+  const afterCocktail = await api.createCocktail(afterName, 'cl');
+  const menu = await api.createPublicMenu(uniqueName('LagMenu'), [beforeCocktail.id]);
+  const menuData = `/api/public/menus/${menu.slug}`;
+
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(beforeName)).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect
+    .poll(() => page.evaluate(async (url) => (await caches.match(url))?.status, menuData))
+    .toBe(200);
+
+  // The page and the worker do not see the network come back together: hold the worker's
+  // requests offline until the page has received the answer to its own read.
+  let isWorkerOffline = true;
+  let failed = 0;
+  let sent = 0;
+  await context.route(`**${menuData}`, async (route) => {
+    if (!route.request().serviceWorker()) {
+      await route.fallback();
+    } else if (isWorkerOffline) {
+      failed += 1;
+      await route.abort('internetdisconnected');
+    } else {
+      sent += 1;
+      await route.continue();
+    }
+  });
+  let pageReads = 0;
+  page.on('request', (req) => {
+    if (!req.serviceWorker() && new URL(req.url()).pathname === menuData) pageReads += 1;
+  });
+  const reconnectPageOnly = async () => {
+    pageReads = 0;
+    sent = 0;
+    const answer = page.waitForResponse(
+      (res) => !res.request().serviceWorker() && new URL(res.url()).pathname === menuData,
+    );
+    await context.setOffline(false);
+    expect((await answer).headers()['x-carta-sw-fallback']).toBe('1');
+    isWorkerOffline = false;
+  };
+
+  // A lasting outage keeps the fallback, without another request past the first two retry delays
+  await context.setOffline(true);
+  await page.goto(`/menu/${menu.slug}`);
+  await expect(page.getByText(beforeName)).toBeVisible();
+  await page.waitForTimeout(2300);
+  await expect(page.getByText(beforeName)).toBeVisible();
+  expect({ pageReads, failed, sent }).toEqual({ pageReads: 1, failed: 1, sent: 0 });
+
+  // The new menu shows although the page's only read got the fallback
+  await replaceMenuCocktails(request, menu.id, [afterCocktail.id]);
+  await reconnectPageOnly();
+  await expect(page.getByText(afterName)).toBeVisible();
+  await expect(page.getByText(beforeName)).toHaveCount(0);
+  expect({ pageReads, sent }).toEqual({ pageReads: 1, sent: 1 });
+
+  // Same delay, but the menu was withdrawn during the outage
+  await context.setOffline(true);
+  isWorkerOffline = true;
+  await page.reload();
+  await expect(page.getByText(afterName)).toBeVisible();
+  await api.setMenuPublished(menu.id, false);
+  await reconnectPageOnly();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Menu not found');
+  await expect(page.getByText(afterName)).toHaveCount(0);
+  expect({ pageReads, sent }).toEqual({ pageReads: 1, sent: 1 });
+});
+
 test('reopening a fallback menu keeps a newer direct 404 or 200 over an older late 200', async ({
   page,
   context,
