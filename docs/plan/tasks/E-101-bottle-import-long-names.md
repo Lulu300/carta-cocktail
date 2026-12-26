@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [C-89]
 touches: [frontend/src/components/import/BottleImportCategoryStep.tsx, frontend/src/components/import/BottleImportRowsStep.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, docs/plan/tasks/E-121-recipe-import-ambiguous-long-names.md]
 sources: []
-branch:
-pr:
+branch: fix/E-101-bottle-import-long-names
+pr: "#442"
 ---
 
 ## Contexte
@@ -41,10 +41,10 @@ Les deux valeurs correspondent au fichier avec quatre lignes en erreur, puis au 
 
 ## Critères d'acceptation
 
-- [ ] À 375 et 1280 px, en français et en anglais, un nom de 80 caractères sans espace ne fait plus dépasser la zone défilante.
-- [ ] Le nom est affiché en entier.
-- [ ] La pastille d’état, la contenance et les boutons restent visibles sans défilement horizontal.
-- [ ] Les cartes avec un nom court ne changent pas.
+- [x] À 375 et 1280 px, en français et en anglais, un nom de 80 caractères sans espace ne fait plus dépasser la zone défilante.
+- [x] Le nom est affiché en entier.
+- [x] La pastille d’état, la contenance et les boutons restent visibles sans défilement horizontal.
+- [x] Les cartes avec un nom court ne changent pas.
 
 ## Tests à ajouter ou adapter
 
@@ -83,4 +83,8 @@ Ajouter le nom long aux tests de l’assistant. jsdom ne calcule pas la mise en 
   - Commentaire en anglais ajouté dans `BottleImportCategoryStep.tsx` et `BottleImportRowsStep.tsx` sur le choix de `max-w-fit` (observation WebKit 27.2 face à `max-w-max`), sans modifier aucune classe ni aucun balisage de `09519c86` (rendu identique).
   - `ImportBottlesWizard.test.tsx` (test `it.each` EN/FR) : vérification que les trois indicateurs de bouteille partagent un conteneur distinct du nom et que ce groupe comme celui de `MatchBadge` portent `basis-[min-content]` et `max-w-fit` (sans figer le balisage ni la valeur du facteur de croissance). Vérifié par deux sabotages locaux (séparation des indicateurs de bouteille, puis remplacement de `max-w-fit` par `max-w-max`) : chaque sabotage fait échouer les deux cas EN/FR (`2 failed | 49 passed`), et la suite repasse à `51/51` sur le code rétabli.
   - Extension de `touches` : création de la fiche de diagnostic distincte [E-121](E-121-recipe-import-ambiguous-long-names.md) pour l’hypothèse lue dans le code sur `AmbiguousMatches` et `ImportCreateFields` dans l’import de recettes (aucun code de l’import de recettes modifié).
-  - **Limites phase 1.** Mesures faites en mode headless sur macOS avec API simulée et données synthétiques : captures d’écran produites pour Chromium uniquement (Firefox et WebKit ont des mesures DOM numériques seules) ; étape de confirmation mesurée sur 16 cas sur 32 par moteur (les cas non bloquants, sur document et dialogue uniquement) ; Playwright WebKit 27.2 ne remplace ni Safari 16.0 ni le WebKit système macOS ; pas de test sur appareil tactile réel, ni lecteur d’écran, ni pile Docker. Preuves, scripts de comparaison, témoins de sabotage, captures Chromium et journaux conservés hors dépôt. Restent pour la phase 2 : `verify.mjs --targeted`, parcours sur pile isolée, `verify.mjs --full --json`, publication de la PR, clôture et relecture finale.
+  - **Limites phase 1.** Mesures faites en mode headless sur macOS avec API simulée et données synthétiques : captures d’écran produites pour Chromium uniquement (Firefox et WebKit ont des mesures DOM numériques seules) ; étape de confirmation mesurée sur 16 cas sur 32 par moteur (les cas non bloquants, sur document et dialogue uniquement) ; Playwright WebKit 27.2 ne remplace ni Safari 16.0 ni le WebKit système macOS ; pas de test sur appareil tactile réel, ni lecteur d’écran, ni pile Docker. Preuves, scripts de comparaison, témoins de sabotage, captures Chromium et journaux conservés hors dépôt.
+- 2026-12-26 — **Phase 2 ciblée, pile isolée et clôture** sur [PR #442](https://github.com/Lulu300/carta-cocktail/pull/442).
+  - `node scripts/workflow/verify.mjs E-101 --targeted --json --frontend-workers 3` réussi sur `6f886eac71645c395d4e1332393d62ccf34b7eca`, base `61505cffb758af817d5b040098c9b269ecd5ed11` (`status: passed`, `complete: false`, `dirty: false`, `outside: []`, 23/23 commandes, 172/172 fichiers et 2 606/2 606 tests frontend, Smoke et 4 profils Playwright isolés) : `chromium-main` 26 tests (`320 / 600`, `280` libres), `chromium-menus` 10 tests (`186` répondues + `2` sans réponse = `188 / 600`, `412` libres), `chromium-public` 22 tests (`344 / 600`, `256` libres), `mobile` 22 tests (`346 / 600`, `254` libres), aucun HTTP 429.
+  - Contrôle court avec le vrai backend sur pile isolée jetable (`375 × 812`, Chromium 159.0.8154.6, données synthétiques avec nom de 80 caractères sans espace et doublon `Havana 7`, EN puis FR, confirmation réelle de 4 bouteilles) : +0 px sur document, dialogue et zone défilante ; carte `Havana 7` à 114 px exact en EN et FR ; pastilles, contenance, sélecteur et bouton visibles. Pile démontée et inventaire Docker vide.
+  - Ce dernier commit met uniquement à jour les fiches `E-101` (clôture) et `E-121` (coordination avec E-103). Restent sur signal : intégration finale éventuelle de `develop`, `verify.mjs E-101 --full --json`, CI de la PR et relecture indépendante finale.

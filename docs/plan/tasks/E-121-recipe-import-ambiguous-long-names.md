@@ -44,7 +44,7 @@ Mesurer avant et après dans un navigateur. Ajouter un cas de nom long sans espa
 ## Points d'attention
 
 - Ne pas modifier le code sur simple hypothèse : commencer par une mesure navigateur sur la base.
-- [E-104](E-104-settled-row-red-status.md) touche `MatchStatus.tsx`, `ImportEntityRow.tsx` et `ImportEntityRow.test.tsx`. Coordonner l’ordre des deux fiches.
+- [E-103](E-103-recipe-match-narrow-width.md) touche aussi `ImportEntityRow.tsx` (en-tête et préférence) et [E-104](E-104-settled-row-red-status.md) touche `MatchStatus.tsx`, `ImportEntityRow.tsx` et `ImportEntityRow.test.tsx`. Coordonner l’ordre de ces fiches.
 - [E-87](E-87-wizard-step-focus.md) touche l’assistant d’import de recettes.
 
 ## Journal
