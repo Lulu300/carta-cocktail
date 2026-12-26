@@ -64,13 +64,26 @@ export default function BottleImportCategoryStep({
               : {};
           return (
             <div key={key} className="border border-line rounded-control p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                <MatchDot status={entry.status} />
-                <span className="flex-1 text-sm font-medium">{entry.ref.name}</span>
-                <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 grow basis-[min-content] max-w-full">
+                  <MatchDot status={entry.status} />
+                  <span className="min-w-0 wrap-break-word text-sm font-medium">
+                    {entry.ref.name}
+                  </span>
+                </div>
+                {/* The badge shrinks before wrapping below; the high grow factor gives it its
+                    natural width first, up to max-w-fit (not max-w-max: WebKit 27.2 then
+                    keeps the group at its min-content width), before the name takes the rest. */}
+                <div className="flex items-center grow-9999 basis-[min-content] max-w-fit">
+                  <MatchBadge status={entry.status} label={t(STATUS_LABEL_KEYS[entry.status])} />
+                </div>
               </div>
-              {isAmbiguous && <AmbiguousMatches matches={entry.ambiguousMatches ?? []} />}
-              <div className="flex gap-2">
+              {isAmbiguous && (
+                <div className="wrap-anywhere">
+                  <AmbiguousMatches matches={entry.ambiguousMatches ?? []} />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
                 {(match || isAmbiguous) && (
                   <ChoiceButton
                     selected={choice === 'use_existing'}
@@ -117,6 +130,7 @@ export default function BottleImportCategoryStep({
                     hideLabel
                     hint={nameMessages.hint}
                     error={nameMessages.error}
+                    className="wrap-anywhere"
                   >
                     <Input
                       value={resolution.data.name}
