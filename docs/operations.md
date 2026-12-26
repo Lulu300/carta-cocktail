@@ -357,6 +357,22 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Fichiers des sous-dossiers de `uploads/`
+
+L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) peut manquer à la racine du ZIP alors que la photo principale permet de la recréer. Les fichiers de sous-dossiers que le volume cible prend pour cette copie restent alors dans leur dossier, sous leur nom, et le backend recrée la copie depuis la photo. Sur un volume insensible à la casse, cela vaut aussi pour un nom qui ne diffère que par la casse. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
+
+La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces fichiers ne peut pas retrouver sa place sans ambiguïté ni collision :
+
+- son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
+- un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
+- le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
+- un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
+- un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou, tant que cette copie manque, celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
+
+La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+
+Limite connue : sur un volume insensible à la casse, un fichier à la racine qui ne diffère d’une copie réduite que par la casse ou la forme Unicode prend sa place quand aucun fichier de sous-dossier ne porte ce nom. La restauration réussit et la copie n’est pas recréée.
+
 ### Examiner et retirer des photos orphelines
 
 Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens, puis ignorés à la restauration.

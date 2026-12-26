@@ -71,11 +71,16 @@ export function derivedVariantNames(imagePath: string): string[] {
 
 /**
  * File a link preview shows: the JPEG copy, or the photo itself while that copy
- * is missing (a photo the backfill has not reached yet, or could not read).
+ * is missing (a photo the backfill has not reached yet, or could not read). A
+ * restore can leave a folder under that name, which is no copy either.
  */
 export function previewImageName(imagePath: string): string {
   const preview = variantName(imagePath, PREVIEW_VARIANT);
-  return safeUploadPath(imagePath) && fileExists(preview) ? preview : imagePath;
+  const hasCopy =
+    safeUploadPath(imagePath) &&
+    fileExists(preview) &&
+    fs.statSync(path.join(config.uploadDir, preview)).isFile();
+  return hasCopy ? preview : imagePath;
 }
 
 /**
@@ -138,6 +143,11 @@ function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Pro
   return resized.flatten({ background: '#ffffff' }).jpeg({ quality: QUALITY }).toBuffer();
 }
 
+/** Hidden name a copy is written under before it takes its own. */
+export function partialName(fileName: string): string {
+  return `.${fileName}.partial`;
+}
+
 /**
  * Writes the file under a hidden temporary name, then renames it: a copy cut
  * short by a crash never passes for a complete one, and express.static does
@@ -145,7 +155,7 @@ function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Pro
  */
 async function writeFileAtomically(fileName: string, content: Buffer): Promise<void> {
   const finalPath = path.join(config.uploadDir, fileName);
-  const partialPath = path.join(config.uploadDir, `.${fileName}.partial`);
+  const partialPath = path.join(config.uploadDir, partialName(fileName));
   try {
     await fs.promises.writeFile(partialPath, content);
     await fs.promises.rename(partialPath, finalPath);

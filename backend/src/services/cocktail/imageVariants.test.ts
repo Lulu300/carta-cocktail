@@ -179,6 +179,12 @@ describe('previewImageName', () => {
     expect(previewImageName('old-photo.jpg')).toBe('old-photo.jpg');
   });
 
+  it('should fall back to the photo itself when a folder has the name of its copy', () => {
+    fs.mkdirSync(uploadedFile('old-photo-og.jpg'), { recursive: true });
+
+    expect(previewImageName('old-photo.jpg')).toBe('old-photo.jpg');
+  });
+
   it('should leave a name that is not a bare file name as it is', async () => {
     const outside = await writePhotoOutsideUploads();
     fs.writeFileSync(path.join(outside.dir, `${outside.stem}-og.jpg`), 'preview');

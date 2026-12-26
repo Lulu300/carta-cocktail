@@ -41,6 +41,7 @@
     "backupUnsupportedUpload": "The photos folder contains an unsupported file type. Check the folder before exporting again.",
     "backupUploadsChanged": "A file disappeared from the photos folder during export. Wait until photo changes finish and export again.",
     "backupPhotoNameCollision": "Two photo names refer to the same file on this volume. No data was replaced. Restore on a volume that distinguishes both names. See docs/operations.md for recovery.",
+    "backupPhotoPathConflict": "A photo in a sub-folder of uploads cannot be put back in its folder without ambiguity or collision. No data was replaced. See docs/operations.md for recovery.",
     "backupSchemaTooNew": "This backup comes from a newer version of Carta Cocktail: update the application before restoring it",
     "restoreMaintenance": "A backup is being restored. This operation is temporarily unavailable. Try again after the restore.",
     "restoreInProgress": "A backup restore is already in progress: wait for it to finish, then reload the page and sign in again (the restore ends every session)",
