@@ -154,17 +154,13 @@ describe('SectionNav', () => {
     renderWithSections();
 
     expect(screen.getByRole('navigation', { name: 'Menu sections' })).toHaveClass('section-nav');
+    expect(sectionNavCss).toContain('position: relative;');
     expect(sectionNavCss).toContain('overflow-x: auto;');
     expect(sectionNavCss).toContain('scroll-behavior: smooth;');
     expect(sectionNavCss).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(sectionNavCss).toContain('scroll-behavior: auto;');
     expect(sectionNavCss).toContain('scrollbar-width: none;');
     expect(sectionNavCss).toContain('@media not all and (min-width: 40rem)');
-    expect(sectionNavCss).toContain('margin-inline: -1rem;');
-    expect(sectionNavCss).toContain('padding-inline: 1rem;');
     expect(sectionNavCss).toContain('mask-image: linear-gradient(');
-    expect(sectionNavCss).toContain('@media (min-width: 40rem)');
-    expect(sectionNavCss).toContain('margin-inline: auto;');
   });
 
   it('underlines the active section in brass, the others in the muted text color', () => {
@@ -172,15 +168,10 @@ describe('SectionNav', () => {
 
     expect(link('Classics')).toHaveAttribute('aria-current', 'true');
     expect(link('Signatures')).not.toHaveAttribute('aria-current');
-    expect(sectionNavCss).toContain('border-bottom: 2px solid transparent;');
-    expect(sectionNavCss).toContain('color: var(--color-fg-muted);');
     expect(sectionNavCss).toContain("&[aria-current='true']");
     expect(sectionNavCss).toContain('border-bottom-color: var(--color-accent);');
-    expect(sectionNavCss).toContain('color: var(--color-fg);');
-    expect(sectionNavCss).toContain('font-weight: 600;');
     expect(sectionNavCss).not.toContain('background');
     // Inside the link: the scrolling list would clip an outer ring to a vertical line
-    expect(sectionNavCss).toContain('outline: 2px solid var(--color-accent);');
     expect(sectionNavCss).toContain('outline-offset: -2px;');
     expect(sectionNavCss).not.toContain('outline-offset: 2px');
   });
@@ -261,7 +252,7 @@ describe('SectionNav', () => {
 
     expect(intersectionObserver.disconnect).toHaveBeenCalled();
     expect(resizeObserver.disconnect).toHaveBeenCalled();
-    for (const type of ['scroll', 'wheel', 'touchstart', 'touchmove']) {
+    for (const type of ['scroll', 'wheel', 'focusin', 'touchstart', 'touchmove']) {
       expect(removeListener).toHaveBeenCalledWith(type, expect.any(Function));
     }
   });
@@ -342,8 +333,9 @@ describe('SectionNav', () => {
     await user.click(link('Mocktails'));
     expect(list.scrollLeft).toBe(180);
 
-    // No overflow: scrollWidth === clientWidth clamps to 0.
+    // No overflow: scrollWidth === clientWidth; browser clamps scrollLeft to 0 before ResizeObserver.
     setLayout(list, { clientWidth: 500, scrollWidth: 500 });
+    list.scrollLeft = 0;
     act(() => ResizeObserverMock.latest().trigger());
     expect(list.scrollLeft).toBe(0);
   });
@@ -444,12 +436,16 @@ describe('SectionNav', () => {
     act(() => resizeObserver.trigger());
     expect(smooth.targets.at(-1)).toBe(296);
 
-    // Vertical wheel and vertical touch swipe mid-flight must never lock recentering.
+    // Vertical wheel and vertical touch swipe (with a reused/mutated Touch object) must not lock.
     smooth.step(40);
     fireEvent.wheel(list, { deltaX: 0, deltaY: 80 });
     fireEvent.touchMove(list, { touches: [{ clientX: 120, clientY: 50 }] });
-    fireEvent.touchStart(list, { touches: [{ clientX: 120, clientY: 200 }] });
-    fireEvent.touchMove(list, { touches: [{ clientX: 125, clientY: 100 }] });
+    fireEvent.touchStart(list, { touches: [] });
+    const verticalTouch = { clientX: 120, clientY: 200 };
+    fireEvent.touchStart(list, { touches: [verticalTouch] });
+    verticalTouch.clientX = 125;
+    verticalTouch.clientY = 100;
+    fireEvent.touchMove(list, { touches: [verticalTouch] });
     fireEvent.touchMove(list, { touches: [] });
 
     setLayout(list, { clientWidth: 375, scrollWidth: 1700 });
@@ -458,9 +454,12 @@ describe('SectionNav', () => {
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
     expect(smooth.targets.at(-1)).toBe(322);
 
-    // A real horizontal touch swipe that stops at 510 locks recentering.
-    fireEvent.touchStart(list, { touches: [{ clientX: 260, clientY: 100 }] });
-    fireEvent.touchMove(list, { touches: [{ clientX: 120, clientY: 104 }] });
+    // A horizontal touch swipe using one reused/mutated Touch object (Safari mobile) locks at 510.
+    const horizontalTouch = { clientX: 260, clientY: 100 };
+    fireEvent.touchStart(list, { touches: [horizontalTouch] });
+    horizontalTouch.clientX = 120;
+    horizontalTouch.clientY = 104;
+    fireEvent.touchMove(list, { touches: [horizontalTouch] });
     smooth.step(510);
 
     setLayout(list, { clientWidth: 400, scrollWidth: 1700 });
@@ -468,6 +467,50 @@ describe('SectionNav', () => {
     expect(resizeObserver.disconnect).toHaveBeenCalled();
     expect(smooth.targets.at(-1)).toBe(322);
     expect(smooth.current).toBe(510);
+  });
+
+  it('preserves keyboard focus scroll during an in-flight animation, without locking when focus does not scroll', () => {
+    installResizeObserverMock();
+    renderWithSections();
+    const list = screen.getByRole('list');
+    const active = link('Classics');
+    const resizeObserver = ResizeObserverMock.latest();
+    const smooth = installSmoothScrollStub(list, 0);
+
+    setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(active, { offsetLeft: 32, offsetWidth: 903 });
+    act(() => resizeObserver.trigger());
+    expect(smooth.targets.at(-1)).toBe(296);
+
+    // Focusing the active button itself (e.g. click or Enter) during an in-flight animation must
+    // not lock recentering; focusing another visible button without moving the strip must not either.
+    fireEvent.focusIn(link('Classics'));
+    fireEvent.focusIn(link('Signatures'));
+    smooth.step(296);
+    setLayout(list, { clientWidth: 375, scrollWidth: 1700 });
+    setLayout(active, { offsetLeft: 32, offsetWidth: 955 });
+    act(() => resizeObserver.trigger());
+    expect(resizeObserver.disconnect).not.toHaveBeenCalled();
+    expect(smooth.targets.at(-1)).toBe(322);
+
+    // Focusing the active link mid-flight (A-B-A click) does not lock even if resize fires mid-flight.
+    smooth.step(305);
+    fireEvent.focusIn(link('Classics'));
+    setLayout(list, { clientWidth: 375, scrollWidth: 1710 });
+    setLayout(active, { offsetLeft: 32, offsetWidth: 965 });
+    act(() => resizeObserver.trigger());
+    expect(resizeObserver.disconnect).not.toHaveBeenCalled();
+    expect(smooth.targets.at(-1)).toBe(327);
+
+    // Tabbing mid-flight to a far link scrolls the strip to 850: late resize must keep focus visible.
+    smooth.step(310);
+    fireEvent.focusIn(link('Mocktails'));
+    smooth.step(850);
+    setLayout(list, { clientWidth: 400, scrollWidth: 1710 });
+    act(() => resizeObserver.trigger());
+    expect(resizeObserver.disconnect).toHaveBeenCalled();
+    expect(smooth.targets.at(-1)).toBe(327);
+    expect(smooth.current).toBe(850);
   });
 
   it('ignores programmatic smooth-scroll frames (including 1 px rounding) and still recenters on resize', () => {

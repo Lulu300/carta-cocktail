@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -366,7 +368,7 @@ describe('MenuPublicPage', () => {
         const search = await screen.findByRole('searchbox', {
           name: 'Rechercher dans les recettes...',
         });
-        const toolbar = search.closest('.sticky');
+        const toolbar = search.closest('.menu-toolbar');
         const toggle = screen.getByRole('group', { name: 'Affichage' });
         expect(toolbar).toContainElement(toggle);
         expect(
@@ -383,9 +385,18 @@ describe('MenuPublicPage', () => {
 
       const grid = await screen.findByRole('button', { name: 'Vue grille' });
       expect(grid).toHaveAttribute('aria-pressed', 'true');
-      // Hidden under sm while pressed: the phone shows a single button that switches
-      expect(grid).toHaveClass('aria-pressed:max-sm:hidden', 'bg-surface', 'text-fg');
-      expect(grid).not.toHaveClass('bg-accent');
+      expect(grid.closest('.menu-toolbar')).toBeInTheDocument();
+      const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
+      const start = stylesheet.indexOf('@utility menu-toolbar {');
+      const block = stylesheet.slice(start, stylesheet.indexOf('@utility section-nav {', start));
+      // Sticky bar hidden on paper; pressed view button hidden under sm so one tap switches.
+      expect(block).toContain('position: sticky;');
+      expect(block).toContain('@media print');
+      expect(block).toContain("&[aria-pressed='true']");
+      expect(block).toContain('background-color: var(--color-surface);');
+      expect(block).toContain('color: var(--color-fg);');
+      expect(block).toContain('@media not all and (min-width: 40rem)');
+      expect(block).not.toContain('var(--color-accent)');
     });
 
     it('titles the menu in Cormorant under a small eyebrow, and each section between brass rules', async () => {

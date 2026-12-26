@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export interface SectionNavItem {
@@ -19,6 +19,120 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
+ * Keeps the active link visible and centered on an overflowing strip, including when a late
+ * font load, resize, or search update changes link or list geometry. Scrolling the list
+ * itself (not scrollIntoView) leaves a running page scroll untouched, and a guest's manual
+ * horizontal scroll or focus shift stops automatic recentering until activeId changes.
+ */
+function useCenterActiveLink(
+  listRef: RefObject<HTMLUListElement | null>,
+  activeId: string | undefined,
+  itemKey: string,
+) {
+  const lockedIdRef = useRef<string | undefined>(undefined);
+  const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (lockedIdRef.current !== activeId) lockedIdRef.current = undefined;
+    const list = listRef.current;
+    const link = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !link || lockedIdRef.current === activeId) return;
+
+    const clamp = (value: number) =>
+      Math.max(0, Math.min(value, list.scrollWidth - list.clientWidth));
+    // Allow 1 px for browser scrollLeft rounding when comparing against the programmed target.
+    const isNear = (value: number) => Math.abs(list.scrollLeft - value) <= 1;
+    const isHorizontal = (dx: number, dy: number) => Math.abs(dx) > Math.abs(dy);
+
+    let target = -1;
+    let manualGesture = false;
+    let touchX = NaN;
+    let touchY = 0;
+
+    const center = () => {
+      const next = clamp(link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2);
+      if (next === target) return;
+      target = next;
+      manualGesture = false;
+      list.scrollLeft = next;
+      // Keep inFlight set until arrival so rapid A->B->A smooth-scroll inertia cannot lock.
+      if (!isNear(next)) inFlightRef.current = true;
+    };
+
+    center();
+    if (!window.ResizeObserver) return;
+
+    const isManuallyMoved = () => (!inFlightRef.current || manualGesture) && !isNear(clamp(target));
+
+    const listeners: [string, EventListener][] = [
+      [
+        'scroll',
+        () => {
+          const end = clamp(target);
+          if (isNear(end)) {
+            inFlightRef.current = false;
+            target = end;
+          }
+        },
+      ],
+      [
+        'wheel',
+        (event) => {
+          const wheel = event as WheelEvent;
+          if (isHorizontal(wheel.deltaX, wheel.deltaY)) manualGesture = true;
+        },
+      ],
+      [
+        'focusin',
+        (event) => {
+          if (event.target !== link) manualGesture = true;
+        },
+      ],
+      [
+        'touchstart',
+        (event) => {
+          // Copy coordinates rather than the Touch object: mobile WebKit can reuse it across events.
+          const touch = (event as TouchEvent).touches[0];
+          if (touch) {
+            touchX = touch.clientX;
+            touchY = touch.clientY;
+          }
+        },
+      ],
+      [
+        'touchmove',
+        (event) => {
+          const touch = (event as TouchEvent).touches[0];
+          if (touch && isHorizontal(touch.clientX - touchX, touch.clientY - touchY)) {
+            manualGesture = true;
+          }
+        },
+      ],
+    ];
+
+    const stop = () => {
+      observer.disconnect();
+      for (const [type, fn] of listeners) list.removeEventListener(type, fn);
+    };
+    const observer = new ResizeObserver(() => {
+      if (isManuallyMoved()) {
+        lockedIdRef.current = activeId;
+        stop();
+      } else {
+        center();
+      }
+    });
+
+    for (const [type, fn] of listeners) list.addEventListener(type, fn, { passive: true });
+    [list, ...list.children].forEach((element) => observer.observe(element));
+    return () => {
+      if (isManuallyMoved()) lockedIdRef.current = activeId;
+      stop();
+    };
+  }, [listRef, activeId, itemKey]);
+}
+
+/**
  * Horizontal list of the menu sections: a click scrolls to one, the active one follows the
  * scroll and is underlined in brass.
  */
@@ -26,8 +140,6 @@ export default function SectionNav({ items }: SectionNavProps) {
   const { t } = useTranslation();
   const [observedId, setObservedId] = useState(items[0]?.anchorId);
   const listRef = useRef<HTMLUListElement>(null);
-  const lockedIdRef = useRef<string | undefined>(undefined);
-  const inFlightRef = useRef(false);
   // A search can remove the active section: fall back to the first one left.
   const activeId = items.some((item) => item.anchorId === observedId)
     ? observedId
@@ -54,94 +166,7 @@ export default function SectionNav({ items }: SectionNavProps) {
     return () => observer.disconnect();
   }, [items]);
 
-  // Keep the active link visible and centered on a narrow screen, including when a late
-  // font load, resize, or search update changes link or list geometry. Scrolling the list
-  // itself (not scrollIntoView) leaves a running page scroll untouched, and a guest's
-  // manual horizontal scroll stops automatic recentering until the active section changes.
-  useEffect(() => {
-    if (lockedIdRef.current !== activeId) lockedIdRef.current = undefined;
-    const list = listRef.current;
-    const link = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!list || !link || lockedIdRef.current === activeId) return;
-
-    const clamp = (value: number) =>
-      Math.max(0, Math.min(value, list.scrollWidth - list.clientWidth));
-    // Allow 1 px for browser scrollLeft rounding when comparing against the programmed target.
-    const isNear = (value: number) => Math.abs(list.scrollLeft - value) <= 1;
-    const isHorizontal = (dx: number, dy: number) => Math.abs(dx) > Math.abs(dy);
-
-    let target = -1;
-    let manualGesture = false;
-    let touchStart: Touch | undefined;
-
-    const center = () => {
-      const next = clamp(link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2);
-      if (next === target) return;
-      target = next;
-      manualGesture = false;
-      list.scrollLeft = next;
-      // Keep inFlight set until arrival so rapid A->B->A smooth-scroll inertia cannot lock.
-      if (!isNear(next)) inFlightRef.current = true;
-    };
-
-    center();
-    if (!window.ResizeObserver) return;
-
-    const isManuallyMoved = () =>
-      (!inFlightRef.current || manualGesture) && !isNear(target) && !isNear(clamp(target));
-
-    const onScroll = () => {
-      const end = clamp(target);
-      if (isNear(end)) {
-        inFlightRef.current = false;
-        target = end;
-      }
-    };
-    const onWheel = (event: WheelEvent) => {
-      if (isHorizontal(event.deltaX, event.deltaY)) manualGesture = true;
-    };
-    const onTouchStart = (event: TouchEvent) => {
-      touchStart = event.touches[0];
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      if (
-        touchStart &&
-        touch &&
-        isHorizontal(touch.clientX - touchStart.clientX, touch.clientY - touchStart.clientY)
-      ) {
-        manualGesture = true;
-      }
-    };
-    const listeners = [
-      ['scroll', onScroll],
-      ['wheel', onWheel],
-      ['touchstart', onTouchStart],
-      ['touchmove', onTouchMove],
-    ] as const;
-
-    const stop = () => {
-      observer.disconnect();
-      for (const [type, fn] of listeners) list.removeEventListener(type, fn as EventListener);
-    };
-    const observer = new ResizeObserver(() => {
-      if (isManuallyMoved()) {
-        lockedIdRef.current = activeId;
-        stop();
-      } else {
-        center();
-      }
-    });
-
-    for (const [type, fn] of listeners) {
-      list.addEventListener(type, fn as EventListener, { passive: true });
-    }
-    [list, ...list.children].forEach((element) => observer.observe(element));
-    return () => {
-      if (isManuallyMoved()) lockedIdRef.current = activeId;
-      stop();
-    };
-  }, [activeId, itemKey]);
+  useCenterActiveLink(listRef, activeId, itemKey);
 
   const scrollToSection = (anchorId: string) => {
     setObservedId(anchorId);
