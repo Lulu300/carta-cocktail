@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: haute
 effort: L
-status: review
+status: done
 owner: agent
 depends_on: [C-70, C-71]
 touches: [backend/src/routes/menus.ts, backend/src/validation/menus.ts, frontend/src/components/admin/menus/, frontend/src/services/api.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, backend/src/i18n/, frontend/src/i18n/locales/admin/, backend/prisma/schema.prisma, backend/prisma/migrations/, backend/src/routes/menuSections.ts, backend/src/routes/menuBottles.ts, backend/src/services/menuSyncService.ts, e2e/tests/menu-conflict.spec.ts, backend/src/services/menuComposition.ts, backend/src/routes/public.ts, backend/src/services/compositionVersion.ts, backend/src/validation/menuComposition.ts, backend/src/validation/menuSections.ts, backend/src/validation/menuBottles.ts, backend/src/services/deletionService.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/openapi/jsonSchemas.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, frontend/src/pages/admin/MenuEditPage.tsx, frontend/src/pages/admin/MenuBottleEditPage.tsx, docs/operations.md, docs/agents/backend.md, scripts/smoke/smoke.sh, e2e/support/api.ts, e2e/support/labels.ts, e2e/tests/offline.public.spec.ts, e2e/playwright.config.ts, e2e/support/stack.test.mjs, scripts/test-stack/stack.mjs, scripts/test-stack/run.mjs, scripts/test-stack/README.md, scripts/test-stack/test/run.test.mjs]
@@ -127,9 +127,10 @@ Vérifier la file de sauvegarde rapide, le tri, la suppression d’une section e
   3. **Limite des 2 s.** La note ci-dessus nomme maintenant les bonnes écritures. Le titre d’un test de l’alerte décrit désormais ce qu’il vérifie, un geste devenu impossible.
 - 2026-12-26 — Intégration de `03bae79c` (#435, E-115) par fusion, sans conflit de texte ni fichier commun.
   - **Un ancien client trouvé dans le dépôt.** Les nouveaux parcours réseau lent d’E-115 remplaçaient les cocktails d’une carte sans version, ce que ce contrat refuse par un 400. Leur préparation lit maintenant la carte avant d’envoyer la liste. Leurs vérifications ne changent pas. `e2e/tests/offline.public.spec.ts` entre donc dans `touches`.
-  - **Inventaire des parcours.** Les trois parcours ajoutés par E-115 vont dans `chromium-public` et `mobile`. Les trois profils d’ordinateur réunis donnent la même liste que `chromium` : 55 parcours, sans oubli ni doublon, et 20 sur téléphone, hors connexion.
+  - **Inventaire des parcours.** Les trois parcours ajoutés par E-115 vont dans `chromium-public` et `mobile`. Les trois profils d’ordinateur réunis donnent la même liste que `chromium`, sans oubli ni doublon : 54 parcours, et 20 sur téléphone, sans compter la connexion de chaque pile.
   - **Requêtes par lancement entier, sans réponse comprises, aucun 429.** `chromium-main` 321, `chromium-menus` 186, `chromium-public` 331, `mobile` 330, soit au moins 269 libres sur 600. Matrice : Chromium 258, Firefox 258, WebKit 261, avec 20 tests réussis par moteur.
   - **Budget.** Premier chargement invité : 139 868 octets sur 140 000, donc 132 libres. C-76 n’y ajoute aucun module, tout son code d’interface est dans l’admin. La marge vient d’E-115 et reste étroite pour les tâches suivantes.
+  - **Contrôle ciblé sous garde.** `verify --targeted --json` réussi sur `b5efa48c`, base `03bae79c`, arbre propre, 29 commandes sur 29 : 2 755 tests backend, 2 571 frontend, toutes les suites Node, Smoke et les quatre profils (320, 184, 331 et 329 requêtes, aucun 429). Le commit de clôture ne change que cette fiche. Le rapport `--full` de ce dernier commit figure dans la PR, avant la relecture finale.
 - **Tailles et complexité** maximale ESLint (lignes / score, avant → après). Aucun score au-dessus de 10. Les fichiers au-delà de 200 lignes l’étaient déjà, sauf `deletionService.ts`, qui gagne la version des suppressions en cascade, et `compositionGestures.ts`, qui garde ensemble le nom, l’effet et l’envoi de chaque geste. Les longs fichiers de tests gardent leurs préparations avec leurs scénarios, et le faux serveur versionné des deux suites de l’alerte est partagé dans `test/menuConflict.tsx`.
 
   | Fichier | Avant | Après |
@@ -161,7 +162,7 @@ Vérifier la file de sauvegarde rapide, le tri, la suppression d’une section e
   | `pages/admin/MenuEditPage.tsx` | 128 / 3 | 129 / 3 |
   | `services/api.ts` | 421 / 9 | 428 / 9 |
 
-- **Notes de version** : `breaking: true`. Remplacer les cocktails ou les bouteilles d’une carte, trier toutes ses bouteilles ou toutes ses sections exige `compositionVersion`, lue avec la carte. `PUT /api/menus/{id}` rend `composition` après un remplacement, et aucune version sans liste. Les scripts et clients MCP qui le font doivent être adaptés, et les onglets de l’admin rechargés. Migration automatique qui ajoute une colonne, sans perte. Une modification faite ailleurs n’est plus écrasée : l’éditeur montre l’état actuel et propose de refaire le geste.
+- **Notes de version** : `breaking: true`. Remplacer les cocktails ou les bouteilles d’une carte, trier toutes ses bouteilles ou toutes ses sections exige `compositionVersion`, lue avec la carte. `PUT /api/menus/{id}` rend `composition` après un remplacement, et aucune version sans liste. Les scripts et clients MCP qui le font doivent être adaptés, et les onglets de l’admin rechargés. Migration automatique qui ajoute une colonne, sans perte. Une modification faite ailleurs n’est plus écrasée : l’éditeur montre l’état actuel et propose de refaire le geste. Épingler l’image à sa version mineure tant que les clients ne sont pas prêts. Pour revenir en arrière, restaurer la copie faite avant la migration, puis l’ancienne image, qui ignore `compositionVersion`.
 - **Brouillon pour la section « Required actions » de la PR.**
 
   > `breaking: true`. Pin the image to the minor version you run (`:<major>.<minor>`) until your clients are ready.
