@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-105]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/utils/bottlesExport.ts, backend/src/validation/bottleImport.ts, backend/src/routes/bottles.test.ts, backend/src/i18n/]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/utils/bottlesExport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/routes/bottleSelectionExport.test.ts, README.md]
 sources: []
 branch:
 pr:
@@ -50,39 +50,38 @@ Le parcours dans l’assistant d’import n’a pas été sondé.
 
 ## Ce qu'il faut faire
 
-Aucun code ni format ne change avant les réponses du propriétaire.
+Travail sur une branche et une PR séparées, après l’intégration de C-105. Les trois choix viennent du propriétaire (voir le Journal).
 
-**Décisions attendues.**
+1. **Lire toute la ligne.** Répartir une ligne de plus de 50 bouteilles en lots de 50 au plus, à la suite et à sa place : 60 devient 50 + 10. Aucune bouteille n’est perdue, l’ordre du fichier est gardé.
+2. **Refuser au-delà de 2 000.** Additionner les quantités écrites dans le fichier, avant toute réduction. Au-delà de 2 000, refuser le fichier entier avec le message actuel (`tooManyBottles`), avant toute création. Vérifier ce total **avant** de créer les lots, pour qu’une quantité démesurée ne coûte rien.
+3. **Découper le `GET`.** Couper à 50 les groupes des futurs exports, sans changer les colonnes, les champs ni la version du format.
 
-1. **Ligne de plus de 50 bouteilles dans un fichier.** La lire entièrement, l’écarter avec une erreur qui la nomme, ou garder la réduction à 50 en l’annonçant dans l’aperçu.
-2. **Plafond global de 2 000.** Une fois les vraies quantités comptées, des fichiers acceptés aujourd’hui avec une perte silencieuse le dépasseraient. Les refuser avec le message actuel, ou revoir ce plafond. Il borne la durée de la transaction de confirmation, le relever demanderait de nouvelles mesures.
-3. **Fichier du `GET`.** Garder une ligne par ensemble, ou couper aussi à 50.
-
-**Ce que les choix impliquent.** Modifier le seul `GET` ne répare pas les fichiers déjà enregistrés. Modifier le seul import les répare, mais une instance plus ancienne qui lit un nouveau fichier du `GET` continuera à en perdre. Couper le `GET` change le nombre de lignes que voient les scripts, sans changer les colonnes ni la version du format.
-
-**Dans tous les cas.** Ne plus perdre de bouteille sans le dire. Garder à 50 la création par le formulaire et `POST /api/bottles`, qui partage la même borne `BottleQuantity`.
+Garder à 50 la création par le formulaire, `POST /api/bottles` et chaque ligne de la confirmation directe.
 
 ## Critères d'acceptation
 
-- [ ] Les trois décisions du propriétaire sont consignées.
-- [ ] Un fichier dont une ligne dépasse 50 suit la décision en JSON, CSV et ZIP, à l’aperçu comme à la confirmation. Aucune bouteille ne disparaît sans message, en français et en anglais.
-- [ ] Le total comparé au plafond global est celui du fichier, avant toute réduction.
-- [ ] Les fichiers du `GET` antérieurs à la correction ont un comportement testé et décrit dans les notes de version.
-- [ ] Les fichiers du `POST` et les lignes de 1 à 50 donnent le même résultat qu’avant.
+- [x] Les trois décisions du propriétaire sont consignées.
+- [ ] Un fichier JSON, CSV ou ZIP dont une ligne dépasse 50 donne toutes ses bouteilles, à l’aperçu comme à la confirmation, en lots de 50 au plus et dans l’ordre du fichier.
+- [ ] Le total comparé à 2 000 est celui du fichier, avant toute réduction et avant la création des lots. Au-delà, le fichier entier est refusé, en français et en anglais, et le stock ne change pas.
+- [ ] Le `GET` coupe ses groupes à 50. Colonnes, champs et version du format sont inchangés.
+- [ ] Les fichiers du `GET` antérieurs à la correction s’importent en entier, et les notes de version le disent.
+- [ ] Les fichiers du `POST` et les lignes de 1 à 50 donnent le même résultat qu’avant. Le formulaire et la confirmation directe refusent toujours plus de 50 par ligne.
 
 ## Tests à ajouter ou adapter
 
 - Aller-retour complet (export, aperçu, confirmation, comparaison du stock) pour 50, 51, 60, 100 et 101 bouteilles identiques, par les deux routes, en JSON et en CSV. Comparer tous les champs, pas seulement le nombre.
 - Fichiers anciens figés, en JSON, CSV et ZIP, avec une ligne de 60. Ne pas les produire avec l’export courant, qui peut changer.
-- Plafond global à 2 000 et 2 001 bouteilles, réparties en une ligne, en groupes de 60 et en lignes de 50.
-- Ligne de plus de 50 avec un choix de catégorie, une ligne ignorée ou un doublon signalé. Les choix de l’assistant visent une ligne par son rang, le vérifier si la lecture en crée plusieurs.
-- Adapter le test « caps the quantity between 1 and 50 » de `bottlesImport.test.ts` selon la décision 1.
+- Plafond global à 2 000 et 2 001 bouteilles, réparties en une ligne, en groupes de 60 et en lignes de 50. Une quantité démesurée est refusée sans créer de lots.
+- Ligne de plus de 50 avec un choix de catégorie, une ligne ignorée ou un doublon signalé. Les choix de l’assistant visent une ligne par son rang, vérifier qu’ils suivent chaque lot.
+- Adapter le test « caps the quantity between 1 and 50 » de `bottlesImport.test.ts` : 60 donne 50 + 10. Le plancher ne change pas.
 
 ## Points d'attention
 
 - La quantité a aussi un plancher. L’aperçu lit 0 et −3 comme 1, et 2,9 comme 2, sans avertissement. Ces valeurs ne viennent pas d’un export et restent hors du périmètre, sauf demande du propriétaire.
-- Un nouveau message d’aperçu demanderait d’étendre `touches` aux types générés, à l’assistant d’import et à ses traductions.
-- Le plafond de 50 est écrit deux fois, `MAX_BOTTLE_QUANTITY` dans `validation/bottles.ts` (création, confirmation, export par sélection) et `MAX_ROW_QUANTITY` dans `bottlesImport.ts` (lecture d’un fichier). Les rapprocher ou les séparer explicitement selon la décision 1.
+- Aucun nouveau message n’est prévu, les lots apparaissent comme des lignes de l’aperçu. Une erreur doit toujours citer la ligne du fichier, pas le rang du lot.
+- Une instance plus ancienne perd encore des bouteilles en lisant un ancien fichier du `GET`. Le découpage du `GET` l’évite pour les nouveaux.
+- Les scripts qui comptent les lignes du `GET` en verront davantage au-delà de 50 bouteilles identiques. À mettre dans les notes de version.
+- Le plafond de 50 est écrit deux fois, `MAX_BOTTLE_QUANTITY` dans `validation/bottles.ts` (création, confirmation, export par sélection) et `MAX_ROW_QUANTITY` dans `bottlesImport.ts` (lecture d’un fichier). Après C-111 les deux désignent la même limite par ligne, n’en garder qu’un.
 - La borne de la confirmation protège les appels directs. Ne pas la supprimer sans autre limite par ligne.
 
 ## Journal
@@ -94,3 +93,13 @@ Constat fait pendant [C-105](C-105-filtered-bottle-export.md). La première sond
 **Questions posées.** Les trois décisions de « Ce qu’il faut faire ».
 
 **Reprise.** Quand le propriétaire a répondu et que C-105 est intégrée. La fiche repasse alors en `todo`, `owner: agent`, et `touches` est ajusté aux choix retenus.
+
+### 2026-12-26 · Décisions du propriétaire
+
+Les questions posées et les réponses, dans les mots du propriétaire :
+
+1. Une ligne de plus de 50 bouteilles, la lire entièrement, l’écarter avec une erreur ou garder la réduction en l’annonçant ? « Importer les 60 en répartissant la ligne en lots de 50 maximum ».
+2. Des fichiers acceptés aujourd’hui avec une perte silencieuse dépasseraient 2 000 bouteilles une fois bien comptés, les refuser ou revoir le plafond ? « Oui, refuser le fichier entier au-delà de 2 000 avant toute création ».
+3. Garder une ligne par ensemble dans le fichier du `GET` ou couper aussi à 50 ? « Oui, découper les groupes à 50 sans changer les colonnes », pour les futurs exports.
+
+La fiche repasse en `todo`, `owner: agent`. Consignes, critères, tests et `touches` suivent ces choix. Le travail commence quand C-105 est intégrée. Aucun code de C-111 n’entre dans la PR de C-105.

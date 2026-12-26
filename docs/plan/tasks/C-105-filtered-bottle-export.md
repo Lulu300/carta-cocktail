@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [E-108]
 touches: [backend/src/routes/bottles.ts, backend/src/validation/bottles.ts, backend/src/utils/bottlesExport.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/admin/bottles/ExportMenu.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/pages/admin/BottlesPage.test.tsx, backend/src/routes/bottles.test.ts, backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/bottleExport.ts, frontend/src/types/index.ts, README.md, docs/plan/tasks/C-111-import-row-quantity-cap.md, docs/plan/tasks/C-112-import-confirm-bounded-diagnostics.md, backend/src/validation/validate.ts, backend/src/validation/bottleImport.ts, e2e/tests/bottle-export.spec.ts, e2e/support/bottleFile.ts, e2e/support/labels.ts]
 sources: ["14-audit.md §V7", "14-audit.md §Accords"]
@@ -26,19 +26,32 @@ Le filtre envoyé ne contient que l’identifiant d’une catégorie choisie. Ta
 
 Faire dériver la sélection et le nombre annoncé de la liste filtrée à l’écran, avant pagination, avec l’ordre affiché. Compter les bouteilles individuelles des groupes et de l’historique filtré. Transporter la sélection sans perte, avec validation serveur, et conserver les formats d’échange.
 
+**Stock modifié depuis l’affichage** (décision du propriétaire, 2026-12-26). Ne générer aucun fichier, même si toutes les bouteilles existent encore. Signaler le conflit, actualiser la liste et le compteur en gardant les filtres, puis attendre un nouveau geste. Le serveur vérifie, sur les données dont il tire le fichier, que la page montrait bien ce stock.
+
 ## Critères d'acceptation
 
 - [ ] Les identifiants, l’ordre et le total annoncés correspondent au contenu des deux exports, quelle que soit la combinaison de filtres.
 - [ ] Une liste vide ne déclenche jamais un export intégral. Une sélection devenue invalide est signalée clairement en français et anglais.
+- [ ] Si le stock a changé depuis l’affichage (valeur, catégorie, emplacement ou suppression), aucun fichier n’est produit, en JSON comme en CSV, et le conflit est expliqué en français et en anglais.
+- [ ] Après ce refus, la liste et le compteur sont actualisés avec les mêmes filtres. Rien n’est exporté sans un nouveau geste, même si l’actualisation échoue.
 - [ ] Une grande sélection ne dépasse pas les limites de transport. Les exports existants sans filtre restent compatibles.
 
 ## Tests à ajouter ou adapter
 
 Comparer écran, compteur et fichiers décodés pour catégorie tapée ou choisie, nom traduit, emplacement, filtres combinés, groupes, historique, plusieurs pages, aucun résultat et ligne supprimée entre affichage et export.
 
+Pour le stock modifié ailleurs, par l’API et par l’écran, dans les deux formats :
+
+- 12 bouteilles au « Bar », dont une passe en « Cave » : refus sans fichier, liste à 11, puis second export volontaire de 11 ;
+- autre valeur, catégorie changée ou renommée, suppression, dernière bouteille partie ;
+- actualisation en échec : message adapté, aucun export, nouvel essai possible ;
+- parcours Playwright à deux onglets qui relie l’écran au fichier.
+
 ## Points d'attention
 
 Ne pas reconstituer indépendamment la recherche dans les deux paquets. Préserver les données de réimport et le contrôle d’accès.
+
+Une relecture de la liste par la page juste avant l’export ne suffit pas, le stock peut changer entre les deux requêtes. Ne pas se fier au client pour le contenu du fichier.
 
 ## Journal
 
@@ -83,3 +96,9 @@ Aucun choix n’est fait par défaut. Le comportement décrit plus haut reste en
 - **Réglage de `maxIssues`.** Une borne de 0, `NaN` ou moins de 1 aurait vidé la liste d’erreurs, et `validate()` aurait laissé passer la requête invalide. `validate()` lève maintenant une erreur dès la déclaration de la route si la borne n’est pas un entier strictement positif. La seule borne utilisée, 20, n’a jamais été concernée. Réponses et contrats inchangés.
 - **Tests.** Six bornes refusées (0, −1, 0,5, 1,5, `NaN`, `Infinity`), qui échouaient avant la correction. Sans borne, avec 1 et avec 20, une requête invalide reçoit 400 et une requête valide passe.
 - **`touches`** étendu à la fiche C-112. C-105 et C-111 restent bloquées, leurs décisions sont toujours attendues.
+
+### 2026-12-26 · Décision du propriétaire
+
+Réponse à la question sur les 12 bouteilles du « Bar », dont une déplacée en « Cave » depuis un autre onglet : « Bloquer l’export, actualiser la liste et me laisser confirmer à nouveau ».
+
+La fiche repasse en `in-progress`, `owner: agent`. Critères et tests sont complétés plus haut. Cette décision remplace le comportement décrit au premier point de ce Journal, où une bouteille modifiée était exportée avec ses valeurs actuelles.
