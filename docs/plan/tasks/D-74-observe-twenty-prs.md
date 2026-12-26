@@ -5,7 +5,7 @@ phase: D
 lane: docs
 criticite: moyenne
 effort: S
-status: blocked
+status: in-progress
 owner: agent
 depends_on: [D-60, D-62]
 touches: [docs/review/2026-12-24/15-observation.md]
@@ -57,3 +57,6 @@ Commencer par le protocole. Si moins de vingt PR sont disponibles, consigner le 
 - 2026-12-25 — À 20:51:30 UTC, [relevé actualisé](../../review/2026-12-24/15-observation.md) de 16 PR sur 20. #418 à #430 fusionnées, #431 à #433 provisoires. #430 et #433 reprennent les 50 parcours de #429. #431 en prévoit 51 et #432 en prévoit 66 sur la tête publiée `dd291014`, hors connexions. Les deux jobs ont été annulés sur les premières têtes de #432 et #433. Sur #432, Chromium a réussi en 243 s, dont 196 s de lanceur. Seul le job entier est retenu. Sur #433, Chromium a réussi en 230 s, dont 183 s de lanceur. Le contrôle des dépendances arm64 sous QEMU reste distinct de l’essai natif. Aucun résultat CodeQL visible sur ces têtes.
 - 2026-12-25 — À 22:46:19 UTC, [relevé actualisé](../../review/2026-12-24/15-observation.md) de 18 PR sur 20. #418 à #434 fusionnées, #435 provisoire (`bd26ae32`). Les nouvelles têtes de #432 et #433 et celle de #434 prévoient 67 parcours hors connexions. Les deux tests publics ajoutés sur #435 portent ce nombre à 71 sur les trois profils. Sur #434, le job Chromium de référence a duré 279 s, dont 221 s de lanceur. Sur #435, Chromium a réussi en 279 s, dont 236 s de lanceur, et les dépendances arm64 sous QEMU en 24 s. L’essai natif reste hors décompte. Aucun résultat CodeQL visible sur ces têtes.
 - 2026-12-25 — Attente technique de 2 PR supplémentaires. Dès la prochaine ouverture, reprendre depuis la borne, revérifier les têtes et les profils, puis remplacer les résultats périmés ou provisoires. Aucun bilan avant vingt PR distinctes. La collecte reste autonome.
+- 2026-12-26 — Condition de reprise remplie, reprise par un nouvel auteur sur la même branche. Vingt PR distinctes ouvertes après la borne, [#418](https://github.com/Lulu300/carta-cocktail/pull/418) à [#437](https://github.com/Lulu300/carta-cocktail/pull/437), sans trou dans l’ordre de création et sans choix selon le résultat. #437 ouverte le 26 à 13:14:20 UTC. Statut repassé à `in-progress`.
+- 2026-12-26 — [Vingt observations et bilan provisoire](../../review/2026-12-24/15-observation.md), relevé à 13:22:10 UTC, têtes relues à 13:29:52 UTC. Sur `develop`, Chromium et dépendances arm64 réussissent sur 20 têtes sur 20 (médianes 229 s et 23,5 s, 95es centiles 327 s et 28 s). CodeQL est absent sur les 20. `main` non observée. Essai synthétique rejoué avec Node 26 avant le calcul. Points d’attention vérifiés : protocole suivi, aucun journal brut publié, QEMU distinct de l’essai natif de D-78.
+- 2026-12-26 — Reste à faire : dernière actualisation après la fusion de #435, #436 et #437, dont les têtes sont provisoires, puis critères, statut `done` et vérification complète. Aucune décision de D-63, aucune protection modifiée.
