@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: todo
+status: done
 owner: agent
 depends_on: [C-106]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-108-duplicate-zip-entry-names.md]
 sources: []
-branch:
-pr:
+branch: feature/C-107-nested-namesake-regenerable-variant
+pr: 437
 ---
 
 ## Contexte
@@ -49,12 +49,18 @@ Traiter le cas où une copie peut être régénérée sans ambiguïté à partir
 
 La forme de la solution reste à choisir. Si elle impose d’abandonner, de déplacer ou de renommer un fichier de l’archive, ou de changer la réponse de l’API, demander d’abord la décision du propriétaire.
 
+**Décision du propriétaire, 2026-12-26.** Question posée : « Quand une miniature peut être régénérée, je propose de garder les fichiers homonymes dans leurs sous-dossiers d’origine. Si le chemin est ambigu ou impossible à recréer sans collision, quel comportement veux-tu ? » Réponse : « Refuser toute la restauration avant remplacement (HTTP 400), en conservant la base et les photos actuelles. »
+
+- Cas ordinaire : les homonymes restent dans leurs sous-dossiers d’origine et les copies sont régénérées à partir de la seule source vérifiée.
+- Chemin ambigu ou impossible à recréer sans collision : HTTP 400 avant toute bascule, base, photos et accès conservés.
+- Aucune substitution ni suppression silencieuse.
+
 ## Critères d'acceptation
 
-- [ ] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
-- [ ] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
-- [ ] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
-- [ ] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
+- [x] Dans les conditions de la sonde, la copie restaurée ou régénérée vient de l’original, pour les trois suffixes. Aucun fichier de l’archive n’est écarté ni substitué en silence.
+- [x] Quand l’original est illisible, incertain ou partagé, les copies et homonymes restent récupérables comme aujourd’hui.
+- [x] La priorité de la copie racine (C-106), les doublons ordinaires, le refus des liens et les anciens ZIP sans copies ne changent pas.
+- [x] Les trois plafonds de [C-69](C-69-backup-restore-limits.md) comptent toujours toutes les entrées. Les contrôles des originaux et la création exclusive de [C-70](C-70-backup-photo-integrity.md), l’isolation de la bascule de [C-97](C-97-restore-maintenance.md) et les protections de [C-100](C-100-orphan-photo-cleanup.md) sont conservés.
 
 ## Tests à ajouter ou adapter
 
@@ -69,3 +75,63 @@ La lisibilité d’un original est vérifiée à l’export. À la restauration,
 ### 2026-12-25 · Découverte pendant C-106
 
 La sonde temporaire de la première phase de C-106 a reproduit le cas, puis a été retirée du worktree. Le coordinateur a décidé que C-106 garde le comportement actuel sans vraie copie à la racine et que ce cas fait l’objet de cette fiche. Aucun code écrit pour C-107.
+
+### 2026-12-26 · Première phase, sans Docker (travail local non commité)
+
+Base `7bf5f788`, branche `feature/C-107-nested-namesake-regenerable-variant`, Node 26.15.0. Le périmètre reste celui de `touches`. Aucune commande Docker, aucun banc, navigateur ni donnée réelle.
+
+**Reproduction.** Sur la base, avec une sonde temporaire retirée ensuite : un original moderne envoyé par l’application et trois homonymes distincts sous `uploads/sub/`. Le ZIP ne contient aucune copie à la racine. L’import répond 200 avec `skippedFiles = 0`. Après rattrapage, `-960.webp`, `-480.webp` et `-og.jpg` portent les octets des fichiers imbriqués. Les hypothèses sur les trois suffixes sont confirmées.
+
+**Correction.** À la restauration, quand une copie omissible à l’export manque à la racine, et que son unique original moderne tient dans la limite de 5 Mio et se décode encore, chaque homonyme imbriqué revient dans son dossier d’origine. Le rattrapage recrée alors la copie depuis l’original. Aucun fichier n’est déplacé, renommé ou abandonné par une nouvelle règle, et le schéma de la réponse ne change pas. Les noms viennent de `photoReferences`. Les chemins écrits viennent du ZIP, jamais de la base : seuls des noms de dossiers simples sont acceptés, hors dossiers de restauration, dans le dossier de préparation vide. Le retour arrière retire désormais les dossiers déjà mis en place (`recursive`), sans quoi il échouait et laissait l’instance en maintenance.
+
+**Effets à relire.**
+
+- C’est la première exception à l’aplatissement de [C-05](C-05-backup-robust.md) : `uploads/` peut garder des sous-dossiers après une restauration. Ces fichiers sont servis sous leur chemin d’origine et repartent dans l’export suivant.
+- Plusieurs homonymes d’une même copie sont tous conservés. `skippedFiles` vaut alors 0, contre le nombre de doublons auparavant. Les autres doublons gardent leur règle.
+
+**Limites de cette première phase**, levées en seconde phase par la décision ci-dessus : les chemins non simples, les dossiers impossibles à recréer et les homonymes distingués par la seule casse gardaient le comportement antérieur.
+
+**Avant et après.** Le fichier de tests final contre le service de la base donne 5 échecs sur 135 : quatre cas reproduisent la substitution, le cinquième vise l’écriture dans un sous-dossier, absente de la base. Les cas « comme aujourd’hui » passent sur les deux versions. Après correction, 135 sur 135. Douze mutations volontaires du service sont chacune détectées.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check` et 2 690 tests sur 105 fichiers passent. Les trois cas `scripts/performance on a tiny menu` sont écartés (banc). Couverture : lignes 99,62 % (4283/4299), branches 96,46 % (2485/2576), fonctions 99,48 % (1169/1175), instructions 99,10 % (4870/4914). Lignes modifiées : 49/49, estimation sur l’arbre de travail avec `delta-coverage-lib.mjs`, le script officiel ne lisant que les commits. Le frontend ne change pas et n’a pas de mesure. 78 tests Node hors Docker (plan, guides, issues, couverture différentielle, rapport qualité) et `build.mjs --check` passent. Rapport qualité backend : 47 → 47 constats de production, 11 → 11 dans les tests, aucun nouveau.
+
+**Tailles et scores ESLint (lignes / score).** `backupService.ts` passe de 783 / 10 à 879 / 10, `backup.test.ts` de 2 629 / 9 à 2 852 / 9. `extractUploads` passe de 28 / 10 à 55 / 10, dont `writeFlat` 18 / 4 : les deux passes partagent les noms écrits et le compteur. Autres fonctions nouvelles : `rootPhotoNames` 7 / 1, `missingCopies` 7 / 1, `photosAbleToMakeCopies` 9 / 4, `nestedPath` 8 / 4, `writeToOwnFolder` 12 / 5. Aucun score ne dépasse 10. Le diff dépasse 200 lignes surtout par les tests (223) : deux ordres, trois suffixes, original dégradé, trop grand ou partagé, liens, chemins non simples, conflits sur le volume et retour arrière.
+
+**Découverte hors périmètre, sans fiche créée.** Un ZIP contenant deux entrées de même nom reçoit HTTP 500 au lieu de 400 : `adm-zip` lève à `getEntries`, dans `checkArchive`, hors du traitement d’erreur d’`openArchive`. Le code est identique sur la base. Aucune donnée n’est remplacée. À faire ficher par le coordinateur.
+
+### 2026-12-26 · Seconde phase : refus des chemins ambigus
+
+**Extensions de `touches`.** `backup.ts` (description du 400 dans le contrat OpenAPI), `en.json` et `fr.json` (message `errors.backupPhotoPathConflict`), `docs/operations.md` et `docs/agents/backend.md` (exception à l’aplatissement), et la fiche [C-108](C-108-duplicate-zip-entry-names.md) pour le 500 préexistant des entrées de même nom, sans correctif ici. La PR #436 (C-76) modifie aussi les quatre fichiers d’i18n et de guides, à d’autres endroits.
+
+**Règle appliquée.** Elle ne concerne que les homonymes imbriqués d’une copie absente de la racine que sa photo peut régénérer. La restauration est refusée avant la bascule quand :
+
+- le chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail de restauration ;
+- un de ses dossiers est aussi un fichier ou un lien du ZIP, porte le nom d’un fichier restauré ou d’une copie à recréer, ou existe déjà sous une autre orthographe ;
+- le volume refuse le chemin (`EEXIST`, `ENAMETOOLONG`, `EINVAL`, `EILSEQ`). Les autres codes, comme `ENOSPC` ou `EACCES`, restent des erreurs d’entrée ou de sortie (500) ;
+- le volume confond le nom de l’homonyme avec celui de la copie (casse ou forme Unicode) : message existant `errors.backupPhotoNameCollision`.
+
+Les noms sont comparés avec les règles du volume : un dossier provisoire, placé dans le dossier de préparation sous un nom qu’aucune entrée ne peut prendre, contient un fichier par copie manquante. Il n’existe que pour les archives avec des sous-dossiers. Les dossiers sont créés un niveau à la fois et les fichiers en création exclusive.
+
+Restent inchangés : les originaux illisibles, trop grands ou partagés (aplatissement, même pour un chemin qui serait refusé), la priorité exacte de la copie racine (C-106), les doublons, les liens, les compteurs et les trois plafonds.
+
+**Limites.** Une entrée **à la racine** qui ne diffère d’une copie que par la casse occupe toujours sa place sur un volume insensible : ce n’est pas un homonyme imbriqué, et la comparaison reste exacte comme pour C-106. Les dossiers vides d’un ZIP ne sont pas restaurés, comme auparavant.
+
+**Avant et après.** Le fichier de tests final contre le service de la base échoue sur 32 cas sur 155, sur un volume insensible comme sur une image disque sensible à la casse. Après correction, 155 sur 155 sur les deux. Vingt mutations volontaires du service sont chacune détectées.
+
+**Contrôles backend.** Typecheck, lint, format, build, `db:check`, `contracts:generate` sans écart et 2 710 tests sur 105 fichiers passent, les trois cas du banc `scripts/performance` écartés. Couverture : lignes 99,63 % (4310/4326), branches 96,49 % (2502/2593), fonctions 99,49 % (1179/1185), instructions 99,11 % (4907/4951). Lignes modifiées : 76/76 (estimation sur l’arbre de travail). Frontend inchangé, sans mesure. Rapport qualité : production 47 → 47, tests 11 → 11, aucun nouveau.
+
+**Tailles et scores ESLint (lignes / score).** `backupService.ts` passe de 783 / 10 à 947 / 10, `backup.test.ts` de 2 629 / 9 à 3 070 / 9. `extractUploads` passe de 28 / 10 à 67 / 8, dont `writeFlat` 18 / 4 et `namesakesToKeep` 12 / 4, qui partagent les noms écrits et le compteur. Nouvelles fonctions : `writeToOwnFolders` 26 / 7, `createCopyLookup` 16 / 3, `ownPathSegments` 9 / 4, `createOwnPath` 8 / 3. Le diff dépasse 200 lignes surtout par les tests, qui croisent les motifs de refus avec la conservation des données en place.
+
+### 2026-12-26 · Vérification ciblée et PR
+
+`verify --targeted --json --frontend-workers 2` passe sur `ff5baad64c3646670d42926c276380ccb7ad5ca6`, base `7bf5f78849583c09aa99da1f4fdc6186617a94f4`, worktree propre et aucun chemin hors périmètre : suites Node communes, `db:check`, typecheck, lint, format, 2 713 tests backend, Smoke et parcours isolés, sur le moteur Docker privé du lot.
+
+| Pile E2E | Tests réussis | Requêtes (sans réponse) | Libres au pire par fenêtre | Maximum sur 60 s | HTTP 429 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `chromium-main` | 34 | 482 (0) | 118 | 482 | 0 |
+| `chromium-public` | 18 | 242 (0) | 358 | 242 | 0 |
+| `mobile` | 18 | 244 (0) | 356 | 244 | 0 |
+
+`chromium-main` garde 118 requêtes libres pour 100 exigées. Ce changement n’en ajoute aucune.
+
+PR [#437](https://github.com/Lulu300/carta-cocktail/pull/437) ouverte vers `develop`, label `fix`. `verify --full` n’est pas lancé : il attend les PR #435 et #436, et son bilan sera reporté dans la description de la PR. Aucune action de mise à niveau.

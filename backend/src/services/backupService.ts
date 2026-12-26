@@ -334,19 +334,139 @@ function isRootUpload(entry: AdmZip.IZipEntry): boolean {
   return entry.entryName === `uploads/${path.basename(entry.entryName)}`;
 }
 
+/** Names of the images the archive holds directly in uploads/. */
+function rootPhotoNames(entries: AdmZip.IZipEntry[]): Set<string> {
+  return new Set(
+    entries
+      .filter((entry) => isRootUpload(entry) && isRestorableEntry(entry))
+      .map((entry) => path.basename(entry.entryName)),
+  );
+}
+
 /**
  * Names that only their root entry may restore, so that no nested namesake is
  * flattened over them: every referenced photo, and each smaller copy of one that
- * the archive holds at the root. Without that root entry, a copy follows the
- * usual rule between sub-folders.
+ * the archive holds at the root.
  */
-function rootOnlyNames(entries: AdmZip.IZipEntry[], originals: ReadonlySet<string>): Set<string> {
-  const copies = new Set([...originals].flatMap(derivedVariantNames));
-  const rootCopies = entries
-    .filter((entry) => isRootUpload(entry) && isRestorableEntry(entry))
-    .map((entry) => path.basename(entry.entryName))
-    .filter((name) => copies.has(name));
-  return new Set([...originals, ...rootCopies]);
+function rootOnlyNames(
+  rootPhotos: ReadonlySet<string>,
+  originals: ReadonlySet<string>,
+): Set<string> {
+  const copies = [...originals].flatMap(derivedVariantNames);
+  return new Set([...originals, ...copies.filter((name) => rootPhotos.has(name))]);
+}
+
+/**
+ * Copies an export may leave out (see photoReferences) that the archive does not
+ * hold at the root, each with its only original.
+ */
+function missingCopies(
+  rootPhotos: ReadonlySet<string>,
+  originals: ReadonlySet<string>,
+): Map<string, string> {
+  const { exclusiveCopies } = photoReferences(originals);
+  return new Map([...exclusiveCopies].filter(([copy]) => !rootPhotos.has(copy)));
+}
+
+/**
+ * Checks again what the export checked before it left the copies out: the
+ * archive may have been edited since, or come from another version.
+ */
+async function photosAbleToMakeCopies(dir: string, names: Iterable<string>): Promise<Set<string>> {
+  const able = new Set<string>();
+  for (const name of new Set(names)) {
+    const file = path.join(dir, name);
+    if (fs.statSync(file).size > MAX_IMAGE_BYTES) continue;
+    if (await canDecodeStoredPhoto(await fs.promises.readFile(file))) able.add(name);
+  }
+  return able;
+}
+
+/**
+ * Looks a file or folder name up among the copies the archive left out, with the
+ * comparison rules of the restore volume (case, Unicode): the photo that makes
+ * that copy again, or undefined.
+ */
+function createCopyLookup(stagingDir: string, copies: ReadonlyMap<string, string>) {
+  // A restore folder name: no entry of the archive can write there. A failed
+  // restore removes it with the staging folder.
+  const prefix = path.join(stagingDir, `${UPLOADS_STAGING_PREFIX}copies-`);
+  const dir = copies.size > 0 ? fs.mkdtempSync(prefix) : undefined;
+  for (const [copy, original] of copies) fs.writeFileSync(path.join(dir!, copy), original);
+  return {
+    find(name: string): string | undefined {
+      const file = dir && path.join(dir, name);
+      return file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+    },
+    remove(): void {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+type CopyLookup = ReturnType<typeof createCopyLookup>;
+
+function pathConflict(): BadRequestError {
+  return new BadRequestError('errors.backupPhotoPathConflict');
+}
+
+/**
+ * Folders and file name of a nested entry below uploads/. A path that can mean
+ * another place (empty or dot segment, backslash, NUL, a restore folder) is refused.
+ */
+function ownPathSegments(entry: AdmZip.IZipEntry): string[] {
+  const segments = entry.entryName.slice('uploads/'.length).split('/');
+  const isPlain = segments.every((segment) => !['', '.', '..'].includes(segment));
+  // Archiver writes a backslash as a separator, and no file system takes NUL
+  if (!isPlain || /[\\\0]/.test(entry.entryName) || isRestoreFolder(segments[0])) {
+    throw pathConflict();
+  }
+  return segments;
+}
+
+// The volume cannot hold this path next to what is already there, or not at all.
+// Any other code is a failure of the volume itself.
+const UNUSABLE_PATH_CODES = ['EEXIST', 'ENAMETOOLONG', 'EINVAL', 'EILSEQ'];
+
+function createOwnPath(create: () => void): void {
+  try {
+    create();
+  } catch (error) {
+    if (UNUSABLE_PATH_CODES.includes((error as NodeJS.ErrnoException).code!)) throw pathConflict();
+    throw error;
+  }
+}
+
+/**
+ * Writes namesakes back to their own folders, or refuses the restore. Folders are
+ * made one level at a time: one already there without having been made under this
+ * exact name is a restored file, or another spelling of a folder on this volume.
+ */
+function writeToOwnFolders(
+  namesakes: AdmZip.IZipEntry[],
+  targetDir: string,
+  archiveFiles: ReadonlySet<string>,
+  copies: CopyLookup,
+): void {
+  const folders = new Set<string>();
+  for (const entry of namesakes) {
+    const segments = ownPathSegments(entry);
+    // A folder in the place of a copy would keep it from being made again
+    if (copies.find(segments[0])) throw pathConflict();
+    let folder = '';
+    for (const segment of segments.slice(0, -1)) {
+      folder = folder ? `${folder}/${segment}` : segment;
+      if (folders.has(folder)) continue;
+      // The archive also holds a file or a link of that name: which one is the folder?
+      if (archiveFiles.has(`uploads/${folder}`)) throw pathConflict();
+      createOwnPath(() => fs.mkdirSync(path.join(targetDir, folder)));
+      folders.add(folder);
+    }
+    const content = readEntry(entry);
+    createOwnPath(() =>
+      fs.writeFileSync(path.join(targetDir, ...segments), content, { flag: 'wx' }),
+    );
+  }
 }
 
 /**
@@ -354,20 +474,34 @@ function rootOnlyNames(entries: AdmZip.IZipEntry[], originals: ReadonlySet<strin
  * skipped. Two entries with the same name in different sub-folders would
  * overwrite each other once flattened: one is kept, the others skipped. That is
  * the root entry for the names of rootOnlyNames, the first one for the others.
+ * One exception to the flat folder: when a copy is missing from the root and its
+ * photo can make it again, its nested namesakes go back to their own folders, so
+ * that none of them takes its place. The restore is refused when one cannot.
  */
-function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<string>): number {
-  const entries = zip.getEntries();
-  const rootOnly = rootOnlyNames(entries, originals);
+async function extractUploads(
+  zip: AdmZip,
+  targetDir: string,
+  originals: ReadonlySet<string>,
+): Promise<number> {
+  const entries = zip
+    .getEntries()
+    .filter((entry) => !entry.isDirectory && entry.entryName.startsWith('uploads/'));
+  const rootPhotos = rootPhotoNames(entries);
+  const rootOnly = rootOnlyNames(rootPhotos, originals);
+  const missing = missingCopies(rootPhotos, originals);
+  // Only an archive with photos in sub-folders has names to look up
+  const hasNested = entries.some((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
+  const copies = createCopyLookup(targetDir, hasNested ? missing : new Map());
   const writtenNames = new Set<string>();
+  const namesakes: AdmZip.IZipEntry[] = [];
   let skippedFiles = 0;
-  for (const entry of entries) {
-    if (entry.isDirectory || !entry.entryName.startsWith('uploads/')) continue;
+
+  function writeFlat(entry: AdmZip.IZipEntry): void {
     // basename: an entry named uploads/../../x cannot leave the target folder
     const fileName = path.basename(entry.entryName);
-    const shadowsRoot = rootOnly.has(fileName) && !isRootUpload(entry);
-    if (!isRestorableEntry(entry) || shadowsRoot || writtenNames.has(fileName)) {
+    if (writtenNames.has(fileName)) {
       skippedFiles++;
-      continue;
+      return;
     }
     try {
       // Distinct names in the ZIP can refer to one file on this volume (case or Unicode).
@@ -380,7 +514,35 @@ function extractUploads(zip: AdmZip, targetDir: string, originals: ReadonlySet<s
     }
     writtenNames.add(fileName);
   }
+
+  /** Flattens the namesakes whose copy cannot be made again; returns the others. */
+  async function namesakesToKeep(): Promise<AdmZip.IZipEntry[]> {
+    const photoOf = (entry: AdmZip.IZipEntry) => copies.find(path.basename(entry.entryName))!;
+    const able = await photosAbleToMakeCopies(targetDir, namesakes.map(photoOf));
+    const kept: AdmZip.IZipEntry[] = [];
+    for (const entry of namesakes) {
+      if (!able.has(photoOf(entry))) writeFlat(entry);
+      else if (missing.has(path.basename(entry.entryName))) kept.push(entry);
+      // The copy's name under another spelling: this volume has one file for both
+      else throw new BadRequestError('errors.backupPhotoNameCollision');
+    }
+    return kept;
+  }
+
+  for (const entry of entries) {
+    const fileName = path.basename(entry.entryName);
+    const shadowsRoot = rootOnly.has(fileName) && !isRootUpload(entry);
+    if (!isRestorableEntry(entry) || shadowsRoot) skippedFiles++;
+    // Placed once their photo is extracted and checked
+    else if (!isRootUpload(entry) && copies.find(fileName)) namesakes.push(entry);
+    else writeFlat(entry);
+  }
   requireOriginals(originals, writtenNames);
+  // Every flat file first, so that a folder never takes the name of one
+  const kept = await namesakesToKeep();
+  const archiveFiles = new Set(entries.map((entry) => entry.entryName));
+  writeToOwnFolders(kept, targetDir, archiveFiles, copies);
+  copies.remove();
   return skippedFiles;
 }
 
@@ -592,7 +754,9 @@ function swapUploads(swap: UploadsSwap): void {
 /** Removes the restored files and moves the previous entries back. */
 function undoUploadsSwap(swap: UploadsSwap): void {
   const { uploadDir, asideDir, movedIn } = swap;
-  for (const name of movedIn) fs.rmSync(path.join(uploadDir, name), { force: true });
+  for (const name of movedIn) {
+    fs.rmSync(path.join(uploadDir, name), { recursive: true, force: true });
+  }
   if (!fs.existsSync(asideDir)) return;
   moveEntries(asideDir, uploadDir, fs.readdirSync(asideDir));
   fs.rmSync(asideDir, { recursive: true, force: true });
@@ -716,7 +880,7 @@ async function replaceLiveData(zipPath: string): Promise<RestoreResult> {
     const { schemaVersion, originals } = await validateDatabase(restoredDbPath);
 
     fs.mkdirSync(uploadsSwap.stagingDir, { recursive: true });
-    const skippedFiles = extractUploads(zip, uploadsSwap.stagingDir, originals);
+    const skippedFiles = await extractUploads(zip, uploadsSwap.stagingDir, originals);
 
     // Writes have drained. The live state is stable, so keep serving reads
     // while preparing sessions and instance settings in the staged database.
