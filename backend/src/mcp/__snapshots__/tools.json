@@ -3096,7 +3096,7 @@
   {
     "name": "get_menu",
     "title": "Get a menu",
-    "description": "One menu with its sections, cocktails and bottles, hidden ones included. Read it before `update_menu`, which replaces whole lists. Example: {\"id\": 3}\n\nAPI operation: GET /api/menus/{id} (getMenu). Errors carry the status, message and details of the API.",
+    "description": "One menu with its sections, cocktails and bottles, hidden ones included, and its `compositionVersion`. Read it before `update_menu`, which replaces whole lists and requires that version. Example: {\"id\": 3}\n\nAPI operation: GET /api/menus/{id} (getMenu). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3151,6 +3151,10 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "compositionVersion": {
+          "type": "string",
+          "minLength": 1
         },
         "sections": {
           "type": "array",
@@ -3904,6 +3908,7 @@
         "isPublic",
         "createdAt",
         "updatedAt",
+        "compositionVersion",
         "sections",
         "cocktails",
         "bottles"
@@ -5916,7 +5921,7 @@
   {
     "name": "update_menu",
     "title": "Update or publish a menu",
-    "description": "Changes the fields given, and only those. `isPublic` publishes or unpublishes the menu. `cocktails` (or `bottles`, on a personal bottle menu) replaces the whole list of the menu: to add or remove one, read the menu with `get_menu` and send the full new list. The bottles of the aperitif and digestif menus follow their flags: use `exclude_menu_bottles` there. Changing the `slug` of a published menu breaks the links already shared and the printed QR codes: leave it unless the admin asks. Example: {\"id\": 3, \"isPublic\": true, \"cocktails\": [{\"cocktailId\": 12}, {\"cocktailId\": 7, \"isHidden\": true}]}\n\nAPI operation: PUT /api/menus/{id} (updateMenu). Errors carry the status, message and details of the API.",
+    "description": "Changes the fields given, and only those. `isPublic` publishes or unpublishes the menu. `cocktails` (or `bottles`, on a personal bottle menu) replaces the whole list of the menu: to add or remove one, read the menu with `get_menu` and send the full new list with the `compositionVersion` of that same answer. The call is refused, and changes nothing, without that version (400) or when the menu changed since (409): read the menu again, then apply your change to the list it now holds. Never send the old list with a newer version. Other fields need no version, and their answer gives none: read the menu before you send a list after them. The bottles of the aperitif and digestif menus follow their flags: use `exclude_menu_bottles` there. Changing the `slug` of a published menu breaks the links already shared and the printed QR codes: leave it unless the admin asks. Example: {\"id\": 3, \"isPublic\": true, \"compositionVersion\": \"6f1c0f0e-…\", \"cocktails\": [{\"cocktailId\": 12}, {\"cocktailId\": 7, \"isHidden\": true}]}\n\nAPI operation: PUT /api/menus/{id} (updateMenu). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6021,6 +6026,11 @@
               "bottleId"
             ]
           }
+        },
+        "compositionVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Required with `cocktails` or `bottles`: the `compositionVersion` read with the menu (`getMenu`), in the same answer as the list this one replaces."
         }
       },
       "required": [
@@ -6068,6 +6078,25 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "composition": {
+          "description": "Only when the request replaced a list. To replace or sort one after any other update, read the menu (`getMenu`).",
+          "type": "object",
+          "properties": {
+            "previousVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "previousVersion",
+            "version"
+          ],
+          "additionalProperties": false
         },
         "cocktails": {
           "type": "array",
@@ -6433,10 +6462,29 @@
       "properties": {
         "message": {
           "type": "string"
+        },
+        "composition": {
+          "type": "object",
+          "properties": {
+            "previousVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "previousVersion",
+            "version"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
-        "message"
+        "message",
+        "composition"
       ],
       "additionalProperties": false
     },
@@ -6482,10 +6530,29 @@
       "properties": {
         "message": {
           "type": "string"
+        },
+        "composition": {
+          "type": "object",
+          "properties": {
+            "previousVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "previousVersion",
+            "version"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
-        "message"
+        "message",
+        "composition"
       ],
       "additionalProperties": false
     },

@@ -315,6 +315,7 @@ export function buildMenu(overrides: Partial<MenuDetail> = {}): MenuDetail {
   const id = overrides.id ?? nextId('menu');
   return {
     ...menuRowDefaults(id, overrides.name),
+    compositionVersion: 'version-1',
     sections: [],
     cocktails: [],
     bottles: [],

@@ -14,6 +14,7 @@ import {
   excludeBottleFromMenu,
   findSystemMenu,
   seedMenuSection,
+  compositionVersion,
 } from '../test/helpers';
 import { MAX_GROUP_BOTTLES } from '../validation/menuBottles';
 
@@ -711,7 +712,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
       .set(authHeader())
-      .send({ ids: [c, a, b] });
+      .send({ compositionVersion: await compositionVersion(menu.id), ids: [c, a, b] });
 
     expect(res.status).toBe(200);
     expect(res.body.message).toBe('Bottles reordered');
@@ -734,7 +735,10 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${aperitifs.id}/reorder`)
       .set(authHeader())
-      .send({ ids: [second.id, first.id] });
+      .send({
+        compositionVersion: await compositionVersion(aperitifs.id),
+        ids: [second.id, first.id],
+      });
 
     expect(res.status).toBe(200);
     expect(await entryPositions(aperitifs.id)).toEqual([
@@ -757,7 +761,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
       .set(authHeader())
-      .send({ ids: [b, a, foreign.id] });
+      .send({ compositionVersion: await compositionVersion(menu.id), ids: [b, a, foreign.id] });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('The new order lists an item that is not in this menu');
@@ -775,7 +779,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
       .set(authHeader())
-      .send({ ids: [b, a] });
+      .send({ compositionVersion: await compositionVersion(menu.id), ids: [b, a] });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('The new order must list every item of the menu');
@@ -790,7 +794,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
       .set(authHeader())
-      .send({ ids: [a, a, b] });
+      .send({ compositionVersion: await compositionVersion(menu.id), ids: [a, a, b] });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('The new order lists the same item twice');
   });
@@ -800,7 +804,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
       .set(authHeader())
-      .send({});
+      .send({ compositionVersion: await compositionVersion(menu.id) });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.ids');
   });
@@ -809,7 +813,7 @@ describe('POST /api/menu-bottles/menu/:menuId/reorder', () => {
     const res = await request
       .post('/api/menu-bottles/menu/9999/reorder')
       .set(authHeader())
-      .send({ ids: [] });
+      .send({ compositionVersion: 'unknown', ids: [] });
     expect(res.status).toBe(404);
   });
 });
@@ -830,7 +834,7 @@ describe('DELETE /api/menu-bottles/:id', () => {
       .set('Accept-Language', 'fr');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ message: 'Bouteille retirée de la carte' });
+    expect(res.body).toMatchObject({ message: 'Bouteille retirée de la carte' });
   });
 
   it('should exclude the bottle from a system menu only', async () => {

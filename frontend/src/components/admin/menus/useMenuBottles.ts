@@ -3,8 +3,6 @@ import { menuBottles as menuBottlesApi } from '../../../services/api';
 import type { Bottle, MenuBottle, MenuBottleExclusion } from '../../../types';
 import { qk } from '../../../queries/keys';
 import { isAvailableForMenu } from './bottleMenuType';
-import { isSavedEntry } from './menuBottleGroups';
-import { orderByIds } from './moveItem';
 import {
   updateExclusions,
   updateMenu,
@@ -23,8 +21,6 @@ interface EntriesUpdate {
 export interface MenuBottlesMutations {
   /** Changes the visibility or the section of a group of bottles, in one request. */
   update: MenuMutation<EntriesUpdate>;
-  /** Takes every entry id of the menu, in the new order. */
-  reorder: MenuMutation<number[]>;
   /** Adds a group of bottles at the end of a personal menu, in one request. */
   add: MenuMutation<Bottle[]>;
   /** Removes a group of bottles from a personal menu, in one request. */
@@ -45,26 +41,6 @@ export function useMenuExclusions(menuId: number): UseQueryResult<MenuBottleExcl
 
 function byBottleName(a: MenuBottleExclusion, b: MenuBottleExclusion): number {
   return a.bottle.name.localeCompare(b.bottle.name);
-}
-
-/**
- * The order chosen on screen, applied to the given entries: an entry it does
- * not list (e.g. its removal was refused) keeps its place after the others,
- * and an id that is not among the entries is dropped.
- */
-function applyOrder(chosenIds: number[], entryIds: number[]): number[] {
-  return [
-    ...chosenIds.filter((id) => entryIds.includes(id)),
-    ...entryIds.filter((id) => !chosenIds.includes(id)),
-  ];
-}
-
-/** The order to send: applied to the entries the server holds, which all have a real id. */
-function orderForServer(chosenIds: number[], confirmed: MenuState): number[] {
-  return applyOrder(
-    chosenIds,
-    (confirmed.menu?.bottles ?? []).filter(isSavedEntry).map((entry) => entry.id),
-  );
 }
 
 /** Added or restored bottles, shown at the end of the menu with a temporary id until the server gives theirs. */
@@ -88,7 +64,7 @@ function filterEntries(state: MenuState, keep: (entry: MenuBottle) => boolean): 
   return updateMenu(state, (menu) => ({ ...menu, bottles: menu.bottles.filter(keep) }));
 }
 
-/** Changes to the bottles of a menu, saved at once. */
+/** Changes to some bottles of a menu, saved at once; their order goes through `moveBottles`. */
 export function useMenuBottles(menuId: number): MenuBottlesMutations {
   const update = useMenuMutation<EntriesUpdate>({
     menuId,
@@ -100,25 +76,6 @@ export function useMenuBottles(menuId: number): MenuBottlesMutations {
           entryIds.includes(entry.id) ? { ...entry, ...changes } : entry,
         ),
       })),
-  });
-
-  const reorder = useMenuMutation<number[]>({
-    menuId,
-    mutationFn: (ids, confirmed) => menuBottlesApi.reorder(menuId, orderForServer(ids, confirmed)),
-    applyOptimistic: (state, ids) =>
-      updateMenu(state, (menu) => {
-        const entries = menu.bottles;
-        return {
-          ...menu,
-          bottles: orderByIds(
-            entries,
-            applyOrder(
-              ids,
-              entries.map((entry) => entry.id),
-            ),
-          ),
-        };
-      }),
   });
 
   const add = useMenuMutation<Bottle[]>({
@@ -184,5 +141,5 @@ export function useMenuBottles(menuId: number): MenuBottlesMutations {
     },
   });
 
-  return { update, reorder, add, remove, exclude, restore };
+  return { update, add, remove, exclude, restore };
 }

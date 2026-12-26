@@ -20,6 +20,7 @@ import {
   seedUnit,
   expectContract,
   seedApiToken,
+  compositionVersion,
 } from '../test/helpers';
 import { testImage } from '../test/images';
 import { ApiToken, CreatedApiToken } from '../validation/apiTokens';
@@ -49,14 +50,16 @@ import {
 } from '../validation/ingredients';
 import { MenuBottleExclusion, MenuSyncResponse } from '../validation/menuBottles';
 import {
+  CreatedMenu,
   MenuBottle,
+  MenuBottleWrite,
   MenuDetail,
   MenuOverview,
-  MenuRow,
   MenuSummary,
   UpdatedMenu,
 } from '../validation/menus';
-import { MenuSection } from '../validation/menuSections';
+import { CompositionMessageResponse } from '../validation/menuComposition';
+import { MenuSection, MenuSectionWrite } from '../validation/menuSections';
 import { PublicCocktail, PublicMenu } from '../validation/public';
 import { AdminSiteSettings, ProfileResponse, SiteSettings } from '../validation/settings';
 import { HealthResponse } from '../validation/system';
@@ -604,7 +607,7 @@ describe('response contracts of the admin menu routes', () => {
     expect(expectContract(MenuDetail, bottles.body).bottles).toHaveLength(1);
   });
 
-  it('POST /api/menus answers MenuRow, PUT /api/menus/:id UpdatedMenu', async () => {
+  it('POST /api/menus answers CreatedMenu, PUT /api/menus/:id UpdatedMenu', async () => {
     const { cocktail, bottle } = await seedRecipe();
     const created = await request
       .post('/api/menus')
@@ -615,14 +618,20 @@ describe('response contracts of the admin menu routes', () => {
     const cocktails = await request
       .put(`/api/menus/${created.body.id}`)
       .set(authHeader())
-      .send({ cocktails: [{ cocktailId: cocktail.id }] });
+      .send({
+        compositionVersion: await compositionVersion(created.body.id),
+        cocktails: [{ cocktailId: cocktail.id }],
+      });
     const bottles = await request
       .put(`/api/menus/${personalBottles.id}`)
       .set(authHeader())
-      .send({ bottles: [{ bottleId: bottle.id }] });
+      .send({
+        compositionVersion: await compositionVersion(personalBottles.id),
+        bottles: [{ bottleId: bottle.id }],
+      });
 
     expect([created.status, cocktails.status, bottles.status]).toEqual([201, 200, 200]);
-    expectContract(MenuRow, created.body);
+    expectContract(CreatedMenu, created.body);
     expect(expectContract(UpdatedMenu, cocktails.body).cocktails).toHaveLength(1);
     expect(expectContract(UpdatedMenu, bottles.body).bottles).toHaveLength(1);
   });
@@ -638,7 +647,7 @@ describe('response contracts of the admin menu routes', () => {
 });
 
 describe('response contracts of the menu section routes', () => {
-  it('GET, POST and PUT answer MenuSection', async () => {
+  it('GET answers MenuSection[], POST and PUT MenuSectionWrite', async () => {
     const menu = await seedMenu();
     await seedMenuSection(menu.id);
 
@@ -653,12 +662,12 @@ describe('response contracts of the menu section routes', () => {
     const list = await request.get(`/api/menu-sections/menu/${menu.id}/sections`).set(authHeader());
 
     expect([created.status, updated.status, list.status]).toEqual([201, 200, 200]);
-    expectContract(MenuSection, created.body);
-    expectContract(MenuSection, updated.body);
+    expectContract(MenuSectionWrite, created.body);
+    expectContract(MenuSectionWrite, updated.body);
     expect(expectContract(z.array(MenuSection), list.body)).toHaveLength(2);
   });
 
-  it('the reorder and the deletion answer MessageResponse', async () => {
+  it('the reorder and the deletion answer CompositionMessageResponse', async () => {
     const menu = await seedMenu();
     const first = await seedMenuSection(menu.id, { position: 0 });
     const second = await seedMenuSection(menu.id, { position: 1 });
@@ -666,14 +675,17 @@ describe('response contracts of the menu section routes', () => {
     const reordered = await request
       .post(`/api/menu-sections/menu/${menu.id}/sections/reorder`)
       .set(authHeader())
-      .send({ sectionIds: [second.id, first.id] });
+      .send({
+        compositionVersion: await compositionVersion(menu.id),
+        sectionIds: [second.id, first.id],
+      });
     const deleted = await request
       .delete(`/api/menu-sections/sections/${first.id}`)
       .set(authHeader());
 
     expect([reordered.status, deleted.status]).toEqual([200, 200]);
-    expectContract(MessageResponse, reordered.body);
-    expectContract(MessageResponse, deleted.body);
+    expectContract(CompositionMessageResponse, reordered.body);
+    expectContract(CompositionMessageResponse, deleted.body);
   });
 });
 
@@ -687,7 +699,7 @@ describe('response contracts of the menu bottle routes', () => {
     return { bottle, other, menu, section };
   }
 
-  it('GET /menu/:menuId answers MenuBottle[], POST and PUT answer MenuBottle', async () => {
+  it('GET /menu/:menuId answers MenuBottle[], POST and PUT MenuBottleWrite', async () => {
     const { bottle, menu, section } = await seedBottleMenu();
 
     const created = await request
@@ -701,12 +713,12 @@ describe('response contracts of the menu bottle routes', () => {
     const list = await request.get(`/api/menu-bottles/menu/${menu.id}`).set(authHeader());
 
     expect([created.status, updated.status, list.status]).toEqual([201, 200, 200]);
-    expectContract(MenuBottle, created.body);
-    expectContract(MenuBottle, updated.body);
+    expectContract(MenuBottleWrite, created.body);
+    expectContract(MenuBottleWrite, updated.body);
     expect(expectContract(z.array(MenuBottle), list.body)).toHaveLength(1);
   });
 
-  it('the group changes, the reorder and the deletions answer MessageResponse', async () => {
+  it('the group changes, the reorder and the deletions answer CompositionMessageResponse', async () => {
     const { bottle, other, menu } = await seedBottleMenu();
     const added = await request
       .post(`/api/menu-bottles/menu/${menu.id}/entries`)
@@ -724,7 +736,7 @@ describe('response contracts of the menu bottle routes', () => {
       await request
         .post(`/api/menu-bottles/menu/${menu.id}/reorder`)
         .set(authHeader())
-        .send({ ids: [...ids].reverse() }),
+        .send({ compositionVersion: await compositionVersion(menu.id), ids: [...ids].reverse() }),
       await request
         .post(`/api/menu-bottles/menu/${menu.id}/entries/remove`)
         .set(authHeader())
@@ -733,10 +745,10 @@ describe('response contracts of the menu bottle routes', () => {
     ];
 
     expect(responses.map((res) => res.status)).toEqual([201, 200, 200, 200, 200]);
-    for (const res of responses) expectContract(MessageResponse, res.body);
+    for (const res of responses) expectContract(CompositionMessageResponse, res.body);
   });
 
-  it('the exclusions of a system menu answer MenuBottleExclusion[] and MessageResponse', async () => {
+  it('the exclusions of a system menu answer MenuBottleExclusion[] and CompositionMessageResponse', async () => {
     const { bottle, other } = await seedBottleMenu();
     const aperitifs = await findSystemMenu('aperitifs');
     await addBottleToMenu(aperitifs.id, bottle.id);
@@ -757,9 +769,9 @@ describe('response contracts of the menu bottle routes', () => {
     const statuses = [excluded.status, list.status, restoredMany.status, restoredOne.status];
     expect(statuses).toEqual([200, 200, 200, 200]);
     expect(expectContract(z.array(MenuBottleExclusion), list.body)).toHaveLength(2);
-    expectContract(MessageResponse, excluded.body);
-    expectContract(MessageResponse, restoredMany.body);
-    expectContract(MessageResponse, restoredOne.body);
+    expectContract(CompositionMessageResponse, excluded.body);
+    expectContract(CompositionMessageResponse, restoredMany.body);
+    expectContract(CompositionMessageResponse, restoredOne.body);
   });
 
   it('POST /menu/:menuId/sync answers MenuSyncResponse', async () => {

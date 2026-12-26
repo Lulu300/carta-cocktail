@@ -1,6 +1,5 @@
 import { menuSections as menuSectionsApi } from '../../../services/api';
-import type { MenuDetail, MenuSection } from '../../../types';
-import { orderByIds } from './moveItem';
+import type { MenuDetail, MenuSection, MenuSectionWrite } from '../../../types';
 import { updateMenu, useMenuMutation, type MenuMutation } from './useMenuMutation';
 
 interface SectionRename {
@@ -9,11 +8,9 @@ interface SectionRename {
 }
 
 export interface MenuSectionsMutations {
-  create: MenuMutation<string, MenuSection>;
+  create: MenuMutation<string, MenuSectionWrite>;
   rename: MenuMutation<SectionRename>;
   remove: MenuMutation<number>;
-  /** Takes every section id of the menu, in the new order. */
-  reorder: MenuMutation<number[]>;
 }
 
 function withSections(
@@ -30,15 +27,17 @@ function withoutSection<T extends { menuSectionId: number | null }>(items: T[], 
   );
 }
 
-/** The sections of a menu, saved at once like the rest of its composition. */
+/** Changes to one section of a menu, saved at once; its order goes through `moveSection`. */
 export function useMenuSections(menuId: number): MenuSectionsMutations {
-  const create = useMenuMutation<string, MenuSection>({
+  const create = useMenuMutation<string, MenuSectionWrite>({
     menuId,
     errorFeedback: 'dialog',
     // Not shown before the server answers: the new section needs its id.
     mutationFn: (name) => menuSectionsApi.create(menuId, { name }),
-    applyConfirmed: (state, _name, section) =>
-      updateMenu(state, (menu) => withSections(menu, (sections) => [...sections, section])),
+    applyConfirmed: (state, _name, { id, name, position }) =>
+      updateMenu(state, (menu) =>
+        withSections(menu, (sections) => [...sections, { id, menuId, name, position }]),
+      ),
   });
 
   const rename = useMenuMutation<SectionRename>({
@@ -63,12 +62,5 @@ export function useMenuSections(menuId: number): MenuSectionsMutations {
       })),
   });
 
-  const reorder = useMenuMutation<number[]>({
-    menuId,
-    mutationFn: (ids) => menuSectionsApi.reorder(menuId, ids),
-    applyOptimistic: (state, ids) =>
-      updateMenu(state, (menu) => withSections(menu, (sections) => orderByIds(sections, ids))),
-  });
-
-  return { create, rename, remove, reorder };
+  return { create, rename, remove };
 }

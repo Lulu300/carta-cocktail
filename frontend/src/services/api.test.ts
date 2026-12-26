@@ -1031,12 +1031,12 @@ describe('menuBottles API', () => {
   it('should reorder every entry of a menu in one request', async () => {
     const api = await getApi();
     mockOk({ message: 'ok' });
-    await api.menuBottles.reorder(5, [12, 7, 9]);
+    await api.menuBottles.reorder(5, { ids: [12, 7, 9], compositionVersion: 'v1' });
 
     const [url, init] = mockFetch.mock.calls[0]!;
     expect(url).toBe('/api/menu-bottles/menu/5/reorder');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual({ ids: [12, 7, 9] });
+    expect(JSON.parse(init.body)).toEqual({ ids: [12, 7, 9], compositionVersion: 'v1' });
   });
 
   it('should list, create and lift the exclusions of a system menu', async () => {
@@ -1101,8 +1101,13 @@ describe('menuSections API', () => {
     expect(mockFetch.mock.calls[2]![0]!).toBe('/api/menu-sections/sections/1');
 
     mockOk({ message: 'ok' });
-    await api.menuSections.reorder(1, [1, 2, 3]);
-    expect(mockFetch.mock.calls[3]![0]!).toBe('/api/menu-sections/menu/1/sections/reorder');
+    await api.menuSections.reorder(1, { sectionIds: [1, 2, 3], compositionVersion: 'v1' });
+    const [reorderUrl, reorderInit] = mockFetch.mock.calls[3]!;
+    expect(reorderUrl).toBe('/api/menu-sections/menu/1/sections/reorder');
+    expect(JSON.parse(reorderInit.body)).toEqual({
+      sectionIds: [1, 2, 3],
+      compositionVersion: 'v1',
+    });
   });
 });
 

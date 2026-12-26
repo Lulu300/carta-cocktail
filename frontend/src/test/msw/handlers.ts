@@ -111,7 +111,13 @@ const NO_IMPACT = { cocktails: [], bottles: [], menus: [] };
 const deletedUnused = () =>
   HttpResponse.json({ message: 'Deleted', deleted: true, impact: NO_IMPACT });
 const noImpact = () => HttpResponse.json(NO_IMPACT);
-const done = () => HttpResponse.json({ message: 'OK' });
+
+/** A saved change of a menu built by `buildMenu`: the server says which version it replaced. */
+const COMPOSED = {
+  message: 'OK',
+  composition: { previousVersion: 'version-1', version: 'version-2' },
+};
+const composed = () => HttpResponse.json(COMPOSED);
 
 const authHandlers = [
   http.post('/api/auth/login', () => HttpResponse.json({ token: 'test-token', user: ADMIN_USER })),
@@ -247,29 +253,29 @@ const menuBottleHandlers = [
     HttpResponse.json([buildMenuBottle({ id: 1, menuId: Number(params.menuId) })]),
   ),
   http.get('/api/menu-bottles/menu/:menuId/exclusions', () => HttpResponse.json([])),
-  http.post('/api/menu-bottles/menu/:menuId/exclusions', done),
-  http.post('/api/menu-bottles/menu/:menuId/exclusions/restore', done),
-  http.delete('/api/menu-bottles/menu/:menuId/exclusions/:bottleId', done),
+  http.post('/api/menu-bottles/menu/:menuId/exclusions', composed),
+  http.post('/api/menu-bottles/menu/:menuId/exclusions/restore', composed),
+  http.delete('/api/menu-bottles/menu/:menuId/exclusions/:bottleId', composed),
   http.post('/api/menu-bottles/menu/:menuId/sync', () =>
-    HttpResponse.json({ message: 'OK', added: 0, removed: 0 }),
+    HttpResponse.json({ ...COMPOSED, added: 0, removed: 0 }),
   ),
-  http.post('/api/menu-bottles/menu/:menuId/reorder', done),
-  http.put('/api/menu-bottles/menu/:menuId/entries', done),
-  http.post('/api/menu-bottles/menu/:menuId/entries', done),
-  http.post('/api/menu-bottles/menu/:menuId/entries/remove', done),
+  http.post('/api/menu-bottles/menu/:menuId/reorder', composed),
+  http.put('/api/menu-bottles/menu/:menuId/entries', composed),
+  http.post('/api/menu-bottles/menu/:menuId/entries', composed),
+  http.post('/api/menu-bottles/menu/:menuId/entries/remove', composed),
   http.post('/api/menu-bottles', echoCreated),
   http.put('/api/menu-bottles/:id', echoUpdated),
-  http.delete('/api/menu-bottles/:id', deleted),
+  http.delete('/api/menu-bottles/:id', composed),
 ];
 
 const menuSectionHandlers = [
   http.get('/api/menu-sections/menu/:menuId/sections', ({ params }) =>
     HttpResponse.json([buildMenuSection({ id: 1, menuId: Number(params.menuId) })]),
   ),
-  http.post('/api/menu-sections/menu/:menuId/sections/reorder', done),
+  http.post('/api/menu-sections/menu/:menuId/sections/reorder', composed),
   http.post('/api/menu-sections/menu/:menuId/sections', echoCreated),
   http.put('/api/menu-sections/sections/:id', echoUpdated),
-  http.delete('/api/menu-sections/sections/:id', deleted),
+  http.delete('/api/menu-sections/sections/:id', composed),
 ];
 
 const publicHandlers = [

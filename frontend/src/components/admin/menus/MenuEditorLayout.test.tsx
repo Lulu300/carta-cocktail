@@ -77,7 +77,7 @@ describe.each(editors)('Menu editor: $name', ({ Page, menu }) => {
     const checkRemoval = async () => {
       if (menu.type === 'COCKTAILS') {
         expect(put.count()).toBe(1);
-        expect(await put.body).toEqual({ cocktails: [] });
+        expect(await put.body).toEqual({ cocktails: [], compositionVersion: 'version-1' });
         expect(post.count()).toBe(0);
       } else {
         expect(post.count()).toBe(1);

@@ -17,6 +17,15 @@ import { fakeDocker } from '../../scripts/test-stack/test/fixture.mjs';
 
 const playwright = join(root, 'e2e/node_modules/.bin/playwright');
 const testDir = join(root, 'e2e/tests');
+/** The files of chromium-menus. Any other desktop file runs in chromium-main, or -public by name. */
+const MENU_FILES = [
+  'admin-phone-width.spec.ts',
+  'availability-warnings.spec.ts',
+  'menu-conflict.spec.ts',
+  'personal-bottle-menu.spec.ts',
+  'public-layout.spec.ts',
+  'publish-menu.spec.ts',
+];
 
 async function fakeApp(t, requests) {
   const app = createServer((request, response) => {
@@ -125,13 +134,19 @@ test('the main suite runs in Chromium without the journeys of the matrix', async
   const tests = await listTests(t);
   assert.ok(tests.some((line) => line.includes('[chromium-main]') && line.includes('@matrix')));
   assert.ok(tests.some((line) => line.includes('[chromium-public]') && line.includes('@matrix')));
-  assert.ok(tests.every((line) => /\[(setup|chromium-main|chromium-public|mobile)\]/.test(line)));
+  assert.ok(
+    tests.every((line) =>
+      /\[(setup|chromium-main|chromium-menus|chromium-public|mobile)\]/.test(line),
+    ),
+  );
   assert.ok(tests.every((line) => !line.includes('@matrix-only')));
 });
 
 test('the stacks of the main suite run every journey once between them', async (t) => {
-  assert.deepEqual(PROFILES, ['chromium-main', 'chromium-public', 'mobile']);
-  assert.deepEqual(PROFILE_GROUPS, { chromium: ['chromium-main', 'chromium-public'] });
+  assert.deepEqual(PROFILES, ['chromium-main', 'chromium-menus', 'chromium-public', 'mobile']);
+  assert.deepEqual(PROFILE_GROUPS, {
+    chromium: ['chromium-main', 'chromium-menus', 'chromium-public'],
+  });
   const [all, desktopGroup, ...launches] = await Promise.all([
     listTests(t),
     listTests(t, undefined, 'chromium'),
@@ -146,13 +161,16 @@ test('the stacks of the main suite run every journey once between them', async (
     byProfile.set(profile, journeys);
   }
   const desktopMain = byProfile.get('chromium-main');
+  const desktopMenus = byProfile.get('chromium-menus');
   const desktopPublic = byProfile.get('chromium-public');
   const mobile = byProfile.get('mobile');
   // Every *.spec.ts file on disk (outside @matrix-only) is covered by its desktop project
   const diskSpecs = readdirSync(testDir)
     .filter((name) => name.endsWith('.spec.ts') && name !== 'guest-french-phone.spec.ts')
     .sort();
-  const mainFiles = diskSpecs.filter((name) => !name.endsWith('.public.spec.ts'));
+  const mainFiles = diskSpecs.filter(
+    (name) => !name.endsWith('.public.spec.ts') && !MENU_FILES.includes(name),
+  );
   const publicFiles = diskSpecs.filter((name) => name.endsWith('.public.spec.ts'));
   for (const file of mainFiles) {
     assert.ok(
@@ -160,6 +178,14 @@ test('the stacks of the main suite run every journey once between them', async (
       `missing ${file} in chromium-main`,
     );
   }
+  // A file that is renamed or gone would leave the list without a word
+  for (const file of MENU_FILES) {
+    assert.ok(
+      desktopMenus.some((line) => line.includes(` ${file}:`)),
+      `missing ${file} in chromium-menus`,
+    );
+  }
+  assert.ok(desktopMenus.every((line) => MENU_FILES.some((file) => line.includes(` ${file}:`))));
   for (const file of publicFiles) {
     assert.ok(
       desktopPublic.some((line) => line.includes(file)),
@@ -168,8 +194,9 @@ test('the stacks of the main suite run every journey once between them', async (
   }
   assert.ok(desktopMain.every((line) => !line.includes('.public.spec.ts')));
   assert.ok(desktopPublic.every((line) => line.includes('.public.spec.ts')));
-  // E2E_PROFILE=chromium covers the exact union of both desktop profiles
-  assert.deepEqual(desktopGroup.toSorted(), [...setup, ...desktopMain, ...desktopPublic].sort());
+  // E2E_PROFILE=chromium covers the exact union of the desktop profiles
+  const desktop = [...desktopMain, ...desktopMenus, ...desktopPublic];
+  assert.deepEqual(desktopGroup.toSorted(), [...setup, ...desktop].sort());
   // Desktop public and Pixel 7 cover the exact same *.public.spec.ts journeys, bfcache included
   assert.deepEqual(desktopPublic.map(withoutProject), mobile.map(withoutProject));
   assert.equal(desktopMain.filter((line) => line.includes('bfcache.public.spec.ts')).length, 0);
@@ -179,13 +206,9 @@ test('the stacks of the main suite run every journey once between them', async (
   const bfcacheSource = readFileSync(join(testDir, 'bfcache.public.spec.ts'), 'utf8');
   assert.match(bfcacheSource, /channel:\s*'chromium'/);
   assert.match(bfcacheSource, /--disable-back-forward-cache/);
-  // No desktop journey runs in both chromium-main and chromium-public
-  const desktopIds = new Set(desktopMain.map(withoutProject));
-  assert.ok(desktopPublic.every((line) => !desktopIds.has(withoutProject(line))));
-  assert.equal(
-    setup.length + desktopMain.length + desktopPublic.length + mobile.length,
-    all.length,
-  );
+  // No desktop journey runs in two of the desktop profiles
+  assert.equal(new Set(desktop.map(withoutProject)).size, desktop.length);
+  assert.equal(setup.length + desktop.length + mobile.length, all.length);
   assert.deepEqual([...new Set(launches.flat())].sort(), all.toSorted());
 });
 
@@ -202,14 +225,16 @@ test('main projects keep devices and dependencies', () => {
   expect(projects.map((p) => p.name)).toEqual([
     'setup',
     'chromium-main',
+    'chromium-menus',
     'chromium-public',
     'mobile',
   ]);
   const byName = new Map(projects.map((p) => [p.name, p]));
-  for (const name of ['chromium-main', 'chromium-public', 'mobile']) {
+  for (const name of ['chromium-main', 'chromium-menus', 'chromium-public', 'mobile']) {
     expect(byName.get(name)?.dependencies).toEqual(['setup']);
   }
   expect(byName.get('chromium-main')?.use).toEqual(devices['Desktop Chrome']);
+  expect(byName.get('chromium-menus')?.use).toEqual(devices['Desktop Chrome']);
   expect(byName.get('chromium-public')?.use).toEqual(devices['Desktop Chrome']);
   expect(byName.get('mobile')?.use).toEqual(devices['Pixel 7']);
 });
@@ -246,7 +271,7 @@ test('matrix ${browser} keeps device, locale, viewport and setup dependency', ()
 
 test('an unknown E2E_PROFILE, inherited object key, or combination with E2E_BROWSER is refused', async (t) => {
   const invalidProfile =
-    /E2E_PROFILE must be one of chromium, chromium-main, chromium-public, mobile/;
+    /E2E_PROFILE must be one of chromium, chromium-main, chromium-menus, chromium-public, mobile/;
   for (const [browser, profile, message] of [
     [undefined, 'tablet', invalidProfile],
     [undefined, 'toString', invalidProfile],
@@ -307,9 +332,9 @@ test('AdminApi batches identical bottles, skips unused sections and isolates ins
         response.writeHead(201).end(JSON.stringify(created));
         return;
       }
-      response
-        .writeHead(request.method === 'POST' ? 201 : 200)
-        .end(JSON.stringify({ id: nextId++ }));
+      const id = nextId++;
+      const answer = { id, compositionVersion: `v${id}`, composition: { version: `v${id}` } };
+      response.writeHead(request.method === 'POST' ? 201 : 200).end(JSON.stringify(answer));
     });
   });
   app.listen(0, '127.0.0.1');
@@ -335,6 +360,7 @@ test('AdminApi helpers', async ({ request }) => {
   await expect(first.createBottles('short-reply', 7, 2)).rejects.toThrow();
 
   const cocktail = await first.createCocktail('Spritz', 'cl');
+  await first.createPublicMenu('Empty', []);
   await first.createPublicMenu('No Sections', [cocktail.id]);
   await first.createPublicMenu('With Section', [cocktail.id], 'Classics');
   await second.createCocktail('Negroni', 'cl');
@@ -357,6 +383,12 @@ test('AdminApi helpers', async ({ request }) => {
   const sectionCalls = calls.filter(({ url: path }) => path.startsWith('/api/menu-sections/'));
   assert.equal(sectionCalls.length, 1);
   assert.deepEqual(sectionCalls[0].body, { name: 'Classics' });
+  // The list is sent with the version of the new menu, or of its last section, unless empty
+  const versions = calls
+    .filter(({ method, url: path }) => method === 'PUT' && path.startsWith('/api/menus/'))
+    .map(({ body }) => body.compositionVersion);
+  assert.equal(versions.length, 2);
+  for (const version of versions) assert.match(version, /^v\d+$/);
   assert.equal(calls.filter(({ url: path }) => path === '/api/units').length, 1);
   // Two AdminApi instances create two distinct free ingredients (no cross-test entity sharing)
   assert.equal(

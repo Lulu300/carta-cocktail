@@ -6,9 +6,14 @@ async function replaceMenuCocktails(
   menuId: number,
   cocktailIds: number[],
 ): Promise<void> {
+  const headers = { Authorization: `Bearer ${adminToken()}` };
+  // A new list is only accepted with the version of the menu it replaces (C-76)
+  const read = await request.get(`/api/menus/${menuId}`, { headers });
+  expect(read.ok(), `GET /api/menus/${menuId}: ${read.status()}`).toBe(true);
+  const { compositionVersion } = (await read.json()) as { compositionVersion: string };
   const response = await request.put(`/api/menus/${menuId}`, {
-    headers: { Authorization: `Bearer ${adminToken()}` },
-    data: { cocktails: cocktailIds.map((cocktailId) => ({ cocktailId })) },
+    headers,
+    data: { compositionVersion, cocktails: cocktailIds.map((cocktailId) => ({ cocktailId })) },
   });
   expect(response.ok(), `PUT /api/menus/${menuId}: ${response.status()}`).toBe(true);
 }

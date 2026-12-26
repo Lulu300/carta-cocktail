@@ -103,5 +103,5 @@ test('retrying a menu read keeps the draft and removes the cocktail only once', 
   await expect(description).toHaveValue('Evening draft');
   await expect(remove).toHaveCount(0);
   expect(reads).toBe(4);
-  expect(writes).toEqual([{ cocktails: [] }]);
+  expect(writes).toEqual([{ cocktails: [], compositionVersion: expect.any(String) }]);
 });

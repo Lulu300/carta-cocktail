@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BadRequestError, NotFoundError } from '../../errors';
 import { CocktailCreate, CocktailUpdate, IngredientLine, Tags } from '../../validation/cocktails';
+import { deleteCocktailRow } from '../deletionService';
 import { refuseNewRecipeDefects } from '../recipeDefectsService';
 import { removeImageFile } from './cocktailImage';
 import { cocktailInclude } from './includes';
@@ -255,9 +256,6 @@ export async function updateCocktail(id: number, changes: CocktailChanges) {
  * the cocktail keeps its photo. A missing cocktail ends in a 404 (Prisma P2025).
  */
 export async function removeCocktail(id: number): Promise<void> {
-  const { imagePath } = await prisma.cocktail.delete({
-    where: { id },
-    select: { imagePath: true },
-  });
+  const imagePath = await deleteCocktailRow(id);
   if (imagePath) await removeImageFile(imagePath);
 }

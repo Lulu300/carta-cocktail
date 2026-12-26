@@ -259,7 +259,10 @@ describe('MenuSectionsManager', () => {
     await user.click(within(rowOf('Classics')).getByRole('button', { name: /^Move .+ up$/ }));
 
     expect((await reordered.url).pathname).toBe('/api/menu-sections/menu/3/sections/reorder');
-    expect(await reordered.body).toEqual({ sectionIds: [2, 1] });
+    expect(await reordered.body).toEqual({
+      sectionIds: [2, 1],
+      compositionVersion: 'version-1',
+    });
     expect(
       queryClient.getQueryData<MenuDetail>(qk.menu(3))?.sections?.map((section) => section.name),
     ).toEqual(['Classics', 'Starters']);
