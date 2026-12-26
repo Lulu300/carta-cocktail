@@ -38,11 +38,16 @@ export function validatedSchemas(handler: unknown): Schemas | undefined {
  * stored in `res.locals.valid` (read them with `valid(res)`); on failure the request
  * ends with a 400 whose `details` lists every issue of every part, or the first `maxIssues`
  * of each: a route that takes a very long list sets it, as each bad item is an issue.
+ * `maxIssues` must be a positive integer, checked when the route is built: a bound that keeps no
+ * issue would let an invalid request through.
  */
 export function validate(
   schemas: Schemas,
   { maxIssues }: { maxIssues?: number } = {},
 ): RequestHandler {
+  if (maxIssues !== undefined && !(Number.isInteger(maxIssues) && maxIssues > 0)) {
+    throw new RangeError(`maxIssues must be a positive integer, got ${maxIssues}`);
+  }
   const middleware: RequestHandler = (req, res, next) => {
     const parsed: Record<string, unknown> = {};
     const issues: ValidationIssue[] = [];

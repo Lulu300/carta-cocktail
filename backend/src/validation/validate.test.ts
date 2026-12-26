@@ -72,6 +72,21 @@ describe('validate', () => {
     expect(await issuesOf('/first')).toEqual(['body.ids.0', 'body.ids.1']);
   });
 
+  // A bound that keeps no issue would leave nothing to refuse the request for
+  it.each([0, -1, 0.5, 1.5, NaN, Infinity])('refuses to build a route with maxIssues %s', (n) => {
+    expect(() => validate(schemas, { maxIssues: n })).toThrow(RangeError);
+  });
+
+  it.each([undefined, 1, 20])('refuses an invalid request with maxIssues %s', async (maxIssues) => {
+    const app = express();
+    app.use(express.json());
+    app.post('/items/:id', validate(schemas, { maxIssues }), (_req, res) => res.json({}));
+    app.use(errorHandler);
+
+    expect((await supertest(app).post('/items/12').send({ name: 42 })).status).toBe(400);
+    expect((await supertest(app).post('/items/12').send({ name: 'Rum' })).status).toBe(200);
+  });
+
   it('reports the issues of every part at once', async () => {
     const res = await buildApp().post('/items/0?page=x').send({ name: 42 });
 
