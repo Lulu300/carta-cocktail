@@ -7,6 +7,7 @@ const requests = new WeakMap<Request, () => void>();
 
 // These POSTs only inspect data. Token permissions still follow the method.
 const readPosts = new Set([
+  '/bottles/export',
   '/cocktails/export',
   '/cocktails/import/preview',
   '/bottles/import/preview',

@@ -71,6 +71,7 @@ interface BottleFields {
   isApero?: boolean;
   isDigestif?: boolean;
   remainingPercent?: number;
+  location?: string;
 }
 
 /** A recipe line on one source, in a seeded unit. */

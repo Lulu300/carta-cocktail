@@ -30,11 +30,14 @@ const recipe = {
 
 it('keeps only read-only POST operations available during preparation', async () => {
   const { id } = await seedCocktail();
-  await seedBottle();
+  const bottle = await seedBottle();
   const readOnly = await seedApiToken({ scope: 'READ_ONLY' });
+  const list = await request.get('/api/bottles').set(authHeader()).expect(200);
+  const stockVersion = list.headers['x-stock-version'];
   const exportFile = await request.get('/api/bottles/export').set(authHeader()).expect(200);
   const postReads = [
     () => request.post('/api/cocktails/export').send({ ids: [id] }),
+    () => request.post('/api/bottles/export').send({ ids: [bottle.id], stockVersion }),
     () => request.post('/api/cocktails/import/preview').send(recipe),
     () =>
       request
@@ -43,7 +46,7 @@ it('keeps only read-only POST operations available during preparation', async ()
   ];
   await withRestore(async () => {
     const results = await Promise.all(postReads.map((post) => post().set(authHeader())));
-    expect(results.map((result) => result.status)).toEqual([200, 200, 200]);
+    expect(results.map((result) => result.status)).toEqual([200, 200, 200, 200]);
     for (const post of postReads) {
       await post().set(readOnly.header).expect(403);
       await post().expect(401);

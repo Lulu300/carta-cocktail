@@ -996,6 +996,19 @@ describe('response contracts of the bottle exports and imports', () => {
     expect(res.status).toBe(200);
     expect(expectContract(BottlesExport, res.body).bottles).toHaveLength(1);
   });
+
+  it('POST /api/bottles/export answers BottlesExport', async () => {
+    const { id } = await seedBottle();
+    const list = await request.get('/api/bottles').set(authHeader());
+
+    const res = await request
+      .post('/api/bottles/export')
+      .set(authHeader())
+      .send({ ids: [id], stockVersion: list.headers['x-stock-version'] });
+
+    expect(res.status).toBe(200);
+    expect(expectContract(BottlesExport, res.body).bottles).toHaveLength(1);
+  });
 });
 
 describe('response contract of the health route', () => {
