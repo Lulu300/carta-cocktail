@@ -2,12 +2,12 @@
 
 La [fiche D-74](../../plan/tasks/D-74-observe-twenty-prs.md) entre dans `develop` à la fusion de [#417](https://github.com/Lulu300/carta-cocktail/pull/417) le **2026-12-25 à 13:53:02 UTC** ([`55d4f3d73f4bb66e69557e510699e8e4f29bf5ab`](https://github.com/Lulu300/carta-cocktail/commit/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab)). L’[accord 17](14-audit.md#accords-du-propriétaire) limite le travail à la collecte en lecture seule. Les trois décisions relèvent du propriétaire dans [D-63](../../plan/tasks/D-63-required-checks-review.md).
 
-Les vingt PR sont ouvertes et relevées. Le bilan et les trois conclusions restent **provisoires** tant que #435, #436 et #437 ne sont pas fusionnées.
+Les vingt PR sont ouvertes et relevées, #418 à #435 sont fusionnées. Le bilan et les trois conclusions restent **provisoires** tant que #436 et #437 ne sont pas fusionnées. Un [échec Chromium sur #436](#échec-chromium-sur-436) est ouvert.
 
 ## Protocole de collecte
 
 1. Paginer les PR du dépôt (`GET /repos/Lulu300/carta-cocktail/pulls?state=all&sort=created&direction=desc&per_page=100`) jusqu’à franchir la borne. Garder les créations strictement postérieures à la fusion, toutes cibles et tous états confondus, y compris brouillons et fermetures sans fusion. Trier par date de création UTC croissante puis par numéro croissant et retenir les vingt premiers numéros distincts. Une réouverture garde son rang.
-2. À chaque relevé, relire la cible et `headRefOid` de chaque PR avec `gh pr view N --json baseRefName,headRefOid,statusCheckRollup`. Recouper avec les contrôles du commit (`commits/SHA/check-runs?filter=all`) et les exécutions Actions (`actions/runs?head_sha=SHA`, puis `actions/runs/ID/jobs?filter=all`). Lire dans les annotations du job le motif d’une annulation. Compter les parcours exécutés à partir des totaux du journal du job Chromium, sans recopier le journal. Paginer les réponses. Vérifier la PR associée, le SHA de tête, le nom et l’événement. Écarter les autres PR, les anciennes têtes, les push après fusion, les lancements manuels et les planifications.
+2. À chaque relevé, relire la cible et `headRefOid` de chaque PR avec `gh pr view N --json baseRefName,headRefOid,statusCheckRollup`. Recouper avec les contrôles du commit (`commits/SHA/check-runs?filter=all`) et les exécutions Actions (`actions/runs?head_sha=SHA`, puis `actions/runs/ID/jobs?filter=all`). Lire dans les annotations du job le motif d’une annulation. Pour un échec, lire l’assertion dans le journal et les constats publiés sur la PR, sans recopier de journal ni publier de trace. Compter les parcours exécutés à partir des totaux du journal du job Chromium, sans recopier le journal. Paginer les réponses. Vérifier la PR associée, le SHA de tête, le nom et l’événement. Écarter les autres PR, les anciennes têtes, les push après fusion, les lancements manuels et les planifications.
 3. Pour chaque contrôle de la PR, retenir la dernière exécution correspondante par date de création puis identifiant, et sa dernière tentative pour ce job. En cas de relance partielle, garder le dernier résultat des jobs non rejoués. Lier les tentatives utiles au diagnostic sans recompter la PR. Même après avis, une nouvelle tête invalide les trois observations précédentes. Relire le SHA avant de figer le relevé et remplacer la ligne en cas de changement.
 4. Si un contrôle manque, le signaler explicitement avec un lien vers les contrôles du SHA. Distinguer une absence constatée d’une source inaccessible ou d’une association incertaine (à vérifier). Une exécution en file ou en cours reste provisoire. Ne publier que les métadonnées et les liens publics.
 
@@ -33,11 +33,11 @@ Essai hors dépôt, avant collecte. Pour un même contrôle sur cinq PR, une rel
 
 Le 26 décembre, le script du bilan a rejoué ces cas avant de lire les données. Il retient la seconde tentative, classe séparément l’annulation, l’absence et la nouvelle tête en cours, compte 2 durées sur 5, donne 20 s et 30 s, puis 19 s sur la série de 1 à 20. Il rend « non calculable » quand aucune durée n’existe. Calculs exécutés avec Node 26, hors dépôt.
 
-## Relevé du 26 décembre 2026 à 13:22:10 UTC
+## Relevé du 26 décembre 2026 à 15:03:46 UTC
 
-**20 PR sur 20**, toutes vers `develop`, créées entre le 25 décembre à 14:08:41 et le 26 à 13:14:20 UTC. Ce sont les numéros #418 à #437, sans trou. [#416](https://github.com/Lulu300/carta-cocktail/pull/416), ouverte à 12:25:57 UTC vers `main`, précède la borne. Les PR #418 à #434 sont fusionnées. Les têtes de #435, #436 et #437, encore ouvertes, sont **provisoires**.
+**20 PR sur 20**, toutes vers `develop`, créées entre le 25 décembre à 14:08:41 et le 26 à 13:14:20 UTC. Ce sont les numéros #418 à #437, sans trou. [#416](https://github.com/Lulu300/carta-cocktail/pull/416), ouverte à 12:25:57 UTC vers `main`, précède la borne. #438 et les PR suivantes sont hors série. Les PR #418 à #435 sont fusionnées, #435 à 14:12:43 UTC avec la tête `f7ae12b2`. Les têtes de #436 et #437, encore ouvertes, sont **provisoires**.
 
-Les quarante jobs retenus portent les noms du tableau des contrôles et l’événement `pull_request`, tentative 1. Les SHA sont ceux des têtes des PR, y compris après fusion. Les têtes et les résultats relus par `gh pr view` à 13:29:52 UTC concordent avec les runs sur les vingt PR. Pour CodeQL, aucun résultat ni déclencheur visible sur ces vingt têtes. Aucune durée ne lui est attribuée.
+Les quarante jobs retenus portent les noms du tableau des contrôles et l’événement `pull_request`, tentative 1. Les SHA sont ceux des têtes des PR, y compris après fusion. Les têtes et les résultats relus par `gh pr view` à 14:58:46 UTC concordent avec les runs sur les vingt PR, et les têtes ouvertes n’avaient pas changé à 15:03:46 UTC. Pour CodeQL, aucun résultat ni déclencheur visible sur ces vingt têtes. Aucune durée ne lui est attribuée.
 
 | Rang | PR · création UTC | Cible | Dernier SHA | Chromium · job entier | Dont lanceur | Dépendances arm64 | CodeQL |
 |---|---|---|---|---|---|---|---|
@@ -58,8 +58,8 @@ Les quarante jobs retenus portent les noms du tableau des contrôles et l’év�
 | 15 | [#432](https://github.com/Lulu300/carta-cocktail/pull/432) · 20:38:49 | `develop` | [`f154c16927edf998ba03f2ffc81f277459fc7b0e`](https://github.com/Lulu300/carta-cocktail/commit/f154c16927edf998ba03f2ffc81f277459fc7b0e) | [succès · 268 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51848416472/job/160295301545) | 217 s | [succès · 17 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51848416574/job/160295302119) | [absent](https://github.com/Lulu300/carta-cocktail/pull/432/checks?sha=f154c16927edf998ba03f2ffc81f277459fc7b0e) |
 | 16 | [#433](https://github.com/Lulu300/carta-cocktail/pull/433) · 20:46:14 | `develop` | [`7b5123c51007e9d0d322f0a181e377328987210b`](https://github.com/Lulu300/carta-cocktail/commit/7b5123c51007e9d0d322f0a181e377328987210b) | [succès · 245 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51851854823/job/160306339997) | 183 s | [succès · 18 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51851854885/job/160306340629) | [absent](https://github.com/Lulu300/carta-cocktail/pull/433/checks?sha=7b5123c51007e9d0d322f0a181e377328987210b) |
 | 17 | [#434](https://github.com/Lulu300/carta-cocktail/pull/434) · 22:16:38 | `develop` | [`3da3c1545c2885c262149ce5c62a648675cbb1af`](https://github.com/Lulu300/carta-cocktail/commit/3da3c1545c2885c262149ce5c62a648675cbb1af) | [succès · 279 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51856220514/job/160320433767) | 221 s | [succès · 20 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51856220522/job/160320424260) | [absent](https://github.com/Lulu300/carta-cocktail/pull/434/checks?sha=3da3c1545c2885c262149ce5c62a648675cbb1af) |
-| 18 | [#435](https://github.com/Lulu300/carta-cocktail/pull/435) · 22:40:40 | `develop` | [`7e7d21ad0c61d42ca9fa8118c57e3942f2013989`](https://github.com/Lulu300/carta-cocktail/commit/7e7d21ad0c61d42ca9fa8118c57e3942f2013989) (provisoire) | [succès · 327 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51862457206/job/160340369553) | 264 s | [succès · 25 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51862457215/job/160340369974) | [absent](https://github.com/Lulu300/carta-cocktail/pull/435/checks?sha=7e7d21ad0c61d42ca9fa8118c57e3942f2013989) |
-| 19 | [#436](https://github.com/Lulu300/carta-cocktail/pull/436) · 23:18:48 | `develop` | [`ef16c702b6428474587344e060581d60e001c06d`](https://github.com/Lulu300/carta-cocktail/commit/ef16c702b6428474587344e060581d60e001c06d) (provisoire) | [succès · 423 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246076/job/160342993379) | 238 s | [succès · 150 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246230/job/160342967955) | [absent](https://github.com/Lulu300/carta-cocktail/pull/436/checks?sha=ef16c702b6428474587344e060581d60e001c06d) |
+| 18 | [#435](https://github.com/Lulu300/carta-cocktail/pull/435) · 22:40:40 | `develop` | [`f7ae12b248ccda63d48da90fd874e1b723ecad32`](https://github.com/Lulu300/carta-cocktail/commit/f7ae12b248ccda63d48da90fd874e1b723ecad32) | [succès · 333 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51957613715/job/160643413530) | 269 s | [succès · 30 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51957613718/job/160643414363) | [absent](https://github.com/Lulu300/carta-cocktail/pull/435/checks?sha=f7ae12b248ccda63d48da90fd874e1b723ecad32) |
+| 19 | [#436](https://github.com/Lulu300/carta-cocktail/pull/436) · 23:18:48 | `develop` | [`28b0450f4f99378e4c40350543b38ea984fe01d5`](https://github.com/Lulu300/carta-cocktail/commit/28b0450f4f99378e4c40350543b38ea984fe01d5) (provisoire) | [**échec** · 342 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51962156762/job/160657630820) | 283 s | [succès · 154 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51962156761/job/160657631011) | [absent](https://github.com/Lulu300/carta-cocktail/pull/436/checks?sha=28b0450f4f99378e4c40350543b38ea984fe01d5) |
 | 20 | [#437](https://github.com/Lulu300/carta-cocktail/pull/437) · 13:14:20 le 26 | `develop` | [`55eb0ee1d8dabb37a9e0a2054f819f2ee15a8919`](https://github.com/Lulu300/carta-cocktail/commit/55eb0ee1d8dabb37a9e0a2054f819f2ee15a8919) (provisoire) | [succès · 234 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51952892386/job/160628635525) | 177 s | [succès · 24 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51952892510/job/160628589544) | [absent](https://github.com/Lulu300/carta-cocktail/pull/437/checks?sha=55eb0ee1d8dabb37a9e0a2054f819f2ee15a8919) |
 
 ## Bilan provisoire
@@ -68,19 +68,19 @@ Têtes retenues, 20 PR vers `develop`. Aucune PR de la série ne vise `main`, qu
 
 | Contrôle | Résultat exploitable | Succès | Échec | Annulation | Absence | Ignoré | Autre ou en cours | Durées mesurées | Médiane | 95e centile |
 |---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|
-| Chromium | 20/20 | 20 | 0 | 0 | 0 | 0 | 0 | 20/20 | 229 s | 327 s |
-| Dépendances arm64 | 20/20 | 20 | 0 | 0 | 0 | 0 | 0 | 20/20 | 23,5 s | 28 s |
+| Chromium | 20/20 | 19 | 1 | 0 | 0 | 0 | 0 | 20/20 | 229 s | 333 s |
+| Dépendances arm64 | 20/20 | 20 | 0 | 0 | 0 | 0 | 0 | 20/20 | 23,5 s | 30 s |
 | CodeQL | 0/20 | 0 | 0 | 0 | 20 | 0 | 0 | 0/20 | non calculable | non calculable |
 
-Les durées vont de 166 à 423 s pour Chromium et de 17 à 150 s pour arm64. Le 95e centile est la 19e valeur sur 20 et ignore donc le maximum. Les sous-ensembles suivants montrent ce qui pèse sur ces chiffres.
+Les durées vont de 166 à 342 s pour Chromium et de 17 à 154 s pour arm64. Le 95e centile est la 19e valeur sur 20 et ignore donc le maximum. L’échec compte dans les durées, comme le prévoit le protocole. Les 19 seuls succès de Chromium donnent une médiane de 224 s et le même 95e centile. Les sous-ensembles suivants montrent ce qui pèse sur ces chiffres.
 
 | Sous-ensemble | PR | Chromium, médiane · 95e | arm64, médiane · 95e |
 |---|---:|---:|---:|
-| Fusionnées, #418 à #434 | 17 | 216 s · 279 s | 23 s · 28 s |
-| Ouvertes, #435 à #437 | 3 | 327 s · 423 s | 25 s · 150 s |
+| Fusionnées, #418 à #435 | 18 | 220 s · 333 s | 23 s · 30 s |
+| Ouvertes, #436 et #437 | 2 | 288 s · 342 s | 89 s · 154 s |
 | Deux profils, #418 à #424 | 7 | 191 s · 205 s | 24 s · 28 s |
-| Trois profils, #425 à #435 et #437 | 12 | 241 s · 327 s | 22 s · 26 s |
-| Quatre profils, #436 | 1 | 423 s | 150 s |
+| Trois profils, #425 à #435 et #437 | 12 | 241 s · 333 s | 22 s · 30 s |
+| Quatre profils, #436 | 1 | 342 s | 154 s |
 
 ### Échecs, annulations et relances
 
@@ -89,35 +89,48 @@ Les durées vont de 166 à 423 s pour Chromium et de 17 à 150 s pour arm64. Le 
 | Infrastructure | 0 échec | 0 échec |
 | Défaut avéré | 0 échec | 0 échec |
 | Intermittence | 0 échec | 0 échec |
-| Cause indéterminée | 0 échec | 0 échec |
+| Cause indéterminée | 1 échec, sur #436 | 0 échec |
 | Absence sur une tête retenue | 0 | 0 |
 | Annulation sur une tête retenue | 0 | 0 |
-| Annulation sur une révision écartée | 21 jobs sur 36 révisions | 14 jobs sur 36 révisions |
+| Annulation sur une révision écartée | 21 jobs sur 38 révisions | 14 jobs sur 38 révisions |
 
-Les 56 exécutions de chacun des deux workflows sur ces vingt branches sont en tentative 1, sans conclusion `failure`. Les 35 jobs annulés portent l’annotation d’une demande plus prioritaire en attente, effet de la [concurrence par PR](https://github.com/Lulu300/carta-cocktail/blob/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab/.github/workflows/e2e.yml#L18-L20) que déclarent les workflows. CodeQL compte vingt absences et aucune des catégories ci-dessus.
+Les 58 exécutions de chacun des deux workflows sur ces vingt branches sont en tentative 1. Une seule a la conclusion `failure`, le E2E de #436. Les 35 jobs annulés portent l’annotation d’une demande plus prioritaire en attente, effet de la [concurrence par PR](https://github.com/Lulu300/carta-cocktail/blob/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab/.github/workflows/e2e.yml#L18-L20) que déclarent les workflows. CodeQL compte vingt absences et aucune des catégories ci-dessus.
 
-Une lenteur d’infrastructure est observée sans échec, sur #436. L’étape d’installation de Chromium a duré 150 s contre 13 à 30 s sur les 19 autres têtes, avec des paquets système téléchargés à environ 220 à 240 ko/s.
+### Échec Chromium sur #436
+
+Cette section reste en place quand une nouvelle tête remplacera les mesures. L’ancienne tête rejoindra alors les révisions écartées, sans entrer dans les effectifs.
+
+**Observation.** Sur la tête `28b0450f` (base `03bae79c`, qui contient #435), le [job E2E](https://github.com/Lulu300/carta-cocktail/actions/runs/51962156762/job/160657630820) échoue le 26 décembre, de 14:36:37 à 14:42:19 UTC, soit 342 s, à la tentative 1. La suite compte quatre profils et 78 exécutions. Une seule échoue, sur `mobile` : [`offline.public.spec.ts:263`](https://github.com/Lulu300/carta-cocktail/blob/28b0450f4f99378e4c40350543b38ea984fe01d5/e2e/tests/offline.public.spec.ts#L263-L302), « reconnecting after a real outage refreshes once without cancellation and denied serviceWorker stays safe ». Après le retour en ligne, le cocktail qui remplace l’ancien sur la carte n’apparaît pas dans les 5 s. Le même test réussit sur `chromium-public` dans ce job.
+
+**Lecture de la trace.** La [description de #436](https://github.com/Lulu300/carta-cocktail/pull/436) rapporte la chronologie suivante. La page revient en ligne et redemande la carte 2 ms après. Le service worker est encore hors ligne, sa requête échoue en `ERR_INTERNET_DISCONNECTED` et il rend la carte en cache. Aucune nouvelle demande ne suit avant la fin du délai. Cette lecture vient de l’auteur de #436 et de sa relecture, je n’ai pas rouvert la trace.
+
+**Cause à confirmer.** La [seconde relecture intermédiaire](https://github.com/Lulu300/carta-cocktail/pull/436#issuecomment-8095911209) décrit une course dans le rafraîchissement des pages publiques, introduite avec E-115, et en confie l’étude à E-120. Au relevé, aucune reproduction ni correction n’est publiée. On ne sait pas encore si le défaut est dans le parcours, dans le produit ou dans les deux. L’échec est donc classé en cause indéterminée.
+
+**Fréquence inconnue.** Selon la description de #436, le test réussit dans trois lancements locaux complets sur cette base, sur les deux appareils. Il réussit aussi en CI sur la [tête fusionnée de #435](https://github.com/Lulu300/carta-cocktail/actions/runs/51957613715/job/160643413530). Les lancements locaux sont un autre environnement, et #435 une autre tête avec une version différente du fichier de test. Ces écarts ne suffisent pas pour conclure à une intermittence. La CI n’a pas été relancée sur `28b0450f`.
+
+Une lenteur d’infrastructure a été observée sans échec sur `ef16c702`, ancienne tête de #436 désormais écartée. L’[étape d’installation de Chromium](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246076/job/160342993379) y a duré 150 s, avec des paquets système téléchargés à environ 220 à 240 ko/s. Sur les vingt jobs retenus, elle dure de 13 à 31 s.
 
 ## Trois conclusions provisoires
 
 Elles préparent trois décisions distinctes dans D-63 et n’en prennent aucune. Les règles GitHub restent inchangées.
 
-Limites communes : environ 23 heures d’observation, vingt PR du même compte vers `develop`, sans fork, brouillon ni Dependabot. Les PR d’une même série partagent leur code et leurs caches, les vingt résultats ne sont donc pas indépendants. Les workflows [`ci.yml` et `e2e.yml`](https://github.com/Lulu300/carta-cocktail/tree/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab/.github/workflows) sont identiques sur les vingt têtes et sur `main` à la lecture, et les deux déclarent `pull_request` vers `develop` et `main`. Deux PR hors série vers `main`, [#415](https://github.com/Lulu300/carta-cocktail/pull/415/checks) avant la borne et [#416](https://github.com/Lulu300/carta-cocktail/pull/416/checks), montrent `E2E (Playwright)` et `Docker build (backend arm64 dependencies)` en succès. Elles n’entrent dans aucun calcul.
+Limites communes : environ 25 heures d’observation, vingt PR du même compte vers `develop`, sans fork, brouillon ni Dependabot. Les PR d’une même série partagent leur code et leurs caches, les vingt résultats ne sont donc pas indépendants. Les workflows [`ci.yml` et `e2e.yml`](https://github.com/Lulu300/carta-cocktail/tree/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab/.github/workflows) sont identiques sur les vingt têtes et sur `main` à la lecture, et les deux déclarent `pull_request` vers `develop` et `main`. Deux PR hors série vers `main`, [#415](https://github.com/Lulu300/carta-cocktail/pull/415/checks) avant la borne et [#416](https://github.com/Lulu300/carta-cocktail/pull/416/checks), montrent `E2E (Playwright)` et `Docker build (backend arm64 dependencies)` en succès. Elles n’entrent dans aucun calcul.
 
 ### Chromium
 
-Disponible sur `develop` pour 20 PR sur 20, avec 20 succès, une médiane de 229 s et un 95e centile de 327 s. `main` n’est pas observée dans la série.
+Disponible sur `develop` pour 20 PR sur 20, avec 19 succès et 1 échec, une médiane de 229 s et un 95e centile de 333 s. `main` n’est pas observée dans la série.
 
-- Zéro échec sur 20 ne mesure pas un taux de faux positifs. Même avec des essais indépendants, ce résultat resterait compatible avec un taux proche de 14 % (borne à 95 %).
-- La suite a changé pendant la mesure, de 43 à 71 parcours et de deux à quatre profils. Les durées ne décrivent pas une suite stable.
+- L’[échec sur #436](#échec-chromium-sur-436) a une cause à confirmer et une fréquence inconnue. Il touche un parcours arrivé avec #435, présent sur `develop` depuis 14:12:43 UTC. Avec un Chromium obligatoire, il bloquerait la fusion jusqu’à un succès sur la tête.
+- Un échec sur 20 têtes ne donne pas un taux de faux positifs. Sa cause n’est pas établie et les têtes ne rejouent pas la même suite.
+- La suite a changé pendant la mesure, de 43 à 74 parcours et de deux à quatre profils. Les durées ne décrivent pas une suite stable.
 - Le [commentaire du workflow E2E](https://github.com/Lulu300/carta-cocktail/blob/55d4f3d73f4bb66e69557e510699e8e4f29bf5ab/.github/workflows/e2e.yml#L3-L7) réserve l’obligation à « quelques semaines stables ». La série couvre moins d’un jour.
 
 ### Dépendances arm64
 
-Disponible sur `develop` pour 20 PR sur 20, avec 20 succès, une médiane de 23,5 s et un 95e centile de 28 s. `main` n’est pas observée dans la série.
+Disponible sur `develop` pour 20 PR sur 20, avec 20 succès, une médiane de 23,5 s et un 95e centile de 30 s. `main` n’est pas observée dans la série.
 
 - Le contrôle construit seulement l’étage backend `prod-deps` sous QEMU. Il ne valide ni les deux images, ni le frontend, ni l’exécution sur ARM64 natif.
-- Sa durée dépend du cache. Une seule tête l’a invalidé avant `npm ci`, avec 150 s. Un échantillon ne suffit pas pour dimensionner un délai maximal dans ce cas.
+- Sa durée dépend du cache. Une seule des vingt têtes retenues l’a invalidé avant `npm ci`, avec 154 s. La tête précédente de la même PR avait pris 150 s. Ces deux mesures ne suffisent pas pour dimensionner un délai maximal dans ce cas.
 
 ### CodeQL
 
@@ -137,7 +150,7 @@ Sur #425, le [même job E2E (Playwright)](https://github.com/Lulu300/carta-cockt
 
 Les têtes retenues pour [#426](https://github.com/Lulu300/carta-cocktail/blob/932a54980397c934d505bc0063980755727752ab/scripts/test-stack/stack.mjs#L8), [#427](https://github.com/Lulu300/carta-cocktail/blob/13695216a74a07400609972ccacd52bc19261114/scripts/test-stack/stack.mjs#L8) et [#428](https://github.com/Lulu300/carta-cocktail/blob/b22cecc69caf12c9570b0e42caf0cdd82dc3bcc5/scripts/test-stack/stack.mjs#L8) utilisent aussi ces trois profils. Les anciennes têtes de #426 (`45b362cd`) et #427 (`cd474ddf`) utilisaient encore les deux profils précédents.
 
-De [#429](https://github.com/Lulu300/carta-cocktail/blob/714a3673ce08503d97c8f81998bb1de7540d3a67/e2e/playwright.config.ts#L19-L43) à [#435](https://github.com/Lulu300/carta-cocktail/blob/7e7d21ad0c61d42ca9fa8118c57e3942f2013989/e2e/playwright.config.ts#L19-L43), ainsi que sur #437, les trois profils conservent la même répartition. Un parcours public compte une fois sur ordinateur et une fois sur mobile. Le nombre de parcours dépend des fichiers présents sur chaque tête. Les effectifs ci-dessous sont les exécutions réussies lues dans les totaux des journaux des vingt jobs retenus. Les colonnes par profil incluent une connexion chacune, les parcours les excluent.
+De [#429](https://github.com/Lulu300/carta-cocktail/blob/714a3673ce08503d97c8f81998bb1de7540d3a67/e2e/playwright.config.ts#L19-L43) à [#435](https://github.com/Lulu300/carta-cocktail/blob/f7ae12b248ccda63d48da90fd874e1b723ecad32/e2e/playwright.config.ts#L19-L43), ainsi que sur #437, les trois profils conservent la même répartition. Un parcours public compte une fois sur ordinateur et une fois sur mobile. Le nombre de parcours dépend des fichiers présents sur chaque tête. Les effectifs ci-dessous sont les exécutions lues dans les totaux des journaux des vingt jobs retenus, toutes réussies sauf une sur #436. Les colonnes par profil incluent une connexion chacune, les parcours les excluent.
 
 | Têtes | Parcours hors connexions | `chromium-main` | `chromium-menus` | `chromium-public` | `mobile` | Exécutions |
 |---|---:|---:|---:|---:|---:|---:|
@@ -146,8 +159,8 @@ De [#429](https://github.com/Lulu300/carta-cocktail/blob/714a3673ce08503d97c8f81
 | #428 à #430 | 50 | 25 | — | 14 | 14 | 53 |
 | #431 | 51 | 26 | — | 14 | 14 | 54 |
 | #432 à #434, #437 | 67 | 34 | — | 18 | 18 | 70 |
-| #435 | 71 | 34 | — | 20 | 20 | 74 |
-| #436 | 68 | 26 | 10 | 18 | 18 | 72 |
+| #435 | 73 | 34 | — | 21 | 21 | 76 |
+| #436 | 74 | 26 | 10 | 21 | 21 | 78, dont 1 échec |
 
 Sur #429, [`modal-errors.spec.ts`](https://github.com/Lulu300/carta-cocktail/blob/714a3673ce08503d97c8f81998bb1de7540d3a67/e2e/tests/modal-errors.spec.ts#L80-L132) ajoute **sept parcours** à `chromium-main`. Un conflit de type à 320 px s’ajoute à deux scénarios (conflit de slug de carte et refus de bouteille) à trois largeurs chacun, 320, 375 et 1 280 px. Ces six variantes portent `@matrix` et restent dans la suite de PR qui exclut `@matrix-only`. Le [relevé de vérification de #429](https://github.com/Lulu300/carta-cocktail/blob/714a3673ce08503d97c8f81998bb1de7540d3a67/docs/plan/tasks/E-109-modal-save-errors.md#L132) confirme les effectifs par profil.
 
@@ -157,23 +170,25 @@ Sur #431, [`publish-menu.spec.ts`](https://github.com/Lulu300/carta-cocktail/blo
 
 Sur #432, la tête fusionnée `f154c169` ajoute **douze tests** à la suite de #431. Dans [`expired-token.spec.ts`](https://github.com/Lulu300/carta-cocktail/blob/f154c16927edf998ba03f2ffc81f277459fc7b0e/e2e/tests/expired-token.spec.ts#L31-L101), deux cas de session en mémoire et trois restrictions de stockage croisées avec deux fins de session (déconnexion ou 401) ajoutent huit parcours à `chromium-main`. Dans [`storage.public.spec.ts`](https://github.com/Lulu300/carta-cocktail/blob/f154c16927edf998ba03f2ffc81f277459fc7b0e/e2e/tests/storage.public.spec.ts#L5-L6), quatre refus d’accès portent sur la propriété de stockage, `getItem`, `setItem` et `removeItem`. Ces quatre tests `@matrix` passent sur chacun des deux profils publics. Ces seize exécutions s’ajoutent aux 54 de #431, soit [70 avec les connexions](https://github.com/Lulu300/carta-cocktail/blob/f154c16927edf998ba03f2ffc81f277459fc7b0e/docs/plan/tasks/E-111-guest-storage-denied.md#L55). L’ancienne tête `dd291014` ne contenait pas encore le parcours de #431. Les fichiers de tests de [#433](https://github.com/Lulu300/carta-cocktail/tree/7b5123c51007e9d0d322f0a181e377328987210b/e2e/tests) et [#434](https://github.com/Lulu300/carta-cocktail/tree/3da3c1545c2885c262149ce5c62a648675cbb1af/e2e/tests) sont identiques à ceux de [#432](https://github.com/Lulu300/carta-cocktail/tree/f154c16927edf998ba03f2ffc81f277459fc7b0e/e2e/tests).
 
-Sur #435, [`offline.public.spec.ts`](https://github.com/Lulu300/carta-cocktail/blob/7e7d21ad0c61d42ca9fa8118c57e3942f2013989/e2e/tests/offline.public.spec.ts) ajoute deux tests publics, l’un sur un réseau lent et l’autre sur la reconnexion après une coupure. Ils ajoutent deux exécutions sur ordinateur et deux sur mobile. Le profil principal reste inchangé. La tête `7e7d21ad` conserve la répartition de l’ancienne tête `bd26ae32`, 34, 20 et 20.
+Sur #435, [`offline.public.spec.ts`](https://github.com/Lulu300/carta-cocktail/blob/f7ae12b248ccda63d48da90fd874e1b723ecad32/e2e/tests/offline.public.spec.ts) ajoute trois tests publics : un réseau lent, une reconnexion après coupure et la réouverture d’une carte de secours. La tête fusionnée `f7ae12b2` ajoute le troisième aux deux de `7e7d21ad`. Ils comptent chacun sur ordinateur et sur mobile, soit 34, 21 et 21 exécutions, et 73 parcours contre 71 au relevé précédent. Le profil principal reste inchangé.
 
-Sur #436, les parcours passent à [quatre profils](https://github.com/Lulu300/carta-cocktail/blob/ef16c702b6428474587344e060581d60e001c06d/e2e/playwright.config.ts#L8-L63), chacun sur sa pile. Le nouveau `chromium-menus` reprend six fichiers des pages de carte, nommés dans `MENU_SPECS`, et `menu-conflict.spec.ts` ajoute un parcours. La [fiche C-76](https://github.com/Lulu300/carta-cocktail/blob/ef16c702b6428474587344e060581d60e001c06d/docs/plan/tasks/C-76-menu-composition-conflict.md#L106) motive la scission par le quota de l’API, avec 507 requêtes sur 600 pour l’ancien `chromium-main`. La tête de #436 ne contient pas les deux tests de #435. Les effectifs devront être recomptés après intégration.
+Sur #436, les parcours passent à [quatre profils](https://github.com/Lulu300/carta-cocktail/blob/28b0450f4f99378e4c40350543b38ea984fe01d5/e2e/playwright.config.ts#L8-L63), chacun sur sa pile. Le nouveau `chromium-menus` reprend six fichiers des pages de carte, nommés dans `MENU_SPECS`, et `menu-conflict.spec.ts` ajoute un parcours. La [fiche C-76](https://github.com/Lulu300/carta-cocktail/blob/28b0450f4f99378e4c40350543b38ea984fe01d5/docs/plan/tasks/C-76-menu-composition-conflict.md#L106) motive la scission par le quota de l’API, avec 507 requêtes sur 600 pour l’ancien `chromium-main`. La tête `28b0450f` intègre #435 et compte 74 parcours, contre 68 sur `ef16c702`.
 
-**Durée retenue** — Seule la durée du job entier, de `started_at` à `completed_at` hors file, entre dans les calculs. Elle inclut la préparation de l’environnement, l’installation de Chromium, les vérifications, les parcours et le nettoyage du job. La colonne « Dont lanceur » mesure l’étape 7, `Run the journeys on an isolated stack` (`node scripts/test-stack/run.mjs e2e`), qui démarre et arrête les piles. Sur #425, les **255 s du job** (16:40:11 à 16:44:26 UTC) comprennent les **194 s du lanceur** (16:41:08 à 16:44:22 UTC). Sur #434, le job a duré 279 s, dont 221 s de lanceur. Sur #435, il a duré 327 s, dont 264 s de lanceur. Sur #436, il a duré 423 s, dont 238 s de lanceur et 150 s d’installation. Sur #437, il a duré 234 s, dont 177 s de lanceur.
+**Durée retenue** — Seule la durée du job entier, de `started_at` à `completed_at` hors file, entre dans les calculs. Elle inclut la préparation de l’environnement, l’installation de Chromium, les vérifications, les parcours et le nettoyage du job. La colonne « Dont lanceur » mesure l’étape 7, `Run the journeys on an isolated stack` (`node scripts/test-stack/run.mjs e2e`), qui démarre et arrête les piles. Sur #425, les **255 s du job** (16:40:11 à 16:44:26 UTC) comprennent les **194 s du lanceur** (16:41:08 à 16:44:22 UTC). Sur #434, le job a duré 279 s, dont 221 s de lanceur. Sur #435, il a duré 333 s, dont 269 s de lanceur. Sur #436, il a duré 342 s, dont 283 s de lanceur, échec compris. Sur #437, il a duré 234 s, dont 177 s de lanceur.
 
 ### Portée du contrôle arm64
 
 Sur #428, les 20 s relevées correspondent à la [construction de l’étage backend `prod-deps` sous QEMU](https://github.com/Lulu300/carta-cocktail/blob/b22cecc69caf12c9570b0e42caf0cdd82dc3bcc5/.github/workflows/ci.yml#L232-L261). Le [workflow de D-78](https://github.com/Lulu300/carta-cocktail/blob/b22cecc69caf12c9570b0e42caf0cdd82dc3bcc5/.github/workflows/arm64-smoke.yml#L1-L9) se déclenche à la fin de `Release` et prévoit un [essai sur hôte ARM64 natif](https://github.com/Lulu300/carta-cocktail/blob/b22cecc69caf12c9570b0e42caf0cdd82dc3bcc5/.github/workflows/arm64-smoke.yml#L69-L74) pour les deux images publiées. Cet essai reste hors du relevé des contrôles de PR.
 
-Sur #436, le [job](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246230/job/160342967955) a duré 150 s. La PR modifie `prisma/schema.prisma`, copié avant `npm ci` dans le Dockerfile. Seul `WORKDIR` est venu du cache et l’étape `Build` a duré 127 s, contre 1 à 3 s sur les 19 autres têtes.
+Sur #436, le [job](https://github.com/Lulu300/carta-cocktail/actions/runs/51962156761/job/160657631011) a duré 154 s. La PR modifie `prisma/schema.prisma`, copié avant `npm ci` dans le Dockerfile. Seuls `WORKDIR` et la copie de `package*.json` sont venus du cache, et l’étape `Build` a duré 131 s, contre 1 à 3 s sur les 19 autres têtes.
 
 ### Révisions exclues du décompte
 
 Au relevé du 25 décembre à 22:46:19 UTC, #431 a été fusionnée sans changement de tête. Sur #432, `f154c169` remplace `dd291014`. Sur #433, `7b5123c5` remplace `fec08362`. Les deux jobs ont été annulés sur `ba935549` (#434). Sur `f519eb9a` (#435), Chromium a été annulé et les dépendances arm64 ont réussi en 22 s.
 
 Depuis ce relevé, `7e7d21ad` remplace `bd26ae32` sur #435. Les jobs des premières têtes publiées de #436 (`9c4bda58`) et #437 (`ff5baad6`) ont été annulés.
+
+Depuis le relevé de 13:22:10 UTC, `f7ae12b2` remplace `7e7d21ad` sur #435 et `28b0450f` remplace `ef16c702` sur #436. Les jobs des deux anciennes têtes avaient réussi.
 
 Sur les premières têtes de [#423](https://github.com/Lulu300/carta-cocktail/actions/runs/51806658619), [#424](https://github.com/Lulu300/carta-cocktail/actions/runs/51809390867), [#425](https://github.com/Lulu300/carta-cocktail/actions/runs/51812811328), [#426](https://github.com/Lulu300/carta-cocktail/actions/runs/51815877393), [#429](https://github.com/Lulu300/carta-cocktail/actions/runs/51831438055), [#430](https://github.com/Lulu300/carta-cocktail/actions/runs/51831914484) et [#435](https://github.com/Lulu300/carta-cocktail/actions/runs/51858910999), le workflow CI a été annulé après la réussite du job des dépendances arm64. Le tableau conserve les résultats des jobs écartés depuis le début de la collecte.
 
@@ -213,10 +228,12 @@ Sur les premières têtes de [#423](https://github.com/Lulu300/carta-cocktail/ac
 | #434 | [`ba935549`](https://github.com/Lulu300/carta-cocktail/commit/ba935549abe82b4ff3e947f6a0000a0d53e8722c) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51856179353/job/160320255591) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51856179406/job/160320256082) |
 | #435 | [`f519eb9a`](https://github.com/Lulu300/carta-cocktail/commit/f519eb9a1d1cfaafaf1e8b47bf972419c1ab0fb7) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51858911020/job/160329022891) | [succès · 22 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51858910999/job/160329023128) |
 | #435 | [`bd26ae32`](https://github.com/Lulu300/carta-cocktail/commit/bd26ae32684d80dd57bd091a9ab0f4b617cc6087) | [succès · 279 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51858971651/job/160329317351) | [succès · 24 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51858971762/job/160329305556) |
+| #435 | [`7e7d21ad`](https://github.com/Lulu300/carta-cocktail/commit/7e7d21ad0c61d42ca9fa8118c57e3942f2013989) | [succès · 327 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51862457206/job/160340369553) | [succès · 25 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51862457215/job/160340369974) |
 | #436 | [`9c4bda58`](https://github.com/Lulu300/carta-cocktail/commit/9c4bda5873746ddb7a2652920aab4156cbcc79c7) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51863215131/job/160342809254) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51863215450/job/160342810020) |
+| #436 | [`ef16c702`](https://github.com/Lulu300/carta-cocktail/commit/ef16c702b6428474587344e060581d60e001c06d) | [succès · 423 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246076/job/160342993379) | [succès · 150 s](https://github.com/Lulu300/carta-cocktail/actions/runs/51863246230/job/160342967955) |
 | #437 | [`ff5baad6`](https://github.com/Lulu300/carta-cocktail/commit/ff5baad64c3646670d42926c276380ccb7ad5ca6) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51952856226/job/160628429687) | [annulé](https://github.com/Lulu300/carta-cocktail/actions/runs/51952856188/job/160628429585) |
 
-Aucune exécution Actions trouvée pour les cinquante et un autres commits publiés ci-dessous. Ils ne constituent pas des observations supplémentaires. Les commits restés locaux n’entrent pas dans le relevé.
+Aucune exécution Actions trouvée pour les cinquante-huit autres commits publiés ci-dessous. Ils ne constituent pas des observations supplémentaires. Les commits restés locaux n’entrent pas dans le relevé.
 
 - #419 · [`070b76c1`](https://github.com/Lulu300/carta-cocktail/commit/070b76c1ef2de0f5271075b969c0fb0f59051043)
 - #420 · [`9669e2a4`](https://github.com/Lulu300/carta-cocktail/commit/9669e2a4eaf6941e1d763ece3855913f0f3f594a)
@@ -234,16 +251,17 @@ Aucune exécution Actions trouvée pour les cinquante et un autres commits publi
 - #432 · [`b0325ac8`](https://github.com/Lulu300/carta-cocktail/commit/b0325ac897d729b74e0fbde7c825bccd4fbc7067), [`bfb2954e`](https://github.com/Lulu300/carta-cocktail/commit/bfb2954eb6efec538081b4dbd7f5d532361a8fc7), [`a1006d2e`](https://github.com/Lulu300/carta-cocktail/commit/a1006d2e7b915fa600b51870027b7e3887b70400), [`1bf39bf4`](https://github.com/Lulu300/carta-cocktail/commit/1bf39bf414db64b835ebbd83224f18dcde85937d), [`d6c66dcc`](https://github.com/Lulu300/carta-cocktail/commit/d6c66dccf3830085694cff5e50f23e3bd49e242e)
 - #433 · [`f92d9313`](https://github.com/Lulu300/carta-cocktail/commit/f92d93133551d558feb3c93918a93ffc460de0b0), [`c5fedfd2`](https://github.com/Lulu300/carta-cocktail/commit/c5fedfd264bffd050b606469476125759ae3a5de)
 - #434 · [`7cac7e92`](https://github.com/Lulu300/carta-cocktail/commit/7cac7e9211f325b5c826684ccb0b4d0cc2187a1e), [`03ad32e3`](https://github.com/Lulu300/carta-cocktail/commit/03ad32e37ec99c162d141c2338f8ccf167ee4763)
-- #435 · [`b727f68b`](https://github.com/Lulu300/carta-cocktail/commit/b727f68bad61f8d40121b51a620273f31ca4c896), [`43ecb39c`](https://github.com/Lulu300/carta-cocktail/commit/43ecb39c1ed8e7d7c7157b5d46a7a94cf44c3787), [`a22c87aa`](https://github.com/Lulu300/carta-cocktail/commit/a22c87aa57faa24a2ca3c2c81f27b2c31906dce4)
-- #436 · [`a42dcc0e`](https://github.com/Lulu300/carta-cocktail/commit/a42dcc0ed8a6bb16e62c21e32ed92bdbfe82d447), [`293eee6c`](https://github.com/Lulu300/carta-cocktail/commit/293eee6c6cbbe2330274e8e553b0f5dd03d26825), [`c4a56c53`](https://github.com/Lulu300/carta-cocktail/commit/c4a56c538da6f516642066edef12c627384da873), [`43ce299d`](https://github.com/Lulu300/carta-cocktail/commit/43ce299d28290cdc44b7cdd898753a65711cbcd1), [`2adec0ac`](https://github.com/Lulu300/carta-cocktail/commit/2adec0ac4e71787ff0569a896d85393846d2360c)
+- #435 · [`b727f68b`](https://github.com/Lulu300/carta-cocktail/commit/b727f68bad61f8d40121b51a620273f31ca4c896), [`43ecb39c`](https://github.com/Lulu300/carta-cocktail/commit/43ecb39c1ed8e7d7c7157b5d46a7a94cf44c3787), [`a22c87aa`](https://github.com/Lulu300/carta-cocktail/commit/a22c87aa57faa24a2ca3c2c81f27b2c31906dce4), [`45acd6b7`](https://github.com/Lulu300/carta-cocktail/commit/45acd6b7d7548e4b10456fedf9221a65498fd829), [`eb820635`](https://github.com/Lulu300/carta-cocktail/commit/eb82063557837359118a09ce31139fd7d846594d)
+- #436 · [`a42dcc0e`](https://github.com/Lulu300/carta-cocktail/commit/a42dcc0ed8a6bb16e62c21e32ed92bdbfe82d447), [`293eee6c`](https://github.com/Lulu300/carta-cocktail/commit/293eee6c6cbbe2330274e8e553b0f5dd03d26825), [`c4a56c53`](https://github.com/Lulu300/carta-cocktail/commit/c4a56c538da6f516642066edef12c627384da873), [`43ce299d`](https://github.com/Lulu300/carta-cocktail/commit/43ce299d28290cdc44b7cdd898753a65711cbcd1), [`2adec0ac`](https://github.com/Lulu300/carta-cocktail/commit/2adec0ac4e71787ff0569a896d85393846d2360c), [`3c2162c6`](https://github.com/Lulu300/carta-cocktail/commit/3c2162c66dd4f26a24c1032200776d9cf8e56c39), [`e71af2cb`](https://github.com/Lulu300/carta-cocktail/commit/e71af2cb9f5ac5471c55d6600b3dc9c2c7f8b10d), [`278d0279`](https://github.com/Lulu300/carta-cocktail/commit/278d0279b761c6540f682591bdaa60a3756db1e6), [`c3d59593`](https://github.com/Lulu300/carta-cocktail/commit/c3d59593220e16a0cfe9c651db6d221b96e826a6), [`b5efa48c`](https://github.com/Lulu300/carta-cocktail/commit/b5efa48c408eecb05bd1b30ae01dbaa469583728)
 - #437 · [`771dbe2b`](https://github.com/Lulu300/carta-cocktail/commit/771dbe2bbcb3d65ba0203a41529b78c8e2d51a31)
 
 ## Dernière actualisation
 
-Après la fusion de #435, #436 et #437 :
+Après la fusion de #436 et #437 :
 
-1. Relire les trois têtes. Une intégration de `develop` avant fusion en crée de nouvelles, ce qui invalide les résultats ci-dessus.
-2. Remplacer les trois lignes, déplacer les anciennes têtes parmi les révisions écartées et recompter les profils et les parcours.
-3. Recalculer effectifs, médianes, 95es centiles, catégories et sous-ensembles, puis réécrire les trois conclusions.
+1. Relire les deux têtes. Une intégration de `develop` ou une correction avant fusion en crée de nouvelles, ce qui invalide les résultats ci-dessus.
+2. Remplacer les deux lignes, déplacer les anciennes têtes parmi les révisions écartées et recompter les profils et les parcours.
+3. Garder la section sur l’échec de `28b0450f` et y ajouter les conclusions d’E-120, sans compter cet échec dans le nouvel échantillon.
+4. Recalculer effectifs, médianes, 95es centiles, catégories et sous-ensembles, puis réécrire les trois conclusions.
 
 Une PR fermée sans fusion reste dans la série avec son dernier SHA. Aucune autre PR ne remplace une des vingt.
