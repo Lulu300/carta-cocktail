@@ -1,6 +1,5 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { qk } from '../../../queries/keys';
-import { useInvalidateQueries } from '../../../queries/invalidate';
 import { ApiError, bottles as bottlesApi } from '../../../services/api';
 import Button from '../../ui/Button';
 import { toast } from '../../ui/ToastStore';
@@ -14,17 +13,22 @@ const MENU_ITEM_CLASSES =
 interface ExportMenuProps {
   /** The bottles to export, in the order of the file: one id per bottle, those of a group included. */
   bottleIds: number[];
+  /** The version of the stock `bottleIds` comes from: the server exports no other one. */
+  stockVersion: string;
+  /** Reads the stock again. False when it could not. */
+  refreshStock: () => Promise<boolean>;
 }
 
 /**
- * Button that names how many bottles it exports, with its JSON / CSV choices. Without any it stays
- * focusable (`aria-disabled`): the last bottle can go while the button holds the focus.
+ * Button that names how many bottles it exports, with its JSON / CSV choices. Unavailable without
+ * a bottle, and while a refused export updates the list. It then stays focusable
+ * (`aria-disabled`), as it can hold the focus at that time.
  */
-export default function ExportMenu({ bottleIds }: ExportMenuProps) {
+export default function ExportMenu({ bottleIds, stockVersion, refreshStock }: ExportMenuProps) {
   const { t } = useTranslation();
-  const invalidateQueries = useInvalidateQueries();
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const count = bottleIds.length;
-  const isEmpty = count === 0;
+  const isDisabled = count === 0 || isRefreshing;
   const {
     isOpen,
     close,
@@ -35,17 +39,25 @@ export default function ExportMenu({ bottleIds }: ExportMenuProps) {
     triggerProps,
   } = useDisclosure();
   // Closed for good, not hidden: the menu must not come back with the next bottle. This also undoes
-  // a press on the button without a bottle. The focus stays where it is, often in a filter.
-  if (isEmpty && isOpen) close();
+  // a press on the unavailable button. The focus stays where it is, often in a filter.
+  if (isDisabled && isOpen) close();
+
+  // The stock changed since the list was read. The export is never sent again from here: the admin
+  // checks the updated list first.
+  const refreshAfterRefusal = async () => {
+    setIsRefreshing(true);
+    const isRefreshed = await refreshStock();
+    setIsRefreshing(false);
+    if (!isRefreshed) toast.error(new Error(t('bottles.exportRefreshFailed')));
+  };
 
   const handleExport = async (format: ExportFormat) => {
     closeAndFocusTrigger();
     try {
-      await bottlesApi.exportFile(format, bottleIds);
+      await bottlesApi.exportFile({ ids: bottleIds, stockVersion, format });
     } catch (error) {
-      // A bottle of the list was deleted elsewhere: the message asks to check the updated list
-      if (error instanceof ApiError && error.status === 409) invalidateQueries([qk.bottles]);
       toast.error(error);
+      if (error instanceof ApiError && error.status === 409) await refreshAfterRefusal();
     }
   };
 
@@ -53,11 +65,11 @@ export default function ExportMenu({ bottleIds }: ExportMenuProps) {
     <div ref={containerRef} onKeyDown={handleKeyDown} className="relative">
       <Button
         variant="secondary"
-        aria-disabled={isEmpty || undefined}
-        className={isEmpty ? 'opacity-50 cursor-not-allowed' : undefined}
+        aria-disabled={isDisabled || undefined}
+        className={isDisabled ? 'opacity-50 cursor-not-allowed' : undefined}
         {...triggerProps}
       >
-        {isEmpty ? t('bottles.export') : t('bottles.exportCount', { count })}
+        {count === 0 ? t('bottles.export') : t('bottles.exportCount', { count })}
       </Button>
       {isOpen && (
         <div

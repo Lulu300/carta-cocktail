@@ -32,10 +32,12 @@ it('keeps only read-only POST operations available during preparation', async ()
   const { id } = await seedCocktail();
   const bottle = await seedBottle();
   const readOnly = await seedApiToken({ scope: 'READ_ONLY' });
+  const list = await request.get('/api/bottles').set(authHeader()).expect(200);
+  const stockVersion = list.headers['x-stock-version'];
   const exportFile = await request.get('/api/bottles/export').set(authHeader()).expect(200);
   const postReads = [
     () => request.post('/api/cocktails/export').send({ ids: [id] }),
-    () => request.post('/api/bottles/export').send({ ids: [bottle.id] }),
+    () => request.post('/api/bottles/export').send({ ids: [bottle.id], stockVersion }),
     () => request.post('/api/cocktails/import/preview').send(recipe),
     () =>
       request

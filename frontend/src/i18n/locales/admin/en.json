@@ -107,6 +107,7 @@
     "exportCount_other": "Export {{count}} bottles",
     "exportJson": "Export (JSON)",
     "exportCsv": "Export (CSV)",
+    "exportRefreshFailed": "The list could not be updated: it may still show the old stock. Try again before exporting.",
     "importWizard": {
       "title": "Import bottles",
       "dropzone": "Drop a CSV, JSON, or ZIP file here, or click to browse",

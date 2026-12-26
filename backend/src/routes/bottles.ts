@@ -23,7 +23,13 @@ import {
 } from '../utils/bottlesImport';
 import { deleteBottle, isForceRequested, previewBottleDeletion } from '../services/deletionService';
 import { syncBottle } from '../services/menuSyncService';
-import { loadBottleSelection, MAX_EXPORT_SELECTION } from '../services/bottleExport';
+import {
+  listBottles,
+  loadBottleSelection,
+  MAX_EXPORT_SELECTION,
+  STOCK_VERSION_HEADER,
+  stockVersionOf,
+} from '../services/bottleExport';
 import { bottleDuplicateKey, confirmBottleImport } from '../services/bottleImport';
 import { valid, validate } from '../validation/validate';
 import {
@@ -69,7 +75,7 @@ router.get(
   doc({
     operationId: 'listBottles',
     summary: 'List the bottles',
-    description: 'With their category, by category name then bottle name.',
+    description: `With their category, by category name then bottle name. Without a filter, the \`${STOCK_VERSION_HEADER}\` header gives the version of the stock that \`POST /api/bottles/export\` asks for.`,
     responses: { 200: z.array(Bottle) },
   }),
   validate(listSchemas),
@@ -79,11 +85,9 @@ router.get(
     if (categoryId) where.categoryId = categoryId;
     if (type) where.category = { type };
 
-    const bottles = await prisma.bottle.findMany({
-      where,
-      include: { category: true },
-      orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }],
-    });
+    const bottles = await listBottles(where);
+    // A filtered list says nothing of the rest of the stock
+    if (!categoryId && !type) res.setHeader(STOCK_VERSION_HEADER, stockVersionOf(bottles));
     res.json(parseNameTranslations(bottles));
   },
 );
@@ -241,13 +245,7 @@ router.get(
     if (location) where.location = { contains: location };
     if (search) where.name = { contains: search };
 
-    const bottles = await prisma.bottle.findMany({
-      where,
-      include: { category: true },
-      orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }],
-    });
-
-    sendExport(res, format, bottles);
+    sendExport(res, format, await listBottles(where));
   },
 );
 
@@ -262,17 +260,18 @@ router.post(
   doc({
     operationId: 'exportBottleSelection',
     summary: 'Export selected bottles',
-    description: `The file of \`GET /api/bottles/export\` for the bottles of \`ids\`, at most ${MAX_EXPORT_SELECTION.toLocaleString('en')}, each once. Its rows follow the order of \`ids\`: only identical neighbours share a row, up to ${MAX_BOTTLE_QUANTITY} of them. Nothing is written.`,
+    description: `The file of \`GET /api/bottles/export\` for the bottles of \`ids\`, at most ${MAX_EXPORT_SELECTION.toLocaleString('en')}, each once. Its rows follow the order of \`ids\`: only identical neighbours share a row, up to ${MAX_BOTTLE_QUANTITY} of them. \`stockVersion\` is the \`${STOCK_VERSION_HEADER}\` header of the \`GET /api/bottles\` the ids come from: the file only ever holds the stock that list showed. Nothing is written.`,
     responses: { 200: EXPORT_FILE },
     errors: {
-      400: 'Invalid request: no bottle, a bottle listed twice or too many bottles.',
-      409: 'Some bottles no longer exist: `details` gives their number (`missingCount`) and the first 100 ids (`missingIds`). Nothing is exported.',
+      400: 'Invalid request: no bottle, a bottle listed twice, too many bottles or no version of the stock.',
+      409: 'A bottle or its category changed, or a bottle was added or deleted, since the list was read. Nothing is exported: read the list again.',
     },
   }),
   validate(exportSelectionSchemas, { maxIssues: MAX_SELECTION_ISSUES }),
   async (_req: AuthRequest, res: Response) => {
-    const { ids, format } = valid<typeof exportSelectionSchemas>(res).body;
-    sendExport(res, format, await loadBottleSelection(ids), groupNeighbours);
+    const { ids, stockVersion, format } = valid<typeof exportSelectionSchemas>(res).body;
+    const bottles = await loadBottleSelection(ids, stockVersion);
+    sendExport(res, format, bottles, groupNeighbours);
   },
 );
 

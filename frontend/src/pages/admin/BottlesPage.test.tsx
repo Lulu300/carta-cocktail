@@ -952,7 +952,7 @@ describe('BottlesPage', () => {
       await user.click(screen.getByRole('button', { name: 'Export 1 bottle' }));
       await user.click(screen.getByText('Export (CSV)'));
 
-      expect(await exported.body).toEqual({ format: 'csv', ids: [absolut.id] });
+      expect(await exported.body).toMatchObject({ format: 'csv', ids: [absolut.id] });
       // Saved under the name sent by the server (Content-Disposition)
       await waitFor(() => expect(downloads).toEqual(['bottles.csv']));
       expect(screen.queryByText('Export (JSON)')).not.toBeInTheDocument();
@@ -967,7 +967,10 @@ describe('BottlesPage', () => {
       await user.click(screen.getByRole('button', { name: 'Export 2 bottles' }));
       await user.click(screen.getByText('Export (JSON)'));
 
-      expect(await exported.body).toEqual({ format: 'json', ids: [absolut.id, hendricks.id] });
+      expect(await exported.body).toMatchObject({
+        format: 'json',
+        ids: [absolut.id, hendricks.id],
+      });
       await waitFor(() => expect(downloads).toHaveLength(1));
       // The menu closes: its button takes the focus back.
       expect(screen.getByRole('button', { name: 'Export 2 bottles' })).toHaveFocus();

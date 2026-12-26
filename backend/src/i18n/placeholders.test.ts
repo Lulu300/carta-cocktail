@@ -110,7 +110,10 @@ const CASES: Record<string, (language: Language) => Promise<Response>> = {
       .post('/api/bottles/export')
       .set(authHeader())
       .set('Accept-Language', language)
-      .send({ ids: Array.from({ length: MAX_EXPORT_SELECTION + 1 }, (_, i) => i + 1) }),
+      .send({
+        ids: Array.from({ length: MAX_EXPORT_SELECTION + 1 }, (_, i) => i + 1),
+        stockVersion: 'any',
+      }),
   'errors.apiTokenLimit': async (language) => {
     for (let index = 0; index < MAX_ACTIVE_API_TOKENS; index++) await seedApiToken();
     return request

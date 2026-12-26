@@ -74,7 +74,7 @@
     "importUnitCollision": "Les lignes {{lines}} de la recette utilisent des unités qui ne diffèrent que par la casse ({{names}}), mais dont la conversion n’est pas la même ou qui sont distinctes dans le stock. Donnez-leur des abréviations bien différentes et exportez à nouveau la recette, ou corrigez le fichier.",
     "importDuplicatePreference": "Choisissez des bouteilles préférées distinctes sur une même ligne de recette ou ignorez le doublon.",
     "importNegativeQuantity": "La recette ne peut pas être importée : corrigez d’abord les quantités négatives.",
-    "bottleSelectionStale": "Rien n’a été exporté : certaines de ces bouteilles n’existent plus. Vérifiez la liste actualisée, puis exportez à nouveau.",
+    "bottleSelectionStale": "Rien n’a été exporté : le stock a changé depuis l’affichage de cette liste. Vérifiez la liste actualisée et son nombre de bouteilles, puis exportez à nouveau.",
     "bottleSelectionTooLarge": "Rien n’a été exporté : un export contient au plus {{max, number}} bouteilles. Filtrez la liste et exportez-la en plusieurs fichiers.",
     "exportMissingSource": "L’export est impossible : des lignes de recette n’ont pas de bouteille, de catégorie ou d’ingrédient utilisable. Modifiez la recette, choisissez une source pour ces lignes ou retirez-les, puis exportez à nouveau.",
     "exportUnavailable": "Cette recette ne peut pas être exportée pour le moment.",

@@ -119,11 +119,16 @@ describe('answers of the admin routes', () => {
     );
     expectDocumented(await request.get('/api/bottles/export?format=csv').set(authHeader()));
     const { id } = await seedBottle({ categoryId: category.id });
-    const exportBottles = (ids: number[], format: string) =>
-      request.post('/api/bottles/export').set(authHeader()).send({ ids, format });
-    expectDocumented(await exportBottles([id], 'json'));
-    expectDocumented(await exportBottles([id], 'csv'));
-    expectDocumented(await exportBottles([id + 1], 'json'));
+    const list = await request.get('/api/bottles').set(authHeader());
+    expectDocumented(list);
+    const exportBottles = (format: string, stockVersion: string) =>
+      request
+        .post('/api/bottles/export')
+        .set(authHeader())
+        .send({ ids: [id], stockVersion, format });
+    expectDocumented(await exportBottles('json', list.headers['x-stock-version']));
+    expectDocumented(await exportBottles('csv', list.headers['x-stock-version']));
+    expectDocumented(await exportBottles('json', 'another version'));
   });
 
   it('a deletion that recipes block answers the documented 409 with its impact', async () => {

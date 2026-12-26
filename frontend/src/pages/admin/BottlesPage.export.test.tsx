@@ -10,6 +10,7 @@ import { server } from '../../test/msw/server';
 import {
   captureRequest,
   errorResponse,
+  holdApiResponse,
   mockApiPending,
   mockApiResponse,
 } from '../../test/msw/utils';
@@ -279,31 +280,163 @@ describe('nothing to export', () => {
   });
 });
 
-describe('a bottle deleted since the list was read', () => {
-  it('shows the refusal of the server and reads the list again', async () => {
-    const user = userEvent.setup();
+/**
+ * A backend with a stock that another tab can change: like the real one, it exports only for the
+ * version of its current stock. `files` holds the ids and the format of each file it made.
+ */
+function mockStock(initial: Bottle[]) {
+  const stock = { bottles: initial, version: 1, isDown: false, reads: 0 };
+  const files: { ids: number[]; format: string }[] = [];
+  const versions: string[] = [];
+  server.use(
+    http.get('/api/bottles', () => {
+      stock.reads += 1;
+      // A 4xx: the client of the tests or of the app does not retry it
+      if (stock.isDown) return errorResponse(429, 'Too many requests');
+      return HttpResponse.json(stock.bottles, {
+        headers: { 'X-Stock-Version': `v${stock.version}` },
+      });
+    }),
+    http.post('/api/bottles/export', async ({ request }) => {
+      const body = (await request.json()) as {
+        ids: number[];
+        format: string;
+        stockVersion?: string;
+      };
+      versions.push(String(body.stockVersion));
+      if (body.stockVersion !== `v${stock.version}`) {
+        return errorResponse(409, 'The stock changed');
+      }
+      files.push({ ids: body.ids, format: body.format });
+      return HttpResponse.text('file');
+    }),
+  );
+  return {
+    stock,
+    files,
+    versions,
+    changeElsewhere: (bottles: Bottle[]) => {
+      stock.bottles = bottles;
+      stock.version += 1;
+    },
+  };
+}
+
+async function exportAs(user: User, format: 'JSON' | 'CSV') {
+  await user.click(exportButton());
+  await user.click(screen.getByRole('button', { name: `Export (${format})` }));
+}
+
+describe('a stock changed since the list was read', () => {
+  const bar = Array.from({ length: 12 }, (_, index) =>
+    buildBottle({ id: 301 + index, category: gin, name: `Gin ${index}`, location: 'Bar' }),
+  );
+  const reserve = buildBottle({ id: 320, category: gin, name: 'Reserve', location: 'Cellar' });
+  const withOneMoved = [
+    ...bar.map((bottle) => (bottle.id === 304 ? { ...bottle, location: 'Cellar' } : bottle)),
+    reserve,
+  ];
+  const idsLeft = bar.map(({ id }) => id).filter((id) => id !== 304);
+
+  async function renderBar(user: User) {
+    const backend = mockStock([...bar, reserve]);
+    const downloads = mockDownload();
     await renderStock();
-    server.use(
-      http.post('/api/bottles/export', () => errorResponse(409, 'These bottles no longer exist')),
-      http.get('/api/bottles', () => HttpResponse.json(STOCK.slice(0, 3))),
-    );
+    await user.type(screen.getByRole('combobox', { name: 'Filter by location' }), 'Bar');
+    expect(exportButton()).toHaveAccessibleName('Export 12 bottles');
+    return { ...backend, downloads };
+  }
 
+  it.each(['JSON', 'CSV'] as const)(
+    'exports no %s, updates the filtered list, then exports only when asked again',
+    async (format) => {
+      const user = userEvent.setup();
+      const { changeElsewhere, files, versions, downloads } = await renderBar(user);
+      changeElsewhere(withOneMoved);
+
+      await exportAs(user, format);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
+      await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 11 bottles'));
+      expect(screen.getByRole('combobox', { name: 'Filter by location' })).toHaveValue('Bar');
+      expect(await displayedBottles(user)).toEqual(linesOf(idsLeft, withOneMoved));
+      expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
+      expect(exportButton()).not.toHaveAttribute('aria-disabled');
+      // One request, refused: the page did not try again by itself
+      expect(versions).toEqual(['v1']);
+      expect(files).toEqual([]);
+      expect(downloads).toEqual([]);
+
+      await exportAs(user, format);
+
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(files).toEqual([{ ids: idsLeft, format: format.toLowerCase() }]);
+      expect(versions).toEqual(['v1', 'v2']);
+    },
+  );
+
+  it('waits for the updated list: no export can start from the old one', async () => {
+    const user = userEvent.setup();
+    const { changeElsewhere, versions } = await renderBar(user);
+    changeElsewhere(withOneMoved);
+    const release = holdApiResponse('get', '/api/bottles', withOneMoved);
+
+    await exportAs(user, 'JSON');
+    await screen.findByRole('alert');
+
+    await waitFor(() => expect(exportButton()).toHaveAttribute('aria-disabled', 'true'));
+    expect(exportButton()).toHaveFocus();
     await user.click(exportButton());
-    await user.click(screen.getByRole('button', { name: 'Export (CSV)' }));
+    expect(screen.queryByRole('button', { name: 'Export (JSON)' })).not.toBeInTheDocument();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('These bottles no longer exist');
-    await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 3 bottles'));
-    expect(await exportedIds(user)).toEqual([11, 12, 13]);
+    release();
+
+    await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 11 bottles'));
+    expect(exportButton()).not.toHaveAttribute('aria-disabled');
+    expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(versions).toHaveLength(1);
   });
+
+  it.each([
+    ['en', /The list could not be updated/],
+    ['fr', /La liste n’a pas pu être actualisée/],
+  ])(
+    'exports nothing when the list cannot be updated either, and says so in %s',
+    async (language, message) => {
+      const user = userEvent.setup();
+      const { stock, changeElsewhere, files, downloads } = await renderBar(user);
+      changeElsewhere(withOneMoved);
+      stock.isDown = true;
+      await act(() => i18n.changeLanguage(language));
+
+      await user.click(exportButton());
+      await user.click(screen.getByRole('button', { name: /\(CSV\)/ }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      // The old list stays, and exporting it is still refused
+      expect(exportButton()).toHaveTextContent('12');
+      await user.click(exportButton());
+      await user.click(screen.getByRole('button', { name: /\(CSV\)/ }));
+      await waitFor(() => expect(screen.getAllByText(message)).toHaveLength(2));
+      expect(files).toEqual([]);
+      expect(downloads).toEqual([]);
+
+      stock.isDown = false;
+      await user.click(screen.getByRole('button', { name: /^(Retry|Réessayer)$/ }));
+      await waitFor(() => expect(exportButton()).toHaveTextContent('11'));
+      expect(files).toEqual([]);
+
+      await user.click(exportButton());
+      await user.click(screen.getByRole('button', { name: /\(CSV\)/ }));
+      await waitFor(() => expect(files).toEqual([{ ids: idsLeft, format: 'csv' }]));
+    },
+  );
 
   it('keeps the focus on the button when the last bottle is gone', async () => {
     const user = userEvent.setup();
-    mockApiResponse('get', '/api/bottles', STOCK.slice(0, 1));
+    const { changeElsewhere } = mockStock(STOCK.slice(0, 1));
     await renderStock();
-    server.use(
-      http.post('/api/bottles/export', () => errorResponse(409, 'These bottles no longer exist')),
-      http.get('/api/bottles', () => HttpResponse.json([])),
-    );
+    changeElsewhere([]);
 
     exportButton().focus();
     await user.keyboard('{Enter}');
@@ -311,23 +444,47 @@ describe('a bottle deleted since the list was read', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('These bottles no longer exist');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
     expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
     expect(exportButton()).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(exportButton()).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('exports after a change made on this page, without a refusal', async () => {
+    const user = userEvent.setup();
+    const { changeElsewhere, files, versions } = await renderBar(user);
+    server.use(
+      http.delete('/api/bottles/:id', () => {
+        changeElsewhere([...bar.slice(1), reserve]);
+        return HttpResponse.json({
+          message: 'Deleted',
+          deleted: true,
+          impact: { cocktails: [], bottles: [], menus: [] },
+        });
+      }),
+    );
+
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+    );
+    await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 11 bottles'));
+    await exportAs(user, 'JSON');
+
+    await waitFor(() => expect(files).toHaveLength(1));
+    expect(versions).toEqual(['v2']);
+  });
+
   it('does not read the list again for another failure', async () => {
     const user = userEvent.setup();
-    await renderStock();
-    const reloaded = captureRequest('get', '/api/bottles');
+    const { stock } = await renderBar(user);
     server.use(http.post('/api/bottles/export', () => errorResponse(500, 'Export failed')));
 
-    await user.click(exportButton());
-    await user.click(screen.getByRole('button', { name: 'Export (JSON)' }));
+    await exportAs(user, 'JSON');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Export failed');
-    expect(reloaded.count()).toBe(0);
+    expect(stock.reads).toBe(1);
+    expect(exportButton()).not.toHaveAttribute('aria-disabled');
   });
 });

@@ -5,7 +5,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { bottles as bottlesApi } from '../../services/api';
 import type { Bottle } from '../../types';
 import { qk } from '../../queries/keys';
-import { useBottles } from '../../queries/bottles';
+import { useBottleStock } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { useInvalidateQueries } from '../../queries/invalidate';
@@ -44,7 +44,8 @@ export default function BottlesPage() {
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
   const invalidateQueries = useInvalidateQueries();
-  const bottlesQuery = useBottles();
+  const stockQuery = useBottleStock();
+  const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
   const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
@@ -65,11 +66,11 @@ export default function BottlesPage() {
     },
   });
   useOpenBottleFromLink({
-    bottles: bottlesQuery.data,
+    bottles,
     categories: categoriesQuery.data,
     bottleForm,
   });
-  const filters = useBottleFilters(bottlesQuery.data, categoriesQuery.data);
+  const filters = useBottleFilters(bottles, categoriesQuery.data);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
 
@@ -152,7 +153,11 @@ export default function BottlesPage() {
           <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
             {t('bottles.import')}
           </Button>
-          <ExportMenu bottleIds={listedBottleIds} />
+          <ExportMenu
+            bottleIds={listedBottleIds}
+            stockVersion={stockQuery.data?.version ?? ''}
+            refreshStock={async () => !(await stockQuery.refetch()).isError}
+          />
           <Button
             onClick={() => bottleForm.open()}
             disabled={categories.length === 0}
@@ -199,9 +204,9 @@ export default function BottlesPage() {
         renderRow={renderRow}
         sort={sort}
         pagination={pagination}
-        isLoading={bottlesQuery.isPending}
-        isError={bottlesQuery.isError}
-        onRetry={() => bottlesQuery.refetch()}
+        isLoading={stockQuery.isPending}
+        isError={stockQuery.isError}
+        onRetry={() => stockQuery.refetch()}
         emptyLabel={t('common.noResults')}
         isFiltered={filters.isFiltered}
       />

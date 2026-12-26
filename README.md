@@ -508,7 +508,7 @@ Calling the API with `curl`, with an API token or a session token: [`docs/operat
 | `GET/POST/PUT/DELETE /api/bottles` | Yes | Bottle inventory |
 | `POST /api/bottles/import/*` | Yes | Bottle import preview and confirm (JSON, CSV) |
 | `GET /api/bottles/export` | Yes | Export the bottles the server's filters keep, all of them by default (JSON, CSV) |
-| `POST /api/bottles/export` | Yes | Export the bottles of `ids` only, in that order, as the bottles page does (JSON, CSV) |
+| `POST /api/bottles/export` | Yes | Export the bottles of `ids` only, in that order, as the bottles page does (JSON, CSV). Refused with a 409 when the stock is no longer the one of `stockVersion`, the `X-Stock-Version` header of `GET /api/bottles` |
 | `GET/POST/PUT/DELETE /api/ingredients` | Yes | Free ingredients |
 | `GET/POST/PUT/DELETE /api/units` | Yes | Measurement units |
 | `GET/POST/PUT/DELETE /api/cocktails` | Yes | Cocktail recipes |

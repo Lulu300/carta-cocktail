@@ -29,13 +29,15 @@ export const BottleExportQuery = BottleListQuery.extend({
 
 /**
  * Bottles to export, in the order of the file. Never empty: a list without a bottle must not
- * read as "no filter". `services/bottleExport.ts` bounds their number and finds the missing ones.
+ * read as "no filter". `services/bottleExport.ts` bounds their number and checks the stock is still
+ * the one the client listed.
  */
 export const BottleExportSelection = z.object({
   ids: z
     .array(Id)
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, { message: 'A bottle is listed twice' }),
+  stockVersion: z.string().min(1),
   format: z.enum(['json', 'csv']).default('json'),
 });
 

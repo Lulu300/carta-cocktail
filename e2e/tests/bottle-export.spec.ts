@@ -34,6 +34,31 @@ async function readListedBottles(
   return texts.map(({ name, level }) => ({ name, remainingPercent: Number(level) }));
 }
 
+type Format = 'JSON' | 'CSV';
+
+const exportButton = (page: Page, labels: Labels, count: number) =>
+  page.getByRole('button', { name: labels.exportBottles(count), exact: true });
+
+/** Asks for the export of the `count` bottles the button announces. */
+async function askExport(page: Page, labels: Labels, count: number, format: Format): Promise<void> {
+  await exportButton(page, labels, count).click();
+  await page.getByRole('button', { name: labels.exportAs(format) }).click();
+}
+
+/** The content of the file the export of `count` bottles saves. */
+async function exportFile(page: Page, labels: Labels, count: number, format: Format) {
+  const download = page.waitForEvent('download');
+  await askExport(page, labels, count, format);
+  const file = await download;
+  const extension = format.toLowerCase();
+  expect(file.suggestedFilename()).toMatch(
+    new RegExp(`^bottles-\\d{4}-\\d{2}-\\d{2}\\.${extension}$`),
+  );
+  const path = test.info().outputPath(`bottles.${extension}`);
+  await file.saveAs(path);
+  return readBottleFile(await readFile(path), format);
+}
+
 test('a typed category exports the bottles shown, in their order, and nothing else @matrix', async ({
   page,
   request,
@@ -58,12 +83,11 @@ test('a typed category exports the bottles shown, in their order, and nothing el
   // Typed and never picked in the list: the export once took the whole stock then
   await page.getByRole('combobox', { name: labels.filterByCategory }).fill(categoryName);
   await page.keyboard.press('Escape');
-  const exportButton = page.getByRole('button', { name: labels.exportBottles(5), exact: true });
-  await expect(exportButton).toBeVisible();
+  await expect(exportButton(page, labels, 5)).toBeVisible();
   expect(new URL(page.url()).search).toBe('');
 
   await expectFitsScreen(page);
-  await exportButton.click();
+  await exportButton(page, labels, 5).click();
   await expect(page.getByRole('button', { name: labels.exportAs('CSV') })).toBeInViewport({
     ratio: 1,
   });
@@ -82,18 +106,63 @@ test('a typed category exports the bottles shown, in their order, and nothing el
   expect(listed.map(({ name }) => name)).toEqual([alone, grouped, grouped, grouped, empty]);
 
   for (const format of ['JSON', 'CSV'] as const) {
-    await exportButton.click();
-    const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: labels.exportAs(format) }).click();
-    const file = await download;
-    expect(file.suggestedFilename()).toMatch(
-      new RegExp(`^bottles-\\d{4}-\\d{2}-\\d{2}\\.${format.toLowerCase()}$`),
-    );
-    const path = test.info().outputPath(`bottles.${format.toLowerCase()}`);
-    await file.saveAs(path);
-
-    const { bottles, categories } = readBottleFile(await readFile(path), format);
+    const { bottles, categories } = await exportFile(page, labels, 5, format);
     expect(bottles, `${format}: the bottles of the page`).toEqual(listed);
     expect(categories, `${format}: the typed category alone`).toEqual([categoryName]);
   }
+});
+
+test('a bottle moved in another tab blocks the export until the admin asks again @matrix', async ({
+  page: first,
+  context,
+  request,
+  labels,
+}) => {
+  const api = new AdminApi(request);
+  const category = await api.createCategory(uniqueName('Mezcal'));
+  const bar = uniqueName('Bar');
+  const kept = uniqueName('Kept');
+  const moved = uniqueName('Moved');
+  await api.createBottles(kept, category.id, 11, { location: bar });
+  await api.createBottle(moved, category.id, { location: bar });
+
+  await first.goto('/admin/bottles');
+  const place = first.getByRole('combobox', { name: labels.filterByLocation });
+  await place.fill(bar);
+  await first.keyboard.press('Escape');
+  await expect(exportButton(first, labels, 12)).toBeVisible();
+
+  // The other tab moves one of the 12 bottles: the first one still shows it at the bar
+  const second = await context.newPage();
+  await second.goto('/admin/bottles');
+  // The stock keeps the bottles of the other journeys: this one may be on another page
+  await second.getByRole('searchbox').fill(moved);
+  const row = second.getByRole('row').filter({ hasText: moved });
+  await row.getByRole('button', { name: labels.edit, exact: true }).click();
+  const dialog = second.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: labels.location }).fill(uniqueName('Cellar'));
+  await dialog.getByRole('button', { name: labels.save, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(exportButton(first, labels, 12)).toBeVisible();
+
+  const downloads: string[] = [];
+  first.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await askExport(first, labels, 12, 'CSV');
+
+  await expect(first.getByRole('alert')).toContainText(labels.stockChanged);
+  await expect(exportButton(first, labels, 11)).toBeVisible();
+  await expect(place).toHaveValue(bar);
+  await expectFitsScreen(first);
+  await expectAccessible(first);
+  await first.screenshot({ path: test.info().outputPath('stock-changed.png') });
+  expect(downloads, 'no file before the admin asks again').toEqual([]);
+
+  await first.getByRole('button', { name: kept }).click();
+  const listed = await readListedBottles(first, labels, 11);
+  expect(listed.map(({ name }) => name)).toEqual(Array(11).fill(kept));
+  for (const format of ['CSV', 'JSON'] as const) {
+    const { bottles } = await exportFile(first, labels, 11, format);
+    expect(bottles, `${format}: the bottles of the page`).toEqual(listed);
+  }
+  expect(downloads).toHaveLength(2);
 });

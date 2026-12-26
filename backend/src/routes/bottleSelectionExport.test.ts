@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authHeader,
   cleanDatabase,
@@ -28,12 +28,22 @@ beforeEach(async () => {
 const FORMATS = ['json', 'csv'] as const;
 type Format = (typeof FORMATS)[number];
 
-const exportSelection = (body: object, language = 'en') =>
+/** The version of the stock the list of the bottles gives, as the page reads it. */
+async function readStockVersion(): Promise<string> {
+  const res = await request.get('/api/bottles').set(authHeader()).expect(200);
+  return res.headers['x-stock-version'] as string;
+}
+
+const post = (body: object, language = 'en') =>
   request.post('/api/bottles/export').set(authHeader()).set('Accept-Language', language).send(body);
+
+/** Exports from a list read just before, unless `body` says which one. */
+const exportSelection = async (body: object, language?: string) =>
+  post({ stockVersion: await readStockVersion(), ...body }, language);
 
 /** The bytes of the exported file, as the browser saves them. */
 async function exportedFile(ids: number[], format: Format): Promise<Buffer> {
-  const res = await exportSelection({ ids, format })
+  const res = await post({ ids, format, stockVersion: await readStockVersion() })
     .buffer(true)
     .parse((response, done) => {
       const chunks: Buffer[] = [];
@@ -69,11 +79,12 @@ describe('POST /api/bottles/export', () => {
       const { id } = await seedBottle();
       const readOnly = await seedApiToken({ scope: 'READ_ONLY' });
       const readWrite = await seedApiToken();
-      const post = () => request.post('/api/bottles/export').send({ ids: [id] });
+      const stockVersion = await readStockVersion();
+      const send = () => request.post('/api/bottles/export').send({ ids: [id], stockVersion });
 
-      await post().expect(401);
-      await post().set(readOnly.header).expect(403);
-      await post().set(readWrite.header).expect(200);
+      await send().expect(401);
+      await send().set(readOnly.header).expect(403);
+      await send().set(readWrite.header).expect(200);
       // Still open to a read-only token, as before
       await request.get('/api/bottles/export').set(readOnly.header).expect(200);
     });
@@ -213,25 +224,162 @@ describe('POST /api/bottles/export', () => {
     });
 
     it.each([
-      ['en', /some of these bottles no longer exist/],
-      ['fr', /certaines de ces bouteilles n’existent plus/],
-    ])(
-      'should export nothing once a bottle was deleted, and say so in %s',
-      async (lang, message) => {
-        const kept = await seedBottle({ name: 'Kept' });
-        const deleted = await seedBottle({ name: 'Deleted' });
-        await prisma.bottle.delete({ where: { id: deleted.id } });
+      ['no version of the stock', {}],
+      ['an empty version', { stockVersion: '' }],
+    ])('should refuse %s: nothing would tell what the admin saw', async (_case, version) => {
+      const { id } = await seedBottle();
 
-        for (const format of FORMATS) {
-          const res = await exportSelection({ ids: [kept.id, deleted.id], format }, lang);
+      const res = await post({ ids: [id], ...version });
 
-          expect(res.status).toBe(409);
-          expect(res.body.error).toMatch(message);
-          expect(res.body.details).toEqual({ missingCount: 1, missingIds: [deleted.id] });
-          expect(res.headers).not.toHaveProperty('content-disposition');
-        }
-      },
-    );
+      expect(res.status).toBe(400);
+      expect(res.body.details).toMatchObject([{ path: 'body.stockVersion' }]);
+    });
+
+    it('should refuse a bottle the stock does not have, even with its current version', async () => {
+      const { id } = await seedBottle();
+
+      const res = await exportSelection({ ids: [id, id + 1] });
+
+      expect(res.status).toBe(409);
+      expect(res.headers).not.toHaveProperty('content-disposition');
+    });
+  });
+
+  describe('a stock changed since the list was read', () => {
+    /** 12 bottles at the bar and one in the cellar, as the page lists them. */
+    async function seedBar() {
+      const gin = await seedCategory({ name: 'Gin' });
+      await prisma.bottle.createMany({
+        data: Array.from({ length: 12 }, (_, index) => ({
+          name: `Gin ${index}`,
+          categoryId: gin.id,
+          capacityMl: 700,
+          location: 'Bar',
+        })),
+      });
+      await seedBottle({ name: 'Reserve', categoryId: gin.id, location: 'Cellar' });
+      return { gin, ...(await listBar()) };
+    }
+
+    async function listBar() {
+      const res = await request.get('/api/bottles').set(authHeader()).expect(200);
+      const bottles = res.body as { id: number; location: string | null }[];
+      return {
+        ids: bottles.filter(({ location }) => location === 'Bar').map(({ id }) => id),
+        stockVersion: res.headers['x-stock-version'] as string,
+      };
+    }
+
+    describe.each(FORMATS)('in %s', (format) => {
+      it.each([
+        ['en', /Nothing was exported: the stock changed/],
+        ['fr', /Rien n’a été exporté : le stock a changé/],
+      ])(
+        'should export nothing once one of 12 bottles moved, then the 11 left on a new request, in %s',
+        async (language, message) => {
+          const { ids, stockVersion } = await seedBar();
+          expect(ids).toHaveLength(12);
+          await request
+            .put(`/api/bottles/${ids[3]}`)
+            .set(authHeader())
+            .send({ location: 'Cellar' })
+            .expect(200);
+
+          const refused = await post({ ids, stockVersion, format }, language);
+
+          expect(refused.status).toBe(409);
+          expect(refused.body).toEqual({ error: expect.stringMatching(message) });
+          expect(refused.headers).not.toHaveProperty('content-disposition');
+          expect(refused.headers['content-type']).toMatch(/application\/json/);
+          // The same request again is no confirmation: it still names the old list
+          expect((await post({ ids, stockVersion, format }, language)).status).toBe(409);
+
+          const updated = await listBar();
+          expect(updated.ids).toEqual(ids.filter((id) => id !== ids[3]));
+          const { payload } = await preview(await exportedFile(updated.ids, format), format);
+          expect(payload.bottles.map((row) => row.location)).toEqual(Array(11).fill('Bar'));
+        },
+      );
+
+      type Bar = Awaited<ReturnType<typeof seedBar>>;
+      const updateBottle = (data: object) => (bar: Bar) =>
+        prisma.bottle.update({ where: { id: bar.ids[0]! }, data });
+      const updateCategory = (data: object) => (bar: Bar) =>
+        prisma.category.update({ where: { id: bar.gin.id }, data });
+
+      it.each<[string, (bar: Bar) => Promise<unknown>]>([
+        ['a renamed bottle', updateBottle({ name: 'Other' })],
+        ['another level', updateBottle({ remainingPercent: 40 })],
+        ['a bottle now empty', updateBottle({ remainingPercent: 0 })],
+        ['another capacity', updateBottle({ capacityMl: 500 })],
+        ['another strength', updateBottle({ alcoholPercentage: 47.3 })],
+        ['a price of 0 instead of none', updateBottle({ purchasePrice: 0 })],
+        ['another opening date', updateBottle({ openedAt: new Date('2026-01-02') })],
+        ['no place any more', updateBottle({ location: null })],
+        ['another use', updateBottle({ isApero: true })],
+        [
+          'another category',
+          async (bar) => {
+            const rum = await seedCategory({ name: 'Rum' });
+            await updateBottle({ categoryId: rum.id })(bar);
+          },
+        ],
+        ['a renamed category', updateCategory({ name: 'Genever' })],
+        ['a translated category', updateCategory({ nameTranslations: '{"fr":"Genièvre"}' })],
+        ['another target of the category', updateCategory({ desiredStock: 7 })],
+        ['a deleted bottle', (bar) => prisma.bottle.delete({ where: { id: bar.ids[0]! } })],
+        ['a stock now empty', () => prisma.bottle.deleteMany()],
+        // The list would hold 13 bottles: the 12 it showed are not the bar any more
+        [
+          'a bottle moved into the list',
+          () => prisma.bottle.updateMany({ where: { name: 'Reserve' }, data: { location: 'Bar' } }),
+        ],
+        ['an added bottle', (bar) => seedBottle({ categoryId: bar.gin.id, location: 'Bar' })],
+      ])('should export nothing after %s', async (_case, change) => {
+        const bar = await seedBar();
+        await post({ ids: bar.ids, stockVersion: bar.stockVersion, format }).expect(200);
+
+        await change(bar);
+
+        const res = await post({ ids: bar.ids, stockVersion: bar.stockVersion, format });
+        expect(res.status).toBe(409);
+        expect(res.headers).not.toHaveProperty('content-disposition');
+      });
+    });
+
+    it('should keep the version while the bottles are the same, and find it back once restored', async () => {
+      const { ids, stockVersion } = await seedBar();
+      await seedCategory({ name: 'Without a bottle' });
+      expect(await readStockVersion()).toBe(stockVersion);
+
+      const move = (location: string) =>
+        prisma.bottle.update({ where: { id: ids[0]! }, data: { location } });
+      await move('Cellar');
+      expect(await readStockVersion()).not.toBe(stockVersion);
+      await move('Bar');
+      expect(await readStockVersion()).toBe(stockVersion);
+    });
+
+    it('should give no version with a filtered list, which is not the whole stock', async () => {
+      const { gin } = await seedBar();
+
+      for (const query of [`categoryId=${gin.id}`, 'type=SPIRIT']) {
+        const res = await request.get(`/api/bottles?${query}`).set(authHeader()).expect(200);
+        expect(res.body).toHaveLength(13);
+        expect(res.headers).not.toHaveProperty('x-stock-version');
+      }
+    });
+
+    it('should build the file from the very bottles it checked', async () => {
+      const { ids, stockVersion } = await seedBar();
+      const reads = vi.spyOn(prisma.bottle, 'findMany');
+
+      await post({ ids, stockVersion }).expect(200);
+
+      // A second read could see a change the check did not
+      expect(reads).toHaveBeenCalledTimes(1);
+      reads.mockRestore();
+    });
   });
 
   describe('large selections', () => {
@@ -267,9 +415,8 @@ describe('POST /api/bottles/export', () => {
       const res = await exportSelection({ ids, format: 'json' });
 
       expect(res.status).toBe(409);
-      // All counted, but only the first ones named: the refusal stays short
-      expect(res.body.details.missingCount).toBe(MAX_EXPORT_SELECTION);
-      expect(res.body.details.missingIds).toEqual(ids.slice(0, 100));
+      // The refusal stays short, whatever the number of ids
+      expect(res.text.length).toBeLessThan(500);
     });
 
     it('should refuse the most invalid ids a body can hold with a few issues, not one per id', async () => {

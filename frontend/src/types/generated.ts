@@ -1213,6 +1213,7 @@ export type BottleUpdateInput = {
 
 export type BottleExportInput = {
   ids: number[];
+  stockVersion: string;
   format?: 'json' | 'csv';
 };
 

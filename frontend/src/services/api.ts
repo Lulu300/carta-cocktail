@@ -147,13 +147,17 @@ export const categories = {
 };
 
 // Bottles
+
+/** Every bottle, with the version of the stock they make: an export from this list sends it back. */
+export interface BottleStock {
+  bottles: Bottle[];
+  version: string;
+}
+
 export const bottles = {
-  list: (params?: { categoryId?: number; type?: string }, signal?: AbortSignal) => {
-    const searchParams = new URLSearchParams();
-    if (params?.categoryId) searchParams.set('categoryId', String(params.categoryId));
-    if (params?.type) searchParams.set('type', params.type);
-    const query = searchParams.toString();
-    return request<Bottle[]>(`/bottles${query ? `?${query}` : ''}`, { signal });
+  list: async (signal?: AbortSignal): Promise<BottleStock> => {
+    const res = await send('/bottles', { signal });
+    return { bottles: await res.json(), version: res.headers.get('X-Stock-Version') ?? '' };
   },
   create: (data: BottleInput) =>
     request<Bottle | Bottle[]>('/bottles', { method: 'POST', body: JSON.stringify(data) }),
@@ -163,14 +167,19 @@ export const bottles = {
   deletionImpact: (id: number) => request<DeletionImpact>(`/bottles/${id}/deletion-impact`),
   delete: (id: number, options: DeleteOptions = {}) =>
     request<DeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
-  /** Saves a file with the bottles of `ids` only, in that order. The server refuses an empty list. */
-  exportFile: async (format: 'json' | 'csv', ids: number[]) => {
-    const selection: BottleExportInput = { ids, format };
+  /**
+   * Saves a file with the bottles of `ids` only, in that order. The server refuses an empty list,
+   * and answers 409 when the stock is no longer the one of `stockVersion`.
+   */
+  exportFile: async (selection: BottleExportInput & { format: 'json' | 'csv' }) => {
     const res = await send('/bottles/export', { method: 'POST', body: JSON.stringify(selection) });
     const blob = await res.blob();
     downloadBlob(
       blob,
-      attachmentFilename(res, `bottles-${new Date().toISOString().slice(0, 10)}.${format}`),
+      attachmentFilename(
+        res,
+        `bottles-${new Date().toISOString().slice(0, 10)}.${selection.format}`,
+      ),
     );
   },
   importPreview: (file: File) => {
