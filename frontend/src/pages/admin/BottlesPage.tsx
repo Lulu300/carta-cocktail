@@ -176,7 +176,7 @@ export default function BottlesPage() {
           className="lg:w-64"
         />
         <CategoryFilterInput
-          categories={categories}
+          categories={filters.categories ?? []}
           value={filters.categoryText}
           selectedId={filters.categoryId}
           onChange={filters.setCategory}

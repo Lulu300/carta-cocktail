@@ -18,11 +18,12 @@ function includesText(value: string | null | undefined, query: string): boolean 
  *
  * A picked category lives in the address (`?categoryId=`), so that another page can link
  * to the bottles of a category (`bottlesInCategoryPath`). An id that names no category
- * filters nothing once the categories are loaded.
+ * filters nothing once the categories are loaded, unless it named one before: the category was
+ * deleted since, and the page must not show the whole stock in its place.
  */
 export function useBottleFilters(
   bottles: Bottle[] | undefined,
-  categories: Category[] | undefined,
+  loadedCategories: Category[] | undefined,
 ) {
   const localize = useLocalizedName();
   const { pathname, search: query } = useLocation();
@@ -32,7 +33,16 @@ export function useBottleFilters(
   const [location, setLocation] = useState('');
 
   const linkedCategoryId = readCategoryFilter(query);
-  const linkedCategory = categories?.find((category) => category.id === linkedCategoryId);
+  // Named as in the rows: a refused export reads the bottles again, but not the categories
+  const categories = useMemo(() => {
+    const listed = new Map(bottles?.map(({ category }) => [category?.id, category]));
+    return loadedCategories?.map((category) => listed.get(category.id) ?? category);
+  }, [bottles, loadedCategories]);
+  const foundCategory = categories?.find((category) => category.id === linkedCategoryId);
+  const [lastFoundCategory, setLastFoundCategory] = useState(foundCategory);
+  if (foundCategory && foundCategory !== lastFoundCategory) setLastFoundCategory(foundCategory);
+  const linkedCategory =
+    foundCategory ?? (lastFoundCategory?.id === linkedCategoryId ? lastFoundCategory : undefined);
   const categoryId = categories === undefined || linkedCategory ? linkedCategoryId : null;
   const categoryText = linkedCategory ? localize(linkedCategory) : typedCategory;
 
@@ -86,6 +96,7 @@ export function useBottleFilters(
     categoryId !== null || [search, categoryText, location].some((value) => value.trim() !== '');
 
   return {
+    categories,
     search,
     setSearch,
     categoryText,

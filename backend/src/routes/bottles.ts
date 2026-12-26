@@ -75,7 +75,7 @@ router.get(
   doc({
     operationId: 'listBottles',
     summary: 'List the bottles',
-    description: `With their category, by category name then bottle name. Without a filter, the \`${STOCK_VERSION_HEADER}\` header gives the version of the stock that \`POST /api/bottles/export\` asks for.`,
+    description: `With their category, by category name, bottle name then id. Without a filter, the \`${STOCK_VERSION_HEADER}\` header gives the version of the stock that \`POST /api/bottles/export\` asks for.`,
     responses: { 200: z.array(Bottle) },
   }),
   validate(listSchemas),

@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bottlesInCategoryPath } from '../../components/admin/bottles/bottleLinks';
 import i18n from '../../i18n';
+import { qk } from '../../queries/keys';
 import { mockDownload } from '../../test/download';
 import { buildBottle, buildCategoryListItem } from '../../test/factories';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
@@ -14,7 +15,7 @@ import {
   mockApiPending,
   mockApiResponse,
 } from '../../test/msw/utils';
-import { act, screen, waitFor, within } from '../../test/test-utils';
+import { act, createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
 import type { Bottle } from '../../types';
 import BottlesPage from './BottlesPage';
 
@@ -52,9 +53,9 @@ afterEach(async () => {
   await act(() => i18n.changeLanguage('en'));
 });
 
-async function renderStock(path = '/admin/bottles') {
+async function renderStock(path = '/admin/bottles', queryClient = createTestQueryClient()) {
   window.history.pushState({}, '', path);
-  renderWithFeedback(<BottlesPage />);
+  renderWithFeedback(<BottlesPage />, { queryClient });
   await screen.findAllByRole('button', { name: 'Edit' });
 }
 
@@ -432,6 +433,29 @@ describe('a stock changed since the list was read', () => {
     },
   );
 
+  it('asks again even when the change is outside the filter: the list looks the same', async () => {
+    const user = userEvent.setup();
+    const { stock, changeElsewhere, files, versions } = await renderBar(user);
+    const before = await displayedBottles(user);
+    changeElsewhere([...bar, { ...reserve, remainingPercent: 40 }]);
+
+    await exportAs(user, 'CSV');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
+    await waitFor(() => expect(stock.reads).toBe(2));
+    await waitFor(() => expect(exportButton()).not.toHaveAttribute('aria-disabled'));
+    expect(exportButton()).toHaveAccessibleName('Export 12 bottles');
+    expect(await displayedBottles(user)).toEqual(before);
+    expect(files).toEqual([]);
+
+    await exportAs(user, 'CSV');
+
+    await waitFor(() =>
+      expect(files).toEqual([{ ids: bar.map((bottle) => bottle.id), format: 'csv' }]),
+    );
+    expect(versions).toEqual(['v1', 'v2']);
+  });
+
   it('keeps the focus on the button when the last bottle is gone', async () => {
     const user = userEvent.setup();
     const { changeElsewhere } = mockStock(STOCK.slice(0, 1));
@@ -486,5 +510,126 @@ describe('a stock changed since the list was read', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Export failed');
     expect(stock.reads).toBe(1);
     expect(exportButton()).not.toHaveAttribute('aria-disabled');
+  });
+});
+
+describe('a category changed since the list was read', () => {
+  const genever = {
+    ...gin,
+    name: 'Genièvre',
+    nameTranslations: { fr: 'Genièvre', en: 'Genever' },
+  };
+  const renamed = STOCK.map((bottle) =>
+    bottle.categoryId === gin.id ? { ...bottle, category: genever } : bottle,
+  );
+  const withoutGin = STOCK.filter((bottle) => bottle.categoryId !== gin.id);
+  const categoryFilter = () => screen.getAllByRole('combobox')[0]!;
+  const categoryCells = () =>
+    screen
+      .getAllByRole('row')
+      .filter((row) => within(row).queryByRole('button', { name: /^(Edit|Modifier)$/ }))
+      .map((row) => within(row).getAllByRole('cell')[1]!.textContent);
+
+  it.each([
+    ['en', 'Genever'],
+    ['fr', 'Genièvre'],
+  ])(
+    'shows the new name of a picked category in the filter as in the rows, in %s',
+    async (language, name) => {
+      const user = userEvent.setup();
+      const { stock, files, versions, changeElsewhere } = mockStock(STOCK);
+      const categoryReads = captureRequest('get', '/api/categories');
+      await renderStock(bottlesInCategoryPath(gin.id));
+      await act(() => i18n.changeLanguage(language));
+      await waitFor(() => expect(categoryFilter()).toHaveValue('Gin'));
+      expect(exportButton()).toHaveTextContent('2');
+      const readsBefore = categoryReads.count();
+      changeElsewhere(renamed);
+
+      await user.click(exportButton());
+      await user.click(screen.getByRole('button', { name: /\(JSON\)/ }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
+      await waitFor(() => expect(categoryFilter()).toHaveValue(name));
+      expect(categoryCells()).toEqual([name]);
+      expect(exportButton()).toHaveTextContent('2');
+      expect(window.location.search).toBe('?categoryId=2');
+      expect(files).toEqual([]);
+      // The name comes with the bottles: nothing else was read
+      expect(stock.reads).toBe(2);
+      expect(categoryReads.count()).toBe(readsBefore);
+
+      await user.click(exportButton());
+      await user.click(screen.getByRole('button', { name: /\(JSON\)/ }));
+      await waitFor(() => expect(files).toHaveLength(1));
+      expect(files).toEqual([{ ids: [12, 16], format: 'json' }]);
+      expect(versions).toEqual(['v1', 'v2']);
+
+      // The suggestions know the new name, and not the old one any more
+      await user.clear(categoryFilter());
+      await user.type(categoryFilter(), 'g');
+      const suggestions = within(screen.getByRole('listbox')).getAllByRole('option');
+      expect(suggestions.map((option) => option.textContent)).toEqual([name, 'Ginger beer']);
+      await user.click(screen.getByRole('option', { name }));
+      expect(exportButton()).toHaveTextContent('2');
+    },
+  );
+
+  it('keeps the text of a typed category, and what it matches now', async () => {
+    const user = userEvent.setup();
+    const { files, changeElsewhere } = mockStock(STOCK);
+    await renderStock();
+    await typeCategory(user, 'gin');
+    expect(exportButton()).toHaveAccessibleName('Export 3 bottles');
+    changeElsewhere(renamed);
+
+    await exportAs(user, 'CSV');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
+    await waitFor(() => expect(exportButton()).toHaveAccessibleName('Export 1 bottle'));
+    expect(categoryFilter()).toHaveValue('gin');
+    expect(categoryCells()).toEqual(['Ginger beer']);
+    expect(files).toEqual([]);
+
+    await exportAs(user, 'CSV');
+
+    await waitFor(() => expect(files).toEqual([{ ids: [13], format: 'csv' }]));
+  });
+
+  it('exports nothing from a picked category deleted elsewhere, never the whole stock', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    const { files, versions, changeElsewhere } = mockStock(STOCK);
+    await renderStock(bottlesInCategoryPath(gin.id), queryClient);
+    await waitFor(() => expect(categoryFilter()).toHaveValue('Gin'));
+    expect(exportButton()).toHaveAccessibleName('Export 2 bottles');
+    changeElsewhere(withoutGin);
+    mockApiResponse('get', '/api/categories', [rum, ginger]);
+
+    await exportAs(user, 'JSON');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The stock changed');
+    const expectNothingListed = () => {
+      expect(exportButton()).toHaveAccessibleName('Export');
+      expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
+      expect(categoryFilter()).toHaveValue('Gin');
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    };
+    await waitFor(expectNothingListed);
+
+    // Later, anything may read the categories again: this one is unknown from then on
+    await act(() => queryClient.invalidateQueries({ queryKey: qk.categories }));
+    expect(queryClient.getQueryData(qk.categories)).toHaveLength(2);
+    expectNothingListed();
+    await user.click(exportButton());
+    expect(files).toEqual([]);
+
+    // The whole stock only shows once the admin clears the filter
+    await user.clear(categoryFilter());
+    expect(exportButton()).toHaveAccessibleName('Export 5 bottles');
+    expect(files).toEqual([]);
+    await exportAs(user, 'JSON');
+    await waitFor(() => expect(files).toHaveLength(1));
+    expect(versions).toEqual(['v1', 'v2']);
   });
 });

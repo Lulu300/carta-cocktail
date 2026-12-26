@@ -12,12 +12,15 @@ export const MAX_EXPORT_SELECTION = 50_000;
 /** Header of the whole list of bottles that carries its version (`stockVersion`). */
 export const STOCK_VERSION_HEADER = 'X-Stock-Version';
 
-/** The bottles with their category, in the order of the list and of the export of the server. */
+/**
+ * The bottles with their category, in the order of the list and of the export of the server. The
+ * id sets the order of bottles of the same name: the version of the stock depends on it.
+ */
 export function listBottles(where?: Prisma.BottleWhereInput) {
   return prisma.bottle.findMany({
     where,
     include: { category: true },
-    orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }],
+    orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }, { id: 'asc' }],
   });
 }
 

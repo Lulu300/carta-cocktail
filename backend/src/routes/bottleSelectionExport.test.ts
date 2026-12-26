@@ -360,6 +360,41 @@ describe('POST /api/bottles/export', () => {
       expect(await readStockVersion()).toBe(stockVersion);
     });
 
+    it('should list, version and export bottles of the same name in one order, however SQLite reads them', async () => {
+      const { id: categoryId } = await seedCategory({ name: 'Gin' });
+      const ids: number[] = [];
+      for (const remainingPercent of [40, 100, 0, 70]) {
+        ids.push((await seedBottle({ name: 'Same', categoryId, remainingPercent })).id);
+      }
+      const read = async () => {
+        const list = await request.get('/api/bottles').set(authHeader()).expect(200);
+        const file = await request.get('/api/bottles/export').set(authHeader()).expect(200);
+        return {
+          ids: list.body.map((bottle: { id: number }) => bottle.id),
+          stockVersion: list.headers['x-stock-version'] as string,
+          levels: file.body.bottles.map(
+            (row: { remainingPercent: number }) => row.remainingPercent,
+          ),
+        };
+      };
+      const first = await read();
+      expect(first).toMatchObject({ ids, levels: [40, 100, 0, 70] });
+
+      // An index SQLite prefers here: it finds the bottles of a name by level instead of by id
+      await prisma.$executeRaw`CREATE INDEX "other_plan" ON "Bottle" ("categoryId", "name", "remainingPercent")`;
+      try {
+        expect(await read()).toEqual(first);
+        // The order of a selection stays the one of the request
+        const picked = [ids[2]!, ids[0]!, ids[3]!];
+        const res = await post({ ids: picked, stockVersion: first.stockVersion }).expect(200);
+        expect(
+          res.body.bottles.map((row: { remainingPercent: number }) => row.remainingPercent),
+        ).toEqual([0, 40, 70]);
+      } finally {
+        await prisma.$executeRaw`DROP INDEX "other_plan"`;
+      }
+    });
+
     it('should give no version with a filtered list, which is not the whole stock', async () => {
       const { gin } = await seedBar();
 
