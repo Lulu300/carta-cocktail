@@ -170,6 +170,8 @@
   gap: 0.75rem var(--names-gap);
 
   @media screen {
+    /* Bound the unit picker by both columns, even when the recipe starts beside a photo. */
+    position: relative;
     margin-inline-end: max(var(--page-gutter), 100% - var(--recipe-column));
   }
 
