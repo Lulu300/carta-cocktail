@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: basse
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [scripts/workflow/checks.mjs, scripts/workflow/workflow.test.mjs, scripts/workflow/README.md, .github/workflows/ci.yml, .github/workflows/quality.yml, docs/agents/quality.md]
 sources: ["14-audit.md §Q5", "14-audit.md §Q7", "14-audit.md §S1"]
-branch:
+branch: chore/D-81-workflow-check-parity
 pr:
 ---
 
@@ -28,9 +28,9 @@ Inclure les tests de l’outil de qualité et son installation verrouillée dans
 
 ## Critères d'acceptation
 
-- [ ] Le contrôle complet exécute les tests de qualité et rapporte les échecs. Le rapport de complexité reste indicatif.
-- [ ] Un changement unilatéral du budget de 140 kB ou la perte d’une suite obligatoire fait échouer le test de parité.
-- [ ] Le mode ciblé expose ses omissions et ne prétend pas valider le tout.
+- [x] Le contrôle complet exécute les tests de qualité et rapporte les échecs. Le rapport de complexité reste indicatif.
+- [x] Un changement unilatéral du budget de 140 kB ou la perte d’une suite obligatoire fait échouer le test de parité.
+- [x] Le mode ciblé expose ses omissions et ne prétend pas valider le tout.
 
 ## Tests à ajouter ou adapter
 
@@ -43,3 +43,9 @@ Ne pas reformater globalement les scripts ni instaurer un seuil de complexité. 
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (Q5, Q7, S1).
+- 2026-12-27 — Phase locale sur `a88b04c5`, Node 26.15.0 et yq 4.55.1. Avant correction, trois tests échouent. Le plan complet omet la qualité et la simulation avec un test défaillant renvoie `complete: true`.
+  - Le plan complet passe de 40 à 42 commandes. Il installe les outils de qualité avec le verrou et les scripts d’installation désactivés, puis lance leurs tests. La simulation renvoie désormais le code 1, la commande en échec et `complete: false`. Le ciblé signale l’omission dans `exclusions`.
+  - La parité compare les lignes `run` des jobs de PR au plan par job, ordre, répertoire et arguments. Les variantes en mémoire détectent une modification du budget de chaque côté, une suite perdue ou déplacée et un test qualité désactivé ou lancé au mauvais endroit. Les fichiers de test du dépôt simulé dérivent du plan. Aucun changement de workflow, de plafond ni de rapport de complexité.
+  - Plan, guides, orchestration, simulations et budget en local, 137 tests réussis, puis 20 pour la qualité. Prettier limité aux deux scripts modifiés. Le guide précise les limites de formatage, lint et typage. La comparaison lit les commandes littérales avec yq sans interpréter le shell.
+  - Le test de parité reste avec les simulations de `workflow.test.mjs` pour partager leur sélection en CI et en local. Dans `planChecks`, la branche du mode complet porte le score indicatif de 13 à 14 et permet de signaler un échec qualité avant les installations applicatives.
+  - Validation hors moteur avec doubles locaux et modes à blanc uniquement. Relecture indépendante et vérifications réelles du lot à venir.
