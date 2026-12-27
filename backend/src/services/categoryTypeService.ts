@@ -42,6 +42,8 @@ export function requireNewCategoryTypeName(name: string, path: PropertyKey[]): s
  * or 'E\u0300'). Any other name is tidied first, so it may match a type that already has the tidy
  * form.
  * Returns the name of the type the category goes under.
+ * `db` is the transaction that then writes the category: a write refused after this undoes the
+ * new type too.
  * `typePath` is where the request sent the name: a blank new name is refused with a 400 that
  * points there, like the other issues of the request. The default is the category routes' own.
  */
