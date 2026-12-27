@@ -1,16 +1,24 @@
-import { describe, it, expect, vi, afterAll, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { config } from '../../config';
-import { cleanDatabase, seedCocktail, teardownTestDatabase } from '../../test/helpers';
+import {
+  cleanDatabase,
+  seedCocktail,
+  seedRequiredData,
+  setupTestDatabase,
+  teardownTestDatabase,
+} from '../../test/helpers';
 import { uploadedFile } from '../../test/images';
 import { removeSuiteUploadDir } from '../../test/uploadDir';
 import { foldSpelling } from '../../test/volume';
 import { removeImageFile } from './cocktailImage';
 import { safeUploadPath } from './imageVariants';
 
+beforeAll(setupTestDatabase);
 beforeEach(async () => {
   await cleanDatabase();
+  await seedRequiredData();
   removeSuiteUploadDir(config.uploadDir);
   fs.mkdirSync(config.uploadDir);
 });
@@ -106,6 +114,24 @@ describe('removeImageFile', () => {
 
     expect(fs.readdirSync(config.uploadDir)).toEqual(['photo-480.webp']);
   });
+
+  it.each(['photo-960.webp', 'photo-480.webp', 'photo-og.jpg'])(
+    'should keep the exact reference %s even if the file appears between checks',
+    async (name) => {
+      await seedCocktail({ imagePath: name });
+      fs.writeFileSync(uploadedFile('photo.jpg'), 'old');
+      fs.writeFileSync(uploadedFile(name), 'kept');
+      // Only the first lookup of the referenced file reports it missing.
+      vi.spyOn(fs.promises, 'stat').mockRejectedValueOnce(
+        Object.assign(new Error('missing'), { code: 'ENOENT' }),
+      );
+
+      await removeImageFile('photo.jpg');
+
+      expect(fs.readdirSync(config.uploadDir)).toEqual([name]);
+      expect(fs.readFileSync(uploadedFile(name), 'utf8')).toBe('kept');
+    },
+  );
 
   it('should keep a photo and its copies for a recipe that spells its name otherwise', async () => {
     foldSpelling('OLD.JPG', 'old.jpg');

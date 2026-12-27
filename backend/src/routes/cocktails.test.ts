@@ -1,12 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import type { z } from 'zod';
 import { config } from '../config';
 import type { SourceType } from '../validation/cocktails';
 import {
-  setupTestDatabase,
-  teardownTestDatabase,
   cleanDatabase,
   seedRequiredData,
   request,
@@ -17,6 +15,7 @@ import {
   seedBottle,
   seedIngredient,
   seedCocktail,
+  seedApiToken,
   seedFullCocktail,
   seedMenu,
   addCocktailToMenu,
@@ -30,21 +29,13 @@ import { restoreBackup, withBackupArchive } from '../services/backupService';
 import { gate } from '../test/gate';
 import { jpegOfSize, testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { setupRestoreTests } from '../test/restore';
+import { resetRateLimits } from '../middleware/rateLimit';
 import { isSuiteUploadDir, removeSuiteUploadDir } from '../test/uploadDir';
 import { foldSpelling, volumeFolds } from '../test/volume';
 import { MAX_EXPORT_BATCH, SOURCE_TYPES } from '../validation/cocktails';
 import { ImportPreviewResponse, type MissingExportSources } from '../validation/cocktailImport';
 
-beforeAll(async () => {
-  await setupTestDatabase();
-});
-afterAll(async () => {
-  await teardownTestDatabase();
-});
-beforeEach(async () => {
-  await cleanDatabase();
-  await seedRequiredData();
-});
+setupRestoreTests();
 
 describe('GET /api/cocktails', () => {
   it('should return 401 without auth', async () => {
@@ -2010,8 +2001,6 @@ describe('POST /api/cocktails/import/confirm - unit that several units hold igno
 });
 
 describe('POST /api/cocktails/:id/image - upload replacing existing', () => {
-  beforeEach(emptyUploadDir);
-
   it('should return 400 when no file is uploaded', async () => {
     const cocktail = await seedCocktail({ name: 'No Image Cocktail' });
     const res = await request.post(`/api/cocktails/${cocktail.id}/image`).set(authHeader());
@@ -2094,8 +2083,6 @@ async function uploadImage(id: number, filename: string, contentType: string, co
 }
 
 describe('POST /api/cocktails/:id/image - file checks', () => {
-  beforeEach(emptyUploadDir);
-
   it('should return 404 and keep no file for a cocktail that does not exist', async () => {
     const before = uploadedFiles();
 
@@ -2199,8 +2186,6 @@ describe('POST /api/cocktails/:id/image - failed update', () => {
 });
 
 describe('DELETE /api/cocktails/:id - image file', () => {
-  beforeEach(emptyUploadDir);
-
   it('should return 404 for a cocktail that does not exist', async () => {
     const res = await request.delete('/api/cocktails/99999').set(authHeader());
     expect(res.status).toBe(404);
@@ -2262,21 +2247,26 @@ describe('DELETE /api/cocktails/:id - image file', () => {
 });
 
 describe('photos of the other recipes when one is deleted or gets a new photo (C-117)', () => {
-  setupRestoreTests();
-
   type Operation = 'deletion' | 'replacement';
   const OPERATIONS: Operation[] = ['deletion', 'replacement'];
   type Recipe = { id: number; imagePath: string | null };
 
   /** The operation through its route, which answers 200 whatever becomes of the old files. */
-  async function run(operation: Operation, { id }: Recipe): Promise<string[]> {
+  async function changePhoto(operation: Operation, id: number) {
     const res =
       operation === 'deletion'
         ? await request.delete(`/api/cocktails/${id}`).set(authHeader())
         : await uploadImage(id, 'new.jpg', 'image/jpeg');
     expect(res.status).toBe(200);
-    // The files the operation adds
-    return operation === 'deletion' ? [] : storedFiles(res.body.imagePath);
+    return operation === 'deletion' ? null : { imagePath: res.body.imagePath as string };
+  }
+
+  async function run(operation: Operation, { id }: Recipe): Promise<string[]> {
+    const updated = await changePhoto(operation, id);
+    expect(
+      await prisma.cocktail.findUnique({ where: { id }, select: { imagePath: true } }),
+    ).toEqual(updated);
+    return updated ? storedFiles(updated.imagePath) : [];
   }
 
   /** One recipe per name, written to the database by hand, each photo with its own pixels. */
@@ -2292,15 +2282,15 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
 
   const readPhoto = (name: string) => fs.readFileSync(uploadedFile(name));
 
-  /** Checks the recipe, its photo and the whole folder, then again once exported and restored. */
-  async function expectKept({ id, imagePath }: Recipe, photo: Buffer, files: string[]) {
-    const expectPhoto = async () => {
-      const recipe = await prisma.cocktail.findUniqueOrThrow({ where: { id } });
-      expect(recipe.imagePath).toBe(imagePath);
-      expect(readPhoto(imagePath!)).toEqual(photo);
-    };
-    await expectPhoto();
+  const recipes = () =>
+    prisma.cocktail.findMany({ select: { id: true, imagePath: true }, orderBy: { id: 'asc' } });
+
+  /** Backfill can add missing copies and re-encode modern ones. Originals must match byte for byte. */
+  async function expectRoundTrip(files: string[]) {
     expect(uploadedFiles()).toEqual([...files].sort());
+    const before = await recipes();
+    const names = before.map(({ imagePath }) => imagePath!);
+    const photos = names.map(readPhoto);
     await withBackupArchive(new AbortController().signal, async (zipPath) => {
       await prisma.cocktail.deleteMany();
       emptyUploadDir();
@@ -2308,7 +2298,15 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       expect((await restoreBackup(zipPath)).skippedFiles).toBe(0);
     });
     await backfillImageVariants(prisma);
-    await expectPhoto();
+    expect(await recipes()).toEqual(before);
+    expect(names.map(readPhoto)).toEqual(photos);
+    expect(uploadedFiles()).toEqual([...new Set([...files, ...names.flatMap(storedFiles)])].sort());
+  }
+
+  async function expectKept({ id, imagePath }: Recipe, photo: Buffer, files: string[]) {
+    expect(await recipes()).toContainEqual({ id, imagePath });
+    expect(readPhoto(imagePath!)).toEqual(photo);
+    await expectRoundTrip(files);
   }
 
   const forEachOperation = <Case extends unknown[]>(cases: Case[]) =>
@@ -2356,6 +2354,61 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       other.toUpperCase(),
     ]);
     const OTHER_FORM: [string, string] = [`${NFC}.jpg`, `${NFD}-480.webp`];
+
+    it.each(
+      forEachOperation([
+        ['old-480.webp#ancienne.jpg'],
+        ['old-480.webp?v=1.jpg'],
+        ['old%2D480.webp'],
+      ]),
+    )('a %s keeps both the literal photo and the one served for %s', async (operation, name) => {
+      const [recipe, other] = await storePhotos(['old.jpg', name]);
+      await backfillImageVariants(prisma);
+      const before = uploadedFiles();
+      const contents = before.map(readPhoto);
+      const literal = readPhoto(name);
+      const served = readPhoto('old-480.webp');
+      expect(served).not.toEqual(literal);
+      const url = new URL(`/uploads/${name}`, 'http://localhost');
+      const getPhoto = () => request.get(url.pathname + url.search).expect(200);
+      expect((await getPhoto()).body).toEqual(served);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const added = await run(operation, recipe);
+
+      expect((await getPhoto()).body).toEqual(served);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^\[uploads\] Kept old\.jpg .*ambiguous/i),
+      );
+      expect(before.map(readPhoto)).toEqual(contents);
+      await expectKept(other, literal, [...before, ...added]);
+      expect((await getPhoto()).body).toEqual(served);
+    });
+
+    it.each(OPERATIONS)(
+      'a %s keeps the only served file when the literal photo is missing',
+      async (operation) => {
+        const [recipe] = await storePhotos(['old.jpg']);
+        await backfillImageVariants(prisma);
+        const name = 'old-480.webp#ancienne.jpg';
+        const other = await seedCocktail({ imagePath: name });
+        const before = uploadedFiles();
+        const contents = before.map(readPhoto);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const added = await run(operation, recipe);
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
+        expect(await recipes()).toContainEqual({ id: other.id, imagePath: name });
+        expect(uploadedFiles()).toEqual([...before, ...added].sort());
+        expect(before.map(readPhoto)).toEqual(contents);
+        // The literal reference was already missing before the operation (C-70).
+        await resetRateLimits();
+        const res = await request.get('/api/backup/export').set(authHeader());
+        expect(res.status).toBe(400);
+        expect(res.body.details).toEqual({ missingPhotos: 1 });
+      },
+    );
 
     it.each(forEachOperation(NAMESAKES))(
       'a %s of %s keeps the photo %s',
@@ -2424,7 +2477,7 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
 
       added.push(...(await run(operation, last)));
 
-      expect(uploadedFiles()).toEqual(added.sort());
+      await expectRoundTrip(added);
     });
 
     it.each(OPERATIONS)('a %s keeps the photo another recipe shares', async (operation) => {
@@ -2469,6 +2522,74 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       }) as typeof stat);
     }
 
+    /** A file kept after the ZIP was made must survive a refusal, along with both kinds of access. */
+    async function expectCollisionRefusal() {
+      await resetRateLimits();
+      await withBackupArchive(new AbortController().signal, async (zipPath) => {
+        await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+        await writeStoredPhoto('live.jpg');
+        const before = await recipes();
+        const files = uploadedFiles();
+        const contents = files.map(readPhoto);
+        const session = authHeader();
+        const { header } = await seedApiToken();
+        const res = await request
+          .post('/api/backup/import')
+          .set(session)
+          .set('Accept-Language', 'en')
+          .attach('backup', zipPath, 'backup.zip');
+        if (res.status === 200) await backfillImageVariants(prisma);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Two photo names/);
+        expect(await recipes()).toEqual(before);
+        expect(uploadedFiles()).toEqual(files);
+        expect(files.map(readPhoto)).toEqual(contents);
+        for (const access of [session, header]) {
+          expect((await request.get('/api/units').set(access)).status).toBe(200);
+        }
+      });
+    }
+
+    // A former main photo can block regeneration of a copy once it loses its last reference (C-110).
+    for (const [main, name] of [OTHER_CASE[1], OTHER_FORM]) {
+      const copy = derivedVariantNames(main)[1];
+      const nativeFold = volumeFolds(copy, name);
+      const cases: [string, string][] = [
+        ['success', 'native'],
+        ['failure', 'native'],
+      ];
+      if (!nativeFold) cases.push(['failure', 'simulated folding']);
+      it.each(forEachOperation(cases))(
+        `a %s of ${name} beside ${main} after check %s (%s)`,
+        async (operation, outcome, volume) => {
+          const [recipe, other] = await storePhotos([name, main]);
+          const folds = nativeFold || (volume !== 'native' && foldSpelling(copy, name));
+          await backfillImageVariants(prisma);
+          const before = uploadedFiles();
+          expect(before.includes(copy)).toBe(!folds);
+          const contents = before.map(readPhoto);
+          const photo = readPhoto(main);
+          const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+          if (outcome === 'failure') failCheck('the database');
+
+          const added = await run(operation, recipe);
+
+          if (outcome === 'success') {
+            expect(warn).not.toHaveBeenCalled();
+            const kept = before.filter((file) => !storedFiles(name).includes(file));
+            await expectKept(other, photo, [...kept, ...added]);
+            return;
+          }
+          expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('disk I/O error'));
+          expect(uploadedFiles()).toEqual([...before, ...added].sort());
+          expect(before.map(readPhoto)).toEqual(contents);
+          expect(await recipes()).toContainEqual({ id: other.id, imagePath: main });
+          if (folds) await expectCollisionRefusal();
+          else await expectRoundTrip([...before, ...added]);
+        },
+      );
+    }
+
     it.each(forEachOperation([['the database'], ['old.jpg'], ['old-960.webp'], ['old-480.webp']]))(
       'a %s keeps every file when the check fails on %s',
       async (operation, on) => {
@@ -2508,22 +2629,47 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       return hold;
     }
 
+    async function duringCheck<T>(
+      check: ReturnType<typeof holdNextCheck>,
+      running: Promise<unknown>,
+      work: () => Promise<T>,
+    ) {
+      try {
+        await Promise.race([
+          check.held,
+          running.then(() => {
+            throw new Error('Reference check skipped');
+          }),
+        ]);
+        return await work();
+      } finally {
+        check.release();
+        await running;
+      }
+    }
+
+    async function overlap(
+      operation: Operation,
+      recipe: Recipe,
+      when: 'before' | 'after',
+      second: () => Promise<string[]>,
+    ) {
+      const check = holdNextCheck(when);
+      const running = run(operation, recipe);
+      const added = await duringCheck(check, running, second);
+      return [...added, ...(await running)];
+    }
+
     it.each(forEachOperation([['before'], ['after']] as ['before' | 'after'][]))(
       'a %s held %s its check leaves no file to the recipe that shared the photo',
       async (operation, when) => {
         const [first, last] = await storePhotos(['old.jpg', 'old.jpg']);
         await backfillImageVariants(prisma);
         const warn = vi.spyOn(console, 'warn');
-        const check = holdNextCheck(when);
-        const running = run(operation, first);
-        await check.held;
-        const added = await run(operation, last);
-        check.release();
+        const added = await overlap(operation, first, when, () => run(operation, last));
 
-        added.push(...(await running));
-
-        expect(uploadedFiles()).toEqual(added.sort());
         expect(warn).not.toHaveBeenCalled();
+        await expectRoundTrip(added);
       },
     );
 
@@ -2533,13 +2679,7 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
         const [recipe, other, third] = await storePhotos(['old.jpg', 'old-480.webp', 'old-og.jpg']);
         await backfillImageVariants(prisma);
         const photo = readPhoto('old-og.jpg');
-        const check = holdNextCheck('after');
-        const running = run(operation, recipe);
-        await check.held;
-        const added = await run('replacement', other);
-        check.release();
-
-        added.push(...(await running));
+        const added = await overlap(operation, recipe, 'after', () => run('replacement', other));
 
         await expectKept(third, photo, [...storedFiles('old-og.jpg'), ...added]);
       },
@@ -2548,28 +2688,32 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
     it.each(OPERATIONS)('a restore waits for a %s and keeps its own photos', async (operation) => {
       const [recipe, other] = await storePhotos(['old.jpg', 'old-480.webp']);
       await backfillImageVariants(prisma);
-      const photos = ['old.jpg', 'old-480.webp'].map(readPhoto);
       const files = uploadedFiles();
+      const contents = files.map(readPhoto);
+      const before = await recipes();
       const unlink = vi.spyOn(fs.promises, 'unlink');
       await withBackupArchive(new AbortController().signal, async (zipPath) => {
         const check = holdNextCheck('after');
-        const running = run(operation, recipe);
-        await check.held;
-        const restoring = restoreBackup(zipPath);
-        // New work is refused, and the restore writes nothing before the check ends
-        const refused = await request.delete(`/api/cocktails/${other.id}`).set(authHeader());
-        expect(refused.status).toBe(503);
-        expect(uploadedFiles().filter((name) => name.startsWith('.'))).toEqual([]);
-        expect(unlink).not.toHaveBeenCalled();
-        check.release();
-        await running;
-        await restoring;
+        const running = changePhoto(operation, recipe.id);
+        let restoring: ReturnType<typeof restoreBackup> | undefined;
+        try {
+          await duringCheck(check, running, async () => {
+            restoring = restoreBackup(zipPath);
+            // New work is refused, and the restore writes nothing before the check ends
+            const refused = await request.delete(`/api/cocktails/${other.id}`).set(authHeader());
+            expect(refused.status).toBe(503);
+            expect(uploadedFiles().filter((name) => name.startsWith('.'))).toEqual([]);
+            expect(unlink).not.toHaveBeenCalled();
+          });
+        } finally {
+          await restoring;
+          await backfillImageVariants(prisma);
+        }
       });
-      await backfillImageVariants(prisma);
 
-      expect(['old.jpg', 'old-480.webp'].map(readPhoto)).toEqual(photos);
       expect(uploadedFiles()).toEqual(files);
-      expect(await prisma.cocktail.count()).toBe(2);
+      expect(files.map(readPhoto)).toEqual(contents);
+      expect(await recipes()).toEqual(before);
     });
   });
 });

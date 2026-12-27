@@ -81,7 +81,7 @@ function inspectCandidate(dir: string, name: string) {
 /** The frontend interpolates imagePath into both src and srcset. URL parsing,
  * decoding and srcset separators can turn a literal name into another request.
  * Refuse cleanup only, leaving legacy names intact on backup and restore. */
-function ambiguousReference(name: string) {
+export function ambiguousReference(name: string) {
   return name === '.' || name === '..' || /[/\\#?%,\s\p{Cc}]/u.test(name);
 }
 

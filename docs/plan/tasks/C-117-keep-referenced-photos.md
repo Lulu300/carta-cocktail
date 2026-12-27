@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
+touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch: feature/C-117-keep-referenced-photos
 pr:
@@ -45,7 +45,7 @@ Les noms que l’application écrit sont uniques : horodatage et nombre aléatoi
 
 1. **Reproduire d’abord par les deux routes**, avant tout correctif, et consigner les réponses HTTP et les octets restants.
 2. Avant de supprimer un fichier, vérifier qu’aucune recette restante ne le référence. La vérification porte sur la photo et sur chacune de ses copies, et suit les règles du volume : deux noms qu’il confond désignent le même fichier.
-3. **Dans le doute, conserver.** Si la vérification échoue (base ou volume), ne supprimer aucun fichier et le journaliser. Un fichier en trop se retire plus tard avec la commande des photos orphelines ([C-100](C-100-orphan-photo-cleanup.md)), une photo perdue ne se retrouve pas.
+3. **Dans le doute, conserver.** Si la vérification échoue (base ou volume), ne supprimer aucun fichier et le journaliser. La commande des photos orphelines ([C-100](C-100-orphan-photo-cleanup.md)) ne propose que les fichiers qu’elle reconnaît. Les autres demandent un examen manuel.
 4. Continuer à supprimer les fichiers qui ne sont plus référencés par personne.
 5. Mettre à jour l’avertissement de [docs/operations.md](../../operations.md#deux-photos-pour-une-même-copie-réduite) et la ligne de `docs/agents/backend.md`.
 
@@ -118,7 +118,7 @@ Soit 16 pertes sur 24 sur le volume insensible et 10 sur 24 sur le volume sensib
 
 **Choix à relire.**
 
-- **Tant qu’une recette utilise la même photo, ses copies restent aussi.** Elles montrent la bonne image.
+- **Tant qu’une recette utilise la même photo, ses copies restent aussi.** Leur contenu peut déjà être celui d’une autre photo du même radical.
 - **Les copies communes à deux photos différentes partent comme avant**, sauf si l’une est elle-même une photo principale. Leur sort relève de [C-115](C-115-photos-sharing-reduced-copies.md).
 - **Un envoi raté est nettoyé sans vérification.** Son nom est un UUID neuf qu’aucune recette n’a reçu, et une base en panne ferait aussi échouer la vérification.
 
@@ -127,21 +127,21 @@ Aucun arbitrage produit n’est apparu. Ni règle de refus, ni migration, ni cha
 **Accès concurrents.** Garantie : une suppression faite par l’application ne retire pas une photo principale référencée au moment de la vérification, ni après.
 
 - Aucune requête ne donne à une recette le nom d’une photo existante : seul `setImage` écrit `imagePath`, avec un UUID neuf. Pendant la vérification, une référence peut donc disparaître, jamais apparaître.
-- Chaque opération lit les références après sa propre écriture. De deux recettes qui partagent une photo, la dernière écrite n’en voit plus aucune et supprime le fichier. Il ne reste pas d’orphelin.
+- Chaque opération lit les références après sa propre écriture. Dans les deux ordres testés, la dernière des deux recettes qui partagent une photo la retire et ne laisse aucun fichier en trop. Une régénération qui a déjà lu la photo peut encore publier des copies après le nettoyage. Ces tests ne couvrent pas cet ordre.
 - Une restauration attend la fin des écritures en cours, suppression des fichiers comprise, et refuse les nouvelles (HTTP 503). Une suppression ne touche donc jamais les photos restaurées.
 
 Ces trois ordres sont forcés dans les tests en retenant la lecture des références. La garantie repose sur un seul processus backend. Elle ne couvre ni une base modifiée de l’extérieur pendant la vérification, ni un second processus.
 
 **Extension de `touches`.** `foldSpelling` passe de `backup.test.ts` à `src/test/volume.ts` pour servir aux deux fichiers de tests, et couvre en plus `fs.promises.stat` et `unlink`. `cocktailService.ts` n’a pas eu besoin de changer.
 
-**Tests.** `cocktails.test.ts` et `cocktailImage.test.ts`, 218 cas. Chaque cas compare la référence, les octets et la liste exacte des fichiers. Les cas où une photo reste sont ensuite exportés et restaurés.
+**Tests.** `cocktails.test.ts` et `cocktailImage.test.ts`, 218 cas. La première série compare la référence et les octets de la voisine, puis la liste exacte des fichiers avant restauration. Elle ne revérifiait ensuite que la voisine et ne restaurait pas après le retrait de la dernière référence.
 
 | Service | Volume insensible | Volume sensible |
 | --- | ---: | ---: |
 | base | 37 échecs, 6 ignorés | 37 échecs (les mêmes) |
 | corrigé | 212 réussites, 6 ignorés | 218 réussites |
 
-Parmi les 37 échecs de la base, 21 montrent un fichier perdu et 8 l’absence de vérification à faire échouer. Les 8 derniers, sur les accès concurrents, échouent parce que l’ancien code n’a aucune lecture à retenir : ils ne prouvent pas une perte. Quinze mutations de la correction sont détectées sur chaque volume. La suite backend complète, sans `scripts/performance`, passe aussi sur les deux : 3 006 réussites et 9 cas ignorés, puis 3 012 et 3.
+Parmi les 37 échecs de la base, 21 montrent un fichier perdu et 8 l’absence de vérification à faire échouer. Les 8 derniers, sur les accès concurrents, échouent parce que l’ancien code n’a aucune lecture à retenir : ils ne prouvent pas une perte. Le premier script de mutations comptait toute sortie non nulle, sans vérifier la cause. La suite backend complète, sans `scripts/performance`, passe aussi sur les deux : 3 006 réussites et 9 cas ignorés, puis 3 012 et 3.
 
 **Mesuré ou simulé.** Volume insensible : les collisions de casse et d’Unicode sont réelles. Volume sensible : celles de casse sont simulées par `foldSpelling`, celle d’Unicode est réelle, et la coexistence de `old-480.webp` et `OLD-480.WEBP` est réelle. Ces six derniers cas sont ignorés sur un volume insensible, qui ne peut pas contenir les deux fichiers. En CI sous Linux, casse et Unicode sont simulées. Les erreurs de lecture sont toujours simulées.
 
@@ -165,3 +165,7 @@ Parmi les 37 échecs de la base, 21 montrent un fichier perdu et 8 l’absence d
 **Pour les notes de version.** Supprimer une recette ou remplacer sa photo ne retire plus la photo principale d’une autre recette. Aucune action de mise à niveau. Une photo déjà perdue ne revient pas.
 
 **Reprise.** Sur signal du coordinateur : intégration de `develop`, `verify --targeted`, publication, puis `verify --full` et relecture indépendante.
+
+### 2026-12-27 · Relecture intermédiaire, deuxième passe locale
+
+Reprise à `59a8420e57b35f7a41306992bbf196f2b25a54ae`, sans changer de base. Extension de `touches` à `photoInventory.ts` pour exporter le prédicat d’ambiguïté de C-100. Le service l’importait déjà pour lire les références. Aucun import du nettoyage hors ligne, aucune dépendance circulaire. Après filtrage par `safeUploadPath`, un seul nom ambigu parmi les références restantes suffit à garder tous les anciens fichiers et à journaliser le doute. Aucune URL n’est résolue en chemin. Les UUID neufs d’un envoi échoué restent nettoyés directement.

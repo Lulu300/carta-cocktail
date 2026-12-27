@@ -403,7 +403,11 @@ zip -d copie.zip 'uploads/PHOTO-480.WEBP'
 
 > **Attention : risque de perte jusqu’à la version 1.24.0 incluse.** Quand une recette est supprimée ou que sa photo est remplacée, ces versions suppriment aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Dans les cas ci-dessous, cela peut effacer **la photo principale d’une autre recette**. Sur ces versions, ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
 
-Les versions suivantes gardent toute photo principale encore utilisée par une recette. Une photo commune à plusieurs recettes disparaît avec la dernière. Si la base ou le dossier des photos ne peut pas être vérifié, aucun fichier n’est supprimé : la recette est bien supprimée ou modifiée, et le journal affiche `[uploads] Kept … and its copies`. Les fichiers en trop restent alors en place. La commande des [photos orphelines](#examiner-et-retirer-des-photos-orphelines) reconnaît seulement ceux que l’application a nommés. Un nom ancien comme `old.jpg` est à examiner à la main. Une photo déjà perdue avec une ancienne version ne revient pas : cherchez-la dans une sauvegarde précédente.
+Les versions suivantes gardent les photos principales encore utilisées. Si plusieurs recettes utilisent la même photo, elles gardent aussi ses copies jusqu’au retrait de la dernière référence. Cherchez une photo déjà perdue dans une sauvegarde précédente.
+
+**Si le journal affiche `[uploads] Kept … and its copies`**, la recette a bien été supprimée ou modifiée, mais le backend a gardé tous les anciens fichiers. Il n’a pas pu vérifier la base ou le volume, ou un nom encore utilisé prête à confusion dans une URL. Par exemple, avec `old-480.webp#ancienne.jpg`, la carte demande `old-480.webp` alors que l’export cherche le nom complet. Mettez les deux fichiers à l’abri et vérifiez leur contenu. Si le fichier au nom complet manque, l’export reste impossible. La commande des [photos orphelines](#examiner-et-retirer-des-photos-orphelines) refuse les références ambiguës et ne propose pas les noms anciens comme `old.jpg`. Des copies peuvent aussi apparaître après le nettoyage si leur régénération était déjà en cours.
+
+**Un export réussi peut alors être refusé à la restauration.** Par exemple, une recette garde `old.jpg` et une autre vient de perdre sa référence à `OLD-480.WEBP`. Si ce dernier fichier reste sur le disque, que `old-480.webp` manque sous son nom exact et que le backend peut le recréer, un volume qui confond les deux noms provoque un refus HTTP 400 avant tout remplacement. Deux écritures Unicode peuvent aussi se confondre. Gardez le ZIP d’origine intact et mettez l’ancienne photo de côté. Ne la supprimez pas et ne lui donnez pas le nom de la copie sans avoir identifié son contenu. Suivez la [procédure de récupération](#fichier-de-casse-différente-à-la-place-dune-copie-réduite), puis [testez la restauration](#tester-une-restauration).
 
 Cette protection vaut pour les suppressions faites par l’application. Elle ne couvre ni un fichier retiré à la main, ni une base modifiée pendant que le backend tourne. Elle ne choisit pas non plus la bonne miniature : les précautions ci-dessous restent utiles.
 
@@ -411,14 +415,13 @@ Des photos principales peuvent se partager un fichier :
 
 - `photo.jpg` et `photo.webp` ont les mêmes copies réduites, sur tous les volumes ;
 - `A.jpg` et `a.png` ont les mêmes copies, sur un volume insensible à la casse ;
-- `old-480.webp` est à la fois la photo principale d’une recette et la copie de `old.jpg`. Il en va de même avec `-960.webp` et `-og.jpg`, et avec une autre casse sur un volume qui l’ignore ;
-- deux recettes utilisent exactement la même photo principale.
+- `old-480.webp` est à la fois la photo principale d’une recette et la copie de `old.jpg`. Il en va de même avec `-960.webp` et `-og.jpg`, et avec une autre casse sur un volume qui l’ignore.
 
 L’application donne un nom unique à chaque photo envoyée : les photos ajoutées depuis l’admin ne sont pas concernées. Ces cas supposent une base ou des fichiers modifiés à la main, ou une ancienne sauvegarde qui en contient.
 
 La restauration accepte le fichier commun, légitime sous son propre nom. **Une recette peut alors afficher la miniature ou l’aperçu de lien de l’autre**, même si les photos principales sont intactes. Restaurer de nouveau, même sur un volume qui distingue la casse, ne suffit pas toujours : une copie présente dans le ZIP est remise en place telle quelle, même si elle montre l’autre photo.
 
-Quand une de ces recettes est supprimée ou reçoit une autre photo, les copies communes qui ne sont la photo principale d’aucune recette sont supprimées. La photo restante s’affiche alors en pleine taille. Ses copies sont recréées au prochain démarrage du backend, si elle est lisible.
+Quand deux photos différentes ont le même radical, retirer la dernière référence à l’une retire aussi leurs copies communes, sauf si une recette les utilise comme photo principale. En revanche, retirer `old-480.webp` seul laisse `old.jpg` et ses deux autres copies en place. Au prochain démarrage ou après restauration, le backend tente de recréer les copies manquantes. Il faut que la photo restante soit lisible et que les dimensions réduites soient acceptées par le format de la copie.
 
 Ne renommez pas une photo principale à la main : la recette garderait l’ancien nom et sa photo serait manquante. Procédez dans cet ordre :
 

@@ -5,7 +5,7 @@ import type { Cocktail } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { NotFoundError } from '../../errors';
 import { describeError } from '../../utils/describeError';
-import { referencedPhotos } from '../photoInventory';
+import { ambiguousReference, referencedPhotos } from '../photoInventory';
 import { derivedVariantNames, safeUploadPath, storeUploadedImage } from './imageVariants';
 
 /** Accepted image extensions and the only MIME type each one may come with. */
@@ -52,16 +52,24 @@ async function deleteFileQuietly(filePath: string): Promise<void> {
   }
 }
 
-/** Paths of these photos in the upload folder. A name that is not a bare file name has none. */
-function uploadPaths(imagePaths: string[]): string[] {
-  return imagePaths.map(safeUploadPath).filter((filePath) => filePath !== null);
-}
-
 function pathsWithCopies(imagePath: string): string[] {
   // Checked first: `..` is no photo, but the names of its copies would pass
-  return safeUploadPath(imagePath)
-    ? uploadPaths([imagePath, ...derivedVariantNames(imagePath)])
-    : [];
+  const photo = safeUploadPath(imagePath);
+  if (!photo) return [];
+  const copies = derivedVariantNames(imagePath).map(safeUploadPath);
+  return [photo, ...copies.filter((filePath) => filePath !== null)];
+}
+
+/** A literal filename may point to a different photo in a URL. Never try to resolve it here. */
+async function referencedPaths(): Promise<Set<string>> {
+  const paths = new Set<string>();
+  for (const name of await referencedPhotos(prisma)) {
+    const filePath = safeUploadPath(name);
+    if (!filePath) continue;
+    if (ambiguousReference(name)) throw new Error('Ambiguous photo reference in an upload URL');
+    paths.add(filePath);
+  }
+  return paths;
 }
 
 /**
@@ -86,13 +94,16 @@ async function fileIdentity(filePath: string): Promise<string | undefined> {
 async function unusedFiles(imagePath: string): Promise<string[]> {
   const filePaths = pathsWithCopies(imagePath);
   if (filePaths.length === 0) return [];
-  const references = await referencedPhotos(prisma);
-  if (references.includes(imagePath)) return [];
-  const used = new Set(await Promise.all(uploadPaths(references).map(fileIdentity)));
+  const references = await referencedPaths();
+  if (references.has(filePaths[0])) return [];
+  const used = new Set(await Promise.all([...references].map(fileIdentity)));
   const identities = await Promise.all(filePaths.map(fileIdentity));
   const isUsed = (identity: string | undefined) => identity !== undefined && used.has(identity);
   if (isUsed(identities[0])) return [];
-  return filePaths.filter((_, index) => identities[index] && !isUsed(identities[index]));
+  // Keep exact references even if the two lookups disagree (e.g. backfill just wrote a copy).
+  return filePaths.filter(
+    (file, index) => !references.has(file) && identities[index] && !isUsed(identities[index]),
+  );
 }
 
 /**
