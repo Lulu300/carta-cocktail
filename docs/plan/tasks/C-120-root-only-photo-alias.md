@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-117]
 touches: [docs/operations.md, backend/src/routes/backup.test.ts]
 sources: []
-branch:
+branch: docs/C-120-root-only-photo-alias
 pr:
 ---
 
@@ -68,3 +68,15 @@ Ne déduire aucune destination d’écriture d’une adresse décodée. Une ress
 « Dès C‑117, refuser avant remplacement si l’accès à une photo principale n’est pas garanti, avec ou sans sous-dossier. Réserver la procédure de récupération à C‑120. »
 
 C-117 assure le refus. C-120 redevient autonome et reste à faire après fusion de C-117. Sa seule portée est la procédure sur copie isolée pour ce transfert. Aucun changement de comportement en production.
+
+### 2026-12-27 · Récupération sur copie et essais locaux
+
+Sur la base `8126b472` après fusion de C-117, [procédure de transfert](../../operations.md#récupérer-sur-copie-un-transfert-refusé-pour-la-casse) et tests à `dffba632301c7f3347f4c83263c5bccbaf211d26`. Une preuve indépendante de l’identité et le corps du GET sur l’essai source sont indispensables. Après confirmation, un nouveau ZIP conserve chaque entrée et ajoute le JPEG servi sous `transfert-<id>.jpg`. Seul le champ `imagePath` de la recette identifiée change dans la base de travail. Aucun nom d’écriture ne vient d’une URL. Ni retrait d’entrée inutilisée, ni déplacement d’une image à la place d’une miniature. Aucune modification du code de production, du contrat ou du schéma.
+
+**Transfert réel de données synthétiques entre APFS.** Avant et après suppression de la troisième recette ou remplacement de sa photo, le GET de `/uploads/COVER.JPG` rend 200 et le SHA-256 de `cover.jpg` (`28bf73ea`), distinct du fichier littéral (`7c50e31b`). Après restauration sur l’insensible, même résultat et même identité de fichier pour les deux graphies. Les quatre ZIP, sans puis avec note, ont pour préfixes SHA-256 `b156ff4b` et `cb7057d8` après suppression, `f48447c3` et `96eb3266` après remplacement. Sur le sensible, quatre refus HTTP 400 avant bascule, sans rattrapage. Références, fichiers, recette témoin, session et jeton restent utilisables. Aucune copie de prérestauration ajoutée.
+
+**Récupération.** Exécution du script extrait du guide sur les quatre duplicatas. Comparaison des entrées, du schéma et des 19 tables. Les quatre restaurations sur le sensible ignorent uniquement la note quand elle existe. Les quatre nouveaux exports se restaurent sur le sensible sans fichier ignoré. Après chaque rattrapage, vérification des associations et des fichiers, dont les deux JPEG initiaux. Sur ces huit restaurations, 20 GET principaux et 60 GET de variantes rendent les octets attendus. Les 30 copies régénérées n’ont connu aucun échec. Les variantes omises à l’export sont comparées à une génération témoin depuis l’original stocké. Les empreintes des ZIP de départ et de leurs duplicatas restent intactes.
+
+**Arrêts et limites.** Sur chacun des quatre ZIP, 52 motifs d’arrêt sur copies, dont identité ou relevé incohérent, réponse absente ou changée, références multiples, fichier manquant, lien, doublon, casse, NFC et NFD, nom occupé ou miniature réservée absente. Aucun résultat accepté ni original altéré. Les autres noms de photos sont limités à des noms simples ASCII. Les sondes locales sur 24 instances isolées donnent 372 réponses pour 372 envois, dont quatre refus attendus et aucun 429. Maximum par instance de 3 appels API sur 600 et 2 sauvegardes sur 10. Les suites permanentes restent hors de ce relevé. Aucun essai par navigateur ou proxy.
+
+**Relecture.** Node 26, backend en série. Les six tests du guide (Python 3.9 ou ultérieur) passent sur chaque volume et font partie des quatre suites photo. Sur l’insensible, 633 réussites et six cas de coexistence ignorés. Sur le sensible, 641 réussites. Format, types, lint et compilation du backend réussis. Vérification réelle, couvertures, publication et CI en attente du signal de la coordination. Aucune action de mise à niveau requise.
