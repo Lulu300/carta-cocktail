@@ -171,9 +171,12 @@ export default defineConfig({
     },
     rolldownOptions: {
       output: {
-        // Stable vendor code in its own chunks keeps its long-term cache across app releases.
-        // Each group also takes the dependencies of the packages it matches
-        // (includeDependenciesRecursively defaults to true), like Rollup's manualChunks did.
+        // Stable vendor code stays in two independent long-term cache chunks. For those vendor
+        // groups, Rolldown keeps includeDependenciesRecursively: true (its default), matching
+        // Rollup's manualChunks. The third group merges the eleven small public-shell modules
+        // already loaded statically by index.html (otherwise split into ToastStore, Spinner and
+        // Icon) with includeDependenciesRecursively: false so it stays bounded to those exact
+        // paths and never pulls in vendor or lazy admin code.
         codeSplitting: {
           groups: [
             {
@@ -185,6 +188,11 @@ export default defineConfig({
             {
               name: 'vendor-i18n',
               test: /[\\/]node_modules[\\/](i18next|react-i18next|i18next-browser-languagedetector)[\\/]/,
+            },
+            {
+              name: 'public-ui',
+              test: /[\\/]src[\\/](components[\\/]ui[\\/](Icon\.tsx|Spinner\.tsx|ToastStore\.ts|classNames\.ts)|i18n[\\/](index\.ts|locales[\\/]public[\\/](en|fr)\.json)|services[\\/](http|sessionToken)\.ts|utils[\\/](languageChoice|localization)\.ts)$/,
+              includeDependenciesRecursively: false,
             },
           ],
         },
