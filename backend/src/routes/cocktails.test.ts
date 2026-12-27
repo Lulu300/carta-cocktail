@@ -2421,6 +2421,46 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       },
     );
 
+    it.each(OPERATIONS)(
+      'a %s preserves a nested photo requested through an escaped slash',
+      async (operation) => {
+        const source = '12121212-1212-4212-8212-121212121212.webp';
+        const copy = derivedVariantNames(source)[1];
+        const literal = 'sub%2F' + copy;
+        const nested = 'sub/' + copy;
+        const [recipe] = await storePhotos(['third.jpg', source, literal]);
+        fs.mkdirSync(uploadedFile('sub'));
+        const photo = await writeStoredPhoto(
+          nested,
+          await testImage({ width: 93, format: 'webp' }),
+        );
+        const get = () => request.get('/uploads/' + literal).expect(200);
+        await backfillImageVariants(prisma);
+        const root = readPhoto(copy);
+        const stored = readPhoto(literal);
+        expect(root).not.toEqual(photo);
+        expect(stored).not.toEqual(photo);
+        expect((await get()).body).toEqual(photo);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        await run(operation, recipe);
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
+        expect((await get()).body).toEqual(photo);
+        await withBackupArchive(new AbortController().signal, async (file) => {
+          const zip = new AdmZip(file);
+          expect(zip.readFile('uploads/' + nested)).toEqual(photo);
+          expect(zip.readFile('uploads/' + literal)).toEqual(stored);
+          expect(zip.getEntry('uploads/' + copy)).toBeNull();
+          expect((await restoreBackup(file)).skippedFiles).toBe(0);
+        });
+        await backfillImageVariants(prisma);
+        expect((await get()).body).toEqual(photo);
+        expect(readPhoto(copy)).toEqual(root);
+        expect(readPhoto(literal)).toEqual(stored);
+      },
+    );
+
     it.each(forEachOperation([['old-480.webp#ancienne.jpg'], ['/old-480.webp']]))(
       'a %s keeps the only served file when the literal photo %s is missing',
       async (operation, name) => {

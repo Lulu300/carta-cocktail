@@ -653,7 +653,6 @@ function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
  * An ambiguous URL can serve a copy as a main photo even if its literal
  * filename is different. Only UUID copies (ASCII) can be omitted. Look for
  * possible names in src and srcset without resolving a URL or opening a path.
- * Extra matches, e.g. in a query string, cost space but preserve the bytes.
  */
 function possibleCopyAliases(originals: ReadonlySet<string>) {
   const aliases = new Set<string>();
@@ -662,14 +661,28 @@ function possibleCopyAliases(originals: ReadonlySet<string>) {
     for (const name of [original, ...derivedVariantNames(original)]) {
       // URL parsing strips tabs and newlines, srcset can also split on them.
       for (const spelling of [name, name.replace(/[\t\r\n]/g, '')]) {
-        const decoded = spelling.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
-          String.fromCharCode(parseInt(hex, 16)),
-        );
-        for (const token of decoded.toLowerCase().split(/[^a-z\d.-]+/)) aliases.add(token);
+        for (const token of possibleRootNames(spelling)) aliases.add(token);
       }
     }
   }
   return aliases;
+}
+
+function possibleRootNames(spelling: string): string[] {
+  // Only strip a query or fragment for a single URL. A srcset separator
+  // could introduce another candidate, so keep scanning in that case.
+  const single = !/[,\s]/u.test(spelling);
+  const request = single ? spelling.split(/[?#]/, 1)[0] : spelling;
+  const decoded = request.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
+    String.fromCharCode(parseInt(hex, 16)),
+  );
+  // Keeping a root copy makes restore skip its nested namesake. Exclude
+  // unambiguous subpaths only, leaving dot segments and empty parts alone.
+  const parts = decoded.split('/');
+  if (single && parts.length > 1 && parts.every((part) => part && part !== '.' && part !== '..')) {
+    return [];
+  }
+  return decoded.toLowerCase().split(/[^a-z\d.-]+/);
 }
 
 async function writeEntries(

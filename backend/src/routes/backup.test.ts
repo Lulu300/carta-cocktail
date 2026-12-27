@@ -580,6 +580,7 @@ describe('shared backup limits', () => {
     ['query', 0, (name: string) => name.toUpperCase() + '?v=1.jpg'],
     ['percent escape', 1, (name: string) => name.replace('-480', '%2D480')],
     ['srcset separator', 2, (name: string) => name + ' 1x,other.jpg'],
+    ['srcset tab', 1, (name: string) => name + '\t1x,other.jpg'],
   ] as const)(
     'counts only the extra copy a %s could expose against the ZIP limit',
     async (_, slot, alias) => {
@@ -601,6 +602,17 @@ describe('shared backup limits', () => {
       expect(JSON.parse(String(refusal.body)).error).toMatch(/ZIP entries/);
     },
   );
+
+  it('keeps the width candidates of a srcset with an escaped UUID stem', async () => {
+    const source = await storeUploadedImage(await testImage());
+    const alias = source.replace('-', '%2D').replace('.webp', '.jpg');
+    await writeStoredPhoto(alias);
+    for (const imagePath of [source, alias]) await seedCocktail({ imagePath });
+    const archive = new AdmZip(await exportBackup());
+    for (const copy of derivedVariantNames(source).filter((name) => name.endsWith('.webp'))) {
+      expect(archive.readFile('uploads/' + copy)).toEqual(fs.readFileSync(uploadedFile(copy)));
+    }
+  });
 
   it('still restores literal names that are ambiguous in an upload URL', async () => {
     const imagePath = `${crypto.randomUUID()}.webp#old.jpg`;
@@ -1151,6 +1163,31 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         .map((entry) => path.relative(config.uploadDir, path.join(entry.parentPath, entry.name)))
         .sort();
     }
+
+    it.each(['?', '#'])(
+      'ignores a copy name mentioned only after %s in a URL',
+      async (separator) => {
+        const { copies } = await modernPhotoWithCopies();
+        const copy = copies[1];
+        const literal = `plain.jpg${separator}next=${copy}`;
+        const nested = 'sub/' + copy;
+        await writeNamesakes([nested]);
+        const expected = readUpload(nested);
+        await writeStoredPhoto(literal);
+        const served = await writeStoredPhoto('plain.jpg');
+        await seedCocktail({ imagePath: literal });
+
+        const backup = await exportBackup();
+        expect(uploadEntries(backup)).not.toContain('uploads/' + copy);
+        expect(uploadEntries(backup)).toContain('uploads/' + nested);
+        const result = await importBackup(backup);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(0);
+        await backfillImageVariants(prisma);
+        expect(readUpload(nested)).toEqual(expected);
+        expect(readUpload('plain.jpg')).toEqual(served);
+      },
+    );
 
     it.each(ORDERS)(
       'makes the copies from the photo and puts namesakes back in their folder, %s',
