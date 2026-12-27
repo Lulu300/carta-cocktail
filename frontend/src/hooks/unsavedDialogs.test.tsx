@@ -2,6 +2,7 @@ import { afterEach, it, expect, vi } from 'vitest';
 import { act, createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import {
   button,
+  escapeDialog as escape,
   link,
   openPage,
   openWithDelayedPage,
@@ -28,7 +29,6 @@ afterEach(clearToasts);
 const modal = () => screen.getByRole('dialog');
 const field = (name: string) => within(modal()).getByRole('textbox', { name });
 const action = (name: string) => within(modal()).getByRole('button', { name });
-const escape = () => fireEvent(modal(), new Event('cancel', { cancelable: true }));
 
 it.each([
   ['en', 'Add Unit', 'Plural', 'Stay', 'Discard', 'Cancel'],
@@ -287,6 +287,38 @@ it.each([
   },
 );
 
+it.each([200, 409])('keeps a new type draft after remount during DELETE %i', async (status) => {
+  const queryClient = createTestQueryClient();
+  mockApiResponse('get', '/api/category-types', [
+    buildCategoryTypeListItem({ name: 'HOUSE', _count: { categories: 0 } }),
+  ]);
+  const release = holdApiResponse(
+    'delete',
+    '/api/category-types/:name',
+    { error: 'Old refusal' },
+    status,
+  );
+  const request = captureRequest('delete', '/api/category-types/:name');
+  const user = openPage('', { dashboard: <CategoriesPage />, queryClient });
+  await user.click(button('Manage Types'));
+  await user.click(await within(modal()).findByRole('button', { name: 'Delete' }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  await request.url;
+  expect(action('Edit')).toBeDisabled();
+  await user.click(action('Close'));
+  await user.click(button('Manage Types'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  change(field('Type Name'), 'New');
+  release();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(request.count()).toBe(1);
+  expect(screen.queryByText('Old refusal')).toBeNull();
+  expect(field('Type Name')).toHaveValue('New');
+  escape();
+  await user.click(button('Stay'));
+  expect(field('Type Name')).toHaveValue('New');
+});
+
 it('protects custom emoji before and after applying it, then clears on save', async () => {
   const user = openPage('', { dashboard: <IngredientsPage /> });
   await user.click(button('Add Ingredient'));
@@ -299,6 +331,28 @@ it('protects custom emoji before and after applying it, then clears on save', as
   await user.click(action('Save'));
   await screen.findByText('Ingredient created');
   expect(warned()).toBe(false);
+});
+
+it('keeps focus on Stay until a pending refusal can be shown in the parent dialog', async () => {
+  const user = openPage('', { dashboard: <MenusPage /> });
+  const release = holdApiResponse('post', '/api/menus', { error: 'Already used' }, 409);
+  const request = captureRequest('post', '/api/menus');
+  await user.click(button('Add Menu'));
+  change(field('Name'), 'Autumn');
+  change(field('Menu address'), 'autumn');
+  await user.click(action('Save'));
+  await request.body;
+  await waitFor(() => expect(field('Name')).toBeDisabled());
+  escape();
+  const stay = button('Stay');
+  expect(stay).toHaveFocus();
+  release();
+  await screen.findByText('Already used');
+  expect(stay).toHaveFocus();
+  await user.click(stay);
+  expect(action('Dismiss error')).toHaveFocus();
+  expect(field('Name')).toHaveValue('Autumn');
+  expect(request.count()).toBe(1);
 });
 
 it('honours Back while a menu is saved instead of opening its editor', async () => {
@@ -475,7 +529,7 @@ it('does not resubmit a pending section creation on discard and reopening', asyn
   const queryClient = createTestQueryClient();
   mockApiResponse('get', '/api/menus/3', buildMenu({ id: 3, sections: [] }));
   const path = '/api/menu-sections/menu/3/sections';
-  const release = holdApiResponse('post', path, buildMenuSection({ name: 'First' }), 201);
+  const release = holdApiResponse('post', path, buildMenuSection({ id: 41, name: 'First' }), 201);
   const writes = captureRequest('post', path);
   const user = openPage('menus/3', { queryClient });
   await user.click(await screen.findByRole('button', { name: 'Add a section' }));
@@ -491,6 +545,17 @@ it('does not resubmit a pending section creation on discard and reopening', asyn
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
   expect(field('Section name')).toHaveValue('Next');
   expect(writes.count()).toBe(1);
+  expect(await writes.body).toEqual({ name: 'First' });
+  escape();
+  await user.click(button('Stay'));
+  expect(field('Section name')).toHaveValue('Next');
+  mockApiResponse('post', path, buildMenuSection({ id: 42, name: 'Next' }), 201);
+  const second = captureRequest('post', path);
+  await user.click(action('Create'));
+  expect(await second.body).toEqual({ name: 'Next' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(second.count()).toBe(1);
+  expect(warned()).toBe(false);
 });
 
 it('invalidates an old close request when another field changes under an incomplete date', async () => {

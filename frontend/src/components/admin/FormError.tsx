@@ -36,8 +36,16 @@ export default function FormError({
     if (!isError) return;
     // The disabled submit button may have lost focus. Reveal the entire
     // message, including lines below the dismiss button on a narrow phone.
-    dismiss.current?.focus({ preventScroll: true });
-    dismiss.current?.scrollIntoView?.({ block: 'center' });
+    const reveal = () => {
+      dismiss.current?.focus({ preventScroll: true });
+      dismiss.current?.scrollIntoView?.({ block: 'center' });
+    };
+    // A refusal can arrive underneath the discard question. Its parent
+    // is inert until the native dialog closes. Unmounting cancels the retry.
+    const question = document.querySelector('dialog[open][role="alertdialog"]');
+    if (!question) return reveal();
+    question.addEventListener('close', reveal, { once: true });
+    return () => question.removeEventListener('close', reveal);
   }, [isError, error]);
 
   const acknowledge = () => {

@@ -43,16 +43,16 @@ let scrollLockCount = 0;
 let overflowBeforeLock = '';
 
 function lockPageScroll() {
+  const { style } = document.body;
   if (scrollLockCount === 0) {
-    overflowBeforeLock = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    overflowBeforeLock = style.overflow;
+    style.overflow = 'hidden';
   }
   scrollLockCount += 1;
-}
-
-function unlockPageScroll() {
-  scrollLockCount -= 1;
-  if (scrollLockCount === 0) document.body.style.overflow = overflowBeforeLock;
+  return () => {
+    scrollLockCount -= 1;
+    if (scrollLockCount === 0) style.overflow = overflowBeforeLock;
+  };
 }
 
 /**
@@ -113,7 +113,7 @@ export default function Modal({
     setIsShown(dialog.open);
     if (!open) return;
     active.current = true;
-    lockPageScroll();
+    const unlockPageScroll = lockPageScroll();
     return () => {
       // Some implementations emit close synchronously, including on a
       // StrictMode cleanup before the first interaction.
