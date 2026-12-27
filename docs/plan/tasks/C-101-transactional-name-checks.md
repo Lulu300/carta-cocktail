@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: in-progress
+status: review
 owner: agent
 depends_on: []
 touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts, backend/src/test/gate.test.ts, docs/plan/tasks/C-113-write-lock-waits.md]
@@ -86,3 +86,14 @@ Ne pas modifier le traitement des fichiers de C-93. Une expiration rendue en 500
   - **Vérifications sur `e2e3afff`.** 2 861 tests backend, mêmes taux de couverture, lignes modifiées à 100 %. Lint, format, types, compilation et `db:check` réussis, aucun nouveau constat de qualité. Les nouveaux tests contre les routes de `8897327e` donnent toujours 18 échecs. `gate.ts` passe à 67 lignes, complexité 2.
 - 2026-12-26 — Relecture du delta jusqu’à `e8890d80`, sans correction demandée dans le code. Six précisions de texte traitées, ici et dans C-113. Le coordinateur garde les délais actuels et l’absence de renvoi automatique pour `P2028`. C-101 ne reçoit aucune modification globale. Les tests des conditions mesurées iront dans C-113.
 - 2026-12-26 — La fiche [C-113](C-113-write-lock-waits.md) entre dans `touches`. Elle isole l’arbitrage sur les verrous et ne modifie aucun comportement.
+
+### 2026-12-27 · Reprise locale après fusion de `develop`
+
+Fusion de `4826d218` dans `2f29dc35` sans conflit, contrôles sur `6deecd65` avec Node 26.15.0 et des données synthétiques. Les deux relectures intermédiaires et leurs suites ont été vérifiées. Aucun changement de code nécessaire.
+
+- **Témoin des quatre routes.** Avec les seules routes de `4826d218` et la barrière actuelle, 18 des 112 tests de catégories et d’unités échouent. Avec C-101, les 112 passent, ainsi que les 4 tests de la barrière. Les refus après création du type annulent celui-ci et la même requête réussit une fois le déclencheur retiré.
+- **Précision sur les unités.** Le témoin `PUT` puis `POST` du 26 décembre et une nouvelle lecture des lignes après chaque paire ne confirment pas le doublon indiqué plus haut pour cet ordre. Sur les trois variantes de casse et d’accent, les anciennes routes donnent 409 puis 201, contre 200 puis 409 avec C-101. Une seule ligne porte l’abréviation visée dans les deux cas. Avec les anciennes routes, deux créations ou deux modifications concurrentes peuvent bien créer un doublon de casse.
+- **Imports.** Douze essais complémentaires avec la barrière, dans les deux ordres, croisent les catégories avec les imports de bouteilles et de recettes, et les unités avec celui de recettes. Les anciennes routes laissent trois doublons quand le `POST` direct part en premier. Dans les trois essais où le `PUT` direct part en premier, l’import le devance sans doublon. Avec C-101, l’import réutilise la ligne si l’écriture directe passe en premier. Dans l’autre ordre, l’écriture directe reçoit 409. Les références importées pointent vers la seule ligne de la clé, sans type superflu.
+- **Maintenance.** Sur chacune des quatre routes, la préparation d’une restauration attend l’écriture admise et refuse la suivante en 503. Une sonde distincte confirme l’ordre des refus 404, 409 et 400 sur les catégories.
+- **Contrôles locaux.** 811 tests backend ciblés dans 17 fichiers, 19 tests du plan et des guides, lint, format, types, compilation, `db:check` et validation du plan réussis. Les sondes complémentaires restent hors dépôt. L’aperçu `verify --targeted --dry-run` ne signale aucun chemin hors périmètre.
+- **Suite sur signal.** Validation complète sur le moteur réservé, PR, CI et relecture indépendante du SHA final restent à faire. Les mesures de verrou du 26 décembre restent celles de leur base. Le 503 immédiat sous verrou externe décidé par le propriétaire relève de C-113 après fusion de C-101. Les délais et la réponse 500 à `P2028` sont conservés.
