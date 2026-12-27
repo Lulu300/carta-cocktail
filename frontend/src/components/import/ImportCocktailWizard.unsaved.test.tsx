@@ -207,7 +207,9 @@ it('cancels a slow departure on a later manual stock choice and allows leaving a
   await user.click(link('Units'));
   await user.click(button('Leave'));
   expect(location.pathname).toBe('/admin/units');
-  change(name, 'Rum Gold');
+  await act(async () => {
+    change(name, 'Rum Gold');
+  });
   await waitFor(() => expect(location.pathname).toBe('/admin'));
   await finish();
   expect(name).toHaveValue('Rum Gold');
