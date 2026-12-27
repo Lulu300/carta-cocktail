@@ -3,37 +3,57 @@ import type { ImportMatchStatus } from '../../types';
 import Badge from '../ui/Badge';
 import { cx } from '../ui/classNames';
 
-const DOT_CLASSES: Record<ImportMatchStatus, string> = {
-  matched: 'bg-success',
-  missing: 'bg-warning',
-  ambiguous: 'bg-danger',
+export type MatchTone = 'success' | 'warning' | 'danger' | 'info';
+
+type MatchTarget =
+  { tone: MatchTone; status?: never } | { status: ImportMatchStatus; tone?: never };
+
+const STATUS_TONES: Record<ImportMatchStatus, MatchTone> = {
+  matched: 'success',
+  missing: 'warning',
+  ambiguous: 'danger',
 };
 
-const BADGE_TONES = { matched: 'success', missing: 'warning', ambiguous: 'danger' } as const;
+const DOT_CLASSES: Record<MatchTone, string> = {
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
 
-/** Coloured dot in front of an imported entity: found in the database, not found, or several matches. */
-export function MatchDot({ status }: { status: ImportMatchStatus }) {
+function resolveTone(target: MatchTarget): MatchTone {
+  return target.tone ?? STATUS_TONES[target.status];
+}
+
+/** Coloured dot in front of an imported entity: matched, to create, choice required or settled. */
+export function MatchDot(target: MatchTarget) {
   return (
     <span
       aria-hidden="true"
-      className={cx('w-2.5 h-2.5 rounded-full flex-shrink-0', DOT_CLASSES[status])}
+      className={cx('w-2.5 h-2.5 rounded-full flex-shrink-0', DOT_CLASSES[resolveTone(target)])}
     />
   );
 }
 
-/** "Match found", "To create" or "Several matches", after the entity's name. */
-export function MatchBadge({ status, label }: { status: ImportMatchStatus; label: string }) {
-  return <Badge tone={BADGE_TONES[status]}>{label}</Badge>;
+/** Status pill after the entity's name, sharing its tone with `MatchDot`. */
+export function MatchBadge({ label, ...target }: MatchTarget & { label: string }) {
+  return <Badge tone={resolveTone(target)}>{label}</Badge>;
 }
 
 /**
  * Names the existing rows an ambiguous entity could mean: they differ only by case, and the
- * backend refuses to create another one.
+ * backend refuses to create another one. Drops the red alert tone once the row is settled.
  */
-export function AmbiguousMatches({ matches }: { matches: { name: string }[] }) {
+export function AmbiguousMatches({
+  matches,
+  resolved = false,
+}: {
+  matches: { name: string }[];
+  resolved?: boolean;
+}) {
   const { t } = useTranslation();
   return (
-    <p className="text-xs text-danger">
+    <p className={cx('text-xs', resolved ? 'text-fg-muted' : 'text-danger')}>
       {t('importMatches.pickOne', { names: matches.map((match) => match.name).join(', ') })}
     </p>
   );
