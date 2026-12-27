@@ -4,6 +4,7 @@ import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, toSlug, uniqueName } from '../support/api';
 import type { Labels } from '../support/labels';
 import { expectAccessible } from '../support/a11y';
+import { tabKey } from '../support/keyboard';
 import { expectFitsScreen, isFocusRingCovered } from '../support/layout';
 
 test.use({ storageState: ADMIN_STATE_FILE });
@@ -157,13 +158,15 @@ for (const viewport of [
       const question = page.getByRole('alertdialog');
       const stay = question.getByRole('button', { name: labels.stay });
       await expect(stay).toBeFocused();
+      await expectFitsScreen(page);
+      await expectAccessible(page);
       await page.keyboard.press('Escape');
       await expect(dismiss).toBeFocused();
       await expect(location).toHaveValue(shelf);
       await expect(dialog.getByRole('alert')).toHaveText(labels.nameRequired);
       await page.keyboard.press('Escape');
       await expect(stay).toBeFocused();
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tabKey(page));
       await expect(question.getByRole('button', { name: labels.discard })).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(dialog).toBeHidden();

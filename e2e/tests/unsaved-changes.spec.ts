@@ -3,6 +3,7 @@ import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, adminToken, uniqueName } from '../support/api';
 import { expectAccessible } from '../support/a11y';
 import { expectFitsScreen } from '../support/layout';
+import { tabKey } from '../support/keyboard';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 667 } });
 
@@ -30,15 +31,19 @@ test('a selected recipe survives declined Escape and browser Back @matrix', asyn
   await choose();
   const selected = wizard.getByText('recipe.json');
   await expect(selected).toBeVisible();
+  await expectFitsScreen(page);
+  await expectAccessible(page);
   const question = page.getByRole('alertdialog');
   const stay = question.getByRole('button', { name: labels.stay });
   await page.keyboard.press('Escape');
   await expect(stay).toBeFocused();
+  await expectFitsScreen(page);
+  await expectAccessible(page);
   await page.keyboard.press('Enter');
   await expect(selected).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(stay).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(question.getByRole('button', { name: labels.discard })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(open).toBeFocused();

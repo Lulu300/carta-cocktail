@@ -1,4 +1,4 @@
-import { afterEach, it, expect } from 'vitest';
+import { afterEach, it, expect, vi } from 'vitest';
 import { act, createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import {
   button,
@@ -301,6 +301,28 @@ it('protects custom emoji before and after applying it, then clears on save', as
   expect(warned()).toBe(false);
 });
 
+it('honours Back while a menu is saved instead of opening its editor', async () => {
+  history.pushState({ idx: 0 }, '', '/admin/units');
+  const user = openPage('', { dashboard: <MenusPage /> });
+  const release = holdApiResponse('post', '/api/menus', buildMenu({ id: 9 }), 201);
+  const writes = captureRequest('post', '/api/menus');
+  const editor = captureRequest('get', '/api/menus/9');
+  await user.click(button('Add Menu'));
+  change(field('Name'), 'Autumn');
+  change(field('Menu address'), 'autumn');
+  await user.click(action('Save'));
+  await writes.body;
+  history.back();
+  await screen.findByRole('alertdialog');
+  await waitFor(() => expect(history.state.idx).toBe(1));
+  release();
+  await screen.findByText('Unit list');
+  expect(location.pathname).toBe('/admin/units');
+  expect(history.state.idx).toBe(0);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect([writes.count(), editor.count()]).toEqual([1, 0]);
+});
+
 it('does not ask on a successful menu redirect after a 409', async () => {
   const user = openPage('', { dashboard: <MenusPage /> });
   mockApiError('post', '/api/menus', 409, 'Conflict');
@@ -399,6 +421,7 @@ it('keeps a failed inline rename until explicitly discarded', async () => {
 });
 
 it('guards local section changes independently of menu information and inline renaming', async () => {
+  history.pushState({ idx: 0 }, '', '/admin/units');
   mockApiResponse(
     'get',
     '/api/menus/3',
@@ -417,7 +440,24 @@ it('guards local section changes independently of menu information and inline re
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await user.click(button('Add a section'));
   change(field('Section name'), 'Others');
+  history.back();
+  await screen.findByRole('alertdialog');
+  await waitFor(() => expect(history.state.idx).toBe(1));
+  await user.click(button('Stay'));
+  expect(description).toHaveValue('Special menu');
+  expect(name).toHaveValue('Drinks');
+  expect(field('Section name')).toHaveValue('Others');
   await user.click(action('Cancel'));
+  const go = vi.spyOn(history, 'go');
+  try {
+    history.back();
+    await waitFor(() => expect(go).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(history.state.idx).toBe(1));
+  } finally {
+    go.mockRestore();
+  }
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  expect(field('Section name')).toHaveValue('Others');
   await user.click(button('Discard'));
   expect(name).toHaveValue('Drinks');
   expect(warned()).toBe(true);
@@ -426,6 +466,31 @@ it('guards local section changes independently of menu information and inline re
   expect(warned()).toBe(true);
   change(description, original);
   expect(warned()).toBe(false);
+  history.back();
+  await screen.findByText('Unit list');
+  expect(location.pathname).toBe('/admin/units');
+});
+
+it('does not resubmit a pending section creation on discard and reopening', async () => {
+  const queryClient = createTestQueryClient();
+  mockApiResponse('get', '/api/menus/3', buildMenu({ id: 3, sections: [] }));
+  const path = '/api/menu-sections/menu/3/sections';
+  const release = holdApiResponse('post', path, buildMenuSection({ name: 'First' }), 201);
+  const writes = captureRequest('post', path);
+  const user = openPage('menus/3', { queryClient });
+  await user.click(await screen.findByRole('button', { name: 'Add a section' }));
+  const name = field('Section name');
+  change(name, 'First');
+  await user.click(action('Create'));
+  await writes.body;
+  escape();
+  await user.click(button('Discard'));
+  await user.click(button('Add a section'));
+  change(field('Section name'), 'Next');
+  release();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(field('Section name')).toHaveValue('Next');
+  expect(writes.count()).toBe(1);
 });
 
 it('invalidates an old close request when another field changes under an incomplete date', async () => {
@@ -465,6 +530,7 @@ it('detaches an abandoned save without closing the next draft', async () => {
 });
 
 it('preserves new token edits while saving and keeps the selected defaults clean', async () => {
+  const secret = 'synthetic-only-token';
   const user = openPage('settings');
   const name = await screen.findByRole('textbox', { name: 'Token name' });
   const scope = screen.getByRole('combobox', { name: 'Access' });
@@ -474,7 +540,7 @@ it('preserves new token edits while saving and keeps the selected defaults clean
   const release = holdApiResponse(
     'post',
     '/api/api-tokens',
-    { ...buildApiToken(), token: 'test-secret' },
+    { ...buildApiToken(), token: secret },
     201,
   );
   const request = captureRequest('post', '/api/api-tokens');
@@ -486,8 +552,19 @@ it('preserves new token edits while saving and keeps the selected defaults clean
   await screen.findByLabelText('New token');
   expect(name).toHaveValue('Second');
   expect(warned()).toBe(true);
+  await user.click(link('Units'));
+  await user.click(button('Stay'));
+  expect(name).toHaveValue('Second');
   change(name, '');
   expect(warned()).toBe(false);
-  expect(JSON.stringify(window.history.state)).not.toContain('test-secret');
-  expect(JSON.stringify(localStorage)).not.toContain('test-secret');
+  await user.click(link('Units'));
+  await screen.findByText('Unit list');
+  expect(request.count()).toBe(1);
+  expect(JSON.stringify(window.history.state)).not.toContain(secret);
+  const calls = vi.mocked(localStorage.setItem).mock.calls;
+  expect(JSON.stringify(calls)).not.toContain(secret);
+  // Positive control on the test double only. Even removal cannot hide a write.
+  localStorage.setItem('test-control', secret);
+  localStorage.removeItem('test-control');
+  expect(JSON.stringify(calls)).toContain(secret);
 });
