@@ -118,7 +118,12 @@ export default function BottlesPage() {
   const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
-  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
+  const addButton = useRef<HTMLButtonElement>(null);
+  const bottleForm = useEntityForm(
+    (bottle?: Bottle) => toBottleForm(categories, bottle),
+    false,
+    addButton,
+  );
   const {
     create,
     update,
@@ -230,6 +235,7 @@ export default function BottlesPage() {
             refreshStock={async () => !(await stockQuery.refetch()).isError}
           />
           <Button
+            ref={addButton}
             onClick={() => bottleForm.open()}
             disabled={categories.length === 0}
             title={categories.length === 0 ? t('bottles.noCategoryHint') : undefined}

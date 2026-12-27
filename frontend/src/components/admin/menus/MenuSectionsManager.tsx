@@ -10,6 +10,7 @@ import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import FormError from '../FormError';
 import { useConfirmDelete } from '../useConfirmDelete';
+import { useFormTrigger } from '../useEntityForm';
 import { moveSection } from './compositionGestures';
 import ReorderButtons from './ReorderButtons';
 import type { SectionContent } from './sectionContents';
@@ -37,6 +38,7 @@ export default function MenuSectionsManager({
   const mutations = useMenuSections(menuId);
   const { save } = useCompositionGesture(menuId);
   const [newName, setNewName] = useState<string | null>(null);
+  const addButton = useFormTrigger<HTMLButtonElement>(newName !== null);
   const discard = useDiscardChanges(!!newName, newName);
   const close = () => setNewName(null);
   const cancel = () => discard(close);
@@ -62,7 +64,7 @@ export default function MenuSectionsManager({
     <Card as="section" className="mb-6">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-semibold">{t('menus.sections.title')}</h2>
-        <Button variant="secondary" size="sm" onClick={() => setNewName('')}>
+        <Button ref={addButton} variant="secondary" size="sm" onClick={() => setNewName('')}>
           {t('menus.sections.add')}
         </Button>
       </div>
@@ -129,6 +131,7 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
     null,
   );
   const discard = useDiscardChanges(!!draft && draft.name !== draft.initial, draft?.name);
+  const renameButton = useFormTrigger<HTMLButtonElement>(draft !== null);
   const hiddenHint = content && HIDDEN_SECTION_HINTS[content];
 
   const save = (event: FormEvent) => {
@@ -153,6 +156,7 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
         {/* On a phone the actions go to a second line, so the name keeps room. */}
         <div className="flex shrink-0 max-sm:w-full max-sm:justify-end">
           <IconButton
+            ref={renameButton}
             icon="edit"
             label={t('menus.sections.rename', { name: section.name })}
             onClick={() => setDraft({ initial: section.name, name: section.name, saving: false })}

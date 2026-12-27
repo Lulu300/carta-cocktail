@@ -1,4 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 
 export interface EntityForm<T, F> {
@@ -23,6 +30,32 @@ export interface EntityForm<T, F> {
   close: () => void;
 }
 
+/** A save can remove the form before its discard question. Let the browser
+ * restore focus first, then use the trigger from the newly committed page. */
+export function useFormTrigger<T extends Element>(
+  open: boolean,
+  fallback?: RefObject<HTMLElement | null>,
+) {
+  const trigger = useRef<T>(null);
+  const wasOpen = useRef(open);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    if (!closed) return;
+    queueMicrotask(() => {
+      if (wasOpen.current || document.activeElement !== document.body) return;
+      const opener = trigger.current;
+      // Following a link can leave no opener on the destination page.
+      const target =
+        opener instanceof HTMLElement && opener.isConnected && opener !== document.body
+          ? opener
+          : fallback?.current;
+      target?.focus({ preventScroll: true });
+    });
+  }, [open, fallback]);
+  return trigger;
+}
+
 /**
  * State of a create/edit form. Every `open()` rebuilds the whole form from
  * `toForm`, so nothing typed for one entity carries over to the next. State
@@ -33,6 +66,7 @@ export interface EntityForm<T, F> {
 export function useEntityForm<T, F>(
   toForm: (item?: T) => F,
   initiallyOpen = false,
+  fallbackFocus?: RefObject<HTMLElement | null>,
 ): EntityForm<T, F> {
   const [isOpen, setIsOpen] = useState(initiallyOpen);
   const [editing, setEditing] = useState<T | null>(null);
@@ -59,25 +93,14 @@ export function useEntityForm<T, F>(
     [form, pendingText, partialNumber],
   );
   const discard = useDiscardChanges(dirty, revision);
-  const opener = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    if (isOpen) return;
-    const trigger = opener.current;
-    opener.current = null;
-    // A successful save can close the form before its discard question.
-    // Let both native dialogs restore focus first.
-    if (trigger instanceof HTMLElement)
-      queueMicrotask(() => {
-        if (document.activeElement === document.body) trigger.focus({ preventScroll: true });
-      });
-  }, [isOpen]);
+  const openerRef = useFormTrigger<Element>(isOpen, fallbackFocus);
 
   const setField = <K extends keyof F>(key: K, value: F[K]) => {
     setForm((current) => (current[key] === value ? current : { ...current, [key]: value }));
   };
 
   const open = (item?: T, defaults?: Partial<F>) => {
-    if (!isOpen) opener.current = document.activeElement;
+    if (!isOpen) openerRef.current = document.activeElement;
     const initial = { ...toForm(item), ...defaults };
     setEditing(item ?? null);
     setForm(initial);

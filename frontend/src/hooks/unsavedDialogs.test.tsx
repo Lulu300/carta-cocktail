@@ -99,6 +99,28 @@ it('guards multiple incomplete bottle numbers and a partial date independently',
   expect(warned()).toBe(false);
 });
 
+it.each(['save', 'discard'])(
+  'returns to Add Bottle after a linked creation ends with %s',
+  async (mode) => {
+    const user = openPage('bottles?newInCategory=2', { bottles: <BottlesPage /> });
+    const release = holdApiResponse('post', '/api/bottles', buildBottle(), 201);
+    const request = captureRequest('post', '/api/bottles');
+    await screen.findByRole('dialog');
+    change(field('Name (brand)'), 'Reserve');
+    if (mode === 'save') {
+      await user.click(action('Save'));
+      await request.body;
+    }
+    escape();
+    expect(button('Stay')).toHaveFocus();
+    if (mode === 'save') release();
+    else await user.click(button('Discard'));
+    await waitFor(() => expect(button('Add Bottle')).toHaveFocus());
+    expect(request.count()).toBe(Number(mode === 'save'));
+    expect(location.search).toBe('');
+  },
+);
+
 it('discards an incomplete conversion factor only after consent', async () => {
   const user = openPage('units', { units: <UnitsPage /> });
   await user.click(button('Add Unit'));
@@ -568,6 +590,56 @@ it('guards local section changes independently of menu information and inline re
   await screen.findByText('Unit list');
   expect(location.pathname).toBe('/admin/units');
 });
+
+it.each(['create', 'rename', 'elsewhere'])(
+  'restores section focus only if lost on success (%s)',
+  async (mode) => {
+    const creating = mode === 'create';
+    const section = buildMenuSection({ id: 41, menuId: 3, name: 'First' });
+    const menu = buildMenu({ id: 3, sections: creating ? [] : [{ ...section, name: 'Old' }] });
+    mockApiResponse('get', '/api/menus/3', menu);
+    const method = creating ? 'post' : 'put';
+    const path = creating ? '/api/menu-sections/menu/3/sections' : '/api/menu-sections/sections/41';
+    const release = holdApiResponse(method, path, section, creating ? 201 : 200);
+    const request = captureRequest(method, path);
+    const queryClient = createTestQueryClient();
+    const user = openPage('menus/3', { queryClient });
+    const description = await screen.findByRole('textbox', { name: 'Description' });
+    change(description, 'Keep this');
+    const overflow = document.body.style.overflow;
+    const trigger = button(creating ? 'Add a section' : 'Rename Old');
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Section name' });
+    change(input, 'First');
+    await user.keyboard('{Enter}');
+    expect(await request.body).toEqual({ name: 'First' });
+    await waitFor(() => expect(input).toBeDisabled());
+    if (creating) escape();
+    else await user.click(button('Cancel'));
+    expect(button('Stay')).toHaveFocus();
+    if (mode === 'elsewhere') {
+      await user.keyboard('{Enter}');
+      description.focus();
+    }
+    mockApiResponse('get', '/api/menus/3', { ...menu, sections: [section] });
+    const refreshed = captureRequest('get', '/api/menus/3');
+    release();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(refreshed.count()).toBe(1);
+    expect(request.count()).toBe(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.style.overflow).toBe(overflow);
+    expect(description).toHaveValue('Keep this');
+    expect(warned()).toBe(true);
+    if (creating) {
+      expect(trigger).toHaveFocus();
+      await user.tab();
+    }
+    expect(mode === 'elsewhere' ? description : button('Rename First')).toHaveFocus();
+  },
+);
 
 it('does not resubmit a pending section creation on discard and reopening', async () => {
   const queryClient = createTestQueryClient();
