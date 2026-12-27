@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
+import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
 import { mockDownload } from '../../test/download';
@@ -91,14 +90,12 @@ const negroni = buildPublicCocktail({
 });
 
 /** index.css without its comments. */
-const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8').replaceAll(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const stylesheet = readIndexStylesheet().replaceAll(/\/\*[\s\S]*?\*\//g, '');
 
-/** The rules of index.css for paper. */
+/** The recipe's print block follows the menu toolbar's own print rules. */
 function printRules(): string {
-  return stylesheet.slice(stylesheet.lastIndexOf('@media print'));
+  const marker = '@media print';
+  return readBraceBlock(stylesheet.slice(stylesheet.lastIndexOf(marker)), marker);
 }
 
 /** What index.css says of the names of quantity-list on a screen from 20rem. */
