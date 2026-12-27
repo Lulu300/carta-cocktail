@@ -372,11 +372,13 @@ Une miniature WebP manquante peut avoir un nom proche de celui d’une autre rec
 
 Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les octets réellement servis après régénération, même si la réponse vaut 200 ou si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
 
-La restauration est refusée avant tout remplacement (HTTP 400) quand un des fichiers à remettre dans son sous-dossier ne peut pas retrouver sa place sans ambiguïté ni collision :
+La présence d’un fichier dans un sous-dossier déclenche aussi un contrôle des photos principales à la racine. Même une note comme `sub/notes.txt`, normalement ignorée, suffit. Si, comme dans l’exemple de `COVER.JPG`, seule une graphie voisine existe et que le volume de préparation ne trouve pas de correspondance unique, la restauration est refusée avant tout remplacement (HTTP 400). La graphie exacte prime. Le contrôle des graphies voisines tient compte de la casse ASCII et de la normalisation Unicode du volume.
 
-- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire. Pour une photo principale à la racine, la graphie exacte prime. À défaut, le contrôle des homonymes exige une correspondance unique selon la casse ASCII et la normalisation Unicode du volume de préparation ;
+La restauration peut aussi être refusée avant tout remplacement (HTTP 400) dans les situations suivantes :
+
+- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire ;
 - une image aplatie ou le premier dossier d’un chemin conservé risque de prendre la place d’une miniature WebP dont seule une graphie voisine figure à la racine ;
-- son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
+- le chemin d’un fichier à remettre dans son sous-dossier contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
 - un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
 - le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
 - un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
@@ -601,7 +603,7 @@ print("Copie réattribuée à tester en isolation.")
 
 ### Deux photos pour une même copie réduite
 
-> **Attention : risque de perte jusqu’à la version 1.24.0 incluse.** Quand une recette est supprimée ou que sa photo est remplacée, ces versions suppriment aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Dans les cas ci-dessous, cela peut effacer **la photo principale d’une autre recette**. Sur ces versions, ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
+> **Attention : risque de perte jusqu’à la version 1.24.0 incluse.** Supprimer une recette ou remplacer sa photo peut effacer **la photo principale d’une autre recette** si les deux utilisent le même fichier. De la version 1.19.0 à la version 1.24.0 incluse, l’application supprime aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Sur les versions concernées, ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
 
 Les versions suivantes gardent les photos principales encore utilisées. Si plusieurs recettes utilisent la même photo, elles gardent aussi ses copies jusqu’au retrait de la dernière référence. Cherchez une photo déjà perdue dans une sauvegarde précédente.
 
