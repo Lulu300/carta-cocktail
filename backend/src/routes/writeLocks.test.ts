@@ -1,54 +1,43 @@
 import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Response } from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../config';
 import { configureSqlite, createPrismaClient, serveWithoutLockWait } from '../lib/prisma';
 import { restoreBackup, withBackupArchive } from '../services/backupService';
+import * as cocktailImage from '../services/cocktail/cocktailImage';
+import * as cocktailService from '../services/cocktail/cocktailService';
 import { derivedVariantNames } from '../services/cocktail/imageVariants';
 import { withDatabaseLock } from '../test/databaseLock';
 import { expectDocumentedResponse } from '../test/documentedResponse';
 import { gate, sendTogether } from '../test/gate';
 import {
   authHeader,
-  cleanDatabase,
   prisma,
   request,
   seedApiToken,
   seedCategory,
   seedCocktail,
   seedMenu,
-  seedRequiredData,
-  setupTestDatabase,
-  teardownTestDatabase,
 } from '../test/helpers';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
+import { setupRestoreTests } from '../test/restore';
 import { TEST_DATABASE_URL } from '../test/testDatabase';
-import { removeSuiteUploadDir } from '../test/uploadDir';
 
 const other = createPrismaClient(TEST_DATABASE_URL);
 
-beforeAll(setupTestDatabase);
-beforeEach(async () => {
-  await cleanDatabase();
-  await seedRequiredData();
-  removeSuiteUploadDir(config.uploadDir);
-  fs.mkdirSync(config.uploadDir);
+setupRestoreTests();
+beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(async () => {
-  vi.restoreAllMocks();
   await other.$disconnect();
-});
-afterAll(async () => {
-  await configureSqlite(prisma, { SQLITE_WAL: 'false' });
-  await teardownTestDatabase();
 });
 
 const messages = {
-  en: 'The database is in use by another program. Nothing was saved. Try again in a moment.',
-  fr: 'La base de données est occupée par un autre programme. Rien n’a été enregistré. Réessayez dans un instant.',
+  en: 'The database was busy. This change was not saved. Try again in a moment.',
+  fr: 'La base de données était occupée. Cette modification n’a pas été enregistrée. Réessayez dans un instant.',
 };
 
 function expectBusy(res: Response, language: keyof typeof messages = 'en') {
@@ -211,6 +200,38 @@ describe.each([
       (await other.apiToken.findUniqueOrThrow({ where: { id: fresh.id } })).lastUsedAt,
     ).toBeInstanceOf(Date);
   });
+});
+
+it('keeps the saved recipe when the separate photo request is refused', async () => {
+  await configureSqlite(prisma, {});
+  await serveWithoutLockWait();
+  const create = vi.spyOn(cocktailService, 'createCocktail');
+  const upload = vi.spyOn(cocktailImage, 'setImage');
+  const header = authHeader();
+  const name = 'Mojito';
+  const { body } = await request.post('/api/cocktails').set(header).send({ name }).expect(201);
+  const recipe = await other.cocktail.findUniqueOrThrow({ where: { id: body.id } });
+  expect(recipe).toMatchObject({ name, imagePath: null });
+  const image = await testImage();
+
+  async function onlyRecipeSaved() {
+    expect(await other.cocktail.findMany()).toEqual([recipe]);
+    expect(fs.readdirSync(config.uploadDir)).toEqual([]);
+    expect(create).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledOnce();
+  }
+
+  await withDatabaseLock('writer', async () => {
+    const res = await request
+      .post(`/api/cocktails/${body.id}/image`)
+      .set(header)
+      .set('Accept-Language', 'fr')
+      .attach('image', image, 'mojito.jpg');
+    await onlyRecipeSaved();
+    expectBusy(res, 'fr');
+  });
+  await delay(1000);
+  await onlyRecipeSaved();
 });
 
 it('preserves refusals made before the write', async () => {
