@@ -19,11 +19,11 @@ pr:
 Le serveur a une seule connexion SQLite. Une transaction interactive peut attendre deux verrous différents :
 
 - celui du serveur (`serializedAdapter.ts`), qui fait passer les transactions une par une ;
-- celui du fichier SQLite, si une autre connexion écrit dans la même base.
+- celui du fichier SQLite, si une autre connexion réserve l’écriture ou si, sans WAL, elle garde une transaction de lecture ouverte au moment du `COMMIT`.
 
 [C-101](C-101-transactional-name-checks.md) a fait passer quatre écritures de plus par une transaction : création et modification des catégories et des unités.
 
-**Périmètre d’exploitation.** Le [guide](../../operations.md) demande de confier la base à un seul processus backend. Le conteneur termine les migrations et le seed avant de lancer le serveur. Le verrou du fichier suppose donc un accès direct en écriture pendant que le serveur tourne. Aucun cas n’a été observé sur une installation, et les mesures ne donnent aucune fréquence.
+**Périmètre d’exploitation.** Le [guide](../../operations.md) demande de confier la base à un seul processus backend. Le conteneur termine les migrations et le seed avant de lancer le serveur. Les conflits étudiés ici supposent un accès direct concurrent à la base pendant que le serveur tourne. Sans WAL, une simple lecture par un autre programme peut suffire à empêcher la validation d’une écriture. Aucun cas n’a été observé sur une installation, et les mesures ne donnent aucune fréquence.
 
 ## Problème constaté
 
@@ -252,7 +252,17 @@ Le propriétaire retient le refus immédiat au checkpoint WAL, sans rétablir le
 
 **Extension autorisée de `touches`.** Le [guide d’exploitation](../../operations.md#sauvegarde-et-restauration-depuis-ladmin) indique comment reconnaître dans le journal du backend ce refus avant remplacement et quand relancer manuellement la restauration. Le seul statut HTTP 500 ne suffit pas à établir l’état des données. Le commentaire de `maintenance.ts` précise que le 503 de base occupée vise la modification demandée, car l’authentification peut déjà avoir enregistré l’usage du jeton. Aucun changement de logique, de contrat ou de message.
 
+### 2026-12-27 · Intégration locale de `e50b41e5`
+
+Le commit de fusion `703e9edc` réunit la tête relue `6a2cb22a` et la base fixe `e50b41e5`. Seul le guide d’exploitation changeait des deux côtés, à des endroits distincts. La section de récupération de C-120, titres et deux scripts Python compris, est identique à celle de la base intégrée.
+
+Sur cette combinaison, les neuf suites backend ciblées comptent 730 réussites, dont les 360 tests de sauvegarde avec les huit cas du guide sous Python 3.15.3, et les 17 cas de verrou. Six tests de coexistence de fichiers sont ignorés sur le volume insensible à la casse. Le lecteur tiers en journal DELETE garde une transaction de lecture ouverte sans écrire. Il suffit à faire échouer le `COMMIT` du serveur. Le test vérifie le 503, le retour arrière et le renvoi volontaire après libération.
+
+Les cinq suites frontend ciblées comptent 112 réussites, dont les huit tests du client de requêtes. La sonde jsdom séparée a été rejouée sur l’éditeur intégré avec un 503 simulé pour la photo. Avant le deuxième clic, elle compte un POST de recette, aucun PUT et un POST de photo.
+
+Les mesures du checkpoint WAL restent celles des archives `c64ef279` et `54ba85f7`. Le code du checkpoint et du remplacement est identique sur la révision intégrée. Le diagnostic d’un refus avant remplacement repose sur le message du journal associé à la tentative. Aucun nouveau relevé de latence comparable n’a été effectué. Le remplacement sans WAL reste suivi séparément dans C-121.
+
 **Avant clôture, sur signal du coordinateur**
 
-- [ ] Intégrer la nouvelle base et vérifier le prérequis Python des tests de restauration de C-120 sur la révision intégrée.
+- [x] Intégrer la nouvelle base et vérifier le prérequis Python des tests de restauration de C-120 sur la révision intégrée.
 - [ ] Effectuer les contrôles sur pile isolée, ouvrir la PR et consigner la vérification complète et la relecture indépendante sur la tête finale.
