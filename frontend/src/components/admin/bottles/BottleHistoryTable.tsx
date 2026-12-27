@@ -69,7 +69,10 @@ export default function BottleHistoryTable({ bottles, onEdit, onDelete }: Bottle
               <tbody className="divide-y divide-line text-fg-muted">
                 {bottles.map((bottle) => (
                   <tr key={bottle.id} className="hover:bg-surface-2">
-                    <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>{bottle.name}</td>
+                    <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>
+                      {/* Cap to 16rem on phones (18rem with px-4) and 28rem from sm up so a long unbroken name fits without forcing horizontal scroll at 1280 px. */}
+                      <div className="max-w-64 sm:max-w-md wrap-break-word">{bottle.name}</div>
+                    </td>
                     <td className={TABLE_CELL_CLASSES}>
                       {bottle.category ? localize(bottle.category) : ''}
                     </td>

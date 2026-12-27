@@ -24,9 +24,11 @@ worktree exists, use `verify` there, including after marking the task done.
   only some of them.
 - `--full` needs a clean commit. It runs both package jobs, all Node suites,
   cache-only Docker builds (Buildx with amd64 and arm64 support), Smoke and
-  Playwright. Install the launcher's host prerequisites first, including the
-  Linux libraries for headless Chromium. Each selected package runs `npm ci`,
-  replacing its local dependencies.
+  Playwright. On arm64 hosts, the builder must be able to run amd64 binaries
+  under Rosetta or QEMU. On amd64 hosts, it needs arm64 emulation for the
+  backend's `prod-deps` stage. Install the launcher's host prerequisites first,
+  including the Linux libraries for headless Chromium. Each selected package
+  runs `npm ci`, replacing its local dependencies.
 - Both modes set `PLAYWRIGHT_BROWSERS_PATH=0` and
   `PLAYWRIGHT_SKIP_BROWSER_GC=1` for every command, over any inherited value.
   Chromium is installed and launched from this worktree's `e2e/node_modules`,
