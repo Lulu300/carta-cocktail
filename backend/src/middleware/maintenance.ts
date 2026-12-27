@@ -25,13 +25,17 @@ export function finishRequest(req: Request): void {
 }
 
 /** Mounted at /api before authentication, which itself reads SQLite. */
-export const maintenance: RequestHandler = (req, _res, next) => {
+export const maintenance: RequestHandler = (req, res, next) => {
   // Express answers OPTIONS without a route handler. Only auth touches data
   // for these requests, and it tracks that work until authentication settles.
   if (req.method === 'OPTIONS') return next();
   const backup = /^\/backup\/(import|export)\/?$/i.test(req.path);
   if (backup && writesPaused()) throw new ConflictError('errors.restoreInProgress');
-  requests.set(req, requireAccess(isRead(req) ? 'read' : 'write'));
+  const read = isRead(req);
+  requests.set(req, requireAccess(read ? 'read' : 'write'));
+  // Only a refused modification can promise that nothing was saved. Login
+  // has an optional rehash, and backup has its own recovery and error contract.
+  res.locals.apiWrite = !read && !backup && !/^\/auth\/login\/?$/i.test(req.path);
   next();
 };
 

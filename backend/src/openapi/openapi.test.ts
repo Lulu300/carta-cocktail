@@ -342,8 +342,15 @@ describe('the OpenAPI documents', () => {
     });
   });
 
-  it('describes the temporary restore refusal separately from health and backup conflicts', () => {
-    for (const { path, operation } of operationsOf(documentOf('full'))) {
+  it('describes restore and lock refusals separately from health and backup conflicts', () => {
+    const document = documentOf('full');
+    expect(document.components.responses).toMatchObject({
+      TemporarilyUnavailable: {
+        description: expect.stringMatching(/restore.*locks the database.*Retry-After.*manually/i),
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } },
+      },
+    });
+    for (const { path, operation } of operationsOf(document)) {
       const { responses } = operation as Operation & { responses: Record<string, unknown> };
       if (path === '/api/health') {
         expect(responses[503]).toHaveProperty('content');
@@ -351,7 +358,9 @@ describe('the OpenAPI documents', () => {
         expect(responses[409]).toBeDefined();
         expect(responses[503]).toBeUndefined();
       } else {
-        expect(responses[503], path).toEqual({ $ref: '#/components/responses/RestoreMaintenance' });
+        expect(responses[503], path).toEqual({
+          $ref: '#/components/responses/TemporarilyUnavailable',
+        });
       }
     }
   });

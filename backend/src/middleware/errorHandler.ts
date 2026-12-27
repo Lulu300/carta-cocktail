@@ -6,6 +6,7 @@ import { finishRequest } from './maintenance';
 import {
   BadRequestError,
   ConflictError,
+  DatabaseBusyError,
   HttpError,
   NotFoundError,
   PayloadTooLargeError,
@@ -24,6 +25,23 @@ function exposedClientStatus(err: unknown): number | undefined {
   const { status, expose } = err as { status?: unknown; expose?: unknown };
   const isClientStatus = typeof status === 'number' && status >= 400 && status < 500;
   return expose === true && isClientStatus ? status : undefined;
+}
+
+// The SQLite adapter maps only SQLITE_BUSY and its variants to SocketTimeout.
+// Prisma wraps statements (P1008, or P2010 for raw SQL), but not a failed COMMIT.
+function isDatabaseBusy(err: unknown): boolean {
+  let driver = err;
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P1008') return true;
+    if (err.code !== 'P2010') return false;
+    driver = err.meta?.driverAdapterError;
+  }
+  if (!(driver instanceof Error) || driver.name !== 'DriverAdapterError' || !('cause' in driver))
+    return false;
+  const cause = driver.cause;
+  return (
+    typeof cause === 'object' && cause !== null && 'kind' in cause && cause.kind === 'SocketTimeout'
+  );
 }
 
 function fromPrismaKnownError(
@@ -48,8 +66,9 @@ function fromPrismaKnownError(
  * Maps any thrown value to the HttpError sent to the client.
  * Anything not recognized becomes a 500 so internal details never leak.
  */
-export function toHttpError(err: unknown, method = 'GET'): HttpError {
+export function toHttpError(err: unknown, method = 'GET', apiWrite = false): HttpError {
   if (err instanceof HttpError) return err;
+  if (apiWrite && isDatabaseBusy(err)) return new DatabaseBusyError();
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     const mapped = fromPrismaKnownError(err, method);
@@ -90,7 +109,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     next(err);
     return;
   }
-  const httpError = toHttpError(err, req.method);
+  const httpError = toHttpError(err, req.method, res.locals?.apiWrite);
   if (httpError.status >= 500 && httpError.i18nKey !== 'errors.restoreMaintenance')
     console.error(err);
   // req.t is missing when the error happens before the i18n middleware ran.

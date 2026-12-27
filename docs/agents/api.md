@@ -11,6 +11,14 @@ Use the [units router](../../backend/src/routes/units.ts) as a working example.
 5. Throw the classes from `src/errors.ts` with translated keys. Let Express 5 and `middleware/errorHandler.ts` map failures to `{ error, details? }`. Prisma P2025 maps to 404, P2002 to 409, P2003 to 409 on DELETE or 400 otherwise, validation errors to 400. Handle errors locally only for callbacks outside the promise, such as stream errors or multer destinations.
 6. Cover success, validation and access in [integration tests](backend.md#test-conventions). For tools, also check the [MCP catalog and snapshot](mcp.md).
 
+## Database errors
+
+When another program locks SQLite, an API modification fails immediately with 503 and only a translated `error` (`errors.databaseBusy`). There is no `Retry-After` or automatic resend. The admin can try again manually. Keep all requested changes in one transaction, including menu versions, and discard new photo files on failure. Token usage and password rehash are independent, best-effort writes. A failed usage update does not deny access, and a successful one can precede a refused modification.
+
+The SQLite adapter reports a busy statement as P1008. For raw SQL (P2010) check the nested driver cause. A refused COMMIT can expose the driver error directly. Keep earlier validation, access and conflict errors. Reads retain their own errors even when an exclusive lock blocks them. Restore maintenance shares the OpenAPI 503 component. Backup and health keep their own responses.
+
+Waiting for the [server connection](backend.md#sqlite-locks) is different. Authentication can queue behind a transaction. An interactive transaction that then waits too long to start (2 s) or expires after starting (5 s, 30 s for bottle import) still returns P2028 internally and HTTP 500 to the client. Never retry either write automatically.
+
 ## Response contracts
 
 Every JSON response needs a `z.strictObject` schema alongside its request schemas. Use `Timestamp` for ISO dates and `StoredTranslations` for translated values. Check real responses with `expectContract()` in `src/routes/responseContracts.test.ts`. Backup restore and upgrade notice contracts use their route tests because of custom setup.

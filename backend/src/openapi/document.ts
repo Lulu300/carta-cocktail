@@ -59,8 +59,9 @@ const COMMON_ERRORS = {
       'Too many requests from this client address. `Retry-After` gives the seconds to wait.',
   },
   503: {
-    name: 'RestoreMaintenance',
-    description: 'A backup restore temporarily prevents writes and, during the switch, reads.',
+    name: 'TemporarilyUnavailable',
+    description:
+      'A backup restore temporarily prevents writes and, during the switch, reads. A modification can also be refused if another program locks the database. The requested change was not saved. No details or Retry-After header. Retry manually.',
   },
 } as const;
 

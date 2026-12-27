@@ -49,3 +49,9 @@ export class PayloadTooLargeError extends HttpError {
     super(413, key);
   }
 }
+
+export class DatabaseBusyError extends HttpError {
+  constructor() {
+    super(503, 'errors.databaseBusy');
+  }
+}
