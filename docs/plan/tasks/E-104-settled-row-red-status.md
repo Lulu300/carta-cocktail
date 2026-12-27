@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-86]
 touches: [frontend/src/components/import/MatchStatus.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/entitySelection.ts, docs/plan/tasks/E-126-invalidated-reuse-apparent-choice.md]
 sources: ["14-audit.md §Mesures"]
 branch: feature/E-104-settled-row-red-status
-pr:
+pr: 460
 ---
 
 ## Contexte
@@ -42,11 +42,11 @@ Distinguer le statut reçu de l’état du choix dans une seule fonction de pré
 
 ## Critères d'acceptation
 
-- [ ] La règle retenue et la personne qui l’a validée figurent au Journal.
-- [ ] Une fois le choix fait, la ligne ne porte plus le signal d’un choix manquant.
-- [ ] Si le choix redevient nécessaire, le signal revient.
-- [ ] L’état reste compréhensible sans la couleur, en français et en anglais, et les contrastes passent axe.
-- [ ] Les choix, le bouton Suivant et le contenu envoyé sont inchangés.
+- [x] La règle retenue et la personne qui l’a validée figurent au Journal.
+- [x] Une fois le choix fait, la ligne ne porte plus le signal d’un choix manquant.
+- [x] Si le choix redevient nécessaire, le signal revient.
+- [x] L’état reste compréhensible sans la couleur, en français et en anglais, et les contrastes passent axe.
+- [x] Les choix, le bouton Suivant et le contenu envoyé sont inchangés.
 
 ## Tests à ajouter ou adapter
 
@@ -79,3 +79,4 @@ Couvrir le croisement entre ambiguïté et préférence en conflit, sans modifie
 - 2026-12-27 — Intégration locale hors moteur sur `a6a8d31e` (fusion de `d7a86fb8` avec la base fixe `a044822a`, D-81 et E-113, sans fetch ni réécriture ; zéro chevauchement de fichiers, identité stricte des diffs dans les deux sens ; `frontend/src/components/import/` reste identique à `fc197a6f` tandis que l’application évolue hors import avec E-113 ; aucune modification du code ni des tests ; [E-126](E-126-invalidated-reuse-apparent-choice.md) reste séparée en `blocked`/`mixed`). Budget JavaScript CI sur le build réel avec cartes cachées (`--sourcemap hidden`) : `139,99 kB` (`139 985` octets gzip niveau 9 exacts sur `140 000`, marge `15` octets : `25 376 + 648 + 80 614 + 8 089 + 19 947 + 5 311`), aucun code administrateur initial, `2` feuilles CSS sans syntaxe d’intervalle, précache `sw.js` de `20` fichiers sans code administrateur. Contrôles locaux sur `a6a8d31e` (Node 26, 2 workers Vitest, journaux séparés hors dépôt) : `format:check`, `tsc -b`, `eslint --max-warnings=0`, `177` fichiers / `2 864` tests frontend réussis (`0` ignoré), couverture globale `99,47 %` lignes / `95,84 %` branches / `98,77 %` fonctions / `98,97 %` instructions, couverture delta `100 %` sur la base exacte `a044822a` (`36/36` : `19/19` `ImportEntityRow.tsx`, `4/4` `MatchStatus.tsx`, `13/13` `entitySelection.ts`), `373` tâches valides, `15/15` tests du plan, `4/4` tests des guides et `git diff --check` propre. Sonde Chromium 159 sur le build intégré `a6a8d31e` (FR/EN × 375/1 280 px dans les relevés JSON, `7` captures à `1 280 px`, API simulée, données synthétiques, sans Docker) : les `16` invalidations de réutilisation (`matched`/`missing`, ouverte/repliée) passent en `danger` « Choix requis » puis reviennent en `info` après choix de `202` ou retrait (aucun `POST` de réutilisation dans cette série) ; les `4` comparaisons brutes `POST` portent uniquement sur le substitut `missing` (`642` octets identiques octet pour octet au témoin `ff5ab397` sur les 4 configurations, SHA-256 `20c834c717df7bacc06988a5913bc14aa02b7abd5abaad2a429c11788ef747c1`) ; la bouteille ambiguë ordinaire (création invalide sur nom vidé restant `danger` ; la contenance vidée relève des tests unitaires et de `2a036466`), l’unité `OZ`/`Oz`, la catégorie `gin`, le retrait C-86 et le témoin `BottleImportCategoryStep` restent conformes après E-113 ; `48` audits `axe-core` `4.14.1` distincts des `84` audits détaillés antérieurs (`44` sombres réels dont `8` sur ligne repliée, `4` clairs forcés) donnent `0` violation et `34` audits avec `color-contrast` indéterminé (`31` sombres, `3` clairs forcés, `90` occurrences, motif unique `elmPartiallyObscured`, cibles et motifs archivés sans recalcul individuel par nœud, `6` des `32` couples thème/sélecteur distincts de la campagne détaillée antérieure) ; `0` erreur console et aucun débordement horizontal du document ou du dialogue (`scrollWidth <= clientWidth`) aux `84` points mesurés (sans exclure les troncatures internes ni les sujets de lisibilité d’E-103).
 - 2026-12-27 — Sonde séquentielle complémentaire de rapprochement des contrastes sur le build intégré `a6a8d31e` sans recompilation (Chromium 159, `axe-core` `4.14.1`, API simulée, preuves hors dépôt) : les `32` / `32` couples thème/sélecteur (`90` occurrences sur `34` des `48` audits, `0` violation, motif unique `elmPartiallyObscured`) sont rapprochés (`0` non rapproché), dont les `6` couples distincts absents à l’identique de la campagne antérieure de `84` audits. En administration sombre réelle (`30` couples, `85` occ.), le contraste au repos va de `6,00` à `14,19` (canevas 8 bits et alpha flottant) et les `16` couples en en-tête `button[aria-expanded]` vont de `5,33` à `12,73` au survol calculé sur `--color-surface-2` (`#2b231c`, fond `:hover` réel confirmé `rgb(43, 35, 28)` ; écart de quantification de `0,06` sur `bg-success/10` entre `26/255` et `0,10`, soit `7,42`/`7,48` au repos et `6,58`/`6,64` au survol). En clair forcé artificiel (`2` couples hors en-tête, `5` occ.), le contraste au repos vaut `6,54`. Limites : `16` couples hors en-tête (`14` sombres, `2` clairs forcés) et états `:focus-visible` sans mesure de survol/focus ; `:hover` réel vérifie le fond d’en-tête et non le pixel final sous le texte du badge ; réserve de quantification `4,49` contre `4,5001` en clair forcé maintenue hors administration sombre réelle.
 - 2026-12-27 — Intégration sur `4b9422f8` de la base `2e79fb27` (C-119, qui borne uniquement les détails des refus de validation existants sur la confirmation d’import de recettes, sans nouveau motif de refus) par fusion sans fetch ni réécriture : `0` fichier commun, identité stricte des diffs vérifiée dans les deux sens, aucune modification du code ni des tests ; [E-126](E-126-invalidated-reuse-apparent-choice.md) reste séparée en `blocked`/`mixed`. Passage aux vérifications réelles sous moteur isolé du lot.
+- 2026-12-27 — PR #460 vers `develop` (label `feature`). Vérification ciblée (`verify.mjs E-104 --targeted --json --frontend-workers 3`) réussie sur `75ddae29` (base `2e79fb27`) : `23/23` commandes passées, `177` fichiers / `2 864` tests frontend, deux passages Smoke et quatre profils Playwright (`chromium-main` `31` réussis / `416` req/60 s, `chromium-menus` `10` / `188`, `chromium-public` `22` / `346`, `mobile` `22` / `346`, aucun `429` ; focus `BODY` entre étapes déjà suivi par [E-87](E-87-wizard-step-focus.md)). Fiche clôturée dans ce dernier commit ; le bilan complet (`--full --json`), la CI et la relecture indépendante de cette tête seront consignés sur la PR #460.
