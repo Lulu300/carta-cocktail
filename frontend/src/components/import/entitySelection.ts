@@ -32,13 +32,18 @@ const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
   ambiguous: 'importMatches.ambiguous',
 };
 
-/** An ambiguous bottle says whether the admin still has to choose, the others how they match. */
+function manualPick(resolution: EntityResolutionAction | undefined) {
+  return resolution?.explicit && resolution.action === 'use_existing' ? resolution : undefined;
+}
+
+/** A substitute or ambiguous bottle says whether the admin still has to choose. */
 export function statusLabelKey(
   type: ImportEntityType,
   status: ImportMatchStatus,
   resolution: EntityResolutionAction | undefined,
 ): string {
-  if (type !== 'bottles' || status !== 'ambiguous') return STATUS_LABEL_KEYS[status];
+  if (type !== 'bottles' || (status !== 'ambiguous' && !manualPick(resolution)))
+    return STATUS_LABEL_KEYS[status];
   const isChosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
   return isChosen ? 'cocktails.importWizard.bottleChosen' : 'cocktails.importWizard.chooseBottle';
 }
@@ -64,17 +69,36 @@ function optionsInCategory(
 }
 
 /** The entities the admin can pick. The backend's matches stay listed while the lists load. */
-export function pickableOptions(
+function pickableOptions(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   options: ExistingOption[],
+  stockOnly: boolean,
+  substitute?: ExistingOption,
 ): ExistingOption[] {
   const sameCategory = optionsInCategory(entity, type, options);
-  const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
+  if (stockOnly) return sameCategory;
+  // A preview or a remembered substitute can still describe the file's category
+  // after the admin has picked a different destination.
+  const matches = optionsInCategory(
+    entity,
+    type,
+    entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []),
+  );
   const unlisted = matches.filter(
     (match) => !sameCategory.some((option) => option.id === match.id),
   );
-  return [...unlisted, ...sameCategory];
+  if (type !== 'bottles' || isConflictingPreference(entity.ref))
+    return [...unlisted, ...sameCategory];
+  // A candidate in this preview may have moved or been renamed since the old GET.
+  // An earlier substitute is only a fallback for this occurrence, never for another.
+  const offered = [
+    ...unlisted,
+    ...sameCategory.map((row) => matches.find((match) => match.id === row.id) ?? row),
+  ];
+  if (substitute && !offered.some((row) => row.id === substitute.id))
+    offered.push(...optionsInCategory(entity, type, [substitute]));
+  return offered;
 }
 
 /** Of several matches, or several substitutes for a missing bottle, none is picked for the admin. */
@@ -84,6 +108,8 @@ function suggestedOption(
   options: ExistingOption[],
 ): number | undefined {
   if (status === 'ambiguous') return undefined;
+  if (type === 'bottles' && existingMatch)
+    return options.find((row) => row.id === existingMatch.id)?.id;
   if (type === 'bottles' && status !== 'matched' && options.length !== 1) return undefined;
   return existingMatch?.id ?? options[0]?.id;
 }
@@ -95,14 +121,37 @@ function defaultChoice({ ref, status }: ImportEntityResolution): ResolutionChoic
   return status === 'missing' ? 'create' : 'use_existing';
 }
 
+// A click must not change which ambiguous candidates are available. Conflicting
+// preferences keep their own rules, as do the other kinds of entity.
+function stockReplacesMatches(
+  entity: ImportEntityResolution,
+  type: ImportEntityType,
+  manual: boolean,
+) {
+  return (
+    type === 'bottles' &&
+    !isConflictingPreference(entity.ref) &&
+    (entity.status === 'ambiguous' || manual)
+  );
+}
+
 export function entitySelection(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   existingOptions: ExistingOption[],
   resolution: EntityResolutionAction | undefined,
+  hasReadStockSincePreview = false,
+  substitute?: ExistingOption,
 ): EntitySelection {
-  const options = pickableOptions(entity, type, existingOptions);
-  const suggestedId = suggestedOption(entity, type, options);
+  const manual = type === 'bottles' && manualPick(resolution);
+  const stockOnly = hasReadStockSincePreview && stockReplacesMatches(entity, type, Boolean(manual));
+  const options = pickableOptions(entity, type, existingOptions, stockOnly, substitute);
+  const suggestedId =
+    stockOnly && manual ? manual.existingId : suggestedOption(entity, type, options);
+  // A native select falls back to its first option when its value is absent.
+  // A manual bottle choice must stay blank until the chosen id is listed.
+  if (manual && !options.some(({ id }) => id === manual.existingId))
+    return { choice: manual.action, options, suggestedId: undefined, selectedId: '' };
   return {
     choice: resolution?.action ?? defaultChoice(entity),
     options,

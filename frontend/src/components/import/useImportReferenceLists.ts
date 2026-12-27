@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useBottles } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useCategoryTypes } from '../../queries/categoryTypes';
@@ -21,6 +23,9 @@ export interface ImportReferenceLists {
    * request: a category without bottles in the list may then have some.
    */
   areBottlesKnown: boolean;
+  /** When the last successful read started. Its data survives a pending or failed refresh. */
+  bottleRead: 'none' | 'beforePreview' | 'sincePreview';
+  substitutes?: ReadonlyMap<string, Bottle | undefined>;
 }
 
 /** Lists an import can create entries in: refreshed after a confirmation that created some. */
@@ -32,12 +37,35 @@ export const IMPORT_REFERENCE_KEYS = [
   qk.categoryTypes,
 ];
 
+// Number reads at dispatch, not delivery. A slow initial response cannot invalidate
+// a more recent preview. TanStack cancels or deduplicates overlapping reads of one key.
+export function useBottleReads() {
+  const cache = useQueryClient().getQueryCache();
+  const started = useRef(0);
+  const [completed, setCompleted] = useState(0);
+  useEffect(
+    () =>
+      cache.subscribe((event) => {
+        if (event.type !== 'updated' || event.query !== cache.find({ queryKey: qk.bottles }))
+          return;
+        if (event.action.type === 'fetch') started.current++;
+        if (event.action.type === 'success') setCompleted(started.current);
+      }),
+    [cache],
+  );
+  const current = useCallback(() => started.current, []);
+  return { current, completed };
+}
+
 /**
  * Loads the lists once for the whole wizard. Called by the wizard rather than by
  * each step: the queries stay observed from one recipe of a batch to the next,
  * so a batch longer than the cache's stale time does not reload them per recipe.
  */
-export function useImportReferenceLists(): ImportReferenceLists {
+export function useImportReferenceLists(
+  hasReadStockSincePreview: boolean,
+  substitutes: ImportReferenceLists['substitutes'],
+): ImportReferenceLists {
   const queries = {
     units: useUnits(),
     categories: useCategories(),
@@ -52,6 +80,13 @@ export function useImportReferenceLists(): ImportReferenceLists {
     ingredients: queries.ingredients.data ?? [],
     categoryTypes: queries.categoryTypes.data ?? [],
     hasError: Object.values(queries).some((query) => query.isError),
+    bottleRead:
+      queries.bottles.data === undefined
+        ? 'none'
+        : hasReadStockSincePreview
+          ? 'sincePreview'
+          : 'beforePreview',
+    substitutes,
     // Cached bottles stay listed during a refresh and after it fails
     areBottlesKnown: queries.bottles.isSuccess && queries.bottles.fetchStatus === 'idle',
   };
