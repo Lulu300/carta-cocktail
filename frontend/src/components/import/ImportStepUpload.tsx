@@ -9,6 +9,7 @@ interface ImportStepUploadProps {
   recipes: CocktailExportFormat[];
   onLoaded: (recipes: CocktailExportFormat[]) => void;
   onNext: () => void;
+  onReading?: (reading: boolean) => void;
   replaceSelection?: (apply: () => void) => void;
 }
 
@@ -46,6 +47,7 @@ export default function ImportStepUpload({
   recipes,
   onLoaded,
   onNext,
+  onReading,
   replaceSelection,
 }: ImportStepUploadProps) {
   const { t } = useTranslation();
@@ -59,17 +61,24 @@ export default function ImportStepUpload({
     [],
   );
 
+  const failed = (file: File, message: string) => {
+    if (reading.current !== file) return;
+    reading.current = null;
+    onReading?.(false);
+    setError(message);
+  };
+
   const loadJson = async (file: File) => {
     let text: string;
     try {
       text = await readAsText(file);
     } catch {
-      setError(t('cocktails.importWizard.fileReadError'));
+      failed(file, t('cocktails.importWizard.fileReadError'));
       return;
     }
     const recipe = parseRecipe(text);
     if (recipe) loaded(file, [recipe]);
-    else setError(t('cocktails.importWizard.invalidFile'));
+    else failed(file, t('cocktails.importWizard.invalidFile'));
   };
 
   const loadZip = async (file: File) => {
@@ -81,22 +90,24 @@ export default function ImportStepUpload({
         ([name, entry]) => name.endsWith('.json') && !entry.dir,
       );
       if (jsonFiles.length === 0) {
-        setError(t('cocktails.importWizard.zipNoRecipes'));
+        failed(file, t('cocktails.importWizard.zipNoRecipes'));
         return;
       }
       const texts = await Promise.all(jsonFiles.map(([, entry]) => entry.async('text')));
       // Invalid files of the archive are left out; the others are imported
       const validRecipes = texts.map(parseRecipe).filter((recipe) => recipe !== null);
-      if (validRecipes.length === 0) setError(t('cocktails.importWizard.zipNoValidRecipes'));
+      if (validRecipes.length === 0) failed(file, t('cocktails.importWizard.zipNoValidRecipes'));
       else loaded(file, validRecipes);
     } catch {
-      setError(t('cocktails.importWizard.zipReadError'));
+      failed(file, t('cocktails.importWizard.zipReadError'));
     }
   };
 
   // The name shown is the one of the recipes listed below, not of a refused file
   const loaded = (file: File, recipes: CocktailExportFormat[]) => {
     if (reading.current !== file) return;
+    reading.current = null;
+    onReading?.(false);
     const apply = () => {
       setFileName(file.name);
       onLoaded(recipes);
@@ -107,12 +118,15 @@ export default function ImportStepUpload({
 
   const handleFile = (file: File) => {
     reading.current = file;
+    if (!recipes.length) onReading?.(true);
     setError(null);
     if (file.name.toLowerCase().endsWith('.zip')) void loadZip(file);
     else void loadJson(file);
   };
 
   const handleReject = () => {
+    reading.current = null;
+    onReading?.(false);
     setError(t('cocktails.importWizard.invalidFile'));
   };
 

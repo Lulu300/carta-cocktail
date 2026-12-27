@@ -1,6 +1,7 @@
+import { lazy } from 'react';
 import { expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '../../test/test-utils';
-import { button, link, openPage, warned } from '../../test/unsavedChanges';
+import { act, fireEvent, screen, within, waitFor } from '../../test/test-utils';
+import { button, link, openPage, warned, change } from '../../test/unsavedChanges';
 import { getFileInput } from '../../test/fileInput';
 import {
   captureRequest,
@@ -52,6 +53,43 @@ async function start(kind: 'bottles' | 'cocktails') {
   await screen.findByText(kind === 'bottles' ? 'stock.csv' : 'drink.json');
   return user;
 }
+
+it('guards the selection while the first recipe is being read, including the same question after parsing', async () => {
+  const user = openPage('cocktails', { list: <CocktailsPage /> });
+  await user.click(button('Import'));
+  let reader: FileReader | undefined;
+  const read = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementationOnce(function (
+    this: FileReader,
+  ) {
+    reader = this;
+  });
+  try {
+    await user.upload(getFileInput(), drink);
+    expect(warned()).toBe(true);
+    escape();
+    const stay = button('Stay');
+    await act(async () => {
+      Object.defineProperty(reader!, 'result', { value: recipe('Mai Tai') });
+      reader!.dispatchEvent(new ProgressEvent('load'));
+    });
+    expect(stay).toHaveFocus();
+    await user.click(stay);
+    expect(screen.getByText('drink.json')).toBeVisible();
+    expect(button('Next')).toBeEnabled();
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it('does not keep a draft when there is no usable recipe', async () => {
+  const user = openPage('cocktails', { list: <CocktailsPage /> });
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), new File(['{}'], 'broken.json'));
+  await screen.findByText('Invalid JSON file');
+  expect(warned()).toBe(false);
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
 
 it.each(['bottles', 'cocktails'] as const)(
   'protects just the selected file on %s and allows the next navigation',
@@ -135,6 +173,66 @@ it('guards only destructive Back steps and keeps the chosen category on refusal'
   await user.click(button('Discard'));
   expect(screen.getByText('stock.csv')).toBeVisible();
   expect(warned()).toBe(true);
+});
+
+function delayedUnits() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  const Units = lazy(async () => {
+    await promise;
+    return { default: () => <p>Unit list</p> };
+  });
+  return {
+    units: <Units />,
+    finish: () =>
+      act(async () => {
+        resolve();
+        await promise;
+      }),
+  };
+}
+
+it('cancels a slow departure on a later manual stock choice and allows leaving again', async () => {
+  const ref = buildCategory({ name: 'Rhum' });
+  mockApiResponse('post', stockPreview, {
+    ...rows,
+    payload: { ...rows.payload, categories: [ref] },
+    categories: [{ ref, status: 'missing', existingMatch: null }],
+  });
+  const { units, finish } = delayedUnits();
+  const user = openPage('', { dashboard: <BottlesPage />, units });
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), file);
+  await user.click(button('Next'));
+  const name = await screen.findByLabelText('Name');
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  expect(location.pathname).toBe('/admin/units');
+  change(name, 'Rum Gold');
+  await waitFor(() => expect(location.pathname).toBe('/admin'));
+  await finish();
+  expect(name).toHaveValue('Rum Gold');
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  await screen.findByText('Unit list');
+});
+
+it('does not mistake an incoming recipe preview for a new edit after leaving', async () => {
+  const release = holdApiResponse('post', preview, emptyPreview);
+  const { units, finish } = delayedUnits();
+  const user = openPage('', { dashboard: <CocktailsPage />, units });
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), drink);
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  release();
+  await screen.findByText('No dependencies to resolve');
+  await finish();
+  await screen.findByText('Unit list');
+  expect(warned()).toBe(false);
 });
 
 it('keeps a closed bottle session protected on page exit and never resends a lost confirmation', async () => {

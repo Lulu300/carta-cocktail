@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useReducer, useRef, type ComponentProps } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useReducer,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +31,7 @@ import {
   importCocktailReducer,
   initialCocktailImportState,
   isBatch,
+  type CocktailImportAction,
   type CocktailImportStep,
   type ImportRefusal,
 } from './importCocktailReducer';
@@ -66,7 +74,15 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
   const unfinished =
     state.recipes.length > 0 && state.step !== 'success' && state.step !== 'batchSummary';
-  const discard = useDiscardChanges(unfinished, state);
+  const [reading, setReading] = useState(false);
+  // Only a new choice can cancel an approved navigation. A preview or a
+  // response for another recipe in the batch can also arrive while leaving.
+  const [revision, edited] = useReducer((version: number) => version + 1, 0);
+  const discard = useDiscardChanges(reading || unfinished, revision, state.currentIndex);
+  const edit = (action: CocktailImportAction) => {
+    edited();
+    dispatch(action);
+  };
   const close = () => discard(onClose);
   const { current, completed } = useBottleReads();
   const refreshStart = useRef<number | null>(null);
@@ -170,8 +186,9 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         return (
           <ImportStepUpload
             recipes={state.recipes}
-            replaceSelection={discard}
-            onLoaded={(recipes) => dispatch({ type: 'LOADED', recipes })}
+            onReading={setReading}
+            replaceSelection={unfinished ? discard : undefined}
+            onLoaded={(recipes) => (unfinished ? edit : dispatch)({ type: 'LOADED', recipes })}
             onNext={() => dispatch({ type: 'PREVIEW_REQUESTED' })}
           />
         );
@@ -189,10 +206,10 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
               resolutions={active.resolutions}
               reusable={active.reusable}
               onChange={(resolutions) =>
-                dispatch({ type: 'RESOLUTIONS_CHANGED', resolutions, preview: active.preview })
+                edit({ type: 'RESOLUTIONS_CHANGED', resolutions, preview: active.preview })
               }
               corrections={state.quantityCorrections}
-              onCorrect={(line, value) => dispatch({ type: 'QUANTITY_CORRECTED', line, value })}
+              onCorrect={(line, value) => edit({ type: 'QUANTITY_CORRECTED', line, value })}
               lists={lists}
               canGoBack={canGoBack(state)}
               onBack={goBack}

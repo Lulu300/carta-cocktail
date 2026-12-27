@@ -52,7 +52,7 @@ function BottleImportButton() {
   const { t } = useTranslation();
   const session = useReducer(importBottlesReducer, { step: 'upload' });
   const file = selectedBottleFile(session[0]);
-  useUnsavedChanges(!!file, file);
+  const guard = useUnsavedChanges(!!file, file);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
@@ -83,7 +83,14 @@ function BottleImportButton() {
       </Button>
       {open && (
         <ImportBottlesWizard
-          session={session}
+          session={[
+            session[0],
+            (action) => {
+              // Only manual changes to the same file supersede consent to leave.
+              if (action.type === 'edit') guard?.edit();
+              session[1](action);
+            },
+          ]}
           onClose={close}
           onImported={() => refreshAfterImport([qk.bottles, ...IMPORT_DEPENDENT_KEYS])}
           onStockUncertain={() => refreshAfterImport(IMPORT_DEPENDENT_KEYS)}

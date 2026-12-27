@@ -176,11 +176,11 @@ function useDraft(dirty: boolean, revision: unknown, key?: string) {
 }
 
 /** A page exit loses the whole draft. A local action may preserve some or all of it. */
-export function useDiscardChanges(dirty: boolean, revision: unknown) {
+export function useDiscardChanges(dirty: boolean, revision: unknown, item?: number) {
   const guard = useDraft(dirty, revision);
   const [owner] = useState(() => Symbol());
   // A save, a new recipe in the batch or unmounting invalidates an old question.
-  useLayoutEffect(() => () => guard?.cancelDiscard(owner), [guard, owner, dirty, revision]);
+  useLayoutEffect(() => () => guard?.cancelDiscard(owner), [guard, owner, dirty, revision, item]);
   return (action: Action, destructive = dirty) => {
     if (guard && destructive) guard.discard(owner, action);
     else action();
