@@ -5,7 +5,7 @@ import { AppProviders } from '../../test/appProviders';
 import { buildPublicMenu, buildPublicMenuBottle } from '../../test/factories';
 import { ADMIN_USER } from '../../test/msw/handlers';
 import { captureRequest, holdApiResponse, mockApiResponse } from '../../test/msw/utils';
-import { render, screen } from '../../test/test-utils';
+import { render, screen, waitFor } from '../../test/test-utils';
 import MenuPublicPage from './MenuPublicPage';
 
 function renderBottleMenu(strengths: (number | null)[], isPublic = true) {
@@ -63,11 +63,11 @@ describe('bottle details on the public menu', () => {
     localStorage.setItem('token', 'test-token');
     const confirmSession = holdApiResponse('get', '/api/auth/me', ADMIN_USER);
     const session = captureRequest('get', '/api/auth/me');
-    renderBottleMenu([0, 0]);
 
     try {
-      await session.url;
+      renderBottleMenu([0, 0]);
       expect(await screen.findByText('0 % vol.')).toBeVisible();
+      await waitFor(() => expect(session.count()).toBe(1));
       expect(screen.queryByText(/700 ml|×2|•/)).not.toBeInTheDocument();
     } finally {
       confirmSession();
@@ -75,6 +75,7 @@ describe('bottle details on the public menu', () => {
 
     expect(await screen.findByText('×2')).toBeVisible();
     expect(screen.getByText('700 ml')).toBeVisible();
+    expect(screen.getByText('•')).toBeVisible();
     expect(screen.getByText('•')).toHaveAttribute('aria-hidden', 'true');
   });
 });
