@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-100]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx]
 sources: []
-branch:
+branch: fix/E-125-section-nav-focus-offscreen-after-enter-tab
 pr:
 ---
 
@@ -68,3 +68,8 @@ Empêcher le centrage programmé dans `SectionNav.tsx` de faire sortir du cadre 
 ## Journal
 
 - 2026-12-26 — Fiche créée depuis la branche d’[E-100](E-100-section-nav-centring.md) après reproduction au clavier réel sur `develop` `02538bc1` dans Chromium 159.0.8154.6 et Firefox 159.0 (défaut préexistant, hors périmètre d’E-100).
+- 2026-12-27 — **Diagnostic sur la base fixe `2e79fb279b262663158fb23ff4634a1ec80f9092`** (66 visites locales). Une fois stabilisé le premier déplacement vers « Digestifs de la cave », le retour vers la première catégorie puis deux Tab après 80 ms perd « Sans alcool » dans Chromium et Firefox. Précision sur la cause ci-dessus : le setter délégué montre une **nouvelle écriture vers 296 après le focus dans les deux moteurs**, pendant que la section active évolue. L’essai distinct à 4 500 px de hauteur, sans mouvement vertical, n’a pas reproduit de perte complète par l’animation seule, sans en exclure la possibilité. À 15 ms, les trois moteurs perdent le bouton, avec et sans interception du setter. En mouvement réduit, il reste seulement 24,28 à 24,42 px dans le fondu de bord après Inter.
+- 2026-12-27 — **Correctif local `26097500dafb65a4ab7420c886e6380098e66797`, à relire.** Le relâchement de Tab identifie le bouton atteint. Tant qu’il garde le focus, le centrage horizontal tient compte de sa visibilité, y compris si la section active change ou si Inter arrive. Entrée ou clic rend la priorité à l’actif. Le filtrage réobserve les éléments sans transférer l’état du geste entre deux effets. Les deux tests de régression échouaient avant modification (bord droit à 997 et 445,5 px pour 375 px), puis passent avec les six autres nouveaux tests et les 40 tests antérieurs de SectionNav.
+  - **Build figé et clavier.** Sur 111 visites synthétiques locales (Chromium 159.0.8154.6, Firefox 159.0, WebKit 27.2 avec Alt+Tab sur macOS), les 24 passages à 15 et 80 ms, mouvement normal et réduit, avec et sans interception, gardent « Sans alcool » entièrement visible à la fin et après Inter. Dans les traces à 80 ms, bande [0 à 375], scrollLeft 1 027 / 1 026 / 1 026, bouton après Inter [170,72 à 340,09] / [171,77 à 341,15] / [171,72 à 341,09], scrollY final 403 / 403,2 / 403 comme sur la base. Les six passages inverses gardent « Classiques » entier. Les 12 témoins Entrée et clic recentrent à 296 puis 322. Après nouvelle activation explicite de « Sans alcool », la section observée peut redevenir « Classiques » et c’est elle qui est centrée. Aucun appel supplémentaire à scrollIntoView dans les 48 passages tracés de la matrice principale, aucun événement de défilement résiduel pendant les 250 ms de contrôle final.
+  - **E-100.** Inter préchargée ou retardée aboutit à 322, position manuelle à la molette 246 conservée à 375 puis 320 puis 375 px, recherche et réinsertion, suivi vertical, Tab en vol, gestes en vol et bascules rapides contrôlés. Les clics souris réels sur « Sans alcool » → « Classiques » → « Sans alcool » sont attestés dans les trois moteurs à hauteur 4 500 px. À hauteur 812 px, l’observateur peut modifier la section en chemin. Le toucher est simulé au DOM. Ni téléphone physique, ni lecteur d’écran, ni Safari 16.
+  - **Coût et contrôles.** Node 26.15.0, cartes cachées, six modules JS initiaux à 139 997 octets gzip niveau 9, soit +21 par rapport à 139 976 et **3 octets de marge** à remesurer à l’intégration. CSS initial inchangé à 13 670 octets, précache 20 fichiers, aucun module admin détecté au démarrage ou dans le précache, aucune violation css-media-ranges. Format, types, lint et 2 839 tests frontend passent, couverture de 99,46 % des lignes, 95,74 % des branches, 98,76 % des fonctions et 98,95 % des instructions, delta 49/49. Complexité maximale 8. SectionNav.tsx passe de 275 à 278 lignes pour garder un seul mécanisme de centrage et de stabilisation. La fiche reste ouverte jusqu’à la relecture indépendante, l’intégration et les validations complètes.
