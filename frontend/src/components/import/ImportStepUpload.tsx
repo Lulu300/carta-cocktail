@@ -11,7 +11,7 @@ interface ImportStepUploadProps {
   onLoaded: (recipes: CocktailExportFormat[]) => void;
   onNext: () => void;
   onReading?: (reading: boolean) => void;
-  replaceSelection?: (apply: () => void) => void;
+  replaceSelection?: (apply: () => void) => (() => boolean) | undefined;
 }
 
 /** The fields the wizard reads before the backend validates the whole recipe. */
@@ -84,15 +84,18 @@ export default function ImportStepUpload({
   // token identifies an attempt even when two drops contain the same File.
   const selected = useRef<symbol | undefined>(undefined);
   const candidate = useRef<symbol | undefined>(undefined);
+  const promote = useRef<(() => boolean) | undefined>(undefined);
   useLayoutEffect(
     () => () => {
       selected.current = undefined;
       candidate.current = undefined;
+      promote.current = undefined;
     },
     [],
   );
 
   const beginRead = () => {
+    promote.current = undefined;
     const id = Symbol();
     if (selected.current || recipes.length) candidate.current = id;
     else selected.current = id;
@@ -101,31 +104,34 @@ export default function ImportStepUpload({
     return id;
   };
 
+  const failedRead = (message: string, replacing: boolean) => {
+    if (!replacing) {
+      if (promote.current?.()) return;
+      // If the candidate is still being read, its own result will determine
+      // both the selection and the error shown for it.
+      selected.current = candidate.current;
+      candidate.current = undefined;
+      if (selected.current) return;
+      onReading?.(false);
+    }
+    setError(message);
+  };
+
   const handleFile = async (file: File) => {
     const id = beginRead();
     const result = await readRecipes(file, t);
     const replacing = candidate.current === id;
     if (!replacing && selected.current !== id) return;
     if (replacing) candidate.current = undefined;
-    if (typeof result === 'string') {
-      if (!replacing) {
-        selected.current = candidate.current;
-        candidate.current = undefined;
-        // The pending candidate is now the sole read. Its own result will
-        // determine the selection and the error shown for it.
-        if (selected.current) return;
-        onReading?.(false);
-      }
-      setError(result);
-      return;
-    }
+    if (typeof result === 'string') return failedRead(result, replacing);
     const apply = () => {
+      promote.current = undefined;
       selected.current = id;
       setFileName(file.name);
       onReading?.(false);
       onLoaded(result);
     };
-    if (replacing && replaceSelection) replaceSelection(apply);
+    if (replacing && replaceSelection) promote.current = replaceSelection(apply);
     else apply();
   };
 

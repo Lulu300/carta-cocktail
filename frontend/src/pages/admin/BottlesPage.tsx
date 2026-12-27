@@ -49,12 +49,17 @@ type BottleListItem = ListedBottle | BottleGroup<ListedBottle>;
 
 // Keep one in-memory session for this page. Closing only the dialog must
 // never free a pending confirmation or lose its eventual outcome.
-function BottleImportButton() {
+function BottleImportButton({
+  open,
+  setOpen,
+}: {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   const session = useReducer(importBottlesReducer, { step: 'upload' });
   const file = selectedBottleFile(session[0]);
   const guard = useUnsavedChanges(!!file, file);
-  const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     if (!open) opener.current?.focus();
@@ -130,7 +135,9 @@ export default function BottlesPage() {
       deleted: 'bottles.deleted',
     },
   });
+  const [importOpen, setImportOpen] = useState(false);
   useOpenBottleFromLink({
+    importOpen,
     bottles,
     categories: categoriesQuery.data,
     bottleForm,
@@ -216,7 +223,7 @@ export default function BottlesPage() {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <PageTitle>{t('bottles.title')}</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <BottleImportButton />
+          <BottleImportButton open={importOpen} setOpen={setImportOpen} />
           <ExportMenu
             bottleIds={listedBottleIds}
             stockVersion={stockQuery.data?.version ?? ''}

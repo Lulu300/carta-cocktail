@@ -103,6 +103,7 @@ function createGuard(
 
   return {
     hasDrafts: () => drafts > 0 || !!pending || transition.busy(),
+    isPreserving: () => preserving,
     edit(key = currentKey) {
       // Cached fields can mount before the layout commits the new key.
       // Only the outgoing page can cancel its own departure.
@@ -116,8 +117,16 @@ function createGuard(
     register,
     discard(owner: symbol, action: Action) {
       if (pending || transition.busy() || ended) return;
-      pending = { owner, action };
+      const request = { owner, action };
+      pending = request;
       show(true, true);
+      // The original file can turn out to be unreadable. Complete only
+      // this still unanswered replacement if there is nothing left to lose.
+      return () => {
+        if (pending !== request) return false;
+        answer(true);
+        return true;
+      };
     },
     cancelDiscard(owner: symbol) {
       if (pending?.owner === owner) answer(false);
@@ -182,8 +191,8 @@ export function useDiscardChanges(dirty: boolean, revision: unknown, item?: numb
   // A save, a new recipe in the batch or unmounting invalidates an old question.
   useLayoutEffect(() => () => guard?.cancelDiscard(owner), [guard, owner, dirty, revision, item]);
   return (action: Action, destructive = dirty) => {
-    if (guard && destructive) guard.discard(owner, action);
-    else action();
+    if (guard && destructive) return guard.discard(owner, action);
+    action();
   };
 }
 
@@ -213,7 +222,9 @@ export function useAdminNavigation() {
         replace: (...args: Parameters<typeof navigator.replace>) => {
           // Preserve an active draft, but allow a clean same-address link to
           // change the key and retry a failed page in RouteErrorBoundary.
+          // A filter reset may restore the rendered URL before a commit.
           if (
+            !guard.isPreserving() &&
             guard.hasDrafts() &&
             args[1] == null &&
             navigator.createHref(args[0]) === navigator.createHref(location)

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { EntityResolutionAction, ImportEntityRef, ImportPreviewResponse } from '../../types';
 import { bottleDestinations } from './recipeBottleChoices';
+import { sameContent } from './importCocktailReducer';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
 import { IngredientIconDraft, type IconDraft } from './ImportCreateFields';
@@ -52,7 +53,9 @@ export default function ImportStepResolve({
     key: string,
     resolution: EntityResolutionAction,
   ) => {
+    // Choosing the suggested bottle explicitly changes the preference even for the same id.
     const choice = type === 'bottles' ? { ...resolution, explicit: true } : resolution;
+    if (sameContent(resolutions[type][key], choice)) return;
     const next = { ...resolutions, [type]: { ...resolutions[type], [key]: choice } };
     if (
       type === 'categories' &&

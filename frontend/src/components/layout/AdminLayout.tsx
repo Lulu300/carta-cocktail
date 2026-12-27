@@ -15,6 +15,7 @@ import ConfirmDialog from '../ui/ConfirmDialog';
 import AdminFeedback from '../admin/AdminFeedback';
 import UpdateAvailableBanner from '../admin/UpdateAvailableBanner';
 import UpgradeNoticeBanner from '../admin/UpgradeNoticeBanner';
+import { useClearBottleFilter } from '../admin/bottles/bottleLinks';
 import { cx } from '../ui/classNames';
 import Icon from '../ui/Icon';
 import LanguageSelector from '../ui/LanguageSelector';
@@ -77,6 +78,7 @@ function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: ()
   const { t } = useTranslation();
   const { siteSettings } = useSiteSettings();
   const location = useLocation();
+  const clearBottleFilter = useClearBottleFilter();
   // On small screens the sidebar is a drawer opened by the menu button.
   const {
     isOpen: isSidebarOpen,
@@ -138,7 +140,11 @@ function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: ()
                 <Link
                   key={item.path}
                   to={item.path}
-                  onClick={isSidebarOpen ? closeSidebarAndFocusButton : closeSidebar}
+                  onClick={(event) => {
+                    if (isSidebarOpen) closeSidebarAndFocusButton();
+                    else closeSidebar();
+                    if (item.key === 'bottles') clearBottleFilter?.(event);
+                  }}
                   aria-current={isActive ? 'page' : undefined}
                   // The active page is marked by a 3 px brass bar, not by a tinted background.
                   className={cx(

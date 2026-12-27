@@ -1,7 +1,8 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { UnsavedChangesContext } from '../../../hooks/useUnsavedChanges';
 import type { Bottle, Category } from '../../../types';
+import { isModifiedClick } from '../../../utils/linkClick';
 import type { EntityForm } from '../useEntityForm';
 import type { BottleForm } from './bottleForm';
 
@@ -55,7 +56,29 @@ export function useReplaceBottleQuery() {
   };
 }
 
+/** Only an ordinary click removing just the active category is equivalent to Clear. */
+export function useClearBottleFilter() {
+  const { pathname } = useLocation();
+  const replaceQuery = useReplaceBottleQuery();
+  if (pathname !== BOTTLES_PATH) return;
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    // History reflects a filter choice before the router commits the menu.
+    const { pathname: current, search, hash } = window.location;
+    if (
+      isModifiedClick(event) ||
+      current !== pathname ||
+      hash ||
+      !readCategoryFilter(search) ||
+      withCategoryFilter(search, null)
+    )
+      return;
+    event.preventDefault();
+    replaceQuery('');
+  };
+}
+
 interface BottleLinkTargets {
+  importOpen: boolean;
   /** `undefined` while loading. */
   bottles: Bottle[] | undefined;
   /** `undefined` while loading. */
@@ -72,12 +95,18 @@ interface BottleLinkTargets {
  * Reads the query with `useLocation`: `useSearchParams` would add its code to the
  * react-router chunk of the public menu's first load.
  */
-export function useOpenBottleFromLink({ bottles, categories, bottleForm }: BottleLinkTargets) {
+export function useOpenBottleFromLink({
+  bottles,
+  categories,
+  bottleForm,
+  importOpen,
+}: BottleLinkTargets) {
   const { key: locationKey, search } = useLocation();
   const replaceQuery = useReplaceBottleQuery();
   // The functions of the form change at each render: a request is handled once per navigation.
   const handledLocation = useRef<string | null>(null);
-  const { open, isOpen } = bottleForm;
+  const { open } = bottleForm;
+  const isOpen = bottleForm.isOpen || importOpen;
 
   useEffect(() => {
     const params = new URLSearchParams(search);

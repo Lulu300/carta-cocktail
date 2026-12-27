@@ -105,7 +105,11 @@ function sameRowChoice(name: string, a?: BottleRowResolution, b?: BottleRowResol
   // A chosen id stays fixed even if the category from the file is renamed.
   if (a?.categoryId !== undefined || b?.categoryId !== undefined)
     return a?.categoryId === b?.categoryId;
-  return rowCategoryName(name, a) === rowCategoryName(name, b);
+  // The selector stores the file key of a category to create. The original
+  // label and that key follow the same destination even after a rename.
+  const keyOf = (row?: BottleRowResolution) =>
+    resolutionKey('categories', { name: rowCategoryName(name, row).trim() });
+  return keyOf(a) === keyOf(b);
 }
 
 /** Compare effective choices without rewriting the confirmable payload. */
