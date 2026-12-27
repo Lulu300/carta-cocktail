@@ -443,12 +443,16 @@ function ownPathSegments(entry: AdmZip.IZipEntry): string[] {
 // Any other code is a failure of the volume itself.
 const UNUSABLE_PATH_CODES = ['EEXIST', 'ENAMETOOLONG', 'EINVAL', 'EILSEQ'];
 
+function rethrowPathError(error: unknown): never {
+  if (UNUSABLE_PATH_CODES.includes((error as NodeJS.ErrnoException).code!)) throw pathConflict();
+  throw error;
+}
+
 function createOwnPath(create: () => void): void {
   try {
     create();
   } catch (error) {
-    if (UNUSABLE_PATH_CODES.includes((error as NodeJS.ErrnoException).code!)) throw pathConflict();
-    throw error;
+    rethrowPathError(error);
   }
 }
 
@@ -609,6 +613,9 @@ function requestedUploadNames(originals: ReadonlySet<string>) {
     // token (e.g. the first word of a filename with spaces) to exist.
     for (const name of candidates) {
       const url = name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, '');
+      // Without a separator the rest of the filename (ending in an image
+      // extension) is an invalid descriptor before the generated width.
+      if (url !== name && !name.includes(',', url.length)) continue;
       const decoded = uploadPathname(url);
       if (!decoded) continue;
       requested.add('uploads/' + decoded);
@@ -663,8 +670,10 @@ function matchRequestedNames(
     if (file.includes('/')) throw pathConflict();
     const match = roots.get(key(name));
     // The literal name alone cannot guarantee access on the destination volume.
-    if (match) requested.add(match);
-    else {
+    if (match) {
+      requested.add(match);
+      if (photos.has(name)) photos.add(match);
+    } else {
       if (match === null || photos.has(name)) throw pathConflict();
       unresolved.add(foldedSpelling(file));
     }
@@ -690,7 +699,7 @@ function requestedNamesakes(
     if (isRootUpload(entry)) roots.add(path.basename(entry.entryName));
     else nested.add(entry);
   }
-  return { nested, roots, unresolved };
+  return { nested, roots, unresolved, photos: uploads.photos };
 }
 
 /**
@@ -746,13 +755,16 @@ async function extractUploads(
       skippedFiles++;
       return;
     }
+    const data = readEntry(entry);
     try {
       // Distinct names in the ZIP can refer to one file on this volume (case or Unicode).
       // Only an exclusive create tests the target file system's own comparison rules.
-      fs.writeFileSync(path.join(targetDir, fileName), readEntry(entry), { flag: 'wx' });
+      fs.writeFileSync(path.join(targetDir, fileName), data, { flag: 'wx' });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST')
         throw new BadRequestError('errors.backupPhotoNameCollision');
+      // Both the literal original and the file served at its URL are required.
+      if (originals.has(fileName) || requested.photos.has(entry.entryName)) rethrowPathError(error);
       throw error;
     }
     writtenNames.add(fileName);

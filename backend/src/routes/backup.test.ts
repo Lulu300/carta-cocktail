@@ -830,18 +830,27 @@ describe('backup photo integrity', () => {
     },
   );
 
-  it('distinguishes a staging write failure from a name collision', async () => {
+  it.each([
+    ['ENOSPC', 'photo.jpg', 500],
+    ['EIO', 'photo.jpg', 500],
+    ['EACCES', 'photo.jpg', 500],
+    ['EILSEQ', 'photo.jpg', 400],
+    ['EINVAL', 'photo.jpg', 400],
+    ['ENAMETOOLONG', 'unrelated.jpg', 500],
+  ])('reports a staging write failure (%s) for %s as %i', async (code, name, status) => {
     const original = await writeStoredPhoto('photo.jpg');
-    await seedCocktail({ imagePath: 'photo.jpg' });
+    await writeStoredPhoto('photo.jpg#recipe.jpg');
+    await writeStoredPhoto('unrelated.jpg');
+    await seedCocktail({ imagePath: 'photo.jpg#recipe.jpg' });
     const archive = await exportBackup();
     const write = fs.writeFileSync;
     vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-      if (typeof file === 'string' && path.basename(file) === 'photo.jpg')
-        throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+      if (typeof file === 'string' && path.basename(file) === name)
+        throw Object.assign(new Error(code), { code });
       write(file, data, options);
     });
 
-    expect((await importBackup(archive)).status).toBe(500);
+    expect((await importBackup(archive)).status).toBe(status);
     expect(fs.readFileSync(uploadedFile('photo.jpg'))).toEqual(original);
     expect(restoreLeftovers()).toEqual([]);
   });
@@ -1599,6 +1608,28 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         await expectRefused(zip.toBuffer());
       });
 
+      it(`ignores text matching the first word of a JPEG name with ${extra}`, async () => {
+        const name = 'notes.txt holiday.jpg';
+        await addReference(name);
+        fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+        if (extra !== 'none') await addNestedEntry(extra);
+        const expected = readUpload(name);
+        const url = '/uploads/notes.txt%20holiday.jpg';
+        expect((await request.get(url).expect(200)).body).toEqual(expected);
+        const result = await restoreInto(await exportBackup());
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(extra === 'none' ? 1 : 2);
+        expect(await referencedNames()).toEqual([name]);
+        expect((await request.get(url).expect(200)).body).toEqual(expected);
+      });
+
+      it(`rejects text requested by the main URL with ${extra}`, async () => {
+        await addReference('notes.txt#photo.jpg');
+        fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+        if (extra !== 'none') await addNestedEntry(extra);
+        await expectRefused(await exportBackup());
+      });
+
       it(`does not require a hypothetical srcset token with ${extra}`, async () => {
         const name = 'summer.jpg holiday.jpg';
         await addReference(name);
@@ -1610,6 +1641,22 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         );
       });
     }
+
+    it('refuses a link at a real srcset candidate', async () => {
+      await addReference('cover.jpg 1x,other.jpg');
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('refuses a root photo name too long for the destination volume', async () => {
+      const name = 'a'.repeat(300) + '.jpg';
+      await seedCocktail();
+      const backup = await withDatabaseChanged(await exportBackup(), [
+        `UPDATE "Cocktail" SET "imagePath" = '${name}'`,
+      ]);
+      await expectRefused(await withPhotos(backup, [name]));
+    });
 
     it('refuses a missing main URL before an unrelated nested image can take its place', async () => {
       await addReference('missing.jpg#photo.jpg');
