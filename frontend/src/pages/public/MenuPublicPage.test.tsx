@@ -18,8 +18,10 @@ import {
   buildMenuSection,
   buildSiteSettings,
 } from '../../test/factories';
+import { ADMIN_USER } from '../../test/msw/handlers';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
@@ -727,15 +729,27 @@ describe('MenuPublicPage', () => {
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     });
 
-    it('shows the stock of each cocktail to a signed-in admin only', async () => {
+    it('shows stock without a preview banner on a published menu after sign-in', async () => {
       signIn();
+      const confirmSession = holdApiResponse('get', '/api/auth/me', ADMIN_USER);
+      const session = captureRequest('get', '/api/auth/me');
       mockApiResponse('get', '/api/availability/cocktails', {
         1: buildAvailability({ cocktailId: 1, maxServings: 4 }),
       });
+      const stock = captureRequest('get', '/api/availability/cocktails');
       mockMenu(mojitoMenu);
-      renderMenu('cocktails');
 
-      expect(await screen.findByText('4 doses')).toBeInTheDocument();
+      try {
+        renderMenu('cocktails');
+        expect(await screen.findByText('Mojito')).toBeVisible();
+        await waitFor(() => expect(session.count()).toBe(1));
+        expect(stock.count()).toBe(0);
+      } finally {
+        confirmSession();
+      }
+
+      expect(await screen.findByText('4 doses')).toBeVisible();
+      expect(screen.queryByText(/^Aperçu/)).not.toBeInTheDocument();
     });
 
     it('tells measured servings from unmeasured stock for a signed-in admin (C-78)', async () => {
@@ -761,15 +775,6 @@ describe('MenuPublicPage', () => {
           'Aperçu : cette carte n’est pas publiée, les invités ne la voient pas.',
         ),
       ).toBeInTheDocument();
-    });
-
-    it('shows no preview banner on a published menu', async () => {
-      signIn();
-      mockMenu(mojitoMenu);
-      renderMenu('cocktails');
-
-      await screen.findByText('Mojito');
-      expect(screen.queryByText(/^Aperçu/)).not.toBeInTheDocument();
     });
 
     it('does not request the stock for a guest', async () => {
