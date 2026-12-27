@@ -2,6 +2,7 @@ import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { Prisma } from '../generated/prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { NotFoundError } from '../errors';
 import { parseNameTranslations, serializeTranslations } from '../utils/translations';
@@ -26,8 +27,16 @@ const doc = apiDocs('Categories');
 const NOT_FOUND = 'No category has this id.';
 const NAME_TAKEN = 'Another category has this name, ignoring case.';
 
-async function assertCategoryNameIsFree(name: string, ownId?: number) {
-  const categories = await prisma.category.findMany({ select: { id: true, name: true } });
+/**
+ * `tx` is the transaction that then writes the category: a write made between the check and it
+ * could take the same name in another case, which the unique index of SQLite lets through.
+ */
+async function assertCategoryNameIsFree(
+  tx: Prisma.TransactionClient,
+  name: string,
+  ownId?: number,
+) {
+  const categories = await tx.category.findMany({ select: { id: true, name: true } });
   assertUniqueIgnoringCase(
     categories.map((c) => ({ id: c.id, value: c.name })),
     name,
@@ -99,16 +108,18 @@ router.post(
   async (_req: AuthRequest, res: Response) => {
     const { name, type, desiredStock, minimumPercent, nameTranslations } =
       valid<typeof createSchemas>(res).body;
-    await assertCategoryNameIsFree(name);
-    const category = await prisma.category.create({
-      data: {
-        name: nameToStore(name),
-        type: await ensureCategoryType(prisma, type),
-        // ?? and not ||: a desired stock of 0 is kept
-        desiredStock: desiredStock ?? 1,
-        minimumPercent: minimumPercent ?? 30,
-        nameTranslations: serializeTranslations(translationsToStore(nameTranslations)),
-      },
+    const category = await prisma.$transaction(async (tx) => {
+      await assertCategoryNameIsFree(tx, name);
+      return tx.category.create({
+        data: {
+          name: nameToStore(name),
+          type: await ensureCategoryType(tx, type),
+          // ?? and not ||: a desired stock of 0 is kept
+          desiredStock: desiredStock ?? 1,
+          minimumPercent: minimumPercent ?? 30,
+          nameTranslations: serializeTranslations(translationsToStore(nameTranslations)),
+        },
+      });
     });
     res.status(201).json(parseNameTranslations(category));
   },
@@ -132,24 +143,23 @@ router.put(
       body,
     } = valid<typeof updateSchemas>(res);
     const { name, type, desiredStock, minimumPercent, nameTranslations } = body;
-    const stored = await prisma.category.findUnique({ where: { id } });
-    if (!stored) throw new NotFoundError();
-    if (name !== undefined) {
-      await assertCategoryNameIsFree(name, id);
-    }
-    const typeName = type === undefined ? undefined : await ensureCategoryType(prisma, type);
-    // Absent fields are undefined, which Prisma leaves untouched
-    const category = await prisma.category.update({
-      where: { id },
-      data: {
-        name: name === undefined ? undefined : nameToStore(name, stored.name),
-        type: typeName,
-        desiredStock,
-        minimumPercent,
-        nameTranslations: serializeTranslations(
-          translationsToStore(nameTranslations, stored.nameTranslations),
-        ),
-      },
+    const category = await prisma.$transaction(async (tx) => {
+      const stored = await tx.category.findUnique({ where: { id } });
+      if (!stored) throw new NotFoundError();
+      if (name !== undefined) await assertCategoryNameIsFree(tx, name, id);
+      // Absent fields are undefined, which Prisma leaves untouched
+      return tx.category.update({
+        where: { id },
+        data: {
+          name: name === undefined ? undefined : nameToStore(name, stored.name),
+          type: type === undefined ? undefined : await ensureCategoryType(tx, type),
+          desiredStock,
+          minimumPercent,
+          nameTranslations: serializeTranslations(
+            translationsToStore(nameTranslations, stored.nameTranslations),
+          ),
+        },
+      });
     });
     res.json(parseNameTranslations(category));
   },

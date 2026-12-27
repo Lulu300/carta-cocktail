@@ -11,6 +11,7 @@ import {
   seedIngredient,
   seedCocktailUsing,
 } from '../test/helpers';
+import { sendTogether } from '../test/gate';
 
 beforeAll(async () => {
   await setupTestDatabase();
@@ -312,6 +313,16 @@ describe('PUT /api/units/:id', () => {
       .send({ name: 'Centiliter', abbreviation: 'cl' });
     expect(res.status).toBe(200);
   });
+
+  it('should allow changing only the case of its own abbreviation', async () => {
+    const unit = await seedUnit({ abbreviation: 'cl' });
+    const res = await request
+      .put(`/api/units/${unit.id}`)
+      .set(authHeader())
+      .send({ abbreviation: 'CL' });
+    expect(res.status).toBe(200);
+    expect(await prisma.unit.findMany()).toEqual([{ ...unit, abbreviation: 'CL' }]);
+  });
 });
 
 describe('DELETE /api/units/:id', () => {
@@ -402,5 +413,72 @@ describe('Unit names and abbreviations in another Unicode form', () => {
   it('should return 404 for a unit that does not exist', async () => {
     const res = await request.put('/api/units/9999').set(authHeader()).send({ name: 'Zeste' });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('Unit writes that arrive together', () => {
+  const create = (abbreviation: string) =>
+    request.post('/api/units').set(authHeader()).send({ name: 'Peel', abbreviation });
+  const change = (id: number, abbreviation: string) =>
+    request.put(`/api/units/${id}`).set(authHeader()).send({ abbreviation });
+  const storedAbbreviations = async () =>
+    (await prisma.unit.findMany({ orderBy: { id: 'asc' } })).map(
+      ({ abbreviation }) => abbreviation,
+    );
+
+  const SAME_ABBREVIATIONS = [
+    ['another case', COMPOSED, '\u00C9CORCE'],
+    ['a decomposed accent', COMPOSED, DECOMPOSED],
+    ['a decomposed accent and another case', DECOMPOSED, '\u00C9CORCE'],
+  ] as const;
+
+  it.each(SAME_ABBREVIATIONS)(
+    'should create only one of two units whose abbreviations differ by %s',
+    async (_label, first, second) => {
+      const responses = await sendTogether(prisma, [create(first), create(second)]);
+
+      expect(responses.map(({ status }) => status)).toEqual([201, 409]);
+      expect(await storedAbbreviations()).toEqual([COMPOSED]);
+    },
+  );
+
+  it.each(SAME_ABBREVIATIONS)(
+    'should let only the first of a creation and a change take abbreviations that differ by %s',
+    async (_label, first, second) => {
+      const { id } = await seedUnit({ abbreviation: 'cl' });
+
+      const creationFirst = await sendTogether(prisma, [create(first), change(id, second)]);
+      expect(creationFirst.map(({ status }) => status)).toEqual([201, 409]);
+      expect(await storedAbbreviations()).toEqual(['cl', COMPOSED]);
+
+      await prisma.unit.delete({ where: { id: creationFirst[0].body.id } });
+      const changeFirst = await sendTogether(prisma, [change(id, first), create(second)]);
+      expect(changeFirst.map(({ status }) => status)).toEqual([200, 409]);
+      expect(await storedAbbreviations()).toEqual([COMPOSED]);
+    },
+  );
+
+  it.each(SAME_ABBREVIATIONS)(
+    'should change only one of two units to abbreviations that differ by %s',
+    async (_label, first, second) => {
+      const centilitre = await seedUnit({ abbreviation: 'cl' });
+      const dash = await seedUnit({ abbreviation: 'dash' });
+
+      const responses = await sendTogether(prisma, [
+        change(centilitre.id, first),
+        change(dash.id, second),
+      ]);
+
+      expect(responses.map(({ status }) => status)).toEqual([200, 409]);
+      expect(await storedAbbreviations()).toEqual([COMPOSED, 'dash']);
+    },
+  );
+
+  // Only the abbreviation is unique (C-07): 'Peel' twice is allowed
+  it('should create two units with the same name and different abbreviations', async () => {
+    const responses = await sendTogether(prisma, [create('p1'), create('p2')]);
+
+    expect(responses.map(({ status }) => status)).toEqual([201, 201]);
+    expect(await storedAbbreviations()).toEqual(['p1', 'p2']);
   });
 });
