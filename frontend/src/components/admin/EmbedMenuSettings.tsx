@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { settings as settingsApi } from '../../services/api';
 import { useMenus } from '../../queries/menus';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
@@ -32,7 +33,10 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
   const { siteSettings } = useSiteSettings();
   const { data: menus } = useMenus();
   const [originsText, setOriginsText] = useState(initialOrigins.join('\n'));
-  const [savedText, setSavedText] = useState<string>();
+  const [savedText, setSavedText] = useState(originsText);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const dirty = savedText !== originsText;
+  useUnsavedChanges(dirty, originsText);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [chosenSlug, setChosenSlug] = useState('');
@@ -50,7 +54,7 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSavedText(undefined);
+    setShowSuccess(false);
     setError('');
     try {
       const saved = await settingsApi.update({ embedOrigins: parseOriginLines(originsText) });
@@ -58,6 +62,7 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
       const normalized = saved.embedOrigins.join('\n');
       setOriginsText((current) => (current === originsText ? normalized : current));
       setSavedText(normalized);
+      setShowSuccess(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
@@ -83,7 +88,7 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
           />
         </Field>
 
-        {savedText === originsText && (
+        {showSuccess && !dirty && (
           <p className="text-sm text-success">{t('settings.embed.saved')}</p>
         )}
         {error && (

@@ -1,0 +1,193 @@
+import { use, createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { UNSAFE_NavigationContext as NavigationContext, useLocation } from 'react-router-dom';
+import { createPageTransition } from './pageTransition';
+import { pageHistory } from './pageHistory';
+
+type Action = () => void;
+
+interface DeferredPage {
+  key: string;
+  ready: Promise<void>;
+}
+
+function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage) => void) {
+  let drafts = 0;
+  let pending: Action | undefined;
+  let currentKey: string;
+  let replacementKey: string | undefined;
+  let preserving = false;
+  let ended = false;
+  const transition = createPageTransition(block, holdPage);
+
+  // The pending lazy module may resolve before history.go returns. Suspend
+  // only the incoming route until the router can process the cancellation.
+  function holdPage() {
+    let release!: Action;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    defer({ key: currentKey, ready });
+    return () => {
+      release();
+      defer();
+    };
+  }
+
+  function warnOnExit(event: BeforeUnloadEvent) {
+    event.preventDefault();
+    // Older browsers also need returnValue. The browser chooses the message.
+    event.returnValue = true;
+    // Back twice can interrupt a pending inverse traversal with a native
+    // prompt. Retry if the browser keeps this document.
+    transition.retry();
+  }
+
+  function register() {
+    drafts++;
+    if (!ended) window.addEventListener('beforeunload', warnOnExit);
+    pageHistory.dirty = true;
+    return () => {
+      drafts--;
+      if (!drafts) {
+        window.removeEventListener('beforeunload', warnOnExit);
+        pageHistory.dirty = false;
+        // A save may finish while the question is open. Let all layout
+        // effects register newer drafts and refresh session callbacks first.
+        if (pending)
+          queueMicrotask(() => {
+            if (!drafts && pending && pageHistory.onPop === transition.pop) answer(true);
+          });
+      }
+    };
+  }
+
+  function block(action: Action) {
+    if (pending || transition.busy()) return true;
+    if (!drafts || ended) return false;
+    pending = action;
+    show(true);
+    return true;
+  }
+
+  function request(action: Action) {
+    if (preserving || ended) return action();
+    if (!block(action)) transition.leave(action);
+  }
+
+  function answer(leave: boolean) {
+    const action = pending;
+    pending = undefined;
+    show(false);
+    if (!leave || !action) return;
+    transition.leave(action);
+  }
+
+  function watchHistory() {
+    pageHistory.onPop = transition.pop;
+    return () => {
+      transition.reset();
+      delete pageHistory.onPop;
+    };
+  }
+
+  return {
+    hasDrafts: () => drafts > 0 || !!pending || transition.busy(),
+    edit(key = currentKey) {
+      // Cached fields can mount before the layout commits the new key.
+      // Only the outgoing page can cancel its own departure.
+      if (drafts && key === currentKey) transition.edit();
+    },
+    commit(key: string) {
+      currentKey = key;
+      if (key !== replacementKey) transition.commit();
+      replacementKey = undefined;
+    },
+    register,
+    request,
+    answer,
+    watchHistory,
+    // Creation can become editing without leaving the same keyed recipe form.
+    preserveDraft(action: Action) {
+      transition.preserve(() => {
+        preserving = true;
+        try {
+          action();
+          replacementKey = window.history.state?.key;
+        } finally {
+          preserving = false;
+        }
+      });
+    },
+    reload() {
+      request(() => {
+        window.removeEventListener('beforeunload', warnOnExit);
+        window.location.reload();
+      });
+    },
+    endSession() {
+      ended = true;
+      transition.reset();
+      delete pageHistory.onPop;
+      if (pending) answer(false);
+      window.removeEventListener('beforeunload', warnOnExit);
+    },
+  };
+}
+
+export const UnsavedChangesContext = createContext<ReturnType<typeof createGuard> | null>(null);
+
+/**
+ * Only a dirty flag reaches the guard. A local revision also signals changes
+ * from controls without a native change event, even on an already dirty form.
+ */
+export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
+  const guard = useContext(UnsavedChangesContext);
+  const { key } = useLocation();
+  useLayoutEffect(() => {
+    if (dirty) return guard?.register();
+  }, [dirty, guard]);
+  useLayoutEffect(() => {
+    if (dirty) guard?.edit(key);
+  }, [dirty, guard, key, revision]);
+  return guard;
+}
+
+/** Scope the navigation adapter to the authenticated layout, leaving BrowserRouter intact. */
+export function useAdminNavigation() {
+  // A native close event from a dismissed dialog can arrive after reopening.
+  const [question, setQuestion] = useState({ open: false, id: 0 });
+  const [deferred, defer] = useState<DeferredPage>();
+  const [guard] = useState(() =>
+    createGuard((open) => {
+      setQuestion(({ id }) => ({ open, id: open ? id + 1 : id }));
+    }, defer),
+  );
+  const location = useLocation();
+  if (deferred && location.key !== deferred.key) use(deferred.ready);
+  const context = useContext(NavigationContext);
+  useLayoutEffect(() => guard.watchHistory(), [guard]);
+  useLayoutEffect(() => guard.commit(location.key), [guard, location.key]);
+  const navigation = useMemo(() => {
+    const { navigator } = context;
+    return {
+      ...context,
+      navigator: {
+        ...navigator,
+        push: (...args: Parameters<typeof navigator.push>) =>
+          guard.request(() => navigator.push(...args)),
+        replace: (...args: Parameters<typeof navigator.replace>) => {
+          // Preserve an active draft, but allow a clean same-address link to
+          // change the key and retry a failed page in RouteErrorBoundary.
+          if (
+            guard.hasDrafts() &&
+            args[1] == null &&
+            navigator.createHref(args[0]) === navigator.createHref(location)
+          )
+            return;
+          guard.request(() => navigator.replace(...args));
+        },
+      },
+    };
+  }, [context, guard, location]);
+  return { guard, navigation, question };
+}
