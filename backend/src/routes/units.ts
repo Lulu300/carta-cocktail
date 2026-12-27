@@ -2,6 +2,7 @@ import { parallelReads } from '../services/parallelReads';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { Prisma } from '../generated/prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { NotFoundError } from '../errors';
 import { parseNameTranslations, serializeTranslations } from '../utils/translations';
@@ -21,8 +22,16 @@ const doc = apiDocs('Units');
 const NOT_FOUND = 'No unit has this id.';
 const ABBREVIATION_TAKEN = 'Another unit has this abbreviation, ignoring case.';
 
-async function assertAbbreviationIsFree(abbreviation: string, ownId?: number) {
-  const units = await prisma.unit.findMany({ select: { id: true, abbreviation: true } });
+/**
+ * `tx` is the transaction that then writes the unit: a write made between the check and it could
+ * take the same abbreviation in another case, which the unique index of SQLite lets through.
+ */
+async function assertAbbreviationIsFree(
+  tx: Prisma.TransactionClient,
+  abbreviation: string,
+  ownId?: number,
+) {
+  const units = await tx.unit.findMany({ select: { id: true, abbreviation: true } });
   assertUniqueIgnoringCase(
     units.map((u) => ({ id: u.id, value: u.abbreviation })),
     abbreviation,
@@ -84,23 +93,25 @@ router.post(
   validate(createSchemas),
   async (_req: AuthRequest, res: Response) => {
     const body = valid<typeof createSchemas>(res).body;
-    await assertAbbreviationIsFree(body.abbreviation);
     const conversionFactorToMl = body.conversionFactorToMl ?? null;
-    const unit = await prisma.unit.create({
-      data: {
-        name: nameToStore(body.name),
-        abbreviation: nameToStore(body.abbreviation),
-        conversionFactorToMl,
-        nameTranslations: serializeTranslations(translationsToStore(body.nameTranslations)),
-        pluralName: optionalNameToStore(body.pluralName),
-        pluralNameTranslations: serializeTranslations(
-          translationsToStore(body.pluralNameTranslations),
-        ),
-        abbreviationTranslations: serializeTranslations(
-          translationsToStore(body.abbreviationTranslations),
-        ),
-        menuDisplay: body.menuDisplay ?? defaultMenuDisplay(conversionFactorToMl),
-      },
+    const unit = await prisma.$transaction(async (tx) => {
+      await assertAbbreviationIsFree(tx, body.abbreviation);
+      return tx.unit.create({
+        data: {
+          name: nameToStore(body.name),
+          abbreviation: nameToStore(body.abbreviation),
+          conversionFactorToMl,
+          nameTranslations: serializeTranslations(translationsToStore(body.nameTranslations)),
+          pluralName: optionalNameToStore(body.pluralName),
+          pluralNameTranslations: serializeTranslations(
+            translationsToStore(body.pluralNameTranslations),
+          ),
+          abbreviationTranslations: serializeTranslations(
+            translationsToStore(body.abbreviationTranslations),
+          ),
+          menuDisplay: body.menuDisplay ?? defaultMenuDisplay(conversionFactorToMl),
+        },
+      });
     });
     res.status(201).json(parseNameTranslations(unit));
   },
@@ -133,31 +144,31 @@ router.put(
       abbreviationTranslations,
       menuDisplay,
     } = body;
-    const stored = await prisma.unit.findUnique({ where: { id } });
-    if (!stored) throw new NotFoundError();
-    if (abbreviation !== undefined) {
-      await assertAbbreviationIsFree(abbreviation, id);
-    }
-    // Absent fields are undefined, which Prisma leaves untouched
-    const unit = await prisma.unit.update({
-      where: { id },
-      data: {
-        name: name === undefined ? undefined : nameToStore(name, stored.name),
-        abbreviation:
-          abbreviation === undefined ? undefined : nameToStore(abbreviation, stored.abbreviation),
-        conversionFactorToMl,
-        nameTranslations: serializeTranslations(
-          translationsToStore(nameTranslations, stored.nameTranslations),
-        ),
-        pluralName: optionalNameToStore(pluralName, stored.pluralName),
-        pluralNameTranslations: serializeTranslations(
-          translationsToStore(pluralNameTranslations, stored.pluralNameTranslations),
-        ),
-        abbreviationTranslations: serializeTranslations(
-          translationsToStore(abbreviationTranslations, stored.abbreviationTranslations),
-        ),
-        menuDisplay,
-      },
+    const unit = await prisma.$transaction(async (tx) => {
+      const stored = await tx.unit.findUnique({ where: { id } });
+      if (!stored) throw new NotFoundError();
+      if (abbreviation !== undefined) await assertAbbreviationIsFree(tx, abbreviation, id);
+      // Absent fields are undefined, which Prisma leaves untouched
+      return tx.unit.update({
+        where: { id },
+        data: {
+          name: name === undefined ? undefined : nameToStore(name, stored.name),
+          abbreviation:
+            abbreviation === undefined ? undefined : nameToStore(abbreviation, stored.abbreviation),
+          conversionFactorToMl,
+          nameTranslations: serializeTranslations(
+            translationsToStore(nameTranslations, stored.nameTranslations),
+          ),
+          pluralName: optionalNameToStore(pluralName, stored.pluralName),
+          pluralNameTranslations: serializeTranslations(
+            translationsToStore(pluralNameTranslations, stored.pluralNameTranslations),
+          ),
+          abbreviationTranslations: serializeTranslations(
+            translationsToStore(abbreviationTranslations, stored.abbreviationTranslations),
+          ),
+          menuDisplay,
+        },
+      });
     });
     res.json(parseNameTranslations(unit));
   },
