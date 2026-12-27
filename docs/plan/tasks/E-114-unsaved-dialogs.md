@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-113, E-109, E-112]
 touches: [frontend/src/hooks/useUnsavedChanges.ts, frontend/src/components/admin/useEntityForm.ts, frontend/src/components/admin/bottles/BottleFormModal.tsx, frontend/src/components/admin/categories/CategoryFormModal.tsx, frontend/src/components/admin/categories/CategoryTypesManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/components/admin/ApiTokenSettings.tsx, frontend/src/components/import/WizardModal.tsx, frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/ui/Modal.tsx, frontend/src/i18n/locales/admin/, e2e/tests/unsaved-changes.spec.ts, frontend/src/components/layout/AdminLayout.tsx, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/components/import/importBottlesReducer.ts, frontend/src/components/import/ImportStepUpload.tsx, frontend/src/components/import/ImportCocktailWizard.unsaved.test.tsx, e2e/tests/bottle-import.spec.ts, frontend/src/components/admin/FormError.tsx, frontend/src/components/admin/bottles/bottleLinks.ts, frontend/src/components/admin/categories/useCategoryTypeForm.ts, frontend/src/components/ui/DateInput.tsx, frontend/src/components/ui/IconPicker.tsx, frontend/src/components/ui/Modal.test.tsx, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/support/labels.ts, e2e/tests/modal-errors.spec.ts, frontend/src/components/import/bottleImportResolutions.ts, frontend/src/components/import/ImportCreateFields.tsx, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/test/unsavedChanges.tsx, frontend/src/hooks/pageTransition.test.tsx, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/ImportBottlesWizard.unsaved.test.tsx, docs/plan/tasks/E-128-section-create-submissions.md]
 sources: ["14-audit.md §V6", "14-audit.md §Accords"]
 branch: feature/E-114-unsaved-dialogs
-pr:
+pr: 468
 ---
 
 ## Contexte
@@ -28,10 +28,10 @@ Recenser les formulaires modifiables de l’administration et compléter E-113 p
 
 ## Critères d'acceptation
 
-- [ ] Une fermeture autorisée mais destructive demande confirmation une fois. Refuser garde les champs, les choix et la fenêtre active.
-- [ ] Pour les deux imports, une sortie autorisée qui ferait perdre la sélection du fichier demande une seule confirmation, même sans correction manuelle. Refuser conserve aussi la sélection. Aucune alerte si la fermeture conserve tout ou si l’import est terminé.
-- [ ] Une sauvegarde réussie, un changement d’étape sans perte ou une fenêtre en consultation ne provoquent aucune alerte.
-- [ ] Chaque formulaire recensé possède un cas testé ou une justification de son absence de changements en attente.
+- [x] Une fermeture autorisée mais destructive demande confirmation une fois. Refuser garde les champs, les choix et la fenêtre active.
+- [x] Pour les deux imports, une sortie autorisée qui ferait perdre la sélection du fichier demande une seule confirmation, même sans correction manuelle. Refuser conserve aussi la sélection. Aucune alerte si la fermeture conserve tout ou si l’import est terminé.
+- [x] Une sauvegarde réussie, un changement d’étape sans perte ou une fenêtre en consultation ne provoquent aucune alerte.
+- [x] Chaque formulaire recensé possède un cas testé ou une justification de son absence de changements en attente.
 
 ## Tests à ajouter ou adapter
 
@@ -69,3 +69,6 @@ Conserver les protections existantes pendant un envoi ou après une réponse per
 - 2026-12-27 — Après ouverture au clavier, Chrome rendait le focus au document lors du succès sous la question ou du refus de sortir pendant l’envoi. Si le navigateur n’a pas restauré le focus, le formulaire fermé le rend au déclencheur et la question refermée au dialogue restant. Contrôles dans les deux langues sur le focus, le défilement, l’ordre clavier et l’envoi unique. Périmètre inchangé, E-128 reste distincte.
 - 2026-12-27 — Quatrième relecture de `38349863`. Dans les deux éditeurs de carte, le succès d’une création ou d’un renommage de section sous la question d’abandon rendait le focus au document. Les formulaires partagent désormais un retour au déclencheur si aucune autre cible n’a reçu le focus. Pour une bouteille ouverte depuis une adresse ou un lien dont la cible a disparu, Ajouter une bouteille prend le relais. Témoins au clavier dans les deux langues sur l’envoi unique, le refus, l’échec, la description encore modifiée, le défilement et la tabulation. Périmètre et file d’envoi inchangés, E-128 reste distincte.
 - 2026-12-27 — Après les deux avis sur `ad0568cf`, intégration locale de la base fixe `d4230b29` par `5b541f5d`. Les apports sont disjoints. Dans les deux éditeurs, Retour pendant la création d’une section maintenait la question de départ après le 201 si la description ou un renommage restait modifié. Rester laissait alors le focus sur le document. Le garde associe désormais le retour au déclencheur au seul refus de ce départ. Quitter ne rend pas le focus à la page quittée. Témoins sur la tabulation, la saisie conservée, le défilement, l’historique et l’envoi unique dans les deux langues. Périmètre et critères inchangés.
+- 2026-12-27 — Après les avis indépendants sur `7983ae30`, intégration de `4da0314e` dans `f4617792`. Les deux apports sont disjoints et conservés à l’identique, dont E-125, E-97 et le suivi séparé E-128. JS initial à 139 985 octets gzip niveau 9, marge de 15 octets, précache public de 20 fichiers.
+- 2026-12-27 — Sur la tête intégrée, le premier essai Chrome instrumenté en français à 375 × 667 retrouve Rester après Échap pendant la création de section, avant la réponse retenue. Saisie et focus conservés après refus, une seule écriture simulée. L’échec isolé antérieur reste inexpliqué. Le 409 injecté teste la réaction du client, hors du parcours réel de création.
+- 2026-12-27 — Ciblé réussi sur `f4617792` avec 23 commandes, 2 991 tests frontend, Smoke et 86 exécutions anglaises avec préparation. Au plus 441 appels sur 600 par lancement, sans réponse comprises, aucun 429. PR 468 ouverte vers develop. Le rapport complet sur le dernier commit, la matrice française et les résultats de CI sont à consigner dans la PR avant relecture finale.
