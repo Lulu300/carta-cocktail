@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo } from 'react';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import type { MenuSection, PublicMenu, PublicMenuBottle, PublicMenuCocktail } from '../../types';
+import { bottleGroupKey } from '../../utils/bottleGroupKey';
 import {
   getBottleSearchText,
   getCocktailSearchText,
@@ -136,7 +137,7 @@ function indexMenu(menu: PublicMenu, localize: LocalizeName): IndexedMenu {
 export function groupMenuBottles(bottles: PublicMenuBottle[]): BottleGroupEntry[] {
   const groups = new Map<string, BottleGroupEntry>();
   for (const { bottle } of bottles) {
-    const key = `${bottle.name.toLowerCase()}|${bottle.capacityMl}|${bottle.categoryId}|${bottle.alcoholPercentage ?? ''}`;
+    const key = bottleGroupKey(bottle);
     let group = groups.get(key);
     if (!group) {
       group = {

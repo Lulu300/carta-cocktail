@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-88]
-touches: [backend/src/services/cocktail/cocktailImport.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/mcp/__snapshots__/tools.json, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/]
+touches: [backend/src/services/cocktail/cocktailImport.ts, backend/src/services/cocktail/importReferences.ts, backend/src/routes/cocktails.ts, backend/src/validation/cocktailImport.ts, backend/src/contracts/frontendTypes.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/types/importWizard.ts, frontend/src/services/api.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/]
 sources: []
 branch:
 pr:
@@ -39,39 +39,34 @@ Même sonde temporaire, non versionnée, sur deux commits propres avec le même 
 - `9b6dad2322909aeda93709a7eabc9402559e05c6`, `develop` avant C-88.
 - `ba97d1887ae42404e6a25dca2d5ef32fe1c6591c`, première phase de C-88.
 
-## Décision à soumettre au propriétaire
+## Décision du propriétaire du 27 décembre 2026
 
-Quand l’unité du stock ne convertit pas comme celle du fichier, que doit faire l’import ?
-
-1. **Avertir.** L’aperçu et l’assistant montrent les deux conversions. L’import reste possible sans autre action.
-2. **Exiger un choix.** L’unité n’est plus reconnue d’office. L’administrateur confirme celle du stock ou en choisit une autre. Un client de l’API qui n’envoie pas ce choix serait refusé, ce qui change le contrat.
-3. **Garder le comportement actuel.**
-
-Préciser aussi si un facteur absent du fichier compte comme un écart. Les fichiers écrits à la main l’omettent souvent, donc les avertissements seraient plus nombreux. C-88 le compte comme un écart pour les graphies réunies.
-
-Avis de l’auteur, à confirmer : avertir, sans avertissement quand le fichier ne donne aucun facteur. Convertir les quantités n’est pas proposé, car l’import garde les quantités telles qu’elles sont écrites.
-
-Reprise après les deux réponses, avec `status: todo` et `owner: agent`.
+Si le fichier donne un facteur et que celui de l’unité du stock est différent ou absent, montrer l’écart et exiger un choix explicite. Sans facteur dans le fichier, aucune alerte de conversion. Ne convertir aucune quantité automatiquement et ne modifier aucune unité du stock.
 
 ## Ce qu'il faut faire
 
-Appliquer la réponse à toutes les unités du fichier. Réutiliser `stockConversion` et le texte de l’assistant ajoutés par C-88, sans second mécanisme.
+1. Étendre la comparaison de C-88 (`stockConversion`) aux unités de graphie unique. Réutiliser la présentation de l’assistant pour afficher la conversion du fichier et celle du stock ou son absence, y compris pour une unité reconnue d’office.
+2. En cas d’écart, suspendre la progression jusqu’au choix explicite de l’unité du stock ou d’une autre unité. Réévaluer l’écart si la destination change.
+3. Contrôler la destination effective à la confirmation par API, même sans aperçu. Refuser sans écriture une divergence non acceptée, y compris lorsqu’une création demandée aboutirait à la reprise de l’unité existante.
+4. Vérifier la compatibilité des clients existants, les contrats et les usages via MCP et Code Mode. Définir la représentation du choix dans la PR d’implémentation.
 
 ## Critères d'acceptation
 
-- [ ] Le comportement choisi s’applique à une unité écrite d’une seule façon, reconnue ou choisie par l’administrateur.
-- [ ] Des facteurs égaux ne donnent aucun message.
-- [ ] La règle est la même pour des graphies réunies, ou la différence est justifiée.
+- [ ] Pour 10 ml dans le fichier et 100 ml ou aucun facteur en stock, l’assistant montre les deux situations et l’API exige un choix explicite. Accepter le stock conserve la quantité de 2 `cl` et le facteur du stock.
+- [ ] Un facteur identique ou absent du fichier n’entraîne ni alerte ni choix supplémentaire de conversion, même après regroupement de graphies.
+- [ ] Les autres contrôles de C-88 restent en vigueur. Aucune unité existante n’est modifiée et aucune quantité n’est recalculée.
+- [ ] Les confirmations des clients existants sans divergence restent compatibles. La PR documente les adaptations nécessaires en cas de divergence.
 
 ## Tests à ajouter ou adapter
 
-Tests de routes avec des facteurs égaux, différents et absents d’un côté ou de l’autre, et contrôle de la recette enregistrée. Tests de l’assistant en français et en anglais.
+Croiser graphie unique ou regroupée, unité reconnue ou choisie, facteurs égaux, différents, absents d’un côté ou des deux. Tester l’assistant en français et en anglais, puis les routes avec et sans aperçu, un ancien corps de confirmation, un choix explicite et une création qui reprendrait le stock. Vérifier l’absence d’écriture au refus, les quantités et l’unité enregistrées au succès, ainsi que l’intégrité du stock.
 
 ## Points d'attention
 
-- Ne pas modifier l’unité du stock pendant un import : d’autres recettes l’utilisent.
-- Les clients de l’API qui confirment sans aperçu ne reçoivent aucun avertissement.
+- Distinguer la comparaison au stock des conflits internes au fichier. C-88 signalait aussi un facteur absent du fichier face à un facteur du stock pour les graphies réunies. La décision du 27 décembre remplace cette alerte.
+- Un ancien client peut confirmer aujourd’hui sans expliciter son choix. Évaluer la rupture dans la PR d’implémentation. En cas d’action ou de rupture, renseigner « Required actions » en anglais, les étapes avant et après mise à niveau, l’épinglage recommandé et « Notes de version » au Journal, avec `breaking: true` si nécessaire.
 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-88. Questions au propriétaire : avertir, exiger un choix ou garder le comportement actuel, et sens d’un facteur absent du fichier. Condition de reprise : les deux réponses consignées ici.
+- 2026-12-27 — Le propriétaire exige un choix explicite dans l’assistant et à la confirmation par API si le facteur fourni diffère ou manque en stock. Aucune alerte sans facteur dans le fichier. C-88 terminée, reprise autonome. Ajout des références d’import, des contrats, du catalogue MCP et du client à `touches` pour vérifier la compatibilité et documenter les adaptations éventuelles.

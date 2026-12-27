@@ -5,10 +5,10 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [E-104]
-touches: [frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx]
+touches: [frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/importResolutions.ts, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/components/import/ImportCocktailWizard.tsx]
 sources: []
 branch:
 pr:
@@ -57,47 +57,39 @@ Cette fiche se situe à côté de trois autres sujets distincts sur la même ét
 - Dans `entitySelection.ts`, `entitySelection()` retombe sur `defaultChoice(entity)` (`use_existing` pour `matched`, `create` pour `missing`) et sur `suggestedId` (`201` pour `matched`) lorsque `resolution` vaut `undefined`. Dans `ImportEntityRow.tsx`, `RowChoiceDetails` affiche alors la liste `<select>` préremplie sur `201` ou les champs de création par défaut (`defaultCreateData`).
 - Dans la variante `matched`, un clic humain sur l’option déjà sélectionnée `201` d’un `<select>` natif peut ne déclencher aucun événement `change` (non testé à la souris native sur la liste ; Playwright déclenche un événement synthétique sur `selectOption`). `ChoiceButton` reste activé malgré `aria-pressed="true"` et `choose` appelle `onChange`, ce qui explique les scénarios B et C.
 
-**Question à trancher avant toute future correction.**
+## Décision du propriétaire du 27 décembre 2026
 
-Lorsqu’une réutilisation `reuse_created` est invalidée par séparation des destinations, le coordinateur a saisi le propriétaire pour arbitrer la règle produit sans réponse à ce stade. Les deux alternatives soumises sont :
-
-1. Exiger un nouveau choix sur la ligne concernée, sans présélection, même après modification d’une autre ligne.
-2. Rétablir immédiatement le choix automatique dès la séparation, en l’indiquant dans le résumé.
-
-La présente fiche ne présume pas de la réponse.
+Quand la séparation des destinations invalide une réutilisation, supprimer toute présélection sur la ligne concernée. Seul un nouveau choix explicite sur cette ligne permet de la résoudre. Modifier une autre ligne ne doit ni rétablir un choix automatique ni débloquer Suivant.
 
 ## Ce qu'il faut faire
 
-1. Reproduire au clavier et à la souris les deux variantes (`matched` et `missing`) après perte de `reuse_created`, panneau ouvert, y compris le comportement du `<select>` natif sur la même valeur, la confirmation au clavier (`375` et `1 280 px`) et l’édition d’une autre ligne.
-2. Attendre la décision du propriétaire saisie par le coordinateur sur la règle attendue pour le panneau ouvert et la persistance du blocage après édition d’une autre ligne (fiche en `status: blocked` et `owner: mixed` conformément à `AGENTS.md` jusqu’à l’accord explicite et la fusion d’[E-104](E-104-settled-row-red-status.md)).
-3. Appliquer la règle retenue sans casser les choix automatiques matérialisés (`matched` ou `missing` avec résolution présente), ni la règle d’en-tête d’E-104, ni les cas d’E-102 ou d’E-86.
-4. Vérifier au clavier et à la souris la confirmation explicite (y compris la bouteille suggérée ou la création par défaut), l’effet d’une édition sur une autre ligne, l’état de Suivant, la synthèse et le corps `bottleOccurrences` envoyé.
+1. Reproduire les scénarios A à C pour `matched` et `missing`, panneau ouvert. Compléter les observations sur la liste native à la souris et sur la confirmation au clavier aux deux largeurs.
+2. Conserver l’état de choix requis de l’occurrence après perte de `reuse_created`, y compris quand une autre ligne déclenche le recalcul des résolutions. Accorder l’en-tête, les contrôles du panneau et le bandeau à cet état.
+3. Permettre de choisir explicitement la bouteille suggérée ou la création par défaut. Vérifier Suivant, la synthèse et le corps `bottleOccurrences` envoyé.
 
 ## Critères d'acceptation
 
-- [ ] La décision retenue (et son accord si décision produit) figure au Journal.
-- [ ] Après perte d’une réutilisation sur une bouteille revenue à `matched` ou `missing`, le panneau ouvert ne contredit plus l’absence de résolution effective et l’édition d’une autre ligne respecte la règle décidée.
-- [ ] L’administrateur peut confirmer un choix explicite au clavier comme à la souris, y compris la bouteille existante suggérée ou la création par défaut.
-- [ ] Une fois le choix confirmé, le bandeau passe à résolu, Suivant redevient actif et le corps envoyé contient exactement la décision choisie.
+- [ ] Après invalidation, « Maison · Sirop » reste en « Choix requis ». Aucune action n’est pressée, aucune bouteille ni création n’est présélectionnée.
+- [ ] Dans les deux variantes, agir uniquement sur « Maison · Rhum » laisse la seconde occurrence non résolue, le bandeau visible et Suivant désactivé. Aucune confirmation n’est possible.
+- [ ] Au clavier comme à la souris, l’administrateur peut choisir sur la seconde occurrence la bouteille suggérée ou la création par défaut. Si toutes les lignes sont résolues, Suivant redevient actif. La synthèse et le corps envoyé reprennent le choix explicite de la bonne occurrence.
 - [ ] Les choix automatiques (`matched` et `missing` initialisés avec une résolution effective) gardent leur affichage et leur sélection actuels.
 - [ ] Les règles d’[E-86](E-86-folded-row-required-choice.md), [E-102](E-102-stale-manual-substitute.md) et [E-104](E-104-settled-row-red-status.md) restent intactes.
 
 ## Tests à ajouter ou adapter
 
-- `entitySelection.test.ts` : sélection renvoyée pour une bouteille `matched` ou `missing` avec `resolution === undefined` face aux choix automatiques matérialisés.
-- `ImportEntityRow.test.tsx` : état de `aria-pressed`, valeur du `<select>` et confirmation explicite au clavier et à la souris sur le panneau ouvert.
-- `ImportCocktailWizard.test.tsx` : séparation des destinations « Rhum » et « Sirop » dans les variantes `matched` et `missing`, édition de la seule première occurrence (« Maison · Rhum » `#101`), nouveau clic sur le bouton d’action, activation de Suivant, synthèse et contrôle de `bottleOccurrences` dans le corps envoyé.
-- Contrôle navigateur en français et en anglais (375 et 1 280 px) sur le panneau ouvert, au clavier et à la souris.
+- Dans `recipeBottleChoices.test.ts` et `importCocktailReducer.test.ts`, couvrir la séparation puis le recalcul après édition de la seule première occurrence. Comparer à une résolution automatique initiale valide.
+- Dans `entitySelection.test.ts` et `ImportEntityRow.test.tsx`, contrôler l’absence de sélection, `aria-pressed`, le sélecteur et les champs de création avant et après le choix explicite.
+- Dans `ImportCocktailWizard.test.tsx`, rejouer les deux variantes. Vérifier le blocage persistant du scénario A sans envoi, puis la résolution volontaire de la seconde ligne, la synthèse et `bottleOccurrences` avec le choix explicite.
+- Contrôler dans le navigateur en français et en anglais, à 375 et 1 280 px, au clavier et à la souris jusqu’à la confirmation, y compris le choix de la bouteille suggérée dans la liste native.
 
 ## Points d'attention
 
-- Commencer après [E-104](E-104-settled-row-red-status.md).
-- Vérifier avant modification qu’aucune fiche sur `ImportEntityRow` ou `entitySelection` ([E-86](E-86-folded-row-required-choice.md), [E-103](E-103-recipe-match-narrow-width.md)) n’est menée en parallèle.
-- Arbitrage produit en attente auprès du propriétaire (`status: blocked`, `owner: mixed` conformément à `AGENTS.md`). Ne pas présumer de la réponse et ne démarrer aucun travail de code avant l’accord explicite et la fusion d’[E-104](E-104-settled-row-red-status.md).
-- Ne pas casser les choix automatiques ni les préférences en conflit de [C-86](C-86-moved-preference-reimport.md).
+- Vérifier les conflits sur l’assistant avant de commencer, notamment avec [E-86](E-86-folded-row-required-choice.md) et [E-103](E-103-recipe-match-narrow-width.md).
+- Préserver les préférences en conflit de [C-86](C-86-moved-preference-reimport.md). Distinguer une réutilisation perdue d’une résolution automatique encore valide.
 
 ## Journal
 
 - 2026-12-27 — Créée comme suite documentaire d’[E-104](E-104-settled-row-red-status.md), identifiant réservé par le coordinateur. Constat repris des relevés Chromium simulés de E-104 sur `3b5010fa` et `fc197a6f`, sans travail de code engagé sur cette fiche.
 - 2026-12-27 — Complément de constat à la suite du deuxième avis intermédiaire d’Astra (relecture portant sur `d579526e`, code `fc197a6f` ; sonde privée Chromium 159 lancée sur la tête documentaire `1d806dcf` / code `fc197a6f`, API simulée, preuves hors dépôt) : séparation des scénarios A (clic sur la seule première occurrence « Maison · Rhum » `#101`, FR/EN × 375 et 1 280 px, `8` `POST`), B (nouveau clic souris sur le bouton actif de « Maison · Sirop », FR/EN × 375 et 1 280 px, `8` `POST`) et C (`Entrée` clavier sur ce même bouton à `1 280 px` en FR et en EN, état d’écran seul sans synthèse ni `POST`). Le scénario A montre le retour du choix automatique (`#201` ou création `700 ml` / `100 %`, sans `explicit` dans `bottleOccurrences`) et le déblocage de Suivant. Aucune modification fonctionnelle engagée.
 - 2026-12-27 — Passage en `status: blocked` et `owner: mixed` conformément à `AGENTS.md` : le coordinateur a saisi le propriétaire pour arbitrer la règle après perte de réutilisation entre (1) exiger un nouveau choix sur la ligne concernée, sans présélection, même après modification d’une autre ligne, et (2) rétablir immédiatement le choix automatique dès la séparation en l’indiquant dans le résumé. Condition de reprise : accord explicite du propriétaire et fusion d’[E-104](E-104-settled-row-red-status.md), pour un travail ultérieur séparé. Aucun travail de code démarré ; E-104 reste `review` / `agent` sans dépendre de cet arbitrage.
+- 2026-12-27 — Le propriétaire retient le nouveau choix explicite sur la ligne invalidée, sans présélection ni déblocage par une autre ligne. E-104 fusionnée, reprise autonome. Ajout du calcul des choix, du réducteur, de l’étape de résolution et de l’assistant à `touches` pour couvrir la persistance du blocage observé dans le scénario A.
