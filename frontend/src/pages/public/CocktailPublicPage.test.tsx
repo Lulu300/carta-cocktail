@@ -356,13 +356,21 @@ describe('CocktailPublicPage', () => {
     expect(reached('ol > li > span:first-child')).toEqual([
       screen.getByText('1', { selector: 'li > span' }),
     ]);
-    expect(reached('.leading-6')).toEqual([screen.getByText('Use the large mixing glass.')]);
+    const notes = screen.getByText('Use the large mixing glass.');
+    expect(reached('.leading-6')).toEqual([notes]);
+    expect(reached('article > .bg-surface')).toEqual([notes.parentElement]);
     // The only title beside the quantities: its longest word sets the width of the names
     expect(reached('dd .eyebrow')).toEqual([screen.getByText('Preferred Bottles')]);
     const titleRow = screen.getByRole('heading', { name: 'Ingredients' }).parentElement;
     expect(reached('section > div')).toEqual([titleRow]);
     expect(titleRow).toContainElement(screen.getByRole('spinbutton'));
     expect(card.parentElement).toHaveClass('recipe-page');
+  });
+
+  it('prints the admin notes on white when the browser includes backgrounds', () => {
+    expect(printRules()).toMatch(
+      /#recipe-card article > \.bg-surface \{[^}]*background-color: white;/,
+    );
   });
 
   it.each([
