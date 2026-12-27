@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { UnsavedChangesContext } from '../../../hooks/useUnsavedChanges';
 import type { Bottle, Category } from '../../../types';
+import { isModifiedClick } from '../../../utils/linkClick';
 import type { EntityForm } from '../useEntityForm';
 import type { BottleForm } from './bottleForm';
 
@@ -42,7 +44,41 @@ export function withCategoryFilter(search: string, categoryId: number | null): s
   return params.toString();
 }
 
+/** Only for query changes made by this page that keep its drafts mounted. */
+export function useReplaceBottleQuery() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const guard = useContext(UnsavedChangesContext);
+  return (search: string) => {
+    const replace = () => void navigate({ pathname, search }, { replace: true });
+    if (guard) guard.preserveDraft(replace);
+    else replace();
+  };
+}
+
+/** Only an ordinary click removing just the active category is equivalent to Clear. */
+export function useClearBottleFilter() {
+  const { pathname } = useLocation();
+  const replaceQuery = useReplaceBottleQuery();
+  if (pathname !== BOTTLES_PATH) return;
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    // History reflects a filter choice before the router commits the menu.
+    const { pathname: current, search, hash } = window.location;
+    if (
+      isModifiedClick(event) ||
+      current !== pathname ||
+      hash ||
+      !readCategoryFilter(search) ||
+      withCategoryFilter(search, null)
+    )
+      return;
+    event.preventDefault();
+    replaceQuery('');
+  };
+}
+
 interface BottleLinkTargets {
+  importOpen: boolean;
   /** `undefined` while loading. */
   bottles: Bottle[] | undefined;
   /** `undefined` while loading. */
@@ -59,32 +95,36 @@ interface BottleLinkTargets {
  * Reads the query with `useLocation`: `useSearchParams` would add its code to the
  * react-router chunk of the public menu's first load.
  */
-export function useOpenBottleFromLink({ bottles, categories, bottleForm }: BottleLinkTargets) {
-  const { key: locationKey, pathname, search } = useLocation();
-  const navigate = useNavigate();
+export function useOpenBottleFromLink({
+  bottles,
+  categories,
+  bottleForm,
+  importOpen,
+}: BottleLinkTargets) {
+  const { key: locationKey, search } = useLocation();
+  const replaceQuery = useReplaceBottleQuery();
   // The functions of the form change at each render: a request is handled once per navigation.
   const handledLocation = useRef<string | null>(null);
-  const { open, setField } = bottleForm;
+  const { open } = bottleForm;
+  const isOpen = bottleForm.isOpen || importOpen;
 
   useEffect(() => {
     const params = new URLSearchParams(search);
     const hasRequest = params.has(EDIT_PARAM) || params.has(NEW_IN_CATEGORY_PARAM);
-    if (!hasRequest || bottles === undefined || categories === undefined) return;
-    if (handledLocation.current === locationKey) return;
-    handledLocation.current = locationKey;
-
-    const editId = readId(params.get(EDIT_PARAM));
-    const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
-    const bottle = bottles.find((candidate) => candidate.id === editId);
-    const category = categories.find((candidate) => candidate.id === newInCategoryId);
-    if (bottle) {
-      open(bottle);
-    } else if (category) {
-      open();
-      setField('categoryId', category.id);
+    if (!hasRequest || handledLocation.current === locationKey) return;
+    // A manual opening supersedes the request even if closed before stock loads.
+    if (!isOpen) {
+      if (!bottles || !categories) return;
+      const editId = readId(params.get(EDIT_PARAM));
+      const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
+      const bottle = bottles.find((candidate) => candidate.id === editId);
+      const category = categories.find((candidate) => candidate.id === newInCategoryId);
+      if (bottle) open(bottle);
+      else if (category) open(undefined, { categoryId: category.id });
     }
+    handledLocation.current = locationKey;
     params.delete(EDIT_PARAM);
     params.delete(NEW_IN_CATEGORY_PARAM);
-    void navigate({ pathname, search: params.toString() }, { replace: true });
-  }, [search, pathname, locationKey, bottles, categories, open, setField, navigate]);
+    replaceQuery(params.toString());
+  }, [search, locationKey, bottles, categories, open, isOpen, replaceQuery]);
 }

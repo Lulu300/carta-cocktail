@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { CocktailExportFormat } from '../../types';
 import Button from '../ui/Button';
 import FileDropzone from './FileDropzone';
@@ -9,6 +10,8 @@ interface ImportStepUploadProps {
   recipes: CocktailExportFormat[];
   onLoaded: (recipes: CocktailExportFormat[]) => void;
   onNext: () => void;
+  onReading?: (reading: boolean) => void;
+  replaceSelection?: (apply: () => void) => (() => boolean) | undefined;
 }
 
 /** The fields the wizard reads before the backend validates the whole recipe. */
@@ -41,59 +44,103 @@ function readAsText(file: File): Promise<string> {
   });
 }
 
-export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportStepUploadProps) {
+/** Validate a candidate without mutating the active selection or its error. */
+async function readRecipes(file: File, t: TFunction) {
+  if (!file.name.toLowerCase().endsWith('.zip')) {
+    try {
+      const parsed = parseRecipe(await readAsText(file));
+      return parsed ? [parsed] : t('cocktails.importWizard.invalidFile');
+    } catch {
+      return t('cocktails.importWizard.fileReadError');
+    }
+  }
+  try {
+    // Loaded on demand: only ZIP imports need it.
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(file);
+    const entries = Object.entries(zip.files).filter(
+      ([name, entry]) => name.endsWith('.json') && !entry.dir,
+    );
+    if (!entries.length) return t('cocktails.importWizard.zipNoRecipes');
+    const texts = await Promise.all(entries.map(([, entry]) => entry.async('text')));
+    const valid = texts.map(parseRecipe).filter((recipe) => recipe !== null);
+    return valid.length ? valid : t('cocktails.importWizard.zipNoValidRecipes');
+  } catch {
+    return t('cocktails.importWizard.zipReadError');
+  }
+}
+
+export default function ImportStepUpload({
+  recipes,
+  onLoaded,
+  onNext,
+  onReading,
+  replaceSelection,
+}: ImportStepUploadProps) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>();
+  // Keep the first read alive while validating a proposed replacement. A
+  // token identifies an attempt even when two drops contain the same File.
+  const selected = useRef<symbol | undefined>(undefined);
+  const candidate = useRef<symbol | undefined>(undefined);
+  const promote = useRef<(() => boolean) | undefined>(undefined);
+  useLayoutEffect(
+    () => () => {
+      selected.current = undefined;
+      candidate.current = undefined;
+      promote.current = undefined;
+    },
+    [],
+  );
 
-  const loadJson = async (file: File) => {
-    let text: string;
-    try {
-      text = await readAsText(file);
-    } catch {
-      setError(t('cocktails.importWizard.fileReadError'));
-      return;
-    }
-    const recipe = parseRecipe(text);
-    if (recipe) loaded(file, [recipe]);
-    else setError(t('cocktails.importWizard.invalidFile'));
-  };
-
-  const loadZip = async (file: File) => {
-    try {
-      // Loaded on demand: only ZIP imports need it
-      const { default: JSZip } = await import('jszip');
-      const zip = await JSZip.loadAsync(file);
-      const jsonFiles = Object.entries(zip.files).filter(
-        ([name, entry]) => name.endsWith('.json') && !entry.dir,
-      );
-      if (jsonFiles.length === 0) {
-        setError(t('cocktails.importWizard.zipNoRecipes'));
-        return;
-      }
-      const texts = await Promise.all(jsonFiles.map(([, entry]) => entry.async('text')));
-      // Invalid files of the archive are left out; the others are imported
-      const validRecipes = texts.map(parseRecipe).filter((recipe) => recipe !== null);
-      if (validRecipes.length === 0) setError(t('cocktails.importWizard.zipNoValidRecipes'));
-      else loaded(file, validRecipes);
-    } catch {
-      setError(t('cocktails.importWizard.zipReadError'));
-    }
-  };
-
-  // The name shown is the one of the recipes listed below, not of a refused file
-  const loaded = (file: File, recipes: CocktailExportFormat[]) => {
-    setFileName(file.name);
-    onLoaded(recipes);
-  };
-
-  const handleFile = (file: File) => {
+  const beginRead = () => {
+    promote.current = undefined;
+    const id = Symbol();
+    if (selected.current || recipes.length) candidate.current = id;
+    else selected.current = id;
+    onReading?.(true);
     setError(null);
-    if (file.name.toLowerCase().endsWith('.zip')) void loadZip(file);
-    else void loadJson(file);
+    return id;
+  };
+
+  const failedRead = (message: string, replacing: boolean) => {
+    if (!replacing) {
+      if (promote.current?.()) return;
+      // If the candidate is still being read, its own result will determine
+      // both the selection and the error shown for it.
+      selected.current = candidate.current;
+      candidate.current = undefined;
+      if (selected.current) return;
+      onReading?.(false);
+    }
+    setError(message);
+  };
+
+  const handleFile = async (file: File) => {
+    const id = beginRead();
+    const result = await readRecipes(file, t);
+    const replacing = candidate.current === id;
+    if (!replacing && selected.current !== id) return;
+    if (replacing) candidate.current = undefined;
+    if (typeof result === 'string') return failedRead(result, replacing);
+    const apply = () => {
+      promote.current = undefined;
+      selected.current = id;
+      setFileName(file.name);
+      onReading?.(false);
+      onLoaded(result);
+      return true;
+    };
+    // An exit question can prevent the replacement from being offered.
+    // Only if the original fails, keep this sole usable result without
+    // answering that exit. An offered replacement owns its own decision.
+    if (replacing && replaceSelection) promote.current = replaceSelection(apply) ?? apply;
+    else apply();
   };
 
   const handleReject = () => {
+    candidate.current = undefined;
     setError(t('cocktails.importWizard.invalidFile'));
   };
 

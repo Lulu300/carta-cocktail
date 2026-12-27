@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type Dispatch, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useQueryClient } from '@tanstack/react-query';
 import { checkPreview, confirmationShape } from './bottleImportResponses';
 import { refreshBottleStock } from '../../queries/bottles';
@@ -47,6 +48,8 @@ import {
   type BottleImportDraft,
   type BottleImportAction,
   type BottleImportState,
+  hasBottleEdits,
+  losesBottleDraft,
 } from './importBottlesReducer';
 
 type Step = BottleImportState['step'];
@@ -225,10 +228,12 @@ function Upload({
 }) {
   const { t } = useTranslation();
   const { file, error } = state;
+  const discard = useDiscardChanges(false, file);
+  const select = (action: BottleImportAction) => discard(() => dispatch(action), !!file);
   const selectFile = (file: File) => {
     if (exceedsUploadLimit(file, MAX_BOTTLE_IMPORT_BYTES))
-      dispatch({ type: 'select', error: t('common.requestTooLarge') });
-    else dispatch({ type: 'select', file });
+      select({ type: 'select', error: t('common.requestTooLarge') });
+    else select({ type: 'select', file });
   };
   return (
     <div className="space-y-4">
@@ -237,7 +242,7 @@ function Upload({
       <FileDropzone
         accept=".json,.csv,.zip"
         onFile={selectFile}
-        onReject={() => dispatch({ type: 'select', error: t('bottles.importWizard.invalidFile') })}
+        onReject={() => select({ type: 'select', error: t('bottles.importWizard.invalidFile') })}
         label={t('bottles.importWizard.dropzone')}
         fileName={file?.name}
       />
@@ -376,9 +381,15 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
   );
   const waitingForCategories = useCategoryWarning(draft, categories);
   const disabled = incomplete || !!waitingForCategories;
-  const back = () => dispatch({ type: 'back' });
+  const discard = useDiscardChanges(false, state);
+  const close = () => discard(props.onClose, losesBottleDraft(state));
+  const back = () =>
+    discard(
+      () => dispatch({ type: 'back' }),
+      state.step === 'resolve' && hasBottleEdits(state.draft),
+    );
   const closeButton = (
-    <Button variant={step === 'success' ? 'primary' : 'ghost'} onClick={props.onClose}>
+    <Button variant={step === 'success' ? 'primary' : 'ghost'} onClick={close}>
       {t('bottles.importWizard.close')}
     </Button>
   );
@@ -473,7 +484,7 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
         t('bottles.importWizard.steps.confirm'),
       ]}
       currentStep={STEP_INDICATOR_INDEX[step] ?? null}
-      onClose={props.onClose}
+      onClose={close}
       footer={footer()}
     >
       <StepContent label={label}>
