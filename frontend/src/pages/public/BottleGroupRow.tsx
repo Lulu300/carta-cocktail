@@ -16,6 +16,7 @@ export default function BottleGroupRow({
   onShowLocations,
 }: BottleGroupRowProps) {
   const { t } = useTranslation();
+  const hasStrength = group.alcoholPercentage !== null;
   const hiddenLocationCount = group.locations.length - MAX_VISIBLE_LOCATIONS;
 
   return (
@@ -30,15 +31,9 @@ export default function BottleGroupRow({
           )}
         </div>
         <div className="flex items-center gap-3 mt-1 text-sm text-fg-muted">
-          {group.alcoholPercentage !== null && (
-            <span>{t('units.abv', { value: group.alcoholPercentage })}</span>
-          )}
-          {showInventory && (
-            <>
-              <span aria-hidden="true">•</span>
-              <span>{t('units.ml', { value: group.capacityMl })}</span>
-            </>
-          )}
+          {hasStrength && <span>{t('units.abv', { value: group.alcoholPercentage })}</span>}
+          {hasStrength && showInventory && <span aria-hidden="true">•</span>}
+          {showInventory && <span>{t('units.ml', { value: group.capacityMl })}</span>}
         </div>
       </div>
       {group.locations.length > 0 && (

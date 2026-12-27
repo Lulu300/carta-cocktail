@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderHook } from '../../test/test-utils';
 import {
+  buildBottle,
   buildCategory,
   buildPublicMenu,
   buildPublicMenuBottle,
@@ -8,6 +9,7 @@ import {
   buildMenuSection,
 } from '../../test/factories';
 import type { PublicMenu, PublicMenuBottle, PublicMenuCocktail } from '../../types';
+import { bottleGroupKey, groupBottles, isGroup } from '../../utils/bottleGrouping';
 import { groupMenuBottles, useMenuFilter } from './useMenuFilter';
 
 function cocktailMenu(
@@ -107,6 +109,30 @@ describe('useMenuFilter on a bottle menu', () => {
 });
 
 describe('useMenuFilter on a bottle menu with sections', () => {
+  it('counts matching visible products separately in each section and outside them', () => {
+    const menu = buildPublicMenu({
+      type: 'APEROS',
+      sections: [buildMenuSection({ id: 20 }), buildMenuSection({ id: 10 })],
+      bottles: [
+        menuBottle(1),
+        { ...menuBottle(2), menuSectionId: 10 },
+        { ...menuBottle(3), menuSectionId: 20 },
+        { ...menuBottle(4, { name: 'SUZE' }), menuSectionId: 10 },
+        { ...menuBottle(5, { location: 'Cellar' }), menuSectionId: 10, isHidden: true },
+        { ...menuBottle(6, { name: 'Picon' }), menuSectionId: 20 },
+      ],
+    });
+
+    const { bottleBlocks, resultCount } = filter(menu, 'suze');
+
+    expect(resultCount).toBe(3);
+    expect(bottleBlocks).toMatchObject([
+      { anchorId: 'section-20', items: [{ count: 1 }] },
+      { anchorId: 'section-10', items: [{ count: 2, locations: [] }] },
+      { anchorId: 'section-unsectioned', items: [{ count: 1 }] },
+    ]);
+  });
+
   it('puts the bottles out of every section last, untitled', () => {
     const menu = buildPublicMenu({
       type: 'APEROS',
@@ -280,6 +306,28 @@ describe('useMenuFilter on the available cocktails', () => {
 });
 
 describe('groupMenuBottles', () => {
+  it('keeps the same products in the same order as stock for a given selection', () => {
+    const zero = { name: 'Suze', category: amer, alcoholPercentage: 0 };
+    const stock = [
+      buildBottle(zero),
+      buildBottle({ ...zero, alcoholPercentage: null }),
+      buildBottle({ ...zero, name: 'SUZE' }),
+      buildBottle({ ...zero, alcoholPercentage: 20 }),
+      buildBottle({ ...zero, capacityMl: 350 }),
+      buildBottle({ ...zero, category: gin }),
+    ];
+    const entries = stock.map(({ id, name, category, capacityMl, alcoholPercentage }) =>
+      menuBottle(id, { name, category, capacityMl, alcoholPercentage }),
+    );
+
+    const groups = groupMenuBottles(entries);
+
+    expect(groups.map((group) => group.count)).toEqual([2, 1, 1, 1, 1]);
+    expect(groups.map((group) => group.key)).toEqual(
+      groupBottles(stock).map((item) => (isGroup(item) ? item.key : bottleGroupKey(item))),
+    );
+  });
+
   it('merges identical bottles and sorts their locations by count', () => {
     const groups = groupMenuBottles([
       menuBottle(1, { name: 'Suze', location: 'Cave' }),

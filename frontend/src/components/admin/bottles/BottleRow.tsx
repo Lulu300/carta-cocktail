@@ -100,7 +100,9 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
         <RemainingBar percent={bottle.remainingPercent} label={`${bottle.remainingPercent}%`} />
       </td>
       <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES, 'text-fg-muted')}>
-        {bottle.alcoholPercentage ? t('units.abv', { value: bottle.alcoholPercentage }) : '-'}
+        {bottle.alcoholPercentage !== null
+          ? t('units.abv', { value: bottle.alcoholPercentage })
+          : '-'}
       </td>
       <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'whitespace-nowrap')}>
         <Badge tone={bottle.openedAt ? 'warning' : 'neutral'}>

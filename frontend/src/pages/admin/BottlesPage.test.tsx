@@ -146,6 +146,30 @@ describe('BottlesPage', () => {
       expect(screen.getByText('Available bottles (2)')).toBeInTheDocument();
     });
 
+    it.each([
+      [0, '0% vol.'],
+      [null, '-'],
+      [12.5, '12.5% vol.'],
+    ] as const)(
+      'shows strength %s on a group and its bottles',
+      async (alcoholPercentage, label) => {
+        const user = userEvent.setup();
+        const bottle = { ...absolut, alcoholPercentage };
+        mockBottles([bottle, { ...bottle, id: 2 }]);
+        renderPage();
+
+        await user.click(await screen.findByRole('button', { name: /Absolut.*×2/ }));
+
+        const column = screen.getByRole<HTMLTableCellElement>('columnheader', { name: /Alcohol/ });
+        const rows = screen.getAllByRole<HTMLTableRowElement>('row', { name: /Absolut/ });
+        expect(rows.map((row) => row.cells[column.cellIndex]?.textContent)).toEqual([
+          label,
+          label,
+          label,
+        ]);
+      },
+    );
+
     it('shows where each bottle is and the menu types it is offered on', async () => {
       mockBottles([absolut, { ...hendricks, isDigestif: true }]);
       await renderLoadedPage();
