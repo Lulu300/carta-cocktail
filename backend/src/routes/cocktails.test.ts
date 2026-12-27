@@ -1171,7 +1171,15 @@ describe('POST /api/cocktails/import/preview', () => {
   });
 });
 
-describe('import of a file with a negative quantity', () => {
+function confirmRecipe(recipe: object, resolutions: object, language = 'en') {
+  return request
+    .post('/api/cocktails/import/confirm')
+    .set(authHeader())
+    .set('Accept-Language', language)
+    .send({ recipe, resolutions });
+}
+
+describe('recipe import with ingredient choices', () => {
   const file = (quantities: number[]) => ({
     version: 1,
     cocktail: {
@@ -1186,21 +1194,107 @@ describe('import of a file with a negative quantity', () => {
     },
   });
 
-  const resolutionsFor = (unitId: number) => ({
+  const resolutionsFor = (unitId: number, count: number) => ({
     units: { cl: { action: 'use_existing', existingId: unitId } },
     ingredients: Object.fromEntries(
-      [0, 1].map((index) => [`ingredient ${index}`, { action: 'create', data: {} }]),
+      Array.from({ length: count }, (_, index) => [
+        `ingredient ${index}`,
+        { action: 'create', data: {} },
+      ]),
     ),
+  });
+
+  describe.each(['fr', 'en'])('validation details in %s', (language) => {
+    it.each([
+      [19, 19],
+      [20, 20],
+      [21, 20],
+    ])('for %i issues, reports the first %i in order without writing', async (count, reported) => {
+      const unit = await seedUnit();
+      const ingredient = await seedIngredient({ name: 'Lime' });
+      const cocktail = await seedCocktail();
+      const recipe = file(Array(count).fill(1));
+      recipe.cocktail.name = '';
+      // The first ingredient can be created. Each remaining choice adds one issue.
+      const { units, ingredients } = resolutionsFor(unit.id, 1);
+      const keys = Array.from({ length: count - 1 }, (_, index) => `ingredient ${index + 1}`);
+      const invalid = Object.fromEntries(
+        keys.map((key) => [key, { action: 'use_existing', existingId: 0 }]),
+      );
+      const paths = [
+        'body.recipe.cocktail.name',
+        ...keys.map((key) => `body.resolutions.ingredients.${key}.existingId`),
+      ];
+
+      const res = await confirmRecipe(
+        recipe,
+        { units, ingredients: { ...ingredients, ...invalid } },
+        language,
+      );
+      expect(res.status).toBe(400);
+      expect(await prisma.cocktail.findMany()).toEqual([cocktail]);
+      expect(await prisma.ingredient.findMany()).toEqual([ingredient]);
+      expect(await prisma.unit.findMany()).toEqual([unit]);
+      expect(res.body.error).toBe(language === 'fr' ? 'Erreur de validation' : 'Validation error');
+      expect(res.body.details).toEqual(
+        paths
+          .slice(0, reported)
+          .map((path) => ({ path, code: 'too_small', message: expect.any(String) })),
+      );
+    });
+  });
+
+  it('still rejects an invalid ingredient choice after 20 valid ones', async () => {
+    const unit = await seedUnit();
+    const { units, ingredients } = resolutionsFor(unit.id, 20);
+    const refused = await confirmRecipe(file(Array(21).fill(1)), {
+      units,
+      ingredients: { ...ingredients, 'ingredient 20': { action: 'use_existing', existingId: 0 } },
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body.details).toMatchObject([
+      { path: 'body.resolutions.ingredients.ingredient 20.existingId', code: 'too_small' },
+    ]);
+    expect(await prisma.cocktail.count()).toBe(0);
+    expect(await prisma.ingredient.count()).toBe(0);
+  });
+
+  it('keeps all 21 negative quantity errors and applies every choice once corrected', async () => {
+    const unit = await seedUnit();
+    const quantities = Array.from({ length: 21 }, (_, index) => index + 1);
+    const resolutions = resolutionsFor(unit.id, quantities.length);
+    const refused = await confirmRecipe(file(quantities.map((quantity) => -quantity)), resolutions);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe(
+      'The recipe cannot be imported: correct the negative quantities first.',
+    );
+    expect(refused.body.details).toMatchObject(
+      quantities.map((_, index) => ({
+        path: `body.recipe.cocktail.ingredients.${index}.quantity`,
+        code: 'too_small',
+      })),
+    );
+    expect(await prisma.cocktail.count()).toBe(0);
+    expect(await prisma.ingredient.count()).toBe(0);
+
+    const imported = await confirmRecipe(file(quantities), resolutions);
+    expect(imported.status).toBe(201);
+    const lines = await prisma.cocktailIngredient.findMany({
+      orderBy: { position: 'asc' },
+      include: { ingredient: true },
+    });
+    expect(lines).toMatchObject(
+      quantities.map((quantity, index) => ({
+        quantity,
+        unitId: unit.id,
+        ingredient: { name: `Ingredient ${index}` },
+      })),
+    );
   });
 
   it('should name the row, then import and edit the corrected recipe', async () => {
     const unit = await seedUnit({ name: 'Centilitre', abbreviation: 'cl' });
-    const confirm = (quantities: number[]) =>
-      request
-        .post('/api/cocktails/import/confirm')
-        .set(authHeader())
-        .set('Accept-Language', 'fr')
-        .send({ recipe: file(quantities), resolutions: resolutionsFor(unit.id) });
+    const resolutions = resolutionsFor(unit.id, 2);
 
     const preview = await request
       .post('/api/cocktails/import/preview')
@@ -1211,7 +1305,7 @@ describe('import of a file with a negative quantity', () => {
       { line: 1, sourceName: 'Ingredient 1', quantity: -1, unitAbbreviation: 'cl' },
     ]);
 
-    const refused = await confirm([0, -1]);
+    const refused = await confirmRecipe(file([0, -1]), resolutions, 'fr');
     expect(refused.status).toBe(400);
     expect(refused.body.error).toBe(
       'La recette ne peut pas être importée : corrigez d’abord les quantités négatives.',
@@ -1222,7 +1316,7 @@ describe('import of a file with a negative quantity', () => {
     expect(await prisma.cocktail.count()).toBe(0);
     expect(await prisma.ingredient.count()).toBe(0);
 
-    const imported = await confirm([0, 0.5]);
+    const imported = await confirmRecipe(file([0, 0.5]), resolutions, 'fr');
     expect(imported.status).toBe(201);
     const lines = await prisma.cocktailIngredient.findMany({ orderBy: { position: 'asc' } });
     expect(lines.map((line) => line.quantity)).toEqual([0, 0.5]);
@@ -3248,12 +3342,6 @@ describe('export then import of names that differ only by case (C-88)', () => {
       .set(authHeader())
       .set('Accept-Language', language)
       .send(file);
-  const confirm = (recipe: object, resolutions: object, language = 'en') =>
-    request
-      .post('/api/cocktails/import/confirm')
-      .set(authHeader())
-      .set('Accept-Language', language)
-      .send({ recipe, resolutions });
 
   /** A recipe with 1 `Lime` and 2 `lime`, exported. */
   async function exportedLimes() {
@@ -3282,7 +3370,7 @@ describe('export then import of names that differ only by case (C-88)', () => {
       ['Lime', lime.id],
       ['lime', lowerLime.id],
     ]);
-    const again = await confirm(file, {
+    const again = await confirmRecipe(file, {
       units: { cl: { action: 'use_existing', existingId: unit.id } },
       ingredients: {
         Lime: { action: 'use_existing', existingId: lime.id },
@@ -3298,7 +3386,7 @@ describe('export then import of names that differ only by case (C-88)', () => {
     await cleanDatabase();
     await seedRequiredData();
     const { units, ingredients } = ImportPreviewResponse.parse((await preview(file)).body);
-    const created = await confirm(file, {
+    const created = await confirmRecipe(file, {
       units: { cl: { action: 'create', data: units[0].ref } },
       ingredients: Object.fromEntries(
         ingredients.map(({ ref }) => [ref.key, { action: 'create', data: ref }]),
@@ -3318,7 +3406,7 @@ describe('export then import of names that differ only by case (C-88)', () => {
     const { file, unit, lowerLime } = await exportedLimes();
     const cocktails = await prisma.cocktail.count();
 
-    const refused = await confirm(
+    const refused = await confirmRecipe(
       file,
       {
         units: { cl: { action: 'use_existing', existingId: unit.id } },
@@ -3398,7 +3486,7 @@ describe('export then import of names that differ only by case (C-88)', () => {
       unit: { abbreviation },
     }));
 
-    const refused = await confirm(
+    const refused = await confirmRecipe(
       { version: 1, cocktail: { name: 'Merged', ingredients } },
       {
         units: {
