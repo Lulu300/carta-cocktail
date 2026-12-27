@@ -3,8 +3,14 @@ import type { z } from 'zod';
 import { Percent } from '../validation/common';
 import { AlcoholPercentage, CapacityMl, PurchasePrice } from '../validation/bottles';
 import { DesiredStock } from '../validation/categories';
-import { MAX_IMPORT_BOTTLES, MAX_IMPORT_ROWS, totalQuantity } from '../validation/bottleImport';
-import { unprotectFormula, UTF8_BOM } from './bottlesExport';
+import {
+  MAX_IMPORT_BOTTLES,
+  MAX_IMPORT_CONFIRM_BYTES,
+  MAX_IMPORT_ROWS,
+  totalQuantity,
+} from '../validation/bottleImport';
+import { PayloadTooLargeError } from '../errors';
+import { splitRow, splitRowsBytes, unprotectFormula, UTF8_BOM } from './bottlesExport';
 import { parseImportDate } from './importDates';
 import { isRecord } from './records';
 import type { StoredTranslations } from './translations';
@@ -16,9 +22,6 @@ export const MAX_BOTTLE_IMPORT_BYTES = 10 * 1024 * 1024;
 
 /** Largest file the parser reads from a ZIP once uncompressed. */
 export const MAX_ZIP_ENTRY_BYTES = 20 * 1024 * 1024;
-
-// Same bound as the confirmation schema (BottleQuantity): larger quantities are capped
-const MAX_ROW_QUANTITY = 50;
 
 export interface ImportCategoryRecord {
   name: string;
@@ -555,7 +558,7 @@ class RowReader {
     return value as T;
   }
 
-  /** Capped between 1 and 50, as the import always did. */
+  /** At least 1, as the import always did. No upper bound: `readBottles` checks the total. */
   quantity(field: string): number {
     const value = toNumber(this.row.values[field]);
     if (value === null) return 1;
@@ -563,7 +566,7 @@ class RowReader {
       this.fail(field, 'invalidNumber');
       return 1;
     }
-    return Math.max(1, Math.min(MAX_ROW_QUANTITY, Math.floor(value)));
+    return Math.max(1, Math.floor(value));
   }
 
   /**
@@ -674,7 +677,14 @@ function reportRow(row: ReadRow, report: RowReport): boolean {
   return true;
 }
 
-/** Keeps the valid bottles with the type of their category. */
+/**
+ * Keeps the valid bottles with the type of their category. A row of the file may hold more
+ * bottles than a row of the confirmation: it gives several, in its place, with the same texts.
+ * Two checks come first. The total of the rows kept, as the file gives it: no quantity, however
+ * large, sets how many rows are made. Then their weight: the confirmation gets all of them back,
+ * and would refuse what the admin has just reviewed. The categories and the choices also count
+ * there, and are not known here.
+ */
 function readBottles(rows: NumberedRow[], report: RowReport, language: string): KeptBottle[] {
   assertRowCount(rows.length);
   const kept: KeptBottle[] = [];
@@ -683,10 +693,14 @@ function readBottles(rows: NumberedRow[], report: RowReport, language: string): 
     if (reportRow(read, report))
       kept.push({ bottle: read.bottle, categoryType: read.categoryType });
   }
-  if (totalQuantity(kept.map(({ bottle }) => bottle)) > MAX_IMPORT_BOTTLES) {
+  const bottles = kept.map(({ bottle }) => bottle);
+  if (totalQuantity(bottles) > MAX_IMPORT_BOTTLES) {
     throw new ImportParseError('tooManyBottles', { max: MAX_IMPORT_BOTTLES });
   }
-  return kept;
+  if (splitRowsBytes(bottles) > MAX_IMPORT_CONFIRM_BYTES) throw new PayloadTooLargeError();
+  return kept.flatMap(({ bottle, categoryType }) =>
+    splitRow(bottle).map((row) => ({ bottle: row, categoryType })),
+  );
 }
 
 /** Keeps the valid categories with a name. */

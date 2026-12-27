@@ -6,6 +6,7 @@ import {
   cleanDatabase,
   seedRequiredData,
   request,
+  responseBytes,
   authHeader,
   prisma,
   seedCategory,
@@ -36,18 +37,8 @@ beforeEach(async () => {
 
 const UTF8_BOM_BYTES = Buffer.from([0xef, 0xbb, 0xbf]);
 
-/** The CSV export as sent: decoding it as text would drop the byte order mark. */
-async function exportCsvBytes(): Promise<Buffer> {
-  const res = await request
-    .get('/api/bottles/export?format=csv')
-    .set(authHeader())
-    .buffer(true)
-    .parse((response, done) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => done(null, Buffer.concat(chunks)));
-    });
-  return res.body as Buffer;
+function exportCsvBytes(): Promise<Buffer> {
+  return responseBytes(request.get('/api/bottles/export?format=csv').set(authHeader()));
 }
 
 /** The bottles and the fields an export carries, in a stable order. */

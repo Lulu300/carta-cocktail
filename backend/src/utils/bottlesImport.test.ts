@@ -11,7 +11,12 @@ import {
   parseZipBottles,
   stripBom,
 } from './bottlesImport';
-import { MAX_IMPORT_ROWS } from '../validation/bottleImport';
+import {
+  MAX_IMPORT_BOTTLES,
+  MAX_IMPORT_CONFIRM_BYTES,
+  MAX_IMPORT_ROWS,
+} from '../validation/bottleImport';
+import { PayloadTooLargeError } from '../errors';
 import { windows1252Bytes } from '../test/windows1252';
 
 const BOM = '\uFEFF';
@@ -207,12 +212,30 @@ describe('parseCsvBottles', () => {
     expect(located(payload.errors)).toEqual([]);
   });
 
-  it('caps the quantity between 1 and 50', () => {
+  it('reads at least one bottle per row, and whole bottles only', () => {
+    const rows = ['0', '-3', '0.5', '2.9', ''].map((n) => `A,Rhum,,700,${n},,,,,,,`);
+    const payload = parseCsvBottles(csvOf(...rows), 'en');
+    expect(payload.bottles.map((b) => b.quantity)).toEqual([1, 1, 1, 2, 1]);
+  });
+
+  it('reads a row of more than 50 bottles as rows of 50 at most, in its place', () => {
     const payload = parseCsvBottles(
-      csvOf('A,Rhum,,700,0,,,,,,,', 'B,Rhum,,700,80,,,,,,,', 'C,Rhum,,700,2.7,,,,,,,'),
+      csvOf(
+        'A,Rhum,,700,50,,,,,,,',
+        'B,Rhum,,700,60,,,,,,,',
+        'C,Rhum,,700,100.9,,,,,,,',
+        'D,Rhum,,700,1,,,,,,,',
+      ),
       'en',
     );
-    expect(payload.bottles.map((b) => b.quantity)).toEqual([1, 50, 2]);
+    expect(payload.bottles.map((b) => [b.name, b.quantity])).toEqual([
+      ['A', 50],
+      ['B', 50],
+      ['B', 10],
+      ['C', 50],
+      ['C', 50],
+      ['D', 1],
+    ]);
   });
 
   it.each([
@@ -474,6 +497,64 @@ describe('parseCsvBottles', () => {
   it('refuses rows that would create more than 2,000 bottles', () => {
     const rows = Array.from({ length: 41 }, (_, i) => `Bottle ${i},Rhum,,700,50,,,,,,,`);
     expect(parseError(() => parseCsvBottles(csvOf(...rows), 'en')).code).toBe('tooManyBottles');
+  });
+
+  it('counts the bottles of the rows kept as the file gives them, not those of a row left out', () => {
+    const full = 'A,Rhum,,700,2000,,,,,,,';
+    const parse = (row: string) => parseCsvBottles(csvOf(full, row), 'en');
+
+    expect(parseError(() => parse('B,Rhum,,700,1,,,,,,,'))).toMatchObject({
+      code: 'tooManyBottles',
+      params: { max: MAX_IMPORT_BOTTLES },
+    });
+    // Read as 50, the 60 of each row would pass: 34 rows hold 2,040 bottles
+    const groups = Array.from({ length: 34 }, () => 'A,Rhum,,700,60,,,,,,,');
+    expect(parseError(() => parseCsvBottles(csvOf(...groups), 'en')).code).toBe('tooManyBottles');
+    // No capacity: the row creates nothing
+    const { bottles, errors } = parse('B,Rhum,,,3000,,,,,,,');
+    expect(bottles).toHaveLength(40);
+    expect(located(errors)).toEqual([
+      { source: 'bottles', line: 3, field: 'capacityMl', code: 'required' },
+    ]);
+  });
+});
+
+describe('the weight of the rows the confirmation gets back', () => {
+  const parse = (bottles: object[]) => parseJsonBottles({ version: 1, bottles }, 'en');
+
+  // 51 and 101 end with a row whose quantity has fewer digits than the row of the file
+  it.each([50, 51, 60, 101])(
+    'accepts rows that weigh the limit, cut from %i bottles, and refuses one byte more',
+    (quantity) => {
+      const rowCount = Math.ceil(quantity / 50);
+      const location = 'x'.repeat(Math.floor(MAX_IMPORT_CONFIRM_BYTES / rowCount) - 1000);
+      // The second row takes up what the copies of the first text cannot
+      const cut = (padding: number) =>
+        parse([jsonBottle({ location, quantity }), jsonBottle({ location: 'x'.repeat(padding) })])
+          .bottles;
+      const weightOf = (bottles: object[]) => Buffer.byteLength(JSON.stringify(bottles));
+      const padding = 1 + MAX_IMPORT_CONFIRM_BYTES - weightOf(cut(1));
+
+      expect(weightOf(cut(padding))).toBe(MAX_IMPORT_CONFIRM_BYTES);
+      expect(() => cut(padding + 1)).toThrow(PayloadTooLargeError);
+    },
+  );
+
+  it('weighs every row of the group, not the row of the file', () => {
+    const location = 'x'.repeat(MAX_IMPORT_CONFIRM_BYTES / 2);
+
+    expect(parse([jsonBottle({ location, quantity: 50 })]).bottles).toHaveLength(1);
+    expect(() => parse([jsonBottle({ location, quantity: 51 })])).toThrow(PayloadTooLargeError);
+    expect(parse([jsonBottle({ location: 'Bar', quantity: 2000 })]).bottles).toHaveLength(40);
+  });
+
+  it('checks the number of bottles first, and leaves out the invalid rows', () => {
+    const location = 'x'.repeat(MAX_IMPORT_CONFIRM_BYTES);
+
+    expect(parseError(() => parse([jsonBottle({ location, quantity: 2001 })])).code).toBe(
+      'tooManyBottles',
+    );
+    expect(parse([jsonBottle({ location, capacityMl: 0 }), jsonBottle()]).bottles).toHaveLength(1);
   });
 });
 
