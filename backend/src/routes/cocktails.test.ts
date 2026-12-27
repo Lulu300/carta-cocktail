@@ -2421,43 +2421,61 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       },
     );
 
-    it.each(OPERATIONS)(
-      'a %s preserves a nested photo requested through an escaped slash',
-      async (operation) => {
+    it.each(forEachOperation([['unreferenced'], ['regenerated'], ['custom']]))(
+      'a %s preserves a nested photo (root copy: %s)',
+      async (operation, kind) => {
         const source = '12121212-1212-4212-8212-121212121212.webp';
         const copy = derivedVariantNames(source)[1];
         const literal = 'sub%2F' + copy;
         const nested = 'sub/' + copy;
-        const [recipe] = await storePhotos(['third.jpg', source, literal]);
+        const shared = kind !== 'unreferenced';
+        const alias = copy + '#ancienne.jpg';
+        const [recipe] = await storePhotos([
+          'third.jpg',
+          source,
+          literal,
+          ...(shared ? [alias] : []),
+        ]);
+        if (kind === 'custom') {
+          await writeStoredPhoto(copy, await testImage({ width: 121, format: 'webp' }));
+        }
         fs.mkdirSync(uploadedFile('sub'));
         const photo = await writeStoredPhoto(
           nested,
           await testImage({ width: 93, format: 'webp' }),
         );
-        const get = () => request.get('/uploads/' + literal).expect(200);
         await backfillImageVariants(prisma);
         const root = readPhoto(copy);
         const stored = readPhoto(literal);
         expect(root).not.toEqual(photo);
         expect(stored).not.toEqual(photo);
-        expect((await get()).body).toEqual(photo);
+        const checkPhotos = async () => {
+          for (const [url, bytes] of [
+            [literal, photo],
+            [copy, root],
+          ] as const) {
+            expect((await request.get('/uploads/' + url).expect(200)).body).toEqual(bytes);
+          }
+          expect(readPhoto(literal)).toEqual(stored);
+        };
+        await checkPhotos();
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         await run(operation, recipe);
 
         expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
-        expect((await get()).body).toEqual(photo);
+        await checkPhotos();
+        const expected = await recipes();
         await withBackupArchive(new AbortController().signal, async (file) => {
           const zip = new AdmZip(file);
           expect(zip.readFile('uploads/' + nested)).toEqual(photo);
           expect(zip.readFile('uploads/' + literal)).toEqual(stored);
-          expect(zip.getEntry('uploads/' + copy)).toBeNull();
+          expect(zip.readFile('uploads/' + copy)).toEqual(shared ? root : null);
           expect((await restoreBackup(file)).skippedFiles).toBe(0);
         });
         await backfillImageVariants(prisma);
-        expect((await get()).body).toEqual(photo);
-        expect(readPhoto(copy)).toEqual(root);
-        expect(readPhoto(literal)).toEqual(stored);
+        expect(await recipes()).toEqual(expected);
+        await checkPhotos();
       },
     );
 

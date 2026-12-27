@@ -58,7 +58,7 @@ import { gate, type Hold } from '../test/gate';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
-import { foldSpelling } from '../test/volume';
+import { foldSpelling, volumeFolds } from '../test/volume';
 
 const dbPath = resolveDatabasePath();
 const preRestoreDir = path.join(path.dirname(dbPath), 'backups');
@@ -1298,6 +1298,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
      * as it was: photos, database, session, API token and no copy made before a switch.
      */
     async function expectRefused(archive: Buffer, message = /put back in its folder/) {
+      const original = Buffer.from(archive);
       emptyUploadDir();
       await prisma.cocktail.deleteMany();
       await writeStoredPhoto('live.jpg');
@@ -1314,6 +1315,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       if (res.status !== 400) await backfillImageVariants(prisma);
 
       expect(res.status).toBe(400);
+      expect(archive.equals(original)).toBe(true);
       expect(res.body.error).toMatch(message);
       expect(uploadTree()).toEqual(before);
       expect(before.map(readUpload)).toEqual(contents);
@@ -1324,6 +1326,82 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       expect(preRestoreCopies()).toEqual(copiesBefore);
       expect(restoreLeftovers()).toEqual([]);
     }
+
+    async function addReference(name: string) {
+      await writeStoredPhoto(name, await testImage());
+      await seedCocktail({ imagePath: name });
+    }
+
+    it.each(
+      ORDERS.flatMap((order) =>
+        ['cover.jpg', 'cover.jpg#photo.jpg'].map((ref) => [order, ref] as const),
+      ),
+    )(
+      'restores a requested nested image beside its root original, %s, via %s',
+      async (order, ref) => {
+        await addReference(ref);
+        if (ref !== 'cover.jpg') await writeStoredPhoto('cover.jpg', await testImage());
+        await addReference('sub%2fcover.jpg#recipe.jpg');
+        await writeNamesakes(['sub/cover.jpg', 'other/cover.jpg']);
+        const root = readUpload('cover.jpg');
+        const nested = readUpload('sub/cover.jpg');
+        const archive = withLastEntries(
+          await exportBackup(),
+          inOrder(order, ['uploads/cover.jpg'], ['uploads/sub/cover.jpg']),
+        );
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(1);
+        expect(readUpload('cover.jpg')).toEqual(root);
+        expect(readUpload('sub/cover.jpg')).toEqual(nested);
+      },
+    );
+
+    it.each([
+      'cover.jpg',
+      'cover-480.webp',
+      '.cover-480.webp.partial',
+      '.restore-x',
+      '.pre-restore-x',
+    ])('refuses a requested nested image when its folder is %s', async (folder) => {
+      await addReference('cover.jpg');
+      await addReference(folder + '%2Fcover.jpg');
+      await expectRefused(await withPhotos(await exportBackup(), [folder + '/cover.jpg']));
+    });
+
+    it('refuses a link in place of a requested nested image', async () => {
+      await addReference('cover.jpg');
+      await addReference('sub%2Fcover.jpg');
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/sub/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('refuses a link in place of a requested root alias beside its nested namesake', async () => {
+      await addReference('cover.jpg#root.jpg');
+      await addReference('sub%2Fcover.jpg');
+      await writeNamesakes(['sub/cover.jpg']);
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('ignores a malformed escape and a query mention of a nested path', async () => {
+      await addReference('cover.jpg');
+      await addReference('sub%2Fcover%ZZ.jpg');
+      await addReference('cover.jpg?next=sub%2Fcover.jpg');
+      await writeNamesakes(['sub/cover.jpg']);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(1);
+      expect(uploadTree()).not.toContain('sub/cover.jpg');
+    });
+
+    it('refuses an ambiguous spelling of a requested nested image', async () => {
+      await addReference('cover.jpg');
+      await addReference('Sub%2Fcover.jpg');
+      await expectRefused(await withPhotos(await exportBackup(), ['sub/cover.jpg']));
+    });
 
     // Raw names, of the same length as the placeholder they replace
     it.each([
@@ -1385,6 +1463,28 @@ describe('backup restore of namesakes of smaller photo copies', () => {
 
     const NFC = 'caf\u00e9';
     const NFD = 'cafe\u0301';
+
+    it.each([
+      ['Sub/cover.jpg', 'sub/other.jpg', 'Sub', 'sub'],
+      [NFC + '/cover.jpg', NFD + '/other.jpg', NFC, NFD],
+      ['sub/cover.jpg', 'sub/COVER.JPG', 'cover.jpg', 'COVER.JPG'],
+    ])(
+      'checks requested nested paths %s and %s on the staging volume',
+      async (first, second, a, b) => {
+        await addReference('cover.jpg');
+        await addReference('other.jpg');
+        await addReference(first.replace('/', '%2F'));
+        await addReference(second.replace('/', '%2F').replace('COVER', '%43OVER'));
+        const archive = await withPhotos(await exportBackup(), [first, second]);
+        if (volumeFolds(a, b)) return expectRefused(archive);
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(0);
+        for (const name of [first, second]) {
+          expect(readUpload(name)).toEqual(new AdmZip(archive).readFile('uploads/' + name));
+        }
+      },
+    );
 
     it.each([
       ['two cases of a folder', 'Sub', 'sub'],

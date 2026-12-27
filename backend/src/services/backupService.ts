@@ -564,12 +564,77 @@ async function putNamesakesBack(
   await requireRoomForCopies(targetDir, originals);
 }
 
+/** For comparisons in memory only. Never pass these strings to the filesystem. */
+function requestedUploadNames(originals: ReadonlySet<string>) {
+  const requested = new Set<string>();
+  for (const original of originals) {
+    if (!ambiguousReference(original)) continue;
+    for (const name of [original, ...derivedVariantNames(original)]) {
+      // src strips tabs and newlines, while a srcset URL can end at whitespace.
+      for (const url of [name.replace(/[\t\r\n]/g, ''), name.split(/\s/, 1)[0]]) {
+        const [pathname] = url.split(/[?#]/, 1);
+        try {
+          const decoded = decodeURIComponent(pathname);
+          requested.add('uploads/' + decoded);
+          requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
+        } catch {
+          // A malformed escape cannot request a file through express.static.
+        }
+      }
+    }
+  }
+  return requested;
+}
+
+function requireExactNestedSpellings(names: ReadonlySet<string>, requested: ReadonlySet<string>) {
+  const folded = (name: string) => name.normalize('NFC').toLowerCase();
+  const spellings = new Set([...names].map(folded));
+  for (const name of requested) {
+    // A close spelling alone does not establish which file the URL served.
+    if (
+      !names.has(name) &&
+      name.slice('uploads/'.length).includes('/') &&
+      spellings.has(folded(name))
+    ) {
+      throw pathConflict();
+    }
+  }
+}
+
+/** Route only matching ZIP entries through the existing checked folder writer. */
+function requestedNamesakes(
+  entries: AdmZip.IZipEntry[],
+  originals: ReadonlySet<string>,
+  rootPhotos: ReadonlySet<string>,
+) {
+  const nested = new Set<AdmZip.IZipEntry>();
+  const roots = new Set<string>();
+  if (!entries.some((entry) => !isRootUpload(entry))) return { nested, roots };
+  const requested = requestedUploadNames(originals);
+  const names = new Set(entries.map((entry) => entry.entryName));
+  requireExactNestedSpellings(names, requested);
+  for (const entry of entries) {
+    if (isRootUpload(entry) || !requested.has(entry.entryName)) continue;
+    if (!isRestorableEntry(entry)) throw pathConflict();
+    nested.add(entry);
+    // A third, unrelated namesake may otherwise flatten over the requested root.
+    const file = path.basename(entry.entryName);
+    const root = 'uploads/' + file;
+    if (requested.has(root) && names.has(root)) {
+      if (!rootPhotos.has(file)) throw pathConflict();
+      roots.add(file);
+    }
+  }
+  return { nested, roots };
+}
+
 /**
  * Extracts the image files of uploads/ to a flat folder; returns how many were
  * skipped. Two entries with the same name in different sub-folders would
  * overwrite each other once flattened: one is kept, the others skipped. That is
  * the root entry for the names of rootOnlyNames, the first one for the others.
- * One exception to the flat folder: when a copy is missing from the root and its
+ * A nested photo requested by a recipe keeps its own path even when a root
+ * namesake is present. When a copy is missing from the root and its
  * photo can make it again, the nested files this volume takes for that copy go
  * back to their own folders, so that none of them takes its place. The restore is
  * refused when one cannot, or when a root file in another spelling or a folder is
@@ -593,6 +658,9 @@ async function extractUploads(
   const hasNested = entries.some((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
   const copies = createNameLookup(targetDir, hasNested ? [...missing.keys()] : []);
   const regenerable = await copiesToProtect(entries, missing, copies);
+  const requested = requestedNamesakes(entries, originals, rootPhotos);
+  // Give requested roots priority without changing C-110's ownership check.
+  const preferredRoots = new Set([...rootOnly, ...requested.roots]);
   const writtenNames = new Set<string>();
   const kept: AdmZip.IZipEntry[] = [];
   let skippedFiles = 0;
@@ -617,8 +685,12 @@ async function extractUploads(
   }
 
   for (const entry of entries) {
+    if (requested.nested.has(entry)) {
+      kept.push(entry);
+      continue;
+    }
     const fileName = path.basename(entry.entryName);
-    const shadowsRoot = rootOnly.has(fileName) && !isRootUpload(entry);
+    const shadowsRoot = preferredRoots.has(fileName) && !isRootUpload(entry);
     if (!isRestorableEntry(entry) || shadowsRoot) {
       skippedFiles++;
       continue;
