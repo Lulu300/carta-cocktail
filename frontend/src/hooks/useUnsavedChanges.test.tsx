@@ -1,22 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lazy, Suspense, type ReactNode } from 'react';
-import { Route, Routes } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
-import AdminLayout from '../components/layout/AdminLayout';
-import CocktailFormPage from '../pages/admin/CocktailFormPage';
-import MenuEditPage from '../pages/admin/MenuEditPage';
-import SettingsPage from '../pages/admin/SettingsPage';
+import { button, change, link, openPage, recipe, site, warned } from '../test/unsavedChanges';
 import { AppProviders } from '../test/appProviders';
 import { act, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../test/feedback';
 import {
-  buildAdminSiteSettings,
   buildBottle,
   buildCocktailIngredient,
   buildCategory,
   buildUnit,
-  buildCocktailDetail,
   buildMenu,
   buildMenuCocktail,
 } from '../test/factories';
@@ -25,65 +18,6 @@ import { getFileInput } from '../test/fileInput';
 import { announceUpdate } from '../pwa/updateAvailable';
 import { registerChunkReloadHandler } from '../utils/chunkReload';
 import i18n from '../i18n';
-
-const recipe = buildCocktailDetail({ id: 42, name: 'Spritz' });
-const site = buildAdminSiteSettings({ siteName: 'Bar' });
-const button = (name: string) => screen.getByRole('button', { name });
-const link = (name: string) => screen.getByRole('link', { name });
-const change = (field: HTMLElement, value: string) =>
-  fireEvent.change(field, { target: { value } });
-const warned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-
-function openPage(
-  path: string,
-  {
-    drink = recipe,
-    units = <p>Unit list</p>,
-    idx = 1,
-  }: { drink?: typeof recipe; units?: ReactNode; idx?: number } = {},
-) {
-  localStorage.setItem('token', 'admin-token');
-  window.history.pushState({ idx }, '', '/admin/' + path);
-  mockApiResponse('get', '/api/settings', site);
-  mockApiResponse('get', '/api/cocktails/42', drink);
-  renderWithFeedback(
-    <AppProviders>
-      <Suspense fallback={null}>
-        <Routes>
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="cocktails/new" element={<CocktailFormPage />} />
-            <Route path="cocktails/:id" element={<CocktailFormPage />} />
-            <Route path="cocktails" element={<p>Recipe list</p>} />
-            <Route path="menus/:id" element={<MenuEditPage />} />
-            <Route path="units" element={units} />
-          </Route>
-          <Route path="/login" element={<p>Signed out</p>} />
-        </Routes>
-      </Suspense>
-    </AppProviders>,
-  );
-  return userEvent.setup();
-}
-
-function openWithDelayedUnits(path: string) {
-  let release!: () => void;
-  const loading = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const Units = lazy(async () => {
-    await loading;
-    return { default: () => <p>Unit list</p> };
-  });
-  return {
-    user: openPage(path, { units: <Units /> }),
-    finish: () =>
-      act(async () => {
-        release();
-        await loading;
-      }),
-  };
-}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -111,196 +45,6 @@ describe('Admin navigation', () => {
     await user.click(button('Leave'));
     expect(await screen.findByText('Unit list')).toBeVisible();
     expect(push).toHaveBeenCalledOnce();
-    expect(warned()).toBe(false);
-  });
-
-  it('restores a blocked Back entry, then replays it exactly once even after another attempt', async () => {
-    window.history.pushState({ idx: 0 }, '', '/admin/units');
-    const user = openPage('cocktails/42');
-    const name = await screen.findByDisplayValue('Spritz');
-    change(name, 'Rum');
-    const go = vi.spyOn(window.history, 'go');
-    window.history.back();
-    await screen.findByRole('alertdialog');
-    await waitFor(() => expect(window.history.state.idx).toBe(1));
-    expect(name).toHaveValue('Rum');
-    fireEvent.click(link('Settings'));
-    await user.click(button('Leave'));
-    expect(await screen.findByText('Unit list')).toBeVisible();
-    expect(go.mock.calls).toEqual([[1], [-1]]);
-    window.history.forward();
-    expect(await screen.findByDisplayValue('Spritz')).toBeVisible();
-    expect(warned()).toBe(false);
-  });
-
-  it.each(['Back', 'Late edit', 'Late edit before inverse', 'Edit after Leave'])(
-    'cancels the pending lazy route on %s and remains navigable',
-    async (mode) => {
-      const { user, finish } = openWithDelayedUnits('settings');
-      const field = await screen.findByDisplayValue('Bar');
-      const confirm = mode === 'Back' || mode === 'Edit after Leave';
-      if (confirm) change(field, 'First');
-      await user.click(link('Units'));
-      if (confirm) await user.click(button('Leave'));
-      expect(location.pathname).toBe('/admin/units');
-      expect(field).toBeVisible();
-      const go = vi.spyOn(history, 'go');
-      if (mode === 'Late edit before inverse') go.mockImplementationOnce(() => {});
-      if (mode === 'Back') window.history.back();
-      else
-        await act(async () => {
-          change(field, 'Draft');
-        });
-      if (mode === 'Late edit before inverse') {
-        expect(go).toHaveBeenCalledWith(-1);
-        await finish();
-        expect(field).toBeVisible();
-        history.go(-1);
-      }
-      await waitFor(() => expect(location.pathname).toBe('/admin/settings'));
-      if (mode !== 'Late edit before inverse') await finish();
-      expect(field).toHaveValue(mode === 'Back' ? 'First' : 'Draft');
-      expect(field).toBeVisible();
-      expect(history.state.idx).toBe(1);
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      await user.click(link('Units'));
-      await user.click(button('Leave'));
-      await screen.findByText('Unit list');
-      expect(history.state.idx).toBe(2);
-      expect(warned()).toBe(false);
-    },
-  );
-
-  it('uses the created recipe if Back interrupts a slow departure after the POST', async () => {
-    const { user, finish } = openWithDelayedUnits('cocktails/new');
-    const field = await screen.findByRole('textbox', { name: 'Name' });
-    change(field, 'Spritz');
-    const release = holdApiResponse('post', '/api/cocktails', recipe);
-    const request = captureRequest('post', '/api/cocktails');
-    await user.click(button('Save'));
-    await request.body;
-    change(field, 'Later');
-    await user.click(link('Units'));
-    await user.click(button('Leave'));
-    release();
-    await screen.findByText('Cocktail created');
-    await waitFor(() => expect(button('Save')).toBeEnabled());
-    expect(location.pathname).toBe('/admin/units');
-    window.history.back();
-    await screen.findByText('Edit Cocktail');
-    await finish();
-    expect(location.pathname).toBe('/admin/cocktails/42');
-    expect(field).toHaveValue('Later');
-    expect(warned()).toBe(true);
-    expect(request.count()).toBe(1);
-  });
-
-  it.each(['Stay', 'Leave'])(
-    'only replaces the creation entry after a blocked Back and %s',
-    async (choice) => {
-      history.pushState({ idx: 0 }, '', '/admin/units');
-      const user = openPage('cocktails/new');
-      const name = await screen.findByRole('textbox', { name: 'Name' });
-      change(name, 'Spritz');
-      const release = holdApiResponse('post', '/api/cocktails', recipe);
-      const request = captureRequest('post', '/api/cocktails');
-      await user.click(button('Save'));
-      await request.body;
-      change(name, 'Later');
-      const go = vi.spyOn(history, 'go').mockImplementationOnce(() => {});
-      history.back();
-      await screen.findByRole('alertdialog');
-      await waitFor(() => expect(go).toHaveBeenCalledWith(1));
-      expect(location.pathname).toBe('/admin/units');
-      release();
-      await screen.findByText('Cocktail created');
-      await act(async () => {});
-      expect(location.pathname).toBe('/admin/units');
-      await user.click(button(choice));
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      history.go(1);
-      if (choice === 'Stay') {
-        await screen.findByText('Edit Cocktail');
-        expect(name).toHaveValue('Later');
-        history.back();
-        await user.click(await screen.findByRole('button', { name: 'Leave' }));
-      }
-      await screen.findByText('Unit list');
-      expect(location.pathname).toBe('/admin/units');
-      expect(history.state.idx).toBe(0);
-      history.forward();
-      await screen.findByText('Edit Cocktail');
-      expect(location.pathname).toBe('/admin/cocktails/42');
-      expect(history.state.idx).toBe(1);
-      expect(request.count()).toBe(1);
-      expect(warned()).toBe(false);
-    },
-  );
-
-  it.each([-2, 2])('restores, then replays a jump of %i entries only once', async (delta) => {
-    history.pushState({ idx: 0 }, '', '/admin/units?first');
-    history.pushState({ idx: 1 }, '', '/admin/cocktails');
-    const user = openPage('settings', { idx: 2 });
-    const field = await screen.findByDisplayValue('Bar');
-    history.pushState({ idx: 3 }, '', '/admin/cocktails');
-    history.pushState({ idx: 4 }, '', '/admin/units?last');
-    history.go(-2);
-    await waitFor(() => expect(history.state.idx).toBe(2));
-    change(field, 'Draft');
-    const go = vi.spyOn(history, 'go');
-    history.go(delta);
-    await screen.findByRole('alertdialog');
-    await waitFor(() => expect(history.state.idx).toBe(2));
-    await user.click(button('Leave'));
-    await screen.findByText('Unit list');
-    expect(location.search).toBe(delta === 2 ? '?last' : '?first');
-    expect(go.mock.calls).toEqual([[delta], [-delta], [delta]]);
-    history.go(-delta);
-    await screen.findByDisplayValue('Bar');
-    expect(warned()).toBe(false);
-  });
-
-  it('accepts a new navigation when a native exit interrupts the agreed replay', async () => {
-    history.pushState({ idx: 1 }, '', '/admin/units');
-    const user = openPage('settings', { idx: 2 });
-    change(await screen.findByDisplayValue('Bar'), 'Draft');
-    history.back();
-    await screen.findByRole('alertdialog');
-    await waitFor(() => expect(history.state.idx).toBe(2));
-    vi.spyOn(history, 'go').mockImplementationOnce(() => {});
-    await user.click(button('Leave'));
-    expect(warned()).toBe(true);
-    await user.click(link('Units'));
-    await user.click(button('Leave'));
-    await screen.findByText('Unit list');
-    expect(warned()).toBe(false);
-  });
-
-  it('does not swallow future traversals after an interrupted replay', async () => {
-    history.pushState({ idx: 0 }, '', '/admin/units');
-    history.pushState({ idx: 1 }, '', '/admin/cocktails');
-    const user = openPage('settings', { idx: 2 });
-    change(await screen.findByDisplayValue('Bar'), 'Draft');
-    history.go(-2);
-    await screen.findByRole('alertdialog');
-    await waitFor(() => expect(history.state.idx).toBe(2));
-    // Another native traversal wins before the agreed replay can arrive.
-    const go = vi.spyOn(history, 'go').mockImplementationOnce(() => {});
-    await user.click(button('Leave'));
-    expect(go).toHaveBeenCalledWith(-2);
-    history.back();
-    await screen.findByText('Recipe list');
-    expect(history.state.idx).toBe(1);
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    history.forward();
-    change(await screen.findByDisplayValue('Bar'), 'Fresh');
-    history.go(-2);
-    await user.click(await screen.findByRole('button', { name: 'Stay' }));
-    await waitFor(() => expect(history.state.idx).toBe(2));
-    expect(screen.getByDisplayValue('Fresh')).toBeVisible();
-    await user.click(link('Units'));
-    await user.click(button('Leave'));
-    await screen.findByText('Unit list');
     expect(warned()).toBe(false);
   });
 
@@ -765,9 +509,11 @@ describe('Recipe changes', () => {
     const release = holdApiResponse('put', '/api/cocktails/42', { ...drink, name: 'Confirmed' });
     const request = captureRequest('put', '/api/cocktails/42');
     await user.click(button('Save'));
-    await request.body;
-    await user.click(first);
-    await user.click(first);
+    expect(await request.body).toMatchObject({ ingredients: [{ preferredBottleIds: [2, 1] }] });
+    // Restore the same set in a different order than the submitted [2, 1].
+    const second = screen.getByRole('checkbox', { name: 'Rum 2' });
+    await user.click(second);
+    await user.click(second);
     release();
     expect(await screen.findByText('Recipe list')).toBeVisible();
     expect(warned()).toBe(false);
@@ -800,6 +546,7 @@ describe('Recipe changes', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     mockApiResponse('post', '/api/cocktails', recipe);
     mockApiError('post', '/api/cocktails/42/image', 400, 'Image refused');
+    const created = captureRequest('post', '/api/cocktails');
     const user = openPage('cocktails/new');
     change(await screen.findByRole('textbox', { name: /Name/ }), 'Spritz');
     await user.upload(getFileInput(), new File(['img'], 'drink.png', { type: 'image/png' }));
@@ -809,5 +556,15 @@ describe('Recipe changes', () => {
     await user.click(button('Stay'));
     expect(screen.getByText('drink.png')).toBeVisible();
     expect(warned()).toBe(true);
+    mockApiResponse('put', '/api/cocktails/42', recipe);
+    mockApiResponse('post', '/api/cocktails/42/image', { ...recipe, imagePath: 'drink.png' });
+    const retry = captureRequest('post', '/api/cocktails/42/image');
+    const updated = captureRequest('put', '/api/cocktails/42');
+    await user.click(button('Save'));
+    await screen.findByText('Recipe list');
+    expect(created.count()).toBe(1);
+    expect(updated.count()).toBe(1);
+    expect(retry.count()).toBe(1);
+    expect(warned()).toBe(false);
   });
 });

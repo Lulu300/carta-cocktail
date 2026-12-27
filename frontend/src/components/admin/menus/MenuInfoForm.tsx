@@ -53,6 +53,7 @@ export default function MenuInfoForm({ menu, lockedFields = [] }: MenuInfoFormPr
   const [baseline, setBaseline] = useState(values);
   useUnsavedChanges(
     Object.entries(values).some(([field, value]) => baseline[field as MenuInfoField] !== value),
+    values,
   );
 
   // Queue with composition changes, but only a successful info write advances this baseline.
@@ -74,7 +75,7 @@ export default function MenuInfoForm({ menu, lockedFields = [] }: MenuInfoFormPr
   const isLocked = (field: MenuInfoField) => lockedFields.includes(field);
 
   const setField = <K extends MenuInfoField>(field: K, value: MenuInfoValues[K]) => {
-    setValues((current) => ({ ...current, [field]: value }));
+    setValues((current) => (current[field] === value ? current : { ...current, [field]: value }));
   };
 
   const submit = (event: FormEvent) => {

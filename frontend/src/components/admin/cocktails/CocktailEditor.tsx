@@ -60,6 +60,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   // formState.isSubmitting only disables the button once React re-renders:
   // this ref also stops a second submit fired before that (fast double click).
   const isSaving = useRef(false);
+  // This keyed editor can still receive a submit before history returns to its entry.
+  const recipeId = useRef(cocktail?.id);
 
   const [savedValues, setSavedValues] = useState<CocktailFormValues>();
   const [completed, setCompleted] = useState<Cocktail>();
@@ -81,21 +83,24 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   } = form;
   const draft = useWatch({ control, compute: (values) => ({ ...values }) });
   const baseline = savedValues ?? values ?? EMPTY_COCKTAIL_FORM;
-  const dirty = imageFile !== null || !sameRecipe(draft, baseline);
-  const guard = useUnsavedChanges(dirty);
+  const recipeChanged = !sameRecipe(draft, baseline);
+  const guard = useUnsavedChanges(recipeChanged, draft);
+  useUnsavedChanges(imageFile !== null, imageFile);
 
   // Run after dirty flags have committed, and never from a departed editor's
   // late response. A newer draft (or a failed upload) stays in this form.
   const finishSave = useEffectEvent((saved: Cocktail) => {
-    if (!dirty && !guard?.hasDrafts()) {
-      void navigate(LIST_PATH);
-    } else if (!cocktail) {
-      setCreatedCocktailData(saved);
-      const state: CocktailFormLocationState = { formKey };
-      const edit = () => void navigate(`${LIST_PATH}/${saved.id}`, { replace: true, state });
-      if (guard) guard.preserveDraft(edit);
-      else edit();
-    }
+    const showList = !recipeChanged && !imageFile && !guard?.hasDrafts();
+    if (showList) void navigate(LIST_PATH);
+    if (cocktail) return;
+
+    // The lazy list may still be loading when Back or a new edit cancels
+    // the departure. Only replace the creation entry if it is still active.
+    setCreatedCocktailData(saved);
+    const state: CocktailFormLocationState = { formKey };
+    const edit = () => void navigate(`${LIST_PATH}/${saved.id}`, { replace: true, state });
+    if (guard) guard.preserveDraft(edit);
+    else if (!showList) edit();
   });
   useEffect(() => {
     if (completed) finishSave(completed);
@@ -106,9 +111,10 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     const sent = structuredClone(form.getValues());
     let saved: Cocktail;
     try {
-      saved = cocktail
-        ? await update.mutateAsync({ id: cocktail.id, data })
-        : await create.mutateAsync(data);
+      const id = recipeId.current;
+      saved =
+        id === undefined ? await create.mutateAsync(data) : await update.mutateAsync({ id, data });
+      recipeId.current = saved.id;
     } catch {
       return;
     }
@@ -120,7 +126,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     });
     if (imageFile) {
       try {
-        await uploadImage.mutateAsync({ id: saved.id, file: imageFile });
+        const uploaded = await uploadImage.mutateAsync({ id: saved.id, file: imageFile });
+        saved = { ...saved, imagePath: uploaded.imagePath };
         setImageFile((current) => (current === imageFile ? null : current));
       } catch {
         // Keep the picked image so the next save retries it on the existing recipe.

@@ -36,7 +36,7 @@ export default function EmbedMenuSettings({ initialOrigins }: EmbedMenuSettingsP
   const [savedText, setSavedText] = useState(originsText);
   const [showSuccess, setShowSuccess] = useState(false);
   const dirty = savedText !== originsText;
-  useUnsavedChanges(dirty);
+  useUnsavedChanges(dirty, originsText);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [chosenSlug, setChosenSlug] = useState('');

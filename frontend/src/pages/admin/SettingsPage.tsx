@@ -125,7 +125,8 @@ function SiteSettingsForm({ initial }: { initial: AdminSiteSettings }) {
   const [siteIcon, setSiteIcon] = useState(initial.siteIcon);
   const [savedSite, setSavedSite] = useState(initial);
   const [saving, setSaving] = useState(false);
-  useUnsavedChanges(siteName !== savedSite.siteName || siteIcon !== savedSite.siteIcon);
+  useUnsavedChanges(siteName !== savedSite.siteName, siteName);
+  useUnsavedChanges(siteIcon !== savedSite.siteIcon, siteIcon);
   const [siteMessage, setSiteMessage] = useState('');
   const [siteError, setSiteError] = useState('');
   const siteIconHintId = useId();
@@ -437,6 +438,7 @@ export default function SettingsPage() {
 
       {/* Profile Settings */}
       <form
+        onChangeCapture={() => guard?.edit()}
         onSubmit={handleProfileSave}
         className="bg-surface border border-line rounded-card p-6 mb-8"
       >

@@ -14,7 +14,7 @@ export default function NewIngredientField({ onDone }: { onDone: () => void }) {
   const createIngredient = useCreateIngredient();
   const [name, setName] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useUnsavedChanges(name !== '');
+  useUnsavedChanges(name !== '', name);
 
   const create = () => {
     const trimmed = name.trim();

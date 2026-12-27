@@ -42,11 +42,8 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
     transition.retry();
   }
 
-  function register(key: string) {
+  function register() {
     drafts++;
-    // A cached destination can mount its fields before the layout commits
-    // the new key. Only the outgoing page can cancel its own departure.
-    if (key === currentKey) transition.edit();
     if (!ended) window.addEventListener('beforeunload', warnOnExit);
     pageHistory.dirty = true;
     return () => {
@@ -95,8 +92,10 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
 
   return {
     hasDrafts: () => drafts > 0 || !!pending || transition.busy(),
-    edit() {
-      if (drafts) transition.edit();
+    edit(key = currentKey) {
+      // Cached fields can mount before the layout commits the new key.
+      // Only the outgoing page can cancel its own departure.
+      if (drafts && key === currentKey) transition.edit();
     },
     commit(key: string) {
       currentKey = key;
@@ -137,13 +136,19 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
 
 export const UnsavedChangesContext = createContext<ReturnType<typeof createGuard> | null>(null);
 
-/** Register only a dirty flag. Field values, especially passwords, stay with their form. */
-export function useUnsavedChanges(dirty: boolean) {
+/**
+ * Only a dirty flag reaches the guard. A local revision also signals changes
+ * from controls without a native change event, even on an already dirty form.
+ */
+export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
   const guard = useContext(UnsavedChangesContext);
   const { key } = useLocation();
   useLayoutEffect(() => {
-    if (dirty) return guard?.register(key);
-  }, [dirty, guard, key]);
+    if (dirty) return guard?.register();
+  }, [dirty, guard]);
+  useLayoutEffect(() => {
+    if (dirty) guard?.edit(key);
+  }, [dirty, guard, key, revision]);
   return guard;
 }
 
@@ -171,8 +176,13 @@ export function useAdminNavigation() {
         push: (...args: Parameters<typeof navigator.push>) =>
           guard.request(() => navigator.push(...args)),
         replace: (...args: Parameters<typeof navigator.replace>) => {
-          // A link to the current address neither leaves nor needs a fresh key.
-          if (args[1] == null && navigator.createHref(args[0]) === navigator.createHref(location))
+          // Preserve an active draft, but allow a clean same-address link to
+          // change the key and retry a failed page in RouteErrorBoundary.
+          if (
+            guard.hasDrafts() &&
+            args[1] == null &&
+            navigator.createHref(args[0]) === navigator.createHref(location)
+          )
             return;
           guard.request(() => navigator.replace(...args));
         },
