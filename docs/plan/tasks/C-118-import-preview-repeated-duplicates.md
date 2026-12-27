@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: review
+owner: agent
 depends_on: [C-111]
-touches: [backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts]
+touches: [docs/plan/tasks/C-118-import-preview-repeated-duplicates.md]
 sources: []
 branch: docs/C-118-import-preview-repeated-duplicates
 pr:
@@ -26,27 +26,27 @@ Deux lignes identiques reçoivent chacune la liste complète. C’était déjà 
 
 ## Ce qu'il faut faire
 
-Commencer par un diagnostic.
+Limiter le travail au diagnostic et à sa consignation dans cette fiche.
 
-1. Mesurer la taille de la réponse et la durée de l’aperçu pour des stocks et des fichiers ordinaires, données synthétiques.
-2. Relever qui lit `potentialDuplicates` : écran, types générés, documentation de l’API, MCP.
-3. Conclure. Si le coût reste négligeable, consigner les mesures et classer la fiche (`dropped`). Sinon, comparer les corrections possibles et proposer la plus simple.
+1. Mesurer la taille de la réponse et la durée de l’aperçu sur des stocks et fichiers synthétiques ordinaires, avec et sans doublons. Distinguer le poids de toutes les correspondances de celui des listes répétées.
+2. Identifier les usages de `potentialDuplicates` dans l’assistant, les types générés, la documentation de l’API et MCP.
+3. Justifier la conservation de la réponse actuelle dans les cas étudiés. Conformément à la décision du 27 décembre, abandonner la seule optimisation et mener le diagnostic à `done` selon le circuit habituel de PR et de validation complète.
 
 ## Critères d'acceptation
 
-- [ ] Les mesures sont consignées, avec le stock et le fichier utilisés.
-- [ ] Les consommateurs de la liste sont identifiés.
-- [ ] La conclusion est motivée. Une correction qui change la réponse de l’API est soumise au propriétaire avant tout code.
+- [ ] Le Journal décrit les stocks, les fichiers et leurs témoins, les comptes par ligne, le poids des répétitions et la dispersion des durées.
+- [ ] Les consommateurs de la liste et les exigences du contrat sont identifiés.
+- [ ] La conclusion motive l’abandon de l’optimisation dans les limites des mesures. Le contrat de l’aperçu et le vérificateur restent inchangés.
 
 ## Tests à ajouter ou adapter
 
-Aucun pour le diagnostic. En cas de correction, comparer pour chaque ligne le nombre de doublons annoncé avant et après, y compris pour des lignes voisines identiques.
+Aucun test applicatif à ajouter ou modifier. Recouper les poids et les durées avec les observations de la sonde. Vérifier les identifiants et les comptes de doublons de chaque ligne, notamment pour deux voisines identiques et pour les lots de 50 et 10 issus de la même ligne.
 
 ## Points d'attention
 
 - La réponse est un contrat de l’API. Ne pas retirer ni tronquer la liste sans accord.
 - Garder des volumes ordinaires. Pas d’essai de surcharge, et aucune description d’un tel essai dans la fiche, la PR ou les notes de version.
-- [C-112](C-112-import-confirm-bounded-diagnostics.md) modifie aussi `routes/bottles.ts`. Ne pas les traiter en parallèle.
+- [C-112](C-112-import-confirm-bounded-diagnostics.md), déjà intégrée, limite les détails d’erreurs de la confirmation. Cette limite ne porte pas sur les listes de l’aperçu.
 
 ## Journal
 
@@ -93,3 +93,13 @@ La fiche prévoit `dropped` si le coût est négligeable. Or `scripts/workflow/v
 **Question posée.** Le propriétaire accepte-t-il de déclarer le diagnostic terminé (`done`) et d’abandonner seulement l’optimisation, ou maintient-il le classement `dropped` ?
 
 **Reprise.** Consigner la décision explicite. Dans le premier cas, adapter la consigne de clôture et vérifier intégralement le SHA final. Dans le second, attendre qu’une tâche distincte permette la vérification complète d’une fiche `dropped` avant de reprendre C-118. Aucune simulation ne vaut preuve de validation.
+
+### 2026-12-27 · Décision du propriétaire et reprise
+
+Le propriétaire a tranché la question de clôture.
+
+> Considérer le diagnostic terminé après validation complète de la fiche. Abandonner l'optimisation, conserver le contrat de l'aperçu et le vérificateur inchangés.
+
+Sur les six paires étudiées, le poids absolu des répétitions et la dispersion des durées ne justifient pas de modifier la réponse. Cette conclusion se limite aux 72 aperçus observés. Seule la fiche reste dans `touches`. La responsabilité revient à l’agent et la fiche passe en relecture.
+
+Le dernier commit de la PR portera le statut `done` du diagnostic. La PR devra présenter la validation complète de ce SHA propre et sa relecture indépendante avant la fusion dans `develop`.
