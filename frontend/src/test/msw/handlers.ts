@@ -164,7 +164,7 @@ const bottleHandlers = [
   http.get('/api/bottles', () =>
     HttpResponse.json([buildBottle({ id: 1 }), buildBottle({ id: 2 })]),
   ),
-  http.get('/api/bottles/export', () =>
+  http.post('/api/bottles/export', () =>
     HttpResponse.text('name,category\n', {
       headers: { 'Content-Disposition': 'attachment; filename="bottles.csv"' },
     }),

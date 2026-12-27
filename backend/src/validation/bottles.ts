@@ -7,7 +7,9 @@ export const CapacityMl = z.number().int().positive();
 export const AlcoholPercentage = z.number().min(0).max(100).nullable();
 // 0 is a valid price (a gift) and must be kept
 export const PurchasePrice = z.number().min(0).nullable();
-export const BottleQuantity = z.number().int().min(1).max(50);
+/** Most identical bottles one creation, or one row of an imported file, stands for. */
+export const MAX_BOTTLE_QUANTITY = 50;
+export const BottleQuantity = z.number().int().min(1).max(MAX_BOTTLE_QUANTITY);
 
 export const BottleListQuery = z.object({
   categoryId: OptionalIntQuery,
@@ -23,6 +25,20 @@ export const BottleExportQuery = BottleListQuery.extend({
     .toLowerCase()
     .pipe(z.enum(['json', 'csv']))
     .default('json'),
+});
+
+/**
+ * Bottles to export, in the order of the file. Never empty: a list without a bottle must not
+ * read as "no filter". `services/bottleExport.ts` bounds their number and checks the stock is still
+ * the one the client listed.
+ */
+export const BottleExportSelection = z.object({
+  ids: z
+    .array(Id)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'A bottle is listed twice' }),
+  stockVersion: z.string().min(1),
+  format: z.enum(['json', 'csv']).default('json'),
 });
 
 const BottleFields = z.object({

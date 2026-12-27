@@ -28,6 +28,7 @@ import { MAX_IMAGE_BYTES } from './cocktail/cocktailImage';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
+  canMakeVariants,
   derivedVariantNames,
   partialName,
 } from './cocktail/imageVariants';
@@ -143,7 +144,10 @@ export async function buildMetadata(client: PrismaClient = prisma): Promise<Back
 
 function openArchive(zipPath: string): AdmZip {
   try {
-    return new AdmZip(zipPath);
+    const zip = new AdmZip(zipPath);
+    // The entry table is read on first use: a repeated name or a broken header only throws there
+    zip.getEntries();
+    return zip;
   } catch {
     throw new BadRequestError('errors.invalidBackup');
   }
@@ -370,16 +374,16 @@ function missingCopies(
 }
 
 /**
- * Looks a file name up among the copies the archive left out, with the comparison
- * rules of the restore volume (case, Unicode): the copy this file stands for, or
- * undefined.
+ * Looks a file name up among others with the comparison rules of the restore
+ * volume (case, Unicode): the one it stands for, or undefined. The names come from
+ * the root of the archive, or are copies missingCopies() found: both are bare names.
  */
-function createCopyLookup(stagingDir: string, copies: ReadonlyMap<string, string>) {
+function createNameLookup(stagingDir: string, names: readonly string[]) {
   // A restore folder name: no entry of the archive can write there. A failed
   // restore removes it with the staging folder.
-  const prefix = path.join(stagingDir, `${UPLOADS_STAGING_PREFIX}copies-`);
-  const dir = copies.size > 0 ? fs.mkdtempSync(prefix) : undefined;
-  for (const copy of copies.keys()) fs.writeFileSync(path.join(dir!, copy), copy);
+  const prefix = path.join(stagingDir, `${UPLOADS_STAGING_PREFIX}names-`);
+  const dir = names.length > 0 ? fs.mkdtempSync(prefix) : undefined;
+  for (const name of names) fs.writeFileSync(path.join(dir!, name), name);
   return {
     find(name: string): string | undefined {
       const file = dir && path.join(dir, name);
@@ -404,7 +408,7 @@ async function canMakeCopies(photo: AdmZip.IZipEntry): Promise<boolean> {
 async function copiesToProtect(
   entries: AdmZip.IZipEntry[],
   missing: ReadonlyMap<string, string>,
-  copies: ReturnType<typeof createCopyLookup>,
+  copies: ReturnType<typeof createNameLookup>,
 ): Promise<Set<string>> {
   const nested = entries.filter((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
   const named = nested.flatMap((entry) => copies.find(path.basename(entry.entryName)) ?? []);
@@ -507,22 +511,41 @@ async function requireRoomForCopies(dir: string, photos: ReadonlySet<string>): P
 }
 
 /**
- * Refuses a file in the place of a copy its photo can make again. The archive has
- * no root entry of that exact name: what this volume finds under it once every flat
- * file is written is another spelling, which the backfill would take for the copy.
+ * Refuses a root file in the place of a copy that one of its photos can make again,
+ * legacy, shared and large photos included: the backfill would take it for the copy.
+ * The archive has no root entry named exactly like that copy: the volume finds this
+ * file under another spelling. A photo, or the copy of one, keeps its own name, and a
+ * nested file is flattened as before. Runs once every flat file is written.
  */
 async function requireFreeCopyNames(
-  zip: AdmZip,
   dir: string,
-  missing: ReadonlyMap<string, string>,
+  rootPhotos: ReadonlySet<string>,
+  rootOnly: ReadonlySet<string>,
+  originals: ReadonlySet<string>,
 ): Promise<void> {
-  const taken = [...missing].filter(([copy]) => fs.existsSync(path.join(dir, copy)));
-  for (const photo of new Set(taken.map(([, original]) => original))) {
-    // A photo that cannot make its copies leaves the place to the file, as before
-    if (await canMakeCopies(zip.getEntry(`uploads/${photo}`)!)) {
+  const isThere = (name: string) => fs.existsSync(path.join(dir, name));
+  // Most archives stop here: no copy they lack has its place taken
+  const photos = [...originals].filter((photo) =>
+    derivedVariantNames(photo).some((copy) => !rootPhotos.has(copy) && isThere(copy)),
+  );
+  if (photos.length === 0) return;
+  const others = createNameLookup(
+    dir,
+    [...rootPhotos].filter((name) => !rootOnly.has(name)),
+  );
+  for (const photo of photos) {
+    const isTaken = (copy: string) => others.find(copy) !== undefined;
+    const toMake = derivedVariantNames(photo).filter((copy) => isTaken(copy) || !isThere(copy));
+    // The backfill makes them in this order and stops at the first it cannot make
+    const upToTaken = toMake.slice(0, toMake.findIndex(isTaken) + 1);
+    if (upToTaken.length === 0) continue;
+    const content = await fs.promises.readFile(path.join(dir, photo));
+    // When no photo can make the copy, the file may be the only usable image: keep it
+    if (await canMakeVariants(photo, upToTaken, content)) {
       throw new BadRequestError('errors.backupPhotoNameCollision');
     }
   }
+  others.remove();
 }
 
 /**
@@ -567,7 +590,7 @@ async function extractUploads(
   const missing = missingCopies(rootPhotos, originals);
   // Only an archive with photos in sub-folders has names to look up
   const hasNested = entries.some((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
-  const copies = createCopyLookup(targetDir, hasNested ? missing : new Map());
+  const copies = createNameLookup(targetDir, hasNested ? [...missing.keys()] : []);
   const regenerable = await copiesToProtect(entries, missing, copies);
   const writtenNames = new Set<string>();
   const kept: AdmZip.IZipEntry[] = [];
@@ -604,7 +627,7 @@ async function extractUploads(
     if (copy && regenerable.has(copy)) kept.push(entry);
     else writeFlat(entry);
   }
-  await requireFreeCopyNames(zip, targetDir, missing);
+  await requireFreeCopyNames(targetDir, rootPhotos, rootOnly, originals);
   await putNamesakesBack(kept, targetDir, entries, originals);
   copies.remove();
   return skippedFiles;

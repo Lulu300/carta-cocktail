@@ -20,6 +20,7 @@ export type {
   ApiTokenScope,
   Bottle,
   BottleCategoryPreview,
+  BottleExportInput,
   BottleImportCategoryRecord,
   BottleImportConfirmInput,
   BottleImportConfirmResponse,

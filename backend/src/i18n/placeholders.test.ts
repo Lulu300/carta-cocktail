@@ -15,6 +15,7 @@ import {
 } from '../test/helpers';
 import { messageAt, placeholders, type Messages } from '../test/messages';
 import { MAX_ACTIVE_API_TOKENS } from '../services/apiTokenService';
+import { MAX_EXPORT_SELECTION } from '../services/bottleExport';
 import { MAX_EMBED_ORIGINS } from '../services/embedOrigins';
 import { MAX_ZIP_ENTRY_BYTES } from '../utils/bottlesImport';
 import { MAX_IMPORT_BOTTLES, MAX_IMPORT_ROWS } from '../validation/bottleImport';
@@ -104,6 +105,15 @@ const CASES: Record<string, (language: Language) => Promise<Response>> = {
       language,
     );
   },
+  'errors.bottleSelectionTooLarge': (language) =>
+    request
+      .post('/api/bottles/export')
+      .set(authHeader())
+      .set('Accept-Language', language)
+      .send({
+        ids: Array.from({ length: MAX_EXPORT_SELECTION + 1 }, (_, i) => i + 1),
+        stockVersion: 'any',
+      }),
   'errors.apiTokenLimit': async (language) => {
     for (let index = 0; index < MAX_ACTIVE_API_TOKENS; index++) await seedApiToken();
     return request

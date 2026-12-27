@@ -946,14 +946,13 @@ describe('BottlesPage', () => {
       const user = userEvent.setup();
       const downloads = mockDownload();
       await renderLoadedPage();
-      const exported = captureRequest('get', '/api/bottles/export');
+      const exported = captureRequest('post', '/api/bottles/export');
       await user.type(screen.getByPlaceholderText('Search...'), 'abs');
 
-      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('button', { name: 'Export 1 bottle' }));
       await user.click(screen.getByText('Export (CSV)'));
 
-      const query = (await exported.url).searchParams;
-      expect(Object.fromEntries(query)).toEqual({ format: 'csv', search: 'abs' });
+      expect(await exported.body).toMatchObject({ format: 'csv', ids: [absolut.id] });
       // Saved under the name sent by the server (Content-Disposition)
       await waitFor(() => expect(downloads).toEqual(['bottles.csv']));
       expect(screen.queryByText('Export (JSON)')).not.toBeInTheDocument();
@@ -963,22 +962,25 @@ describe('BottlesPage', () => {
       const user = userEvent.setup();
       const downloads = mockDownload();
       await renderLoadedPage();
-      const exported = captureRequest('get', '/api/bottles/export');
+      const exported = captureRequest('post', '/api/bottles/export');
 
-      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('button', { name: 'Export 2 bottles' }));
       await user.click(screen.getByText('Export (JSON)'));
 
-      expect((await exported.url).searchParams.get('format')).toBe('json');
+      expect(await exported.body).toMatchObject({
+        format: 'json',
+        ids: [absolut.id, hendricks.id],
+      });
       await waitFor(() => expect(downloads).toHaveLength(1));
       // The menu closes: its button takes the focus back.
-      expect(screen.getByRole('button', { name: 'Export' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Export 2 bottles' })).toHaveFocus();
     });
 
     it('closes the export menu on a click outside', async () => {
       const user = userEvent.setup();
       await renderLoadedPage();
 
-      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('button', { name: 'Export 2 bottles' }));
       expect(screen.getByText('Export (JSON)')).toBeInTheDocument();
       await user.click(screen.getByText('Bottles'));
 
@@ -988,7 +990,7 @@ describe('BottlesPage', () => {
     it('closes the export menu on Escape and gives the focus back to its button', async () => {
       const user = userEvent.setup();
       await renderLoadedPage();
-      const exportButton = screen.getByRole('button', { name: 'Export' });
+      const exportButton = screen.getByRole('button', { name: 'Export 2 bottles' });
 
       await user.click(exportButton);
       expect(exportButton).toHaveAttribute('aria-expanded', 'true');
@@ -1012,10 +1014,10 @@ describe('BottlesPage', () => {
 
     it('shows an export failure in an error toast', async () => {
       const user = userEvent.setup();
-      mockApiError('get', '/api/bottles/export', 500, 'Export failed');
+      mockApiError('post', '/api/bottles/export', 500, 'Export failed');
       await renderLoadedPage();
 
-      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('button', { name: 'Export 2 bottles' }));
       await user.click(screen.getByText('Export (JSON)'));
 
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Export failed'));

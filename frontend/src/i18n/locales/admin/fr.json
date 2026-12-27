@@ -103,8 +103,11 @@
     "noCategoryHint": "Créez d'abord une catégorie pour ajouter des bouteilles",
     "import": "Importer",
     "export": "Exporter",
+    "exportCount_one": "Exporter {{count}} bouteille",
+    "exportCount_other": "Exporter {{count}} bouteilles",
     "exportJson": "Exporter (JSON)",
     "exportCsv": "Exporter (CSV)",
+    "exportRefreshFailed": "La liste n’a pas pu être actualisée : elle montre peut-être encore l’ancien stock. Réessayez avant d’exporter.",
     "importWizard": {
       "title": "Importer des bouteilles",
       "dropzone": "Glissez un fichier CSV, JSON ou ZIP ici ou cliquez pour parcourir",
