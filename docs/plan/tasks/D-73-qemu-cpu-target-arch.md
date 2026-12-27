@@ -53,7 +53,7 @@ docker buildx build --output=type=cacheonly --platform=linux/amd64 --build-conte
 
 Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les moteurs arm64.
 
-**Ce qu’on déduit du Dockerfile :** `ENV QEMU_CPU` précède tous les `RUN` de `prod-deps`, donc chaque processus émulé par QEMU dans cet étage lit la variable. L’étage `build` s’exécute sur la plateforme de la machine et ne la définit pas. La CI et la publication construisent amd64 sans émulation et ne sont donc pas concernées. Le problème constaté se limite à l’émulation d’amd64 par QEMU.
+**Dans le Dockerfile avant correction**, `ENV QEMU_CPU` précède tous les `RUN` de `prod-deps`, donc chaque processus émulé par QEMU dans cet étage lit la variable. L’étage `build` s’exécute sur la plateforme de la machine et ne la définit pas. La CI et la publication construisent amd64 sans émulation et ne sont donc pas concernées. Le problème constaté se limite à l’émulation d’amd64 par QEMU.
 
 ## Ce qu'il faut faire
 
@@ -64,7 +64,7 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 
 ## Critères d'acceptation
 
-- [ ] Sur un poste arm64 qui émule amd64 par QEMU, l’erreur `unable to find CPU model` n’apparaît plus et le build amd64 du backend réussit.
+- [x] Sur un poste arm64 qui émule amd64 par QEMU, l’erreur `unable to find CPU model` n’apparaît plus et le build amd64 du backend réussit.
 - [ ] Sur une machine amd64, `prod-deps` pour arm64 est toujours construit avec `cortex-a53` et tous les contrôles des modules natifs réussissent.
 - [ ] Les builds sans émulation réussissent et l’image finale ne contient pas `QEMU_CPU`.
 
@@ -75,13 +75,13 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 - Contrôler l’environnement de l’image finale avec `docker image inspect`.
 - Le job « Docker build (backend arm64 dependencies) » couvre déjà la cible arm64 sous QEMU. Aucun job ne couvre l’autre sens. Évaluer le coût d’un contrôle avant d’en proposer un.
 
-Pour la sonde, arrêter une copie temporaire du Dockerfile juste après le `FROM` de `prod-deps` et y ajouter ce contrôle. Construire sans cache, puis reprendre le fichier intact pour les builds réels. `undefined` distingue une variable absente d’une chaîne vide.
+Pour la sonde, arrêter une copie temporaire du Dockerfile juste après le `FROM` de `prod-deps` et y ajouter ce contrôle. Construire avec `--no-cache`, puis reprendre le fichier intact pour les builds réels. `undefined` distingue une variable absente d’une chaîne vide. Comparer `BUILDARCH` au worker attendu et identifier son interpréteur séparément. La sortie de Node seule ne distingue pas QEMU de Rosetta.
 
 ```dockerfile
 ARG BUILDARCH
 ARG TARGETARCH
 RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
-    console.log({ BUILDARCH, TARGETARCH, arch: process.arch, QEMU_CPU }); \
+    console.log({ BUILDARCH, TARGETARCH, arch: process.arch, version: process.version, QEMU_CPU }); \
     const assert = require("node:assert/strict"); \
     assert.equal(process.arch, { amd64: "x64", arm64: "arm64" }[TARGETARCH]); \
     assert.equal(QEMU_CPU, TARGETARCH === "arm64" ? "cortex-a53" : undefined)'
@@ -92,7 +92,7 @@ RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
 - Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
 - Ne pas modifier `.github/workflows/release.yml` ni les images publiées. Son commentaire renvoie à `QEMU_CPU` dans `backend/Dockerfile` et doit rester exact.
 - Changer un étage de base invalide le cache des dépendances. Prévoir un premier build plus long.
-- Il n’est pas établi que QEMU amd64 mène le build complet à terme une fois la variable retirée. Seul un `node -p` a été essayé.
+- La sélection de la base couvre les deux cibles publiées. Pour toute autre architecture, prévoir un alias avant le build, sinon BuildKit pourrait chercher une image externe `deps-<architecture>`.
 - Ne pas modifier le moteur Docker partagé pour les essais. Employer un moteur ou un constructeur dédié, avec l’accord du coordinateur.
 
 ## Journal
@@ -101,3 +101,22 @@ RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
 - 2026-12-23 — Sources séparées (sonde, rapport de C-75, Dockerfile) et résultat avec Rosetta de la PR #382 ajouté, après la relecture intermédiaire de la PR #392.
 - 2026-12-27 — Deux bases sélectionnées par `TARGETARCH` gardent une seule suite d’étapes `prod-deps`. Un `export` dans un `RUN` arriverait après le lancement du shell émulé et ne persisterait pas au `RUN` suivant. Seule la base arm64 définit `QEMU_CPU`. L’étage final repart de Node.
 - 2026-12-27 — Sonde préparée, mesures en attente. Sur le moteur privé arm64, identifier l’émulateur utilisé pour amd64. Une réussite sous Rosetta ne valide pas QEMU. La CI amd64 couvre le sens inverse. Pour un contrôle CI sur runner arm64, la sonde ne lance que Node après chargement de la base. Un build complet à froid ajoute notamment `npm ci`, Prisma et les contrôles natifs sous émulation. Chronométrer les deux avant de proposer un job.
+
+### 2026-12-27 — Essais sur worker arm64 dédié
+
+Le worker Debian 13.8 arm64 utilise Docker 29.10.2, Buildx 0.39.1, BuildKit 0.35.2 et QEMU 10.0.13, avec Rosetta désactivé. L’unique gestionnaire ELF x86_64 et une trace préalable de Node sur ce worker identifient `qemu-x86_64`. Toutes les comparaisons utilisent Node 26.13.1 et le même index `node:26.13-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5`, qui contient un seul manifeste Linux par cible.
+
+**Témoin amd64 sur `b26bffa49a0655866a88ae5cf7e977359c0945e0`.** Dans une copie limitée à l’ancien Dockerfile jusqu’à `ENV QEMU_CPU=cortex-a53` inclus, le seul `RUN` de `prod-deps` est `RUN node -p process.arch`. Échec attendu en 2,377 s, avant toute sortie Node, avec `x86_64-binfmt-P: unable to find CPU model 'cortex-a53'`. Aucun build complet de cette base.
+
+**Correction sur `4408e8d4a5ae7039897ac8e3666ba704fed27354`.** Sonde temporaire puis builds complets du Dockerfile intact avec le contexte `releases`. Les deux images inspectées ont l’architecture Linux attendue et aucune clé `QEMU_CPU` dans `Config.Env`.
+
+| Worker → cible | Node | `QEMU_CPU` dans la sonde | Durée de la sonde | Build complet réussi |
+| --- | --- | --- | --- | --- |
+| arm64 → amd64 sous QEMU | x64 | absente | 2,174 s | 255,354 s |
+| arm64 → arm64 en natif | arm64 | `cortex-a53` | 1,704 s | 281,080 s au second essai |
+
+Le premier build arm64 s’est arrêté après 225,617 s à l’installation de `tini`. Le téléchargement de l’index Alpine 3.24 `community/aarch64` a donné `v2 database format error`. La même commande a réussi malgré un avertissement DNS temporaire sur `main/aarch64`. Cause initiale indéterminée.
+
+Les huit `RUN` de `prod-deps` se sont exécutés sur chaque cible, dont la génération du client Prisma 7.10.1, le contrôle Prisma hors réseau, SQLite en mémoire, sharp WebP et JPEG, et QuickJS. Avec `--no-cache`, seules les bases Node et, en natif, un `WORKDIR` affichent `CACHED`. Les durées incluent les accès réseau et le chargement des images. Elles ne mesurent ni un téléchargement à froid ni le surcoût isolé de QEMU. La sonde suffit à détecter le modèle rejeté. Aucun job ajouté.
+
+Le build natif amd64 et `prod-deps` arm64 sous QEMU restent à vérifier sur worker amd64. Relever les `RUN` réellement exécutés dans les deux jobs CI. Une couche `CACHED` ne prouve pas une nouvelle exécution.
