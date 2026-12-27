@@ -31,6 +31,8 @@ interface ImportEntityRowProps {
   existingOptions: ExistingOption[];
   /** Whether an empty list of bottles means that there is none (`areBottlesKnown`). */
   areOptionsKnown?: boolean;
+  hasReadStockSincePreview?: boolean;
+  substitute?: ExistingOption;
   resolution: EntityResolutionAction | undefined;
   onChange: (resolution: EntityResolutionAction) => void;
   allowSkip?: boolean;
@@ -46,6 +48,8 @@ export default function ImportEntityRow({
   type,
   existingOptions,
   areOptionsKnown = false,
+  hasReadStockSincePreview = false,
+  substitute,
   resolution,
   onChange,
   allowSkip = false,
@@ -59,7 +63,14 @@ export default function ImportEntityRow({
   const [expanded, setExpanded] = useState(
     entity.status !== 'matched' || entity.ref.merged !== undefined,
   );
-  const selection = entitySelection(entity, type, existingOptions, resolution);
+  const selection = entitySelection(
+    entity,
+    type,
+    existingOptions,
+    resolution,
+    hasReadStockSincePreview,
+    substitute,
+  );
   const { choice, options, suggestedId, selectedId } = selection;
   // The backend uses a stock row that holds the name asked for: no value of the file is imported.
   // Like the hint of the field, unknown until the lists are loaded. Several rows: not importable.

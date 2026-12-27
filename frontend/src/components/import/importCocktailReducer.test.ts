@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildBottle, buildBottleRef, buildIngredientRef } from '../../test/factories';
+import {
+  buildBottle,
+  buildBottleRef,
+  buildCategory,
+  buildIngredientRef,
+} from '../../test/factories';
 import type {
   CocktailExportFormat,
   EntityResolutionAction,
@@ -12,6 +17,7 @@ import {
   type CocktailImportAction,
   type CocktailImportState,
 } from './importCocktailReducer';
+import { recipeBottleChoices } from './recipeBottleChoices';
 import { emptyResolutions } from './importResolutions';
 
 function recipe(name: string): CocktailExportFormat {
@@ -43,7 +49,7 @@ function loaded(...names: string[]): CocktailImportState {
 
 const toConfirm: CocktailImportAction[] = [
   { type: 'PREVIEW_REQUESTED' },
-  { type: 'PREVIEW_OK', preview },
+  { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
   { type: 'NEXT' },
 ];
 
@@ -54,7 +60,7 @@ describe('importCocktailReducer', () => {
       ...toConfirm,
       { type: 'QUANTITY_CORRECTED', line: 1, value: '2' },
       { type: 'PREVIEW_REQUESTED' },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
     );
     expect(corrected.quantityCorrections).toEqual({ 1: '2' });
 
@@ -76,7 +82,8 @@ describe('importCocktailReducer', () => {
     const requested = run(loaded('Mojito'), { type: 'PREVIEW_REQUESTED' });
     expect(requested.step).toBe('previewing');
 
-    const state = run(requested, { type: 'PREVIEW_OK', preview });
+    const state = run(requested, { type: 'PREVIEW_OK', readsBeforePreview: 3, preview });
+    expect(state.readsBeforePreview).toBe(3);
     expect(state.step).toBe('resolve');
     expect(state.preview).toBe(preview);
     expect(state.resolutions.ingredients.mint).toEqual({
@@ -91,7 +98,7 @@ describe('importCocktailReducer', () => {
       ingredients: { mint: { action: 'skip' as const } },
     };
 
-    const state = run(loaded('Mojito'), { type: 'RESOLUTIONS_CHANGED', resolutions });
+    const state = run(loaded('Mojito'), { type: 'RESOLUTIONS_CHANGED', preview, resolutions });
 
     expect(state.resolutions).toBe(resolutions);
   });
@@ -101,7 +108,15 @@ describe('importCocktailReducer', () => {
       const ref = buildBottleRef({ key, line: Number(key), name: `Bottle ${key}` });
       return matchId === null
         ? { ref, status: 'missing', existingMatch: null }
-        : { ref, status: 'matched', existingMatch: buildBottle({ id: matchId }) };
+        : {
+            ref,
+            status: 'matched',
+            existingMatch: buildBottle({
+              id: matchId,
+              name: ref.name,
+              category: buildCategory({ id: 10, name: ref.categoryName }),
+            }),
+          };
     };
     const withBottles = (...matchIds: (number | null)[]): ImportPreviewResponse => ({
       ...preview,
@@ -119,16 +134,20 @@ describe('importCocktailReducer', () => {
         loaded('Mojito', 'Punch'),
         ...toConfirm,
         { type: 'CONFIRM_OK', cocktail: { id: 7, name: 'Mojito' } },
-        { type: 'PREVIEW_OK', preview: before },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: before },
       );
       return run(
         second,
-        { type: 'RESOLUTIONS_CHANGED', resolutions: { ...second.resolutions, ...choices } },
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: before,
+          resolutions: { ...second.resolutions, ...choices },
+        },
         { type: 'QUANTITY_CORRECTED', line: 0, value: '2' },
         { type: 'NEXT' },
         { type: 'CONFIRM_FAILED', message: 'Stale stock' },
         { type: 'PREVIEW_REQUESTED' },
-        { type: 'PREVIEW_OK', preview: after },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: after },
       );
     }
 
@@ -146,6 +165,87 @@ describe('importCocktailReducer', () => {
         '2': pick,
         '3': { action: 'use_existing', existingId: 4 },
       });
+    });
+
+    it('does not replace a substitute with a new match for the missing bottle', () => {
+      const state = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(1));
+      expect(state.resolutions.bottles['0']).toEqual(pick);
+    });
+
+    it('keeps a preview substitute only for its own occurrence and recipe', () => {
+      const missing = withBottles(null, null);
+      const first = run(
+        loaded('Mojito', 'Punch'),
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: missing,
+          resolutions: {
+            ...emptyResolutions(),
+            bottles: { 0: pick, 1: { ...pick, existingId: 43 } },
+          },
+        },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: withBottles(40, null) },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+      );
+      const checked = recipeBottleChoices(missing, first.resolutions, {
+        categories: [],
+        units: [],
+        ingredients: [],
+        categoryTypes: [],
+        hasError: false,
+        bottles: [],
+        areBottlesKnown: true,
+        bottleRead: 'beforePreview',
+        substitutes: first.substitutes,
+      });
+      expect(checked.resolutions.bottles).toEqual({
+        0: pick,
+        1: { action: 'use_existing', explicit: true },
+      });
+      const second = run(
+        first,
+        { type: 'SKIP' },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+      );
+      expect(second.substitutes.size).toBe(0);
+      expect(second.resolutions.bottles[0]?.action).toBe('create');
+    });
+
+    it.each([null, 45])('keeps the replacement across another refresh to %s', (id) => {
+      const first = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(44));
+      const replacement = { ...pick, existingId: 42 };
+      const second = run(
+        first,
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: withBottles(44),
+          resolutions: { ...first.resolutions, bottles: { '0': replacement } },
+        },
+        { type: 'PREVIEW_REQUESTED' },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: withBottles(id) },
+      );
+      expect(second.resolutions.bottles['0']).toEqual(replacement);
+      const category = buildCategory({ name: 'Rhum' });
+      const chosen = buildBottle({ id: 42, name: 'Dorado', category });
+      const remaining = id === null ? [] : [buildBottle({ id, name: 'Bottle 0', category })];
+      const checked = (bottles: typeof remaining) =>
+        recipeBottleChoices(second.preview!, second.resolutions, {
+          bottles,
+          categories: [category],
+          units: [],
+          ingredients: [],
+          categoryTypes: [],
+          hasError: false,
+          areBottlesKnown: true,
+          bottleRead: 'sincePreview',
+        }).resolutions.bottles['0'];
+      expect(checked([...remaining, chosen])).toEqual(replacement);
+      expect(checked(remaining)).toEqual({ action: 'use_existing', explicit: true });
+      const changed = withBottles(46);
+      changed.bottles[0]!.ref.name = 'Another bottle';
+      const next = run(second, { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: changed });
+      expect(next.resolutions.bottles['0']).toEqual({ action: 'use_existing', existingId: 46 });
     });
 
     it('keeps the edits to the other entities and replaces the old suggestions', () => {
@@ -206,7 +306,7 @@ describe('importCocktailReducer', () => {
 
     const done = run(
       second,
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 8, name: 'Negroni' } },
     );
@@ -219,7 +319,7 @@ describe('importCocktailReducer', () => {
       loaded('Mojito', 'Negroni', 'Daiquiri'),
       ...toConfirm,
       { type: 'CONFIRM_OK', cocktail: { id: 1, name: 'Mojito' } },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_FAILED', message: 'Boom' },
     );
@@ -233,7 +333,7 @@ describe('importCocktailReducer', () => {
       retried,
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 2, name: 'Negroni' } },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 3, name: 'Daiquiri' } },
     );
@@ -321,7 +421,7 @@ describe('importCocktailReducer', () => {
       const first = run(
         loaded('Mojito', 'Negroni'),
         { type: 'PREVIEW_REQUESTED' },
-        { type: 'PREVIEW_OK', preview },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       );
       expect(canGoBack(first)).toBe(true);
       expect(run(first, { type: 'BACK' }).step).toBe('upload');
@@ -330,7 +430,7 @@ describe('importCocktailReducer', () => {
         first,
         { type: 'NEXT' },
         { type: 'CONFIRM_OK', cocktail: { id: 1, name: 'Mojito' } },
-        { type: 'PREVIEW_OK', preview },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       );
       expect(canGoBack(second)).toBe(false);
       expect(run(second, { type: 'BACK' })).toBe(second);
