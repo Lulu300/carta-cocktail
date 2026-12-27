@@ -23,23 +23,28 @@ COPY prisma.config.ts ./
 RUN node_modules/.bin/esbuild prisma.config.ts --bundle --platform=node --packages=external \
     --outfile=dist/lib/prisma.config.js
 
-# Runtime dependencies only, installed for the target platform: they hold the
-# native better-sqlite3 binary and the Prisma schema engine. The first steps
-# repeat those of the build stage on purpose: when both platforms are the same
-# (local and CI builds), BuildKit runs them only once.
-# Pruning keeps what `npm ci` installed and built without a second download.
-# No --omit=optional: sharp gets its libvips binary from an optional dependency, one
-# per platform. The optional peers that only the dev tooling uses are cut below instead.
-FROM node:26.13-alpine AS prod-deps
-# The release builds this stage for arm64 under QEMU, which emulates by default
+# QEMU reads QEMU_CPU before the first RUN shell starts. On arm64 hosts
+# emulating amd64, qemu-x86_64 rejects cortex-a53, so leave QEMU_CPU unset.
+FROM node:26.13-alpine AS deps-amd64
+
+FROM node:26.13-alpine AS deps-arm64
+# The release builds arm64 dependencies under QEMU, which emulates by default
 # its "max" CPU, with the memory copy instructions of FEAT_MOPS. V8 14 (Node 26)
 # compiles WebAssembly memory.copy to them when the CPU has them, and under QEMU
 # 9.2 and 10.2 the Prisma schema module then returns corrupted JSON: prisma
 # generate fails with "Unable to parse JSON". The Cortex-A53 (Raspberry Pi 3),
 # the oldest 64-bit core the images support, has no MOPS, and the native module
-# checks below then also run on it. Every emulated process reads QEMU_CPU at
-# start; a native build ignores it, and the runtime stage does not inherit it.
+# checks below then also run on it. Native builds ignore QEMU_CPU and the
+# runtime stage does not inherit it.
 ENV QEMU_CPU=cortex-a53
+
+# Runtime dependencies only, installed for the target platform: they hold the
+# native better-sqlite3 binary and the Prisma schema engine. The first steps
+# repeat those of the build stage so BuildKit can reuse matching layers.
+# Pruning keeps what `npm ci` installed and built without a second download.
+# No --omit=optional: sharp gets its libvips binary from an optional dependency, one
+# per platform. The optional peers that only the dev tooling uses are cut below instead.
+FROM deps-${TARGETARCH} AS prod-deps
 WORKDIR /app
 COPY package*.json ./
 COPY prisma/schema.prisma ./prisma/schema.prisma
