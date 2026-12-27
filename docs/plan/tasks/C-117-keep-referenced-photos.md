@@ -10,7 +10,7 @@ owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
 sources: []
-branch: feature/C-117-keep-referenced-photos
+branch: fix/C-117-keep-referenced-photos
 pr:
 ---
 
@@ -389,3 +389,7 @@ Les 48 essais de chemins donnent 46 succès et deux refus C-110 (`aaafd9be`, `01
 **Quotas.** Les sondes locales en série ont rapproché les envois, les réponses et leurs en-têtes sans appel à la remise à zéro des compteurs. Avant correction, 838 réponses sur 30 instances de test isolées. Après correction, 4 756 réponses sur 138 instances. Aucun envoi sans réponse ni 429. Maximum par instance de 20 appels API sur 600, sauvegardes comprises. La série la plus chargée en sauvegardes atteint 10 sur 10. Les suites permanentes conservent leur isolation habituelle et restent hors de ce relevé. Ces essais directs ne mesurent ni le choix du navigateur ni le passage par nginx. Les quatre profils sur pile restent à contrôler séparément.
 
 **Validation locale.** Node 26.15.0, backend strictement en série. Les 96 tests filtrés passent sur chaque volume et recoupent les quatre suites photo. Sur l’insensible, 627 réussites et six cas de coexistence ignorés. Sur le sensible, 635 réussites dont deux simulations supplémentaires. Les cinq fichiers bouteilles et traductions donnent 250 réussites. Format, types et lint réussis. Complexité ESLint maximale de 10 sur les sept fichiers TypeScript concernés. Les aides locales du service de sauvegarde (1 257 lignes) séparent l’analyse des descripteurs du contrôle de l’adresse principale. Les tests de sauvegarde (4 130 lignes) réutilisent les montages d’import et de refus. C-117 reste en relecture, sans action de mise à niveau. Vérification réelle et couvertures actualisées en attente du signal de la coordination.
+
+### 2026-12-27 · Intégration d’E-112 et préparation de la validation
+
+Fusion locale de `8a8381f4` à `959925a0`. Les quinze chemins entrants sont distincts des treize de C-117. Renommage de la branche locale encore inédite en `fix/C-117-keep-referenced-photos`. Le backend entier, les constructeurs d’adresses et le composant de photo, les deux guides concernés et la fiche C-120 ont les mêmes objets Git qu’à `728f7970`. Les résultats APFS ci-dessus restent ceux des sondes à `adea5ed4` et `728f7970`. Parmi les 138 instances de la seconde révision, 18 atteignent 10 sauvegardes sur 10 sans 429. Les 5 594 réponses cumulées des deux révisions ne mesurent aucun profil de pile.
