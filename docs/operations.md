@@ -341,9 +341,9 @@ Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par 
 
 ### Photos principales manquantes
 
-L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au ZIP. La restauration fait le même contrôle sur la base et les fichiers extraits, avant tout remplacement. Chaque nom doit correspondre à un fichier JPG, JPEG, PNG ou WebP directement dans `uploads/`. Une miniature, un lien symbolique ou un homonyme dans un sous-dossier ne suffit pas. Le contrôle vérifie la présence des fichiers, sans garantir la qualité de chaque image.
+L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au ZIP. La restauration fait le même contrôle sur la base et les fichiers extraits, avant tout remplacement. Chaque nom doit correspondre à un fichier JPG, JPEG, PNG ou WebP directement dans `uploads/`. Une miniature, un lien symbolique ou un homonyme dans un sous-dossier ne suffit pas. Ce contrôle vérifie la présence des fichiers, sans garantir la qualité de chaque image. À la restauration, le site vérifie aussi [l’adresse de chaque photo principale](#adresse-principale-inaccessible-sur-le-volume-cible).
 
-En cas de photo manquante, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
+En cas de nom littéral manquant, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
 
 Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, la restauration s'arrête aussi avant le remplacement (HTTP 400). Par exemple, certains volumes ne distinguent pas `A.jpg` de `a.jpg`. Conservez le ZIP intact. Pour l'extraction hors ligne et le test sur une installation isolée, utilisez un volume qui distingue les deux noms.
 
@@ -357,6 +357,16 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Adresse principale inaccessible sur le volume cible
+
+**À la restauration, chaque photo principale doit rester accessible à son adresse.** Le contrôle porte à la fois sur le nom enregistré dans la base et sur le fichier demandé par le site. Il s’applique même si le ZIP contient uniquement des fichiers à la racine de `uploads/`. Ajouter ou retirer une note comme `sub/notes.txt` ne change pas cette exigence.
+
+Par exemple, une recette peut avoir pour nom de fichier `COVER.JPG#photo.jpg`. Le site demande `/uploads/COVER.JPG` car le fragment après `#` ne part pas au serveur. Un volume insensible à la casse peut alors servir `cover.jpg`. Sur un volume sensible, la présence du fichier littéral et de `cover.jpg` ne suffit pas. Si `COVER.JPG` manque, la restauration est refusée **avant tout remplacement (HTTP 400)**. La base, les photos, les sessions et les jetons en place restent intacts.
+
+À la racine, la graphie exacte prime. À défaut, le contrôle exige une correspondance unique en tenant compte de la casse ASCII et de la normalisation Unicode du volume de préparation. Un chemin imbriqué demandé doit figurer sous sa graphie exacte. La restauration refuse aussi une cible absente, un fichier caché que le serveur ne sert pas ou une adresse principale impossible à décoder. Une miniature disponible ou une autre image qui prendrait le nom attendu après aplatissement ne suffit pas.
+
+**En cas de refus lié au transfert, gardez le ZIP d’origine et toutes les photos intacts.** Arrêtez-vous et conservez l’instance active. Les deux procédures ci-dessous concernent d’autres collisions. Ne retirez et ne réattribuez aucune image pour tenter de faire passer ce transfert.
+
 ### Fichiers des sous-dossiers de `uploads/`
 
 L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint généralement la racine de `uploads/`. Deux cas justifient de le remettre dans son dossier.
@@ -368,11 +378,7 @@ Le site construit les adresses de la photo et des deux tailles WebP de 480 et 96
 
 Une miniature WebP manquante peut avoir un nom proche de celui d’une autre recette. Sur un volume sensible à la casse, `cover-main-480.webp` peut manquer alors que `COVER-MAIN-480.webp` existe. Si la photo principale reste accessible, une simple note ignorée ou une autre image sans rapport dans un sous-dossier n’empêche pas la restauration pour cette raison. En cas d’échec de chargement d’une miniature, le site peut revenir à la photo principale.
 
-**En changeant de volume, vérifiez aussi les adresses principales.** Même avec tous les fichiers à la racine, une restauration peut réussir et laisser une adresse inaccessible. Par exemple, `COVER.JPG#photo.jpg` peut afficher `cover.jpg` sur un volume insensible à la casse, puis répondre 404 sur un volume sensible malgré la présence des deux fichiers. Essayez la restauration sur un volume qui compare les noms comme celui de départ. Conservez l’original intact et arrêtez-vous si une photo manque à son adresse.
-
 Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les octets réellement servis après régénération, même si la réponse vaut 200 ou si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
-
-La présence d’un fichier dans un sous-dossier déclenche aussi un contrôle des photos principales à la racine. Même une note comme `sub/notes.txt`, normalement ignorée, suffit. Si, comme dans l’exemple de `COVER.JPG`, seule une graphie voisine existe et que le volume de préparation ne trouve pas de correspondance unique, la restauration est refusée avant tout remplacement (HTTP 400). La graphie exacte prime. Le contrôle des graphies voisines tient compte de la casse ASCII et de la normalisation Unicode du volume.
 
 La restauration peut aussi être refusée avant tout remplacement (HTTP 400) dans les situations suivantes :
 
