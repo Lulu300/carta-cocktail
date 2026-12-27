@@ -7,7 +7,10 @@ export const CapacityMl = z.number().int().positive();
 export const AlcoholPercentage = z.number().min(0).max(100).nullable();
 // 0 is a valid price (a gift) and must be kept
 export const PurchasePrice = z.number().min(0).nullable();
-/** Most identical bottles one creation, or one row of an imported file, stands for. */
+/**
+ * Most identical bottles one creation, one row of an import to confirm or one row of an export
+ * stands for. The preview of an import cuts a larger row of the file (`splitRow`).
+ */
 export const MAX_BOTTLE_QUANTITY = 50;
 export const BottleQuantity = z.number().int().min(1).max(MAX_BOTTLE_QUANTITY);
 

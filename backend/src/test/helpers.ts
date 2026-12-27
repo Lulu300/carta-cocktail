@@ -25,6 +25,17 @@ import { defaultMenuDisplay } from '../utils/unitMenuDisplay';
 export { prisma };
 export const request = supertest(app);
 
+/** The body of a successful answer as sent: decoding it as text would drop its byte order mark. */
+export async function responseBytes(sent: supertest.Test): Promise<Buffer> {
+  const res = await sent.buffer(true).parse((response, done) => {
+    const chunks: Buffer[] = [];
+    response.on('data', (chunk: Buffer) => chunks.push(chunk));
+    response.on('end', () => done(null, Buffer.concat(chunks)));
+  });
+  expect(res.status).toBe(200);
+  return res.body as Buffer;
+}
+
 /**
  * Starts the app on a server of its own with the settings of index.ts, over Node's
  * request and headers timeouts shortened to `timeoutMs` and checked every few

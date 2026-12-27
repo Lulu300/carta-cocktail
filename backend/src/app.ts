@@ -9,6 +9,7 @@ import { apiNotFoundHandler, errorHandler } from './middleware/errorHandler';
 import { createRateLimiter } from './middleware/rateLimit';
 import { maintenance, photoAccess, trackHandlers } from './middleware/maintenance';
 import { rememberMountPaths } from './openapi/mounts';
+import { MAX_IMPORT_CONFIRM_BYTES } from './validation/bottleImport';
 import authRoutes from './routes/auth';
 import categoryRoutes from './routes/categories';
 import categoryTypeRoutes from './routes/categoryTypes';
@@ -91,7 +92,8 @@ app.use(SESSION_ONLY_ROUTES, refuseApiTokens);
 // The confirmation of a bottle import sends back up to 2,000 rows and their resolutions: about
 // 2 MB at most, far above the default 100 kB. Read here, before the global parser (which skips a
 // body already read) and before authMiddleware: the limit stays at a few MB, under nginx's 20 MB.
-app.use('/api/bottles/import/confirm', express.json({ limit: '5mb' }));
+// The preview refuses a file whose rows alone would go past it.
+app.use('/api/bottles/import/confirm', express.json({ limit: MAX_IMPORT_CONFIRM_BYTES }));
 // A bottle export names up to 50,000 bottles (MAX_EXPORT_SELECTION): 850 kB with the longest ids.
 app.use('/api/bottles/export', express.json({ limit: '1mb' }));
 app.use(express.json());
