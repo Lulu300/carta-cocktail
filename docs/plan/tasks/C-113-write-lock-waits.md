@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: blocked
-owner: mixed
+status: review
+owner: agent
 depends_on: [C-101]
-touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/plan/tasks/C-121-restore-external-writer.md]
+touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/operations.md, docs/plan/tasks/C-121-restore-external-writer.md]
 sources: ["14-audit.md §BE-12"]
 branch: feature/C-113-write-lock-waits
 pr:
@@ -68,6 +68,8 @@ Le 2026-12-26, avec Prisma 7.10.1, `better-sqlite3` 12.11.1, des données synth�
 
 **Attente interne, `P2028`, décidée par le coordinateur.** Les délais restent les mêmes : 2 s pour démarrer, 5 s pour s’exécuter, 30 s pour l’import de bouteilles. Le serveur ne relance rien. La réponse reste 500.
 
+**Restauration en WAL, décidée par le propriétaire le 2026-12-27.** Si un verrou externe empêche le checkpoint, même brièvement, conserver le refus immédiat avant remplacement. Documenter le nouvel essai manuel après libération du verrou. Le 500 observé sur cette restauration reste distinct du 503 des modifications ordinaires.
+
 ## Ce qu'il faut faire
 
 1. **Supprimer l’attente.** Une écriture du serveur en marche n’attend plus le verrou du fichier, dans une transaction ou non. Le délai de 5 s vient de l’option `timeout` de `better-sqlite3`, posée à l’ouverture de la connexion. Le démarrage, le seed et les clients temporaires de la restauration passent par le même `createPrismaClient`. Vérifier l’effet sur chacun avant de changer une valeur commune.
@@ -97,7 +99,7 @@ Les écrans qui affichent directement l’erreur du serveur reprennent ce texte 
 - Les délais internes, la file du serveur et la réponse à `P2028`.
 - Une relance automatique, côté serveur ou interface.
 - Les lectures. La décision vise les modifications. Relever ce qui change pour elles, surtout avec `SQLITE_WAL=false`, où un verrou exclusif les bloque aussi.
-- La restauration d’une sauvegarde, qui a ses propres messages et sa reprise. Relever son comportement sous le verrou. Si elle demande une correction, ouvrir une fiche.
+- Tout changement du mécanisme de restauration, de ses messages ou de sa reprise. Seule la consigne d’exploitation en cas de refus au checkpoint WAL entre dans cette fiche. Le cas sans WAL relève de C-121.
 
 ## Critères d'acceptation
 
@@ -243,3 +245,14 @@ Sur `67533b27`, les deux paquets passent les contrôles de types, lint, format, 
 **Question au propriétaire.** En cas de verrou bref pendant le checkpoint WAL d’une restauration, faut-il conserver le refus immédiat avant remplacement et documenter le nouvel essai manuel, ou permettre jusqu’à 5 s d’attente pour la restauration seule sans bloquer le serveur ?
 
 **Reprise.** Consigner le choix du propriétaire à réception. Dans le premier cas, documenter le refus et le nouvel essai. Dans le second, isoler la correction de restauration dans une fiche distincte et fixer l’ordre des travaux avec le coordinateur. Le checkpoint et la bascule restent inchangés en attendant. Le risque préexistant sans WAL reste suivi par C-121.
+
+### 2026-12-27 · Décision du propriétaire et reprise
+
+Le propriétaire retient le refus immédiat au checkpoint WAL, sans rétablir les cinq secondes d’attente et sans relance automatique. La condition de reprise est remplie. La fiche revient en relecture sous responsabilité de l’agent.
+
+**Extension autorisée de `touches`.** Le [guide d’exploitation](../../operations.md#sauvegarde-et-restauration-depuis-ladmin) indique comment reconnaître dans le journal du backend ce refus avant remplacement et quand relancer manuellement la restauration. Le seul statut HTTP 500 ne suffit pas à établir l’état des données. Le commentaire de `maintenance.ts` précise que le 503 de base occupée vise la modification demandée, car l’authentification peut déjà avoir enregistré l’usage du jeton. Aucun changement de logique, de contrat ou de message.
+
+**Avant clôture, sur signal du coordinateur**
+
+- [ ] Intégrer la nouvelle base et vérifier le prérequis Python des tests de restauration de C-120 sur la révision intégrée.
+- [ ] Effectuer les contrôles sur pile isolée, ouvrir la PR et consigner la vérification complète et la relecture indépendante sur la tête finale.

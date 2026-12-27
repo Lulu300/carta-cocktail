@@ -33,8 +33,9 @@ export const maintenance: RequestHandler = (req, res, next) => {
   if (backup && writesPaused()) throw new ConflictError('errors.restoreInProgress');
   const read = isRead(req);
   requests.set(req, requireAccess(read ? 'read' : 'write'));
-  // Only a refused modification can promise that nothing was saved. Login
-  // has an optional rehash, and backup has its own recovery and error contract.
+  // A busy response covers only the requested change. Authentication may already
+  // have recorded token use. Login has an optional password rehash, and backup
+  // has its own recovery and error contract.
   res.locals.apiWrite = !read && !backup && !/^\/auth\/login\/?$/i.test(req.path);
   next();
 };
