@@ -133,12 +133,20 @@ describe('Request body errors', () => {
     expectJsonError(res);
   });
 
-  it('answers 413 JSON for a bottle import confirmation over its own 5 MB limit', async () => {
-    const res = await request
-      .post('/api/bottles/import/confirm')
-      .set(authHeader())
-      .set('Content-Type', 'application/json')
-      .send(JSON.stringify({ name: 'x'.repeat(5 * 1024 * 1024) }));
+  it('answers 413 JSON for a bottle import confirmation over its own 5 MB limit, and reads one at the limit', async () => {
+    const confirmBody = (bytes: number) => {
+      const envelope = JSON.stringify({ name: '' }).length;
+      return request
+        .post('/api/bottles/import/confirm')
+        .set(authHeader())
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ name: 'x'.repeat(bytes - envelope) }));
+    };
+
+    // Read, then refused for its missing payload
+    expect((await confirmBody(5 * 1024 * 1024)).status).toBe(400);
+    const res = await confirmBody(5 * 1024 * 1024 + 1);
+
     expect(res.status).toBe(413);
     expectJsonError(res);
   });

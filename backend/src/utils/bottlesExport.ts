@@ -5,7 +5,7 @@ import { parseTranslations } from './translations';
  * Serialization helpers for bottle export (JSON + CSV).
  * Identical bottles (same attributes) share an entry with a `quantity` field, matching the
  * import schema: all of them (`aggregateBottles`), or the neighbours only, to keep the order
- * of a selection (`groupNeighbours`).
+ * of a selection (`groupNeighbours`). No entry goes over `MAX_BOTTLE_QUANTITY`.
  */
 
 export const BOTTLE_EXPORT_VERSION = 1;
@@ -79,10 +79,44 @@ function recordKey(record: BottleExportRecord): string {
   return JSON.stringify({ ...record, location: record.location ?? '' });
 }
 
+/**
+ * The row cut into rows of `MAX_BOTTLE_QUANTITY` bottles at most, to put in its place: 60 bottles
+ * give 50 then 10. Bound the quantity first: the number of rows follows it.
+ */
+export function splitRow<Row extends { quantity: number }>(row: Row): Row[] {
+  const rows: Row[] = [];
+  for (let left = row.quantity; left > 0; left -= MAX_BOTTLE_QUANTITY) {
+    rows.push({ ...row, quantity: Math.min(left, MAX_BOTTLE_QUANTITY) });
+  }
+  return rows;
+}
+
+/**
+ * Bytes of the JSON list of the rows `splitRow` makes of `rows` (one at least), without making
+ * them. Exact, escapes and digits of the quantities included: a row is weighed as it is written,
+ * once for its full rows and once for the last one. Bound the quantities first, as for `splitRow`.
+ */
+export function splitRowsBytes(rows: { quantity: number }[]): number {
+  let bytes = '['.length;
+  for (const row of rows) {
+    // A comma or the closing bracket follows each row
+    const bytesOf = (quantity: number) =>
+      Buffer.byteLength(JSON.stringify({ ...row, quantity })) + ','.length;
+    const fullRows = Math.floor(row.quantity / MAX_BOTTLE_QUANTITY);
+    const rest = row.quantity % MAX_BOTTLE_QUANTITY;
+    if (fullRows > 0) bytes += fullRows * bytesOf(MAX_BOTTLE_QUANTITY);
+    if (rest > 0) bytes += bytesOf(rest);
+  }
+  return bytes;
+}
+
 /** Turns the bottles of an export into its rows. */
 export type ToRows = (bottles: BottleWithCategory[]) => BottleExportRecord[];
 
-/** One row per set of identical bottles, wherever they are in the list. */
+/**
+ * The rows of each set of identical bottles, wherever they are in the list, one after the other
+ * where the set starts.
+ */
 const aggregateBottles: ToRows = (bottles) => {
   const rows = new Map<string, BottleExportRecord>();
   for (const record of bottles.map(toRecord)) {
@@ -91,12 +125,12 @@ const aggregateBottles: ToRows = (bottles) => {
     if (existing) existing.quantity += 1;
     else rows.set(key, record);
   }
-  return Array.from(rows.values());
+  return Array.from(rows.values()).flatMap(splitRow);
 };
 
 /**
  * One row per run of identical bottles: read row by row, the file gives the bottles in their
- * order. A run past the quantity the import reads (it caps a larger one) goes on in another row.
+ * order. A run past the quantity of one row goes on in another.
  */
 export const groupNeighbours: ToRows = (bottles) => {
   const rows: BottleExportRecord[] = [];
