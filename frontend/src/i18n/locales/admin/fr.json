@@ -2,6 +2,12 @@
   "app": {
     "name": "Carta Cocktail"
   },
+  "unsaved": {
+    "title": "Quitter cette page ?",
+    "message": "Les modifications non enregistrées seront perdues.",
+    "stay": "Rester",
+    "leave": "Quitter"
+  },
   "nav": {
     "categories": "Catégories",
     "bottles": "Bouteilles",

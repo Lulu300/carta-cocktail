@@ -2,6 +2,12 @@
   "app": {
     "name": "Carta Cocktail"
   },
+  "unsaved": {
+    "title": "Leave this page?",
+    "message": "Your unsaved changes will be lost.",
+    "stay": "Stay",
+    "leave": "Leave"
+  },
   "nav": {
     "categories": "Categories",
     "bottles": "Bottles",

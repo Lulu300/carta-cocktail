@@ -1,9 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  UNSAFE_NavigationContext as NavigationContext,
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { useShortages } from '../../queries/shortages';
+import { UnsavedChangesContext, useAdminNavigation } from '../../hooks/useUnsavedChanges';
+import ConfirmDialog from '../ui/ConfirmDialog';
 import AdminFeedback from '../admin/AdminFeedback';
 import UpdateAvailableBanner from '../admin/UpdateAvailableBanner';
 import UpgradeNoticeBanner from '../admin/UpgradeNoticeBanner';
@@ -32,10 +40,38 @@ const navItems = [
 
 export default function AdminLayout() {
   const { t } = useTranslation();
+  const { guard, navigation, question } = useAdminNavigation();
   const { logout } = useAuth();
+  const navigate = useNavigate();
+  const handleLogout = () =>
+    guard.request(() => {
+      logout();
+      void navigate('/login');
+    });
+  return (
+    <NavigationContext.Provider value={navigation}>
+      <UnsavedChangesContext.Provider value={guard}>
+        <AdminShell onLogout={handleLogout} onReload={guard.reload} />
+        <ConfirmDialog
+          key={question.id}
+          open={question.open}
+          title={t('unsaved.title')}
+          message={t('unsaved.message')}
+          cancelLabel={t('unsaved.stay')}
+          confirmLabel={t('unsaved.leave')}
+          tone="danger"
+          onCancel={() => guard.answer(false)}
+          onConfirm={() => guard.answer(true)}
+        />
+      </UnsavedChangesContext.Provider>
+    </NavigationContext.Provider>
+  );
+}
+
+function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: () => void }) {
+  const { t } = useTranslation();
   const { siteSettings } = useSiteSettings();
   const location = useLocation();
-  const navigate = useNavigate();
   // On small screens the sidebar is a drawer opened by the menu button.
   const {
     isOpen: isSidebarOpen,
@@ -54,11 +90,6 @@ export default function AdminLayout() {
   useEffect(() => {
     if (isSidebarOpen) sidebarRef.current?.querySelector('a')?.focus();
   }, [isSidebarOpen]);
-
-  const handleLogout = () => {
-    logout();
-    void navigate('/login');
-  };
 
   return (
     <AdminFeedback>
@@ -102,7 +133,7 @@ export default function AdminLayout() {
                 <Link
                   key={item.path}
                   to={item.path}
-                  onClick={closeSidebar}
+                  onClick={isSidebarOpen ? closeSidebarAndFocusButton : closeSidebar}
                   aria-current={isActive ? 'page' : undefined}
                   // The active page is marked by a 3 px brass bar, not by a tinted background.
                   className={cx(
@@ -182,7 +213,7 @@ export default function AdminLayout() {
               <LanguageSelector />
               <button
                 type="button"
-                onClick={handleLogout}
+                onClick={onLogout}
                 className="inline-flex items-center justify-center min-w-11 min-h-11 text-sm text-fg-muted hover:text-fg px-3 py-1.5 rounded-control hover:bg-surface-2 transition-colors"
               >
                 <Icon name="logout" className="sm:hidden" />
@@ -192,7 +223,7 @@ export default function AdminLayout() {
           </header>
 
           <UpgradeNoticeBanner />
-          <UpdateAvailableBanner className="mx-6 mt-4" />
+          <UpdateAvailableBanner onReload={onReload} className="mx-6 mt-4" />
 
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 p-6">
             {/* The sidebar and header stay when a page fails: the way out is the dashboard */}
