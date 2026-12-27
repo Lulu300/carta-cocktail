@@ -1,3 +1,4 @@
+import { createContext, useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ImportEntityRef } from '../../types';
 import IconPicker from '../ui/IconPicker';
@@ -15,6 +16,23 @@ import {
 import { existingOptionLabel } from './useImportReferenceLists';
 import { existingMatchMessages } from './existingMatchMessages';
 import CategoryTypeSelect from './CategoryTypeSelect';
+
+export interface IconDraft {
+  initialInput: string;
+  onPending: (text: string) => void;
+}
+
+// Keep unsubmitted input outside resolutions, which go straight to the API.
+const IconDraftContext = createContext<IconDraft | undefined>(undefined);
+export function IngredientIconDraft({
+  value,
+  children,
+}: {
+  value: IconDraft;
+  children: ReactNode;
+}) {
+  return <IconDraftContext.Provider value={value}>{children}</IconDraftContext.Provider>;
+}
 
 interface ImportCreateFieldsProps {
   type: ImportEntityType;
@@ -39,6 +57,7 @@ export default function ImportCreateFields({
   onChange,
 }: ImportCreateFieldsProps) {
   const { t } = useTranslation();
+  const iconDraft = useContext(IconDraftContext);
   const invalidFields = invalidCreateFields(type, data, existingRows);
   const uniqueField = UNIQUE_FIELD[type];
   const uniqueFieldMessages = existingMatchMessages(
@@ -105,7 +124,11 @@ export default function ImportCreateFields({
       )}
       {type === 'bottles' && numberField('capacityMl', t('bottles.capacityMl'), 1)}
       {type === 'ingredients' && (
-        <IconPicker value={data.icon ?? ''} onChange={(icon) => update('icon', icon || null)} />
+        <IconPicker
+          {...iconDraft}
+          value={data.icon ?? ''}
+          onChange={(icon) => update('icon', icon || null)}
+        />
       )}
     </div>
   );

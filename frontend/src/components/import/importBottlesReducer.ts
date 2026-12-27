@@ -3,7 +3,11 @@ import type {
   BottleImportPreviewResponse,
   BottleImportResolutions,
 } from '../../types';
-import { buildAutoBottleImportResolutions, type StockMatch } from './bottleImportResolutions';
+import {
+  buildAutoBottleImportResolutions,
+  choicesDiffer,
+  type StockMatch,
+} from './bottleImportResolutions';
 
 export interface StockCheck {
   fileName: string;
@@ -63,6 +67,27 @@ function previewTransition(
 }
 
 type DraftState = Extract<BottleImportState, { draft: BottleImportDraft }>;
+
+/** The page keeps a pending request and its file even when the wizard is hidden. */
+export function selectedBottleFile(state: BottleImportState) {
+  if ('draft' in state) return state.draft.file;
+  return 'file' in state ? state.file : undefined;
+}
+
+/** Back to the file, or dismissing a recovery preview, only loses manual choices. */
+export function hasBottleEdits(
+  { preview, resolutions }: BottleImportDraft,
+  compared = buildAutoBottleImportResolutions(preview),
+) {
+  return choicesDiffer(preview, resolutions, compared);
+}
+
+export function losesBottleDraft(state: BottleImportState) {
+  const next = dismiss(state);
+  if (next === state) return false;
+  if (selectedBottleFile(state) !== selectedBottleFile(next)) return true;
+  return 'draft' in state && hasBottleEdits(state.draft);
+}
 
 function submissionTransition(state: DraftState, action: BottleImportAction): BottleImportState {
   const { draft } = state;

@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import type { EntityResolutionAction, ImportEntityRef, ImportPreviewResponse } from '../../types';
 import { bottleDestinations } from './recipeBottleChoices';
+import { sameContent } from './importCocktailReducer';
 import Button from '../ui/Button';
 import ImportEntityRow from './ImportEntityRow';
+import { IngredientIconDraft, type IconDraft } from './ImportCreateFields';
 import ImportQuantityCorrections from './ImportQuantityCorrections';
 import { hasMergedConversionGap } from './entitySelection';
 import { countUncorrected, type QuantityCorrections } from './quantityCorrections';
@@ -18,6 +20,7 @@ import type { ImportReferenceLists } from './useImportReferenceLists';
 import Alert from '../ui/Alert';
 
 interface ImportStepResolveProps {
+  iconFor?: (key: string) => IconDraft;
   preview: ImportPreviewResponse;
   resolutions: ImportResolutions;
   reusable: Record<string, ImportEntityRef[]>;
@@ -31,6 +34,7 @@ interface ImportStepResolveProps {
 }
 
 export default function ImportStepResolve({
+  iconFor,
   preview,
   resolutions,
   reusable,
@@ -49,7 +53,9 @@ export default function ImportStepResolve({
     key: string,
     resolution: EntityResolutionAction,
   ) => {
+    // Choosing the suggested bottle explicitly changes the preference even for the same id.
     const choice = type === 'bottles' ? { ...resolution, explicit: true } : resolution;
+    if (sameContent(resolutions[type][key], choice)) return;
     const next = { ...resolutions, [type]: { ...resolutions[type], [key]: choice } };
     if (
       type === 'categories' &&
@@ -90,7 +96,7 @@ export default function ImportStepResolve({
         <div className="space-y-2">
           {entities.map((entity) => {
             const key = resolutionKey(type, entity.ref);
-            return (
+            const row = (
               <ImportEntityRow
                 key={key}
                 entity={entity}
@@ -105,6 +111,13 @@ export default function ImportStepResolve({
                 reusable={type === 'bottles' ? reusable[key] : undefined}
                 existingRows={lists}
               />
+            );
+            return type === 'ingredients' && iconFor ? (
+              <IngredientIconDraft key={key} value={iconFor(key)}>
+                {row}
+              </IngredientIconDraft>
+            ) : (
+              row
             );
           })}
         </div>
