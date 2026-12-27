@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-105]
 touches: [backend/src/utils/bottlesImport.ts, backend/src/utils/bottlesImport.test.ts, backend/src/utils/bottlesExport.ts, backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, backend/src/routes/bottleSelectionExport.test.ts, README.md, backend/src/validation/bottles.ts, backend/src/test/helpers.ts, backend/src/validation/bottleImport.ts, backend/src/app.ts, docs/plan/tasks/C-118-import-preview-repeated-duplicates.md, docs/plan/tasks/E-124-bottle-import-row-labels.md]
 sources: []
 branch: fix/C-111-import-row-quantity-cap
-pr:
+pr: 447
 ---
 
 ## Contexte
@@ -168,3 +168,11 @@ Le refus dès l’aperçu est validé, sans défaut relevé dans le code de l’
 
 - Le test de confirmation proche de la limite ignore les deux lots au long texte et ne crée que la petite bouteille de la ligne suivante. Il pèse le corps réellement envoyé, lignes ignorées et choix compris. La création de 60 bouteilles reste couverte avec des textes courts.
 - Textes corrigés : limite d’envoi ci-dessus, et cas où `unresolvedWarning` peut s’afficher dans [E-124](E-124-bottle-import-row-labels.md).
+
+### 2026-12-27 · Intégration et [PR #447](https://github.com/Lulu300/carta-cocktail/pull/447)
+
+Fusion de `develop` (`4826d218`) sans conflit. Les trois décisions du propriétaire et le test allégé de confirmation sont conservés. Une ligne invalide reste signalée à son rang dans le fichier et ne compte pas dans les 2 000. L’aperçu pèse les lots seuls. Les catégories et les choix, même ceux des lots ignorés, peuvent encore porter la confirmation au-delà de 5 Mio.
+
+Sur `9c38b494` propre, la validation ciblée réussit avec Node 26.15.0 et des données synthétiques. Le plan compte 368 fiches valides. Les 3 050 tests backend, les deux passages Smoke et les 82 tests Playwright des quatre profils passent. Sur 600 requêtes par profil, il en reste 239, 413, 258 et 252 dans l’ordre du lanceur, requêtes sans réponse comprises, sans erreur 429.
+
+Les trois chemins signalés hors de `touches` sont des tests associés. Ils vérifient la limite du corps JSON (`app.test.ts`), le regroupement et la mesure des lots (`bottlesExport.test.ts`) et les allers-retours (`bottleImportQuantities.test.ts`). La PR consigne les résultats de la validation complète et de la CI pour le dernier commit.
