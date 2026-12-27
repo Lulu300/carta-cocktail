@@ -26,6 +26,7 @@ export interface CocktailImportState {
   recipes: CocktailExportFormat[];
   currentIndex: number;
   preview: ImportPreviewResponse | null;
+  readsBeforePreview: number;
   resolutions: ImportResolutions;
   /** Occurrences for which a missing bottle was replaced, even if it now has matches. */
   substitutes: ReadonlySet<string>;
@@ -48,7 +49,7 @@ export interface ImportRefusal {
 export type CocktailImportAction =
   | { type: 'LOADED'; recipes: CocktailExportFormat[] }
   | { type: 'PREVIEW_REQUESTED' }
-  | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse }
+  | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse; readsBeforePreview: number }
   | ({ type: 'PREVIEW_FAILED' } & ImportRefusal)
   | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions; preview: ImportPreviewResponse }
   | { type: 'QUANTITY_CORRECTED'; line: number; value: string }
@@ -70,6 +71,7 @@ export const initialCocktailImportState: CocktailImportState = {
   recipes: [],
   currentIndex: 0,
   preview: null,
+  readsBeforePreview: 0,
   resolutions: emptyResolutions(),
   substitutes: new Set(),
   quantityCorrections: {},
@@ -135,6 +137,7 @@ function advance(
     step: 'previewing',
     currentIndex: state.currentIndex + 1,
     preview: null,
+    readsBeforePreview: 0,
     resolutions: emptyResolutions(),
     substitutes: new Set(),
     quantityCorrections: {},
@@ -221,6 +224,7 @@ export function importCocktailReducer(
         ...withChoices(state, resolutionsForPreview(state, action.preview), action.preview),
         step: 'resolve',
         preview: action.preview,
+        readsBeforePreview: action.readsBeforePreview,
       };
     case 'PREVIEW_FAILED':
       return {

@@ -42,11 +42,9 @@ function isBottleLost(
   lists: ImportReferenceLists,
 ) {
   if (manual.existingId === undefined) return false;
-  if (!lists.areBottlesKnown && !isConflictingPreference(entry.ref)) return false;
-  return (
-    entitySelection(entry, 'bottles', lists.bottles, manual, lists.areBottlesKnown).selectedId ===
-    ''
-  );
+  const stockOnly = lists.hasReadStockSincePreview;
+  if (!stockOnly && !isConflictingPreference(entry.ref)) return false;
+  return entitySelection(entry, 'bottles', lists.bottles, manual, stockOnly).selectedId === '';
 }
 
 /** Derive both the displayed matches and the payload from the same category choices.

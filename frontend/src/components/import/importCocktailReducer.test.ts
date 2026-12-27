@@ -49,7 +49,7 @@ function loaded(...names: string[]): CocktailImportState {
 
 const toConfirm: CocktailImportAction[] = [
   { type: 'PREVIEW_REQUESTED' },
-  { type: 'PREVIEW_OK', preview },
+  { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
   { type: 'NEXT' },
 ];
 
@@ -60,7 +60,7 @@ describe('importCocktailReducer', () => {
       ...toConfirm,
       { type: 'QUANTITY_CORRECTED', line: 1, value: '2' },
       { type: 'PREVIEW_REQUESTED' },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
     );
     expect(corrected.quantityCorrections).toEqual({ 1: '2' });
 
@@ -82,7 +82,8 @@ describe('importCocktailReducer', () => {
     const requested = run(loaded('Mojito'), { type: 'PREVIEW_REQUESTED' });
     expect(requested.step).toBe('previewing');
 
-    const state = run(requested, { type: 'PREVIEW_OK', preview });
+    const state = run(requested, { type: 'PREVIEW_OK', readsBeforePreview: 3, preview });
+    expect(state.readsBeforePreview).toBe(3);
     expect(state.step).toBe('resolve');
     expect(state.preview).toBe(preview);
     expect(state.resolutions.ingredients.mint).toEqual({
@@ -125,7 +126,7 @@ describe('importCocktailReducer', () => {
         loaded('Mojito', 'Punch'),
         ...toConfirm,
         { type: 'CONFIRM_OK', cocktail: { id: 7, name: 'Mojito' } },
-        { type: 'PREVIEW_OK', preview: before },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: before },
       );
       return run(
         second,
@@ -138,7 +139,7 @@ describe('importCocktailReducer', () => {
         { type: 'NEXT' },
         { type: 'CONFIRM_FAILED', message: 'Stale stock' },
         { type: 'PREVIEW_REQUESTED' },
-        { type: 'PREVIEW_OK', preview: after },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: after },
       );
     }
 
@@ -174,7 +175,7 @@ describe('importCocktailReducer', () => {
           resolutions: { ...first.resolutions, bottles: { '0': replacement } },
         },
         { type: 'PREVIEW_REQUESTED' },
-        { type: 'PREVIEW_OK', preview: withBottles(id) },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: withBottles(id) },
       );
       expect(second.resolutions.bottles['0']).toEqual(replacement);
       const category = buildCategory({ name: 'Rhum' });
@@ -189,12 +190,13 @@ describe('importCocktailReducer', () => {
           categoryTypes: [],
           hasError: false,
           areBottlesKnown: true,
+          hasReadStockSincePreview: true,
         }).resolutions.bottles['0'];
       expect(checked([...remaining, chosen])).toEqual(replacement);
       expect(checked(remaining)).toEqual({ action: 'use_existing', explicit: true });
       const changed = withBottles(46);
       changed.bottles[0]!.ref.name = 'Another bottle';
-      const next = run(second, { type: 'PREVIEW_OK', preview: changed });
+      const next = run(second, { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: changed });
       expect(next.resolutions.bottles['0']).toEqual({ action: 'use_existing', existingId: 46 });
     });
 
@@ -256,7 +258,7 @@ describe('importCocktailReducer', () => {
 
     const done = run(
       second,
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 8, name: 'Negroni' } },
     );
@@ -269,7 +271,7 @@ describe('importCocktailReducer', () => {
       loaded('Mojito', 'Negroni', 'Daiquiri'),
       ...toConfirm,
       { type: 'CONFIRM_OK', cocktail: { id: 1, name: 'Mojito' } },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_FAILED', message: 'Boom' },
     );
@@ -283,7 +285,7 @@ describe('importCocktailReducer', () => {
       retried,
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 2, name: 'Negroni' } },
-      { type: 'PREVIEW_OK', preview },
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       { type: 'NEXT' },
       { type: 'CONFIRM_OK', cocktail: { id: 3, name: 'Daiquiri' } },
     );
@@ -371,7 +373,7 @@ describe('importCocktailReducer', () => {
       const first = run(
         loaded('Mojito', 'Negroni'),
         { type: 'PREVIEW_REQUESTED' },
-        { type: 'PREVIEW_OK', preview },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       );
       expect(canGoBack(first)).toBe(true);
       expect(run(first, { type: 'BACK' }).step).toBe('upload');
@@ -380,7 +382,7 @@ describe('importCocktailReducer', () => {
         first,
         { type: 'NEXT' },
         { type: 'CONFIRM_OK', cocktail: { id: 1, name: 'Mojito' } },
-        { type: 'PREVIEW_OK', preview },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview },
       );
       expect(canGoBack(second)).toBe(false);
       expect(run(second, { type: 'BACK' })).toBe(second);

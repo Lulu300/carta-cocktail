@@ -63,6 +63,19 @@ describe('entitySelection', () => {
     expect(entitySelection(ambiguous, 'bottles', [], undefined).options).toEqual([havana, maison]);
   });
 
+  it('offers the same candidates before and after the admin picks one', () => {
+    const pick = { action: 'use_existing', explicit: true, existingId: maison.id } as const;
+    for (const choice of [undefined, pick]) {
+      expect(entitySelection(ambiguous, 'bottles', [havana], choice, false).options).toEqual([
+        maison,
+        havana,
+      ]);
+      expect(entitySelection(ambiguous, 'bottles', [havana], choice, true).options).toEqual([
+        havana,
+      ]);
+    }
+  });
+
   it('only uses preview candidates as a fallback until the destination stock arrives', () => {
     const pick = { action: 'use_existing', explicit: true, existingId: maison.id } as const;
     expect(entitySelection(matched, 'bottles', [havana], pick, false)).toMatchObject({

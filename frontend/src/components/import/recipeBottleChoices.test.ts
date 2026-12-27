@@ -18,6 +18,7 @@ const lists = {
   categoryTypes: [],
   hasError: false,
   areBottlesKnown: true,
+  hasReadStockSincePreview: true,
 };
 const preview: ImportPreviewResponse = {
   cocktail: { name: 'Punch', tags: [], alreadyExists: false },
@@ -85,7 +86,12 @@ describe('recipeBottleChoices', () => {
     const manual = { action: 'use_existing', explicit: true, existingId: clairin.id } as const;
     choices.bottles['0'] = manual;
     const substitute = (rows: typeof bottles, areBottlesKnown = true) =>
-      recipeBottleChoices(preview, choices, { ...lists, bottles: rows, areBottlesKnown });
+      recipeBottleChoices(preview, choices, {
+        ...lists,
+        bottles: rows,
+        areBottlesKnown,
+        hasReadStockSincePreview: areBottlesKnown,
+      });
 
     it('keeps a valid choice and waits for a successful read before ruling it out', () => {
       expect(substitute([clairin]).resolutions.bottles['0']).toEqual(manual);
@@ -110,13 +116,17 @@ describe('recipeBottleChoices', () => {
           ],
         };
         const resolutions = { ...buildAutoResolutions(input), bottles: { '0': manual } };
-        const current = (areBottlesKnown: boolean) =>
+        const current = (areBottlesKnown: boolean, hasReadStockSincePreview: boolean) =>
           recipeBottleChoices(input, resolutions, {
             ...lists,
             areBottlesKnown,
+            hasReadStockSincePreview,
           }).resolutions.bottles['0'];
-        expect(current(false)).toEqual(manual);
-        expect(current(true)).toEqual({ action: 'use_existing', explicit: true });
+        expect(current(false, false)).toEqual(manual);
+        expect(current(true, false)).toEqual(manual);
+        const lost = { action: 'use_existing', explicit: true };
+        expect(current(true, true)).toEqual(lost);
+        expect(current(false, true)).toEqual(lost);
       },
     );
 

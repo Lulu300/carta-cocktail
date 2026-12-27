@@ -102,17 +102,32 @@ function defaultChoice({ ref, status }: ImportEntityResolution): ResolutionChoic
   return status === 'missing' ? 'create' : 'use_existing';
 }
 
+// A click must not change which ambiguous candidates are available. Conflicting
+// preferences keep their own rules, as do the other kinds of entity.
+function stockReplacesMatches(
+  entity: ImportEntityResolution,
+  type: ImportEntityType,
+  manual: boolean,
+) {
+  return (
+    type === 'bottles' &&
+    !isConflictingPreference(entity.ref) &&
+    (entity.status === 'ambiguous' || manual)
+  );
+}
+
 export function entitySelection(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   existingOptions: ExistingOption[],
   resolution: EntityResolutionAction | undefined,
-  areOptionsKnown = false,
+  hasReadStockSincePreview = false,
 ): EntitySelection {
   const manual = type === 'bottles' && manualPick(resolution);
-  const stockOnly = Boolean(manual && areOptionsKnown && !isConflictingPreference(entity.ref));
+  const stockOnly = hasReadStockSincePreview && stockReplacesMatches(entity, type, Boolean(manual));
   const options = pickableOptions(entity, type, existingOptions, stockOnly);
-  const suggestedId = stockOnly ? resolution?.existingId : suggestedOption(entity, type, options);
+  const suggestedId =
+    stockOnly && manual ? manual.existingId : suggestedOption(entity, type, options);
   // A native select falls back to its first option when its value is absent.
   // A manual bottle choice must stay blank until the chosen id is listed.
   if (manual && !options.some(({ id }) => id === manual.existingId))

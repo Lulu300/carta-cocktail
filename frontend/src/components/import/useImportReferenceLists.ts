@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useBottles } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useCategoryTypes } from '../../queries/categoryTypes';
@@ -21,6 +22,8 @@ export interface ImportReferenceLists {
    * request: a category without bottles in the list may then have some.
    */
   areBottlesKnown: boolean;
+  /** A successful stock read for this preview still counts during the next request or failure. */
+  hasReadStockSincePreview: boolean;
 }
 
 /** Lists an import can create entries in: refreshed after a confirmation that created some. */
@@ -32,12 +35,19 @@ export const IMPORT_REFERENCE_KEYS = [
   qk.categoryTypes,
 ];
 
+// Even two identical responses are distinct reads. Neither a pending fetch nor
+// a failure increments this counter, and no server clock is needed.
+export function bottleReadCount(client: QueryClient) {
+  return client.getQueryState(qk.bottles)?.dataUpdateCount ?? 0;
+}
+
 /**
  * Loads the lists once for the whole wizard. Called by the wizard rather than by
  * each step: the queries stay observed from one recipe of a batch to the next,
  * so a batch longer than the cache's stale time does not reload them per recipe.
  */
-export function useImportReferenceLists(): ImportReferenceLists {
+export function useImportReferenceLists(readsBeforePreview: number): ImportReferenceLists {
+  const client = useQueryClient();
   const queries = {
     units: useUnits(),
     categories: useCategories(),
@@ -52,6 +62,7 @@ export function useImportReferenceLists(): ImportReferenceLists {
     ingredients: queries.ingredients.data ?? [],
     categoryTypes: queries.categoryTypes.data ?? [],
     hasError: Object.values(queries).some((query) => query.isError),
+    hasReadStockSincePreview: bottleReadCount(client) > readsBeforePreview,
     // Cached bottles stay listed during a refresh and after it fails
     areBottlesKnown: queries.bottles.isSuccess && queries.bottles.fetchStatus === 'idle',
   };

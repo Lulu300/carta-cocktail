@@ -1,6 +1,6 @@
 import { useEffect, useReducer, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cocktails as api } from '../../services/api';
 import type { CocktailExportFormat } from '../../types';
 import { useInvalidateQueries } from '../../queries/invalidate';
@@ -28,7 +28,11 @@ import {
 import { createsEntities } from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
 import { applyCorrections } from './quantityCorrections';
-import { IMPORT_REFERENCE_KEYS, useImportReferenceLists } from './useImportReferenceLists';
+import {
+  bottleReadCount,
+  IMPORT_REFERENCE_KEYS,
+  useImportReferenceLists,
+} from './useImportReferenceLists';
 
 interface ConfirmVariables {
   recipe: CocktailExportFormat;
@@ -58,7 +62,8 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
 export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
-  const lists = useImportReferenceLists();
+  const client = useQueryClient();
+  const lists = useImportReferenceLists(state.readsBeforePreview);
   const invalidateQueries = useInvalidateQueries();
   const confirmMutation = useMutation({
     mutationFn: ({ recipe, summary: { resolutions } }: ConfirmVariables) => {
@@ -94,10 +99,13 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   // The reducer asks for the preview of the current recipe; the request is sent here
   useEffect(() => {
     if (state.step !== 'previewing' || !recipe) return;
+    // Take the baseline before asking for the preview. Concurrent stock and preview
+    // refreshes must give the same result whichever response finishes first.
+    const readsBeforePreview = bottleReadCount(client);
     let cancelled = false;
     api.importPreview(recipe).then(
       (preview) => {
-        if (!cancelled) dispatch({ type: 'PREVIEW_OK', preview });
+        if (!cancelled) dispatch({ type: 'PREVIEW_OK', preview, readsBeforePreview });
       },
       (error: unknown) => {
         if (!cancelled) dispatch({ type: 'PREVIEW_FAILED', ...refusalOf(error, fallbackError) });
@@ -106,7 +114,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     return () => {
       cancelled = true;
     };
-  }, [state.step, recipe, fallbackError]);
+  }, [state.step, recipe, fallbackError, client]);
 
   const handleConfirm = () => {
     if (!recipe || !summary || confirmMutation.isPending) return;

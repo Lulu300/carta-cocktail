@@ -279,53 +279,86 @@ describe('ImportCocktailWizard', () => {
     ]);
   });
 
-  it('keeps preferences separate and blocks a duplicate on the same row', async () => {
-    const category = buildCategory({ id: 10, name: 'Rhum' });
-    const matches = [31, 32].map((id) =>
-      buildBottle({ id, name: 'Maison', category, remainingPercent: 80 }),
-    );
-    mockApiResponse('get', '/api/bottles', matches);
-    answerPreview = () =>
-      HttpResponse.json({
-        ...matchedPreview('Daiquiri'),
-        bottles: [0, 1].map((preferredIndex) => ({
-          ref: buildBottleRef({
-            name: 'Maison',
-            key: `1/${preferredIndex}`,
-            line: 1,
-            preferredIndex,
-          }),
-          status: 'ambiguous',
-          existingMatch: null,
-          ambiguousMatches: matches,
-        })),
+  const unit = {
+    name: 'Centilitre',
+    abbreviation: 'cl',
+    conversionFactorToMl: 10,
+    nameTranslations: null,
+  };
+  const cl = buildUnit({ id: 1, ...unit });
+  const matchedUnit = { ref: buildUnitRef(unit), existingMatch: cl, status: 'matched' as const };
+
+  it.each([2, 1, 0])(
+    'keeps preferences separate and blocks a duplicate on the same row (%i cached)',
+    async (count) => {
+      const category = buildCategory({ id: 10, name: 'Rhum' });
+      const matches = [31, 32].map((id) =>
+        buildBottle({ id, name: 'Maison', category, remainingPercent: 80 }),
+      );
+      const file = recipe('Daiquiri');
+      file.cocktail.ingredients = [0, 1].map((position) => ({
+        sourceType: 'CATEGORY',
+        sourceName: category.name,
+        sourceDetail: { type: category.type, nameTranslations: null },
+        quantity: 3,
+        unit,
+        position,
+        preferredBottles:
+          position === 0 ? [] : matches.map(({ name }) => ({ name, categoryName: category.name })),
+      }));
+      const cached = matches.slice(0, count);
+      mockApiResponse('get', '/api/units', [cl]);
+      mockApiResponse('get', '/api/bottles', cached);
+      answerPreview = () =>
+        HttpResponse.json({
+          ...matchedPreview('Daiquiri'),
+          units: [matchedUnit],
+          bottles: [0, 1].map((preferredIndex) => ({
+            ref: buildBottleRef({
+              name: 'Maison',
+              key: `1/${preferredIndex}`,
+              line: 1,
+              preferredIndex,
+            }),
+            status: 'ambiguous',
+            existingMatch: null,
+            ambiguousMatches: matches,
+          })),
+        });
+      const queryClient = createTestQueryClient();
+      render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+      await waitFor(() =>
+        expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: cached }),
+      );
+      uploadJson(file);
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      const [first, second] = await screen.findAllByLabelText('Existing entry');
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(next).toBeDisabled();
+      expect(first).toHaveValue('');
+      expect(second).toHaveValue('');
+      expect(screen.getByText('Maison · Rhum · Row 2, preference 1')).toBeInTheDocument();
+      expect(screen.getByText('Maison · Rhum · Row 2, preference 2')).toBeInTheDocument();
+      await user.selectOptions(first!, '32');
+      expect(first).toBeInTheDocument();
+      expect(first).toHaveValue('32');
+      expect(next).toBeDisabled();
+      await user.selectOptions(second!, '32');
+      expect(screen.getByText(/Choose different preferred bottles/)).toBeInTheDocument();
+      expect(next).toBeDisabled();
+      await user.selectOptions(second!, '31');
+      await user.click(next);
+      expect(screen.getByText(/#32/).closest('li')).toHaveTextContent('Row 2, preference 1');
+      expect(screen.getByText(/#31/).closest('li')).toHaveTextContent('Row 2, preference 2');
+      await confirmImport();
+      expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+      expect(confirmations[0]!.recipe.cocktail.ingredients).toEqual(file.cocktail.ingredients);
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+        '1/0': { action: 'use_existing', existingId: 32, explicit: true },
+        '1/1': { action: 'use_existing', existingId: 31, explicit: true },
       });
-    render(<ImportCocktailWizard onClose={vi.fn()} />);
-    uploadJson(recipe('Daiquiri'));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
-    const [first, second] = await screen.findAllByLabelText('Existing entry');
-    const next = screen.getByRole('button', { name: 'Next' });
-    expect(next).toBeDisabled();
-    expect(first).toHaveValue('');
-    expect(second).toHaveValue('');
-    expect(screen.getByText('Maison · Rhum · Row 2, preference 1')).toBeInTheDocument();
-    expect(screen.getByText('Maison · Rhum · Row 2, preference 2')).toBeInTheDocument();
-    await user.selectOptions(first!, '32');
-    expect(next).toBeDisabled();
-    await user.selectOptions(second!, '32');
-    expect(screen.getByText(/Choose different preferred bottles/)).toBeInTheDocument();
-    expect(next).toBeDisabled();
-    await user.selectOptions(second!, '31');
-    await user.click(next);
-    expect(screen.getByText(/#32/).closest('li')).toHaveTextContent('Row 2, preference 1');
-    expect(screen.getByText(/#31/).closest('li')).toHaveTextContent('Row 2, preference 2');
-    await confirmImport();
-    expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
-    expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
-      '1/0': { action: 'use_existing', existingId: 32, explicit: true },
-      '1/1': { action: 'use_existing', existingId: 31, explicit: true },
-    });
-  });
+    },
+  );
 
   /** The buttons and the list of a bottle row. */
   function rowOf(name: RegExp) {
@@ -338,13 +371,6 @@ describe('ImportCocktailWizard', () => {
     const clairin = buildBottle({ id: 43, name: 'Clairin', category: rhum });
     const gin = buildCategory({ id: 11, name: 'Gin' });
     const moved = buildBottle({ ...clairin, category: gin, categoryId: gin.id });
-    const unit = {
-      name: 'Centilitre',
-      abbreviation: 'cl',
-      conversionFactorToMl: 10,
-      nameTranslations: null,
-    };
-    const cl = buildUnit({ id: 1, ...unit });
     const punchFile = recipe('Punch');
     const mojito = recipe('Mojito');
     const names = ['Maison', 'Reserve', 'Blanc'];
@@ -373,7 +399,6 @@ describe('ImportCocktailWizard', () => {
       position: 3,
       preferredBottles: [{ name: 'Havana', categoryName: gin.name }],
     });
-    const matchedUnit = { ref: buildUnitRef(unit), existingMatch: cl, status: 'matched' as const };
     const punch: ImportPreviewResponse = {
       ...matchedPreview('Punch'),
       units: [matchedUnit],
@@ -570,6 +595,122 @@ describe('ImportCocktailWizard', () => {
       );
     });
 
+    const candidates = [31, 32].map((id) => buildBottle({ id, name: 'Maison', category: rhum }));
+    async function choosePreviewCandidate(count: number) {
+      const cached = candidates.slice(0, count);
+      mockApiResponse('get', '/api/bottles', cached);
+      const queryClient = createTestQueryClient();
+      render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+      await waitFor(() =>
+        expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: cached }),
+      );
+      answerPreview = () =>
+        HttpResponse.json({
+          ...singlePreview,
+          bottles: [
+            {
+              ...singlePreview.bottles[0],
+              status: 'ambiguous',
+              ambiguousMatches: candidates,
+            },
+          ],
+        });
+      uploadJson(single);
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      const list = await screen.findByLabelText('Existing entry');
+      expect(list).toHaveValue('');
+      await user.selectOptions(list, '32');
+      return queryClient;
+    }
+
+    it.each([0, 1])(
+      'keeps a candidate from the preview with %i older cached bottles',
+      async (count) => {
+        await choosePreviewCandidate(count);
+        const list = screen.getByLabelText('Existing entry');
+        expect(list).toHaveValue('32');
+        expect(within(list).getByRole('option', { name: /#32/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Maison/ })).toHaveTextContent('Choice made');
+        await goToConfirmationFromResolve();
+        expect(screen.getByText(/Maison .*#32/)).toBeInTheDocument();
+        await confirmImport();
+        await screen.findByText('Cocktail imported successfully!');
+        expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+          0: { action: 'use_existing', existingId: 32, explicit: true },
+        });
+      },
+    );
+
+    async function expectLostDuringFailedRead(
+      queryClient: ReturnType<typeof createTestQueryClient>,
+      id: number,
+    ) {
+      const option = () =>
+        within(screen.getByLabelText('Existing entry')).queryByRole('option', {
+          name: new RegExp('#' + id + '$'),
+        });
+      const release = holdApiResponse('get', '/api/bottles', { error: 'Down' }, 500);
+      const pending = queryClient.invalidateQueries({ queryKey: qk.bottles });
+      await act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+      expect.soft(option()).toBeNull();
+      release();
+      await pending;
+      await screen.findByText(/Some existing entries could not be loaded/);
+      expect(option()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    }
+
+    it('keeps the preview choice through an unsuccessful read of an older cache', async () => {
+      const queryClient = await choosePreviewCandidate(1);
+      mockApiError('get', '/api/bottles', 500, 'Down');
+      await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
+      await screen.findByText(/Some existing entries could not be loaded/);
+      expect(screen.getByLabelText('Existing entry')).toHaveValue('32');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    });
+
+    it('uses the last successful stock even when a failure follows in the same render batch', async () => {
+      const queryClient = await choosePreviewCandidate(1);
+      expect(screen.getByLabelText('Existing entry')).toHaveValue('32');
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: qk.bottles });
+        mockApiError('get', '/api/bottles', 500, 'Down');
+        await queryClient.invalidateQueries({ queryKey: qk.bottles });
+      });
+      await screen.findByText(/Some existing entries could not be loaded/);
+      expect(screen.getByLabelText('Existing entry')).toHaveValue('');
+      expect(screen.queryByRole('option', { name: /#32/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    });
+
+    it.each(['delete', 'move'])(
+      'rules out an old preview candidate only after a new successful stock read (%s)',
+      async (change) => {
+        const queryClient = await choosePreviewCandidate(1);
+        expect(screen.getByLabelText('Existing entry')).toHaveValue('32');
+        await goToConfirmationFromResolve();
+        const stock =
+          change === 'delete'
+            ? candidates.slice(0, 1)
+            : [candidates[0]!, { ...candidates[1]!, category: gin, categoryId: gin.id }];
+        mockApiResponse('get', '/api/bottles', stock);
+        await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
+        await screen.findByRole('button', { name: /Maison .*Choice required/ });
+        const list = screen.getByLabelText('Existing entry');
+        expect(list).toHaveValue('');
+        expect(within(list).queryByRole('option', { name: /#32/ })).toBeNull();
+        await expectLostDuringFailedRead(queryClient, 32);
+        await user.selectOptions(list, '31');
+        await goToConfirmationFromResolve();
+        await confirmImport();
+        await screen.findByText('Cocktail imported successfully!');
+        expect(confirmations).toHaveLength(1);
+        expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+          0: { action: 'use_existing', existingId: 31, explicit: true },
+        });
+      },
+    );
+
     async function chooseClairin(batch = false) {
       const queryClient = createTestQueryClient();
       render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
@@ -697,7 +838,7 @@ describe('ImportCocktailWizard', () => {
     it.each(['matched', 'ambiguous'] as const)(
       'does not reoffer an unavailable %s candidate',
       async (status) => {
-        await chooseClairin();
+        const queryClient = await chooseClairin();
         const renamed = { ...clairin, name: 'Maison' };
         const other = { ...renamed, id: 44 };
         answerConfirm = (name, attempt) =>
@@ -731,6 +872,7 @@ describe('ImportCocktailWizard', () => {
         expect(list).toHaveValue('');
         expect(row).toHaveTextContent('Choice required');
         expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        await expectLostDuringFailedRead(queryClient, 43);
         await user.selectOptions(list, '42');
         await goToConfirmationFromResolve();
         await confirmImport();
