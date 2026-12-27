@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cocktails as api } from '../../services/api';
 import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
@@ -63,6 +64,10 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
 export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
+  const unfinished =
+    state.recipes.length > 0 && state.step !== 'success' && state.step !== 'batchSummary';
+  const discard = useDiscardChanges(unfinished, state);
+  const close = () => discard(onClose);
   const { current, completed } = useBottleReads();
   const refreshStart = useRef<number | null>(null);
   const lists = useImportReferenceLists(completed > state.readsBeforePreview, state.substitutes);
@@ -165,6 +170,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         return (
           <ImportStepUpload
             recipes={state.recipes}
+            replaceSelection={discard}
             onLoaded={(recipes) => dispatch({ type: 'LOADED', recipes })}
             onNext={() => dispatch({ type: 'PREVIEW_REQUESTED' })}
           />
@@ -212,14 +218,14 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
           <ImportFailure
             state={state}
             onBack={goBack}
-            onSkip={() => dispatch({ type: 'SKIP' })}
+            onSkip={() => discard(() => dispatch({ type: 'SKIP' }))}
             onRetry={() => dispatch({ type: 'RETRY' })}
             onRefresh={() => {
               refreshStart.current = current();
               checkStock(IMPORT_REFERENCE_KEYS);
               dispatch({ type: 'PREVIEW_REQUESTED' });
             }}
-            onClose={onClose}
+            onClose={close}
           />
         );
       case 'batchSummary':
@@ -236,7 +242,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         t('cocktails.importWizard.steps.confirm'),
       ]}
       currentStep={STEP_INDICATOR_INDEX[state.step] ?? null}
-      onClose={onClose}
+      onClose={close}
     >
       {isBatch(state) && state.step !== 'batchSummary' && <BatchProgress state={state} />}
       {renderStep()}

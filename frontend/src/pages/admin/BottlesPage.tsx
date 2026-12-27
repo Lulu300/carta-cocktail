@@ -15,7 +15,11 @@ import Button from '../../components/ui/Button';
 import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
 import LocationAutocomplete from '../../components/ui/LocationAutocomplete';
 import SearchInput from '../../components/ui/SearchInput';
-import { importBottlesReducer } from '../../components/import/importBottlesReducer';
+import {
+  importBottlesReducer,
+  selectedBottleFile,
+} from '../../components/import/importBottlesReducer';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import ImportBottlesWizard from '../../components/import/ImportBottlesWizard';
 import DataTable, { type Column } from '../../components/admin/DataTable';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
@@ -47,6 +51,8 @@ type BottleListItem = ListedBottle | BottleGroup<ListedBottle>;
 function BottleImportButton() {
   const { t } = useTranslation();
   const session = useReducer(importBottlesReducer, { step: 'upload' });
+  const file = selectedBottleFile(session[0]);
+  useUnsavedChanges(!!file, file);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {

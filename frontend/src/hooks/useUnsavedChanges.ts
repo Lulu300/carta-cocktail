@@ -10,9 +10,12 @@ interface DeferredPage {
   ready: Promise<void>;
 }
 
-function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage) => void) {
+function createGuard(
+  show: (open: boolean, local?: boolean) => void,
+  defer: (page?: DeferredPage) => void,
+) {
   let drafts = 0;
-  let pending: Action | undefined;
+  let pending: { action: Action; owner?: symbol } | undefined;
   let currentKey: string;
   let replacementKey: string | undefined;
   let preserving = false;
@@ -55,7 +58,8 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
         // effects register newer drafts and refresh session callbacks first.
         if (pending)
           queueMicrotask(() => {
-            if (!drafts && pending && pageHistory.onPop === transition.pop) answer(true);
+            if (!drafts && pending && !pending.owner && pageHistory.onPop === transition.pop)
+              answer(true);
           });
       }
     };
@@ -64,7 +68,7 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
   function block(action: Action) {
     if (pending || transition.busy()) return true;
     if (!drafts || ended) return false;
-    pending = action;
+    pending = { action };
     show(true);
     return true;
   }
@@ -75,11 +79,13 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
   }
 
   function answer(leave: boolean) {
-    const action = pending;
+    const request = pending;
     pending = undefined;
     show(false);
-    if (!leave || !action) return;
-    transition.leave(action);
+    if (!leave || !request) return;
+    // Closing a dialog does not commit a new history entry.
+    if (request.owner) request.action();
+    else transition.leave(request.action);
   }
 
   function watchHistory() {
@@ -103,6 +109,14 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
       replacementKey = undefined;
     },
     register,
+    discard(owner: symbol, action: Action) {
+      if (pending || transition.busy() || ended) return;
+      pending = { owner, action };
+      show(true, true);
+    },
+    cancelDiscard(owner: symbol) {
+      if (pending?.owner === owner) answer(false);
+    },
     request,
     answer,
     watchHistory,
@@ -141,8 +155,12 @@ export const UnsavedChangesContext = createContext<ReturnType<typeof createGuard
  * from controls without a native change event, even on an already dirty form.
  */
 export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
-  const guard = useContext(UnsavedChangesContext);
   const { key } = useLocation();
+  return useDraft(dirty, revision, key);
+}
+
+function useDraft(dirty: boolean, revision: unknown, key?: string) {
+  const guard = useContext(UnsavedChangesContext);
   useLayoutEffect(() => {
     if (dirty) return guard?.register();
   }, [dirty, guard]);
@@ -152,14 +170,26 @@ export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
   return guard;
 }
 
+/** A page exit loses the whole draft. A local action may preserve some or all of it. */
+export function useDiscardChanges(dirty: boolean, revision: unknown) {
+  const guard = useDraft(dirty, revision);
+  const [owner] = useState(() => Symbol());
+  // A save, a new recipe in the batch or unmounting invalidates an old question.
+  useLayoutEffect(() => () => guard?.cancelDiscard(owner), [guard, owner, dirty, revision]);
+  return (action: Action, destructive = dirty) => {
+    if (guard && destructive) guard.discard(owner, action);
+    else action();
+  };
+}
+
 /** Scope the navigation adapter to the authenticated layout, leaving BrowserRouter intact. */
 export function useAdminNavigation() {
   // A native close event from a dismissed dialog can arrive after reopening.
-  const [question, setQuestion] = useState({ open: false, id: 0 });
+  const [question, setQuestion] = useState({ open: false, local: false, id: 0 });
   const [deferred, defer] = useState<DeferredPage>();
   const [guard] = useState(() =>
-    createGuard((open) => {
-      setQuestion(({ id }) => ({ open, id: open ? id + 1 : id }));
+    createGuard((open, local = false) => {
+      setQuestion(({ id }) => ({ open, local, id: open ? id + 1 : id }));
     }, defer),
   );
   const location = useLocation();

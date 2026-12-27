@@ -60,10 +60,10 @@ export default function AdminLayout() {
         <ConfirmDialog
           key={question.id}
           open={question.open}
-          title={t('unsaved.title')}
+          title={t(question.local ? 'unsaved.discardTitle' : 'unsaved.title')}
           message={t('unsaved.message')}
           cancelLabel={t('unsaved.stay')}
-          confirmLabel={t('unsaved.leave')}
+          confirmLabel={t(question.local ? 'unsaved.discard' : 'unsaved.leave')}
           tone="danger"
           onCancel={() => guard.answer(false)}
           onConfirm={() => guard.answer(true)}

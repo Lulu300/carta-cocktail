@@ -3,6 +3,8 @@
     "name": "Carta Cocktail"
   },
   "unsaved": {
+    "discardTitle": "Discard changes?",
+    "discard": "Discard",
     "title": "Leave this page?",
     "message": "Your unsaved changes will be lost.",
     "stay": "Stay",

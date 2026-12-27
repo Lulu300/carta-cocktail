@@ -3,6 +3,8 @@
     "name": "Carta Cocktail"
   },
   "unsaved": {
+    "discardTitle": "Abandonner les modifications ?",
+    "discard": "Abandonner",
     "title": "Quitter cette page ?",
     "message": "Les modifications non enregistrées seront perdues.",
     "stay": "Rester",

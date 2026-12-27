@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CocktailExportFormat } from '../../types';
 import Button from '../ui/Button';
@@ -9,6 +9,7 @@ interface ImportStepUploadProps {
   recipes: CocktailExportFormat[];
   onLoaded: (recipes: CocktailExportFormat[]) => void;
   onNext: () => void;
+  replaceSelection?: (apply: () => void) => void;
 }
 
 /** The fields the wizard reads before the backend validates the whole recipe. */
@@ -41,10 +42,22 @@ function readAsText(file: File): Promise<string> {
   });
 }
 
-export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportStepUploadProps) {
+export default function ImportStepUpload({
+  recipes,
+  onLoaded,
+  onNext,
+  replaceSelection,
+}: ImportStepUploadProps) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>();
+  const reading = useRef<File | null>(null);
+  useLayoutEffect(
+    () => () => {
+      reading.current = null;
+    },
+    [],
+  );
 
   const loadJson = async (file: File) => {
     let text: string;
@@ -83,11 +96,17 @@ export default function ImportStepUpload({ recipes, onLoaded, onNext }: ImportSt
 
   // The name shown is the one of the recipes listed below, not of a refused file
   const loaded = (file: File, recipes: CocktailExportFormat[]) => {
-    setFileName(file.name);
-    onLoaded(recipes);
+    if (reading.current !== file) return;
+    const apply = () => {
+      setFileName(file.name);
+      onLoaded(recipes);
+    };
+    if (replaceSelection) replaceSelection(apply);
+    else apply();
   };
 
   const handleFile = (file: File) => {
+    reading.current = file;
     setError(null);
     if (file.name.toLowerCase().endsWith('.zip')) void loadZip(file);
     else void loadJson(file);
