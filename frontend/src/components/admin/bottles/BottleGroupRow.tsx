@@ -47,15 +47,20 @@ export default function BottleGroupRow({
       */}
       <tr className="hover:bg-surface-2 cursor-pointer" onClick={() => onToggle(group.key)}>
         <td className={cx(TABLE_CELL_CLASSES, 'font-medium')}>
+          {/*
+            Cap to 16rem (18rem with px-4) so an unbreakable name fits inside the 325 px
+            table frame on a 375 px phone without inflating the column; keep chevron and
+            count badge from shrinking when the name wraps.
+          */}
           <button
             type="button"
             aria-expanded={expanded}
-            className="flex items-center gap-2 rounded-control text-left"
+            className="flex items-center gap-2 max-w-64 rounded-control text-left"
           >
             <svg
               aria-hidden="true"
               className={cx(
-                'w-4 h-4 text-fg-muted transition-transform motion-reduce:transition-none',
+                'w-4 h-4 shrink-0 text-fg-muted transition-transform motion-reduce:transition-none',
                 expanded && 'rotate-90',
               )}
               fill="none"
@@ -64,7 +69,7 @@ export default function BottleGroupRow({
             >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
-            <span>
+            <span className="min-w-0 wrap-break-word">
               {group.name}
               {/* Only the menu types every bottle of the group is offered on */}
               <BottleUsage
@@ -72,7 +77,7 @@ export default function BottleGroupRow({
                 isDigestif={group.bottles.every((bottle) => bottle.isDigestif)}
               />
             </span>
-            <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
+            <span className="shrink-0 bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{group.bottles.length}
             </span>
           </button>

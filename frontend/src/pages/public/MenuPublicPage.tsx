@@ -11,7 +11,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import Modal from '../../components/ui/Modal';
 import ToggleSwitch from '../../components/ui/ToggleSwitch';
 import Icon, { type IconName } from '../../components/ui/Icon';
-import { cx, focusRingClasses } from '../../components/ui/classNames';
+import { cx } from '../../components/ui/classNames';
 import BottleGroupRow from './BottleGroupRow';
 import MenuSearchBar from './MenuSearchBar';
 import MenuSkeleton from './MenuSkeleton';
@@ -131,9 +131,9 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
         )}
       </div>
 
-      <div className="sticky top-[var(--header-h)] z-[5] -mx-(--page-gutter) px-(--page-gutter) py-3 mb-6 bg-canvas/95 backdrop-blur-sm print:hidden">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="flex-1 min-w-0">
+      <div className="menu-toolbar">
+        <div>
+          <div>
             <MenuSearchBar
               value={search.query}
               onChange={(value) => setSearch({ ...search, query: value })}
@@ -256,11 +256,7 @@ function ViewModeToggle({
   const { t } = useTranslation();
 
   return (
-    <div
-      role="group"
-      aria-label={t('public.viewMode')}
-      className="inline-flex shrink-0 gap-1 rounded-control border border-line bg-surface-2 p-1"
-    >
+    <div role="group" aria-label={t('public.viewMode')}>
       {VIEW_MODES.map((mode) => (
         <button
           key={mode.value}
@@ -269,11 +265,6 @@ function ViewModeToggle({
           aria-pressed={value === mode.value}
           aria-label={t(mode.labelKey)}
           title={t(mode.labelKey)}
-          className={cx(
-            'inline-flex items-center justify-center size-10 rounded-md transition-colors aria-pressed:max-sm:hidden',
-            focusRingClasses,
-            value === mode.value ? 'bg-surface text-fg' : 'text-fg-muted hover:text-fg',
-          )}
         >
           <Icon name={mode.icon} />
         </button>
