@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: in-progress
+status: done
 owner: agent
 depends_on: []
 touches: [backend/Dockerfile, scripts/workflow/README.md]
 sources: []
 branch: chore/D-73-qemu-cpu-target-arch
-pr:
+pr: "#450"
 ---
 
 ## Contexte
@@ -65,8 +65,8 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 ## Critères d'acceptation
 
 - [x] Sur un poste arm64 qui émule amd64 par QEMU, l’erreur `unable to find CPU model` n’apparaît plus et le build amd64 du backend réussit.
-- [ ] Sur une machine amd64, `prod-deps` pour arm64 est toujours construit avec `cortex-a53` et tous les contrôles des modules natifs réussissent.
-- [ ] Les builds sans émulation réussissent et l’image finale ne contient pas `QEMU_CPU`.
+- [x] Sur une machine amd64, `prod-deps` pour arm64 est toujours construit avec `cortex-a53` et tous les contrôles des modules natifs réussissent.
+- [x] Les builds sans émulation réussissent et l’image finale ne contient pas `QEMU_CPU`.
 
 ## Tests à ajouter ou adapter
 
@@ -132,3 +132,16 @@ Les builds complets avec `--no-cache` réussissent en 266,375 s sous QEMU x86_64
 ### 2026-12-27 — Intégration de la base après E-122
 
 La fusion de `c088d0b8c9018bc21d1df0d8f17f46d7b416a583` donne `84d63bd2e618d89ef37cf4db69e4da0e0453630c`. Les arbres Git de `backend` et de `docs/releases` sont identiques à ceux de `103f8427`. Les deux mesures de builds complets et les inspections après C-101 portent sur ces mêmes entrées suivies, sur le worker arm64 dédié et avec l’index Node indiqué. Elles restent datées du commit mesuré. Les vérifications du lot utilisent un autre moteur arm64 avec Rosetta.
+
+### 2026-12-27 — Vérifications sur worker amd64 de la PR #450
+
+Sur `aa22fbac`, les 24 commandes ciblées réussissent. La [CI arm64](https://github.com/Lulu300/carta-cocktail/actions/runs/52096537471/job/161087370888) réutilise les huit `RUN` de `prod-deps` en cache. En natif, [Smoke](https://github.com/Lulu300/carta-cocktail/actions/runs/52096537527/job/161087371221) exécute l’installation partagée avec `build`, les sept commandes suivantes et démarre la pile.
+
+Sur `584a3faa9249f3036b417ed0f138d993cb3afac0`, la sonde ci-dessus précède les huit commandes inchangées. Les deux jobs testent la fusion `772d6f0242665cce8df567b378116e950b9761c7`, de même arbre que la tête. Les workers x86_64 utilisent le même index Node 26.13.1 que les essais locaux. Le cache reste activé. La sonde et les huit `RUN` affichent tous `DONE` sans réutilisation pour ces étapes.
+
+| Cible | Sonde | Node | `QEMU_CPU` | Installation, élagages et nettoyage | Prisma, SQLite, sharp et QuickJS |
+| --- | --- | --- | --- | --- | --- |
+| [amd64 natif](https://github.com/Lulu300/carta-cocktail/actions/runs/52096920365/job/161088712561) | #10 | x64 | absente | #14, #15, #17, #18 | #19, #20, #21, #22 |
+| [arm64 sous QEMU](https://github.com/Lulu300/carta-cocktail/actions/runs/52096920365/job/161088712635) | #9 | arm64 | `cortex-a53` | #13, #14, #16, #17 | #18, #19, #20, #21 |
+
+Le job arm64 enregistre `qemu-aarch64` et s’arrête à `prod-deps`. Le job natif construit l’image complète. Les deux sorties CI sont de type `cacheonly`. Les inspections des images restent celles du worker arm64. Le retrait des deux `ARG` et du `RUN` de sonde dans `51094468` restitue l’arbre de `aa22fbac` à l’identique. La PR distingue ces mesures des contrôles sur la tête finale sans sonde.
