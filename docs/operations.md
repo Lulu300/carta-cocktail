@@ -361,14 +361,16 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 
 L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint généralement la racine de `uploads/`. Deux cas justifient de le remettre dans son dossier.
 
-- **Une recette demande ce chemin.** Par exemple, `sub%2Fphoto-480.webp` demande `sub/photo-480.webp`. Une autre recette peut demander `photo-480.webp` à la racine. Si le ZIP contient les deux images et les références littérales, la restauration garde les deux chemins et leurs contenus quand le volume le permet. Un homonyme sans rapport ne gagne pas la priorité sur ces fichiers. Seule une entrée du ZIP peut fournir un chemin d’écriture.
+- **Une recette demande ce chemin.** Par exemple, `sub%2Fphoto-480.webp` demande `sub/photo-480.webp`. Une autre recette peut demander `photo-480.webp` à la racine. Si le ZIP contient les deux images et les références littérales, la restauration protège séparément ces chemins, même si un troisième homonyme apparaît plus tôt dans le ZIP. Seule une entrée du ZIP peut fournir un chemin d’écriture.
 - **Une copie réduite manque à la racine.** Quand une photo principale permet de recréer sa copie (`-960.webp`, `-480.webp` ou `-og.jpg`), les fichiers de sous-dossiers que le volume cible prend pour cette copie restent dans leur dossier, sous leur nom. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
 
-Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les images réellement servies après régénération, même si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
+Le site construit les adresses de la photo et des deux tailles WebP de 480 et 960 pixels. Pour l’aperçu de partage JPEG, il encode le nom entier. Ainsi, `sub%2Fphoto.jpg` peut demander `sub/photo.jpg`, mais son aperçu JPEG, une fois créé, demande le fichier littéral `sub%2Fphoto-og.jpg` à la racine. Une référence directe à `sub%2Fphoto-og.jpg` demande bien `sub/photo-og.jpg`. Les noms contenant des séparateurs de `srcset` exigent une vérification des adresses effectivement utilisées.
+
+Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les octets réellement servis après régénération, même si la réponse vaut 200 ou si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
 
 La restauration est refusée avant tout remplacement (HTTP 400) quand un des fichiers à remettre dans son sous-dossier ne peut pas retrouver sa place sans ambiguïté ni collision :
 
-- seule une graphie voisine du chemin demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire ;
+- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire. Pour la racine, la graphie exacte prime. À défaut, une graphie voisine doit correspondre à une seule entrée selon les contrôles de casse ASCII et de normalisation Unicode du volume de préparation ;
 - son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
 - un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
 - le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
@@ -491,10 +493,10 @@ print("Copie vérifiée pour un essai isolé.")
 
 1. **N’intervenez pas sur l’instance active.** Conservez le ZIP original intact et à part. Sur une machine isolée, placez une copie d’un export Carta de confiance sous le nom `sauvegarde.zip` dans un dossier privé vide. Comparez les empreintes SHA-256 de l’original et de la copie, par exemple avec `shasum -a 256` suivi de chaque chemin exact. Gardez cette valeur. Les bases et les images extraites sont confidentielles.
 2. Retrouvez indépendamment l’identifiant et le nom de la recette, ainsi que l’image réellement servie avant le refus, par exemple avec un relevé vérifié de la recette et une copie de la réponse GET de `/uploads/OLD-480.WEBP`. Calculez l’empreinte SHA-256 de cette réponse. **Si une identification manque ou reste incertaine, arrêtez-vous.** Une ressemblance visuelle ou le nom du fichier ne suffit pas.
-3. Enregistrez le script ci-dessous sous `reattribuer.py`. Lancez `python3 reattribuer.py` (Python 3.9 ou plus récent) dans ce dossier. Le script exige les noms indiqués, des photos à la racine et des noms simples pour les autres recettes. Il refuse les ambiguïtés et les noms de destination déjà occupés. Ne modifiez pas ses contrôles pour faire passer une autre archive.
+3. Enregistrez le script ci-dessous sous `reattribuer.py`. Lancez `python3 reattribuer.py` (Python 3.9 ou plus récent) dans ce dossier. Le script exige les noms indiqués, des photos à la racine et des noms simples pour les autres recettes. Il réserve aussi les noms des copies absentes. Par exemple, si une autre recette a pour photo `reassigned.jpg`, les identifiants 480 et 960 imposent l’arrêt car `reassigned-480.webp` et `reassigned-960.webp` lui sont réservés. Ne modifiez pas ses contrôles pour faire passer une autre archive.
 4. Avant de confirmer, ouvrez `source.jpg`, `litteral.jpg` et `servie.webp`. Vérifiez la recette et les trois images. Saisissez l’identifiant et l’empreinte de la photo servie **relevés à l’étape 2**. En cas de doute, interrompez le script et gardez toutes les pièces. Il ne faut jamais donner à la miniature les octets de l’autre recette.
 5. Le script ne modifie que `travail.db` et crée `reattribue.zip` à part. Il compare les empreintes de toutes les entrées, en tenant compte du changement de base et du renommage, puis revérifie la photo à l’abri et la copie de départ. Après toute erreur ou sans le message « Copie réattribuée à tester en isolation », abandonnez le résultat. Sinon, vérifiez de nouveau l’empreinte du ZIP original.
-6. [Testez la restauration](#tester-une-restauration) de `reattribue.zip` sur une installation jetable avec les contrôles habituels. Exigez zéro fichier ignoré. Après régénération, contrôlez les identifiants, les références et les octets des photos de toutes les recettes. Le GET de la nouvelle adresse `/uploads/reassigned-<id>.webp` doit avoir l’empreinte de `servie.webp`. Vérifiez aussi `old.jpg`, sa miniature recréée et le fichier littéral conservé. Exportez cette installation et répétez ces contrôles après restauration du nouvel export sur une installation jetable. Au moindre écart, ne poursuivez pas. Gardez le ZIP original et les images à l’abri.
+6. [Testez la restauration](#tester-une-restauration) de `reattribue.zip` sur une installation jetable avec les contrôles habituels. Exigez zéro fichier ignoré. Après régénération, contrôlez les identifiants, les références et les octets des photos de toutes les recettes. Le GET de la nouvelle adresse `/uploads/reassigned-<id>.webp` doit avoir l’empreinte de `servie.webp`. Vérifiez aussi `old.jpg`, le fichier littéral conservé et les deux miniatures WebP et l’aperçu JPEG de chaque recette. Comparez les copies régénérées avec celles obtenues à partir de leur propre original sur une installation isolée de même version. Exportez cette installation et répétez ces contrôles après restauration du nouvel export sur une installation jetable. Au moindre écart, ne poursuivez pas. Gardez le ZIP original et les images à l’abri.
 
 ```python
 from copy import copy
@@ -520,6 +522,11 @@ def save(name, data):
 
 def rows(db):
     return db.execute("SELECT id, name, imagePath FROM Cocktail ORDER BY id").fetchall()
+
+def reserved(photo):
+    name = photo.lower()
+    stem = name.rsplit(".", 1)[0]
+    return {name, stem + "-480.webp", stem + "-960.webp", stem + "-og.jpg"}
 
 original = Path("sauvegarde.zip")
 digest = sha256(original.read_bytes()).hexdigest()
@@ -551,6 +558,7 @@ with zipfile.ZipFile(original) as z:
     stem = "reassigned-" + str(target)
     check(not any(n.lower().startswith(stem) for n in names))
     new = stem + ".webp"
+    check(all(reserved(new).isdisjoint(reserved(ref)) for ref in refs))
     photo = z.read(entry)
     check(photo[:4] == b"RIFF" and photo[8:12] == b"WEBP")
     for label, name in [("source.jpg", "old.jpg"), ("litteral.jpg", alias),
