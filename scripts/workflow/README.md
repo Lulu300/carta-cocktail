@@ -17,14 +17,17 @@ worktree exists, use `verify` there, including after marking the task done.
 
 - `--dry-run` only reads the plan and local Git state. Combine it with either
   mode to preview commands even before committing.
-- `--targeted` (default) checks the diff, plan and Node suites. It installs
-  and tests changed packages. Runtime, stack or journey changes select both
+- `--targeted` (default) checks the diff, plan and shared Node suites. It installs
+  and tests changed application packages. It lists the skipped quality install
+  and tests in `exclusions`, even for edits to `scripts/quality`.
+  Runtime, stack or journey changes select both
   [isolated stacks](../test-stack/README.md) with all Playwright journeys.
   Neither mode passes on `E2E_PROFILE` or `E2E_BROWSER`, which would select
   only some of them.
 - `--full` needs a clean commit. It runs both package jobs, all Node suites,
   cache-only Docker builds (Buildx with amd64 and arm64 support), Smoke and
-  Playwright. On arm64 hosts, the builder must be able to run amd64 binaries
+  Playwright. Install [yq v4](https://github.com/mikefarah/yq) for workflow
+  parity. On arm64 hosts, the builder must be able to run amd64 binaries
   under Rosetta or QEMU. On amd64 hosts, it needs arm64 emulation for the
   backend's `prod-deps` stage. Install the launcher's host prerequisites first,
   including the Linux libraries for headless Chromium. Each selected package
@@ -50,6 +53,30 @@ redirected output outside the checkout. Errors return a nonzero exit code.
 Only a successful full run reports `complete: true`. Match its `sha` and
 `base` to the reviewed commit and current base. Local results do not replace
 PR checks or independent review.
+
+## Workflow parity
+
+Run `node --test scripts/workflow/workflow.test.mjs` to compare the full plan
+with five PR jobs. [CI](../../.github/workflows/ci.yml) supplies `backend` and
+`frontend`. [Smoke](../../.github/workflows/smoke.yml), [E2E](../../.github/workflows/e2e.yml)
+and [Maintainability](../../.github/workflows/quality.yml) supply `smoke`, `e2e`
+and `quality`. Add new jobs to the comparison explicitly. Full verification and
+CI require yq. Other runs skip this comparison if yq is missing.
+
+The test reads literal `run` lines in job order, including working directories,
+test globs and the frontend gzip budget. In each step, `exec` replaces the
+shell and must be the last command. Blank lines and comment lines are ignored.
+The test does not interpret arbitrary shell code, execute Actions or validate
+workflow triggers.
+
+- Locally, Git checks the diff and Buildx uses the local cache. Actions handles
+  changed release notes, artifact uploads and job summaries.
+- The delta wrapper uses the PR base ref in CI. The plan expands the same
+  arguments with the local base SHA. Only CI installs Chromium system libraries.
+  The scheduled browser matrix and manual mutations are outside the PR checks.
+- Full verification runs `npm --prefix scripts/quality ci --ignore-scripts` then
+  `npm --prefix scripts/quality test` on every task. Either failure stops the run.
+  The [maintainability report](../../docs/agents/quality.md) stays informational.
 
 ## Compose parity
 
