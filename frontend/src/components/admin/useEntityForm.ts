@@ -1,4 +1,4 @@
-import { useMemo, useState, type SyntheticEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 
 export interface EntityForm<T, F> {
@@ -59,12 +59,25 @@ export function useEntityForm<T, F>(
     [form, pendingText, partialNumber],
   );
   const discard = useDiscardChanges(dirty, revision);
+  const opener = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (isOpen) return;
+    const trigger = opener.current;
+    opener.current = null;
+    // A successful save can close the form before its discard question.
+    // Let both native dialogs restore focus first.
+    if (trigger instanceof HTMLElement)
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) trigger.focus({ preventScroll: true });
+      });
+  }, [isOpen]);
 
   const setField = <K extends keyof F>(key: K, value: F[K]) => {
     setForm((current) => (current[key] === value ? current : { ...current, [key]: value }));
   };
 
   const open = (item?: T, defaults?: Partial<F>) => {
+    if (!isOpen) opener.current = document.activeElement;
     const initial = { ...toForm(item), ...defaults };
     setEditing(item ?? null);
     setForm(initial);

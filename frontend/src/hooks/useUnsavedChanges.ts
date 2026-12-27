@@ -211,6 +211,12 @@ export function useAdminNavigation() {
   const context = useContext(NavigationContext);
   useLayoutEffect(() => guard.watchHistory(), [guard]);
   useLayoutEffect(() => guard.commit(location.key), [guard, location.key]);
+  // The submit button can be disabled while the question is open. If
+  // native focus restoration failed, return to the remaining dialog.
+  useLayoutEffect(() => {
+    if (!question.open && question.id && document.activeElement === document.body)
+      document.querySelector<HTMLButtonElement>('dialog[open] button:enabled')?.focus();
+  }, [question]);
   const navigation = useMemo(() => {
     const { navigator } = context;
     return {

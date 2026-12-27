@@ -333,6 +333,50 @@ it('protects custom emoji before and after applying it, then clears on save', as
   expect(warned()).toBe(false);
 });
 
+it.each([201, 409])(
+  'restores focus when a bottle save overlaps a discard question (%i)',
+  async (status) => {
+    const user = openPage('bottles', { bottles: <BottlesPage /> });
+    const release = holdApiResponse(
+      'post',
+      '/api/bottles',
+      status === 201 ? buildBottle() : { error: 'Already used' },
+      status,
+    );
+    const request = captureRequest('post', '/api/bottles');
+    const opener = button('Add Bottle');
+    await waitFor(() => expect(opener).toBeEnabled());
+    const overflow = document.body.style.overflow;
+    opener.focus();
+    await user.keyboard('{Enter}');
+    change(field('Name (brand)'), 'Reserve');
+    const save = action('Save');
+    await user.click(save);
+    await request.body;
+    await waitFor(() => expect(save).toBeDisabled());
+    escape();
+    expect(button('Stay')).toHaveFocus();
+    expect(document.body.style.overflow).toBe('hidden');
+    if (status === 201) {
+      release();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(opener).toHaveFocus();
+      expect(document.body.style.overflow).toBe(overflow);
+      await user.tab();
+      expect(screen.getByLabelText('Search bottles')).toHaveFocus();
+    } else {
+      await user.keyboard('{Enter}');
+      expect(action('Close')).toHaveFocus();
+      expect(document.body.style.overflow).toBe('hidden');
+      release();
+      await screen.findByText('Already used');
+      expect(action('Dismiss error')).toHaveFocus();
+    }
+    expect(request.count()).toBe(1);
+  },
+);
+
 it('keeps focus on Stay until a pending refusal can be shown in the parent dialog', async () => {
   const user = openPage('', { dashboard: <MenusPage /> });
   const release = holdApiResponse('post', '/api/menus', { error: 'Already used' }, 409);
