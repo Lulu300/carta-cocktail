@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCategory } from '../../test/factories';
+import { buildBottle, buildCategory } from '../../test/factories';
 import type {
   BottleCategoryPreview,
   BottleImportPreviewResponse,
@@ -12,6 +12,7 @@ import {
   countRowsLeftOut,
   countRowsWithoutCategory,
   defaultCategoryData,
+  destinationsOutsidePreview,
   existingCategoryFor,
   rowCategories,
   type RowCategories,
@@ -147,7 +148,7 @@ function newCategory(name: string, key: string) {
   return { name, isNew: true, choice: { categoryName: key } };
 }
 
-describe('countRowsWithoutCategory', () => {
+describe('row destinations', () => {
   const rowsPreview: BottleImportPreviewResponse = {
     ...previewOf([]),
     bottles: ['', '', 'Gin'].map((categoryName) => ({
@@ -168,6 +169,33 @@ describe('countRowsWithoutCategory', () => {
       potentialDuplicates: [],
     })),
   };
+
+  it('checks a renamed destination by name and an existing destination by id, ignoring skipped rows', () => {
+    const include = destinationsOutsidePreview(
+      rowsPreview,
+      {
+        categories: { gin: creating('Réserve') },
+        bottles: { 0: { action: 'import', categoryId: upperRhum.id }, 1: { action: 'skip' } },
+      },
+      existing,
+    );
+    const bottle = { name: 'HAVANA', capacityMl: 700 };
+    expect(include?.(buildBottle({ ...bottle, category: rhum }))).toBe(false);
+    expect(include?.(buildBottle({ ...bottle, category: upperRhum }))).toBe(true);
+    const renamed = buildCategory({ id: 4, name: 'RE\u0301SERVE' });
+    expect(include?.(buildBottle({ ...bottle, category: renamed }))).toBe(true);
+    expect(include?.(buildBottle({ ...bottle, category: renamed, capacityMl: 500 }))).toBe(false);
+    expect(
+      destinationsOutsidePreview(
+        rowsPreview,
+        {
+          categories: {},
+          bottles: { 0: { action: 'skip' }, 1: { action: 'skip' } },
+        },
+        existing,
+      ),
+    ).toBeNull();
+  });
 
   it('counts the imported rows that name no category and pick none by id', () => {
     const bottles = {
