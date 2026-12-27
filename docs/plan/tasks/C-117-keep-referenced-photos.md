@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: in-progress
+status: review
 owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
@@ -197,3 +197,20 @@ Avec la panne injectée, tous les anciens octets restent et le journal signale l
 Le propriétaire répond « Oui » à la question « Pour C-117, acceptes-tu une exception à la restauration automatique des sauvegardes initialement complètes ? Si le nettoyage échoue après suppression ou remplacement d’une photo, l’ancien fichier conservé peut bloquer une miniature. L’export réussit alors, mais la restauration refuse le ZIP (HTTP 400) avant de toucher aux données actuelles. Je recommande de garder les fichiers et de documenter la récupération sur une copie du ZIP. »
 
 L’accord porte uniquement sur l’aller-retour automatique en cas de collision C-110 après échec. La protection de chaque photo encore référencée reste absolue. Conserver et journaliser en cas de doute, sans forcer le nettoyage ni modifier le refus avant bascule, les contrats ou le schéma. Garder le ZIP initial intact, vérifier les références et sauvegarder le fichier à part avant de corriger la copie. Le coordinateur a donné le signal de reprise locale sur la branche existante.
+
+### 2026-12-27 · Preuve de récupération et retour en relecture
+
+Accord consigné au commit `5c84e3d8`, puis fusion locale de `origin/develop` à `b26bffa49a0655866a88ae5cf7e977359c0945e0` dans `ffc24c14`, sans conflit. Tests et guide au commit `1b7d8543174d0094d52f0f08955628a3d67d9e42`. Aucun défaut supplémentaire établi. La reprise ne modifie aucun code de production de C-117.
+
+**Sonde HTTP après fusion.** Sur chaque APFS réel, deux routes, trois suffixes, deux différences de nom et trois situations, soit 36 cas. Images synthétiques uniquement. Les 72 sauvegardes témoins avant opération sont complètes et se restaurent. Chaque opération et chaque export suivant répondent 200. Sans panne, les 24 restaurations suivantes réussissent. Avec une panne injectée, la lecture Prisma en échec laisse tous les anciens fichiers (`Kept`), tandis que le refus de `unlink` sur l’ancienne photo laisse cette photo mais pas ses copies inutilisées (`Could not delete`, `EBUSY`). Les photos principales encore utilisées gardent toujours leurs octets.
+
+| Après panne, deux routes et trois suffixes | APFS insensible à la casse | APFS sensible à la casse |
+| --- | --- | --- |
+| Casse différente | 12 refus 400 | 12 restaurations directes, les noms coexistent |
+| Accent composé et décomposé (NFC et NFD) | 12 refus 400 | 12 refus 400 |
+
+**36 refus avant bascule, 36 copies corrigées restaurées.** Une recette et une photo ajoutées après l’export restent en place à chaque refus. Sur une copie du ZIP, lecture des références SQLite en mode lecture seule, extraction et comparaison des octets de l’ancien fichier, retrait de cette seule entrée avec `zip -d`, puis contrôle de l’archive et import HTTP 200 sans fichier ignoré. Le ZIP original et le fichier mis à l’abri gardent leurs empreintes SHA-256. Les références et les octets de toutes les photos principales, y compris les nouveaux envois, sont restitués et la copie manquante est recréée. Ici `unzip -Z1` affiche mal l’accent décomposé. La lecture des noms avec Python 3 décrite dans le guide distingue bien les deux formes. Aucun volume simulé dans la sonde.
+
+**Tests permanents.** La matrice sur `-480.webp` couvre les deux pannes et les deux routes. Elle vérifie aussi la conservation des accès lors du refus, la base archivée, le fichier mis à l’abri, le ZIP initial et les octets après correction de la copie. Les tests de routes et du service passent sur APFS insensible (235 réussites, 6 cas de coexistence ignorés) et sensible (243 réussites, dont deux simulations supplémentaires de collision de casse dans la matrice inverse). Sur chaque volume, 39 tests ciblés de restauration C-110 réussissent. Les tests utilisent `foldSpelling` quand le volume distingue les noms.
+
+**Reprise.** Node 26.15.0, types, lint et format backend vérifiés. Les mesures de couverture précédentes restent celles de leur commit. Pas de validation complète, de Docker, de navigateur, de banc, de tests de performance ni de publication pendant cette passe. Relecture indépendante de la tête locale avant toute validation réelle sur signal du coordinateur.
