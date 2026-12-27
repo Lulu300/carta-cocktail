@@ -1,4 +1,5 @@
 import {
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,7 +7,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from 'react';
-import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
+import { UnsavedChangesContext, useDiscardChanges } from '../../hooks/useUnsavedChanges';
 
 export interface EntityForm<T, F> {
   isOpen: boolean;
@@ -37,12 +38,13 @@ export function useFormTrigger<T extends Element>(
   fallback?: RefObject<HTMLElement | null>,
 ) {
   const trigger = useRef<T>(null);
+  const guard = useContext(UnsavedChangesContext);
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
     const closed = wasOpen.current && !open;
     wasOpen.current = open;
     if (!closed) return;
-    queueMicrotask(() => {
+    const restore = () => {
       if (wasOpen.current || document.activeElement !== document.body) return;
       const opener = trigger.current;
       // Following a link can leave no opener on the destination page.
@@ -51,8 +53,9 @@ export function useFormTrigger<T extends Element>(
           ? opener
           : fallback?.current;
       target?.focus({ preventScroll: true });
-    });
-  }, [open, fallback]);
+    };
+    if (!guard?.deferFocus(restore)) queueMicrotask(restore);
+  }, [open, fallback, guard]);
   return trigger;
 }
 

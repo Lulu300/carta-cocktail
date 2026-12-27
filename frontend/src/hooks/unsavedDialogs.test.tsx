@@ -591,30 +591,43 @@ it('guards local section changes independently of menu information and inline re
   expect(location.pathname).toBe('/admin/units');
 });
 
+async function submitSection(creating: boolean) {
+  const section = buildMenuSection({ id: 41, menuId: 3, name: 'First' });
+  const menu = buildMenu({ id: 3, sections: creating ? [] : [{ ...section, name: 'Old' }] });
+  mockApiResponse('get', '/api/menus/3', menu);
+  const method = creating ? 'post' : 'put';
+  const path = creating ? '/api/menu-sections/menu/3/sections' : '/api/menu-sections/sections/41';
+  const release = holdApiResponse(method, path, section, creating ? 201 : 200);
+  const request = captureRequest(method, path);
+  const queryClient = createTestQueryClient();
+  const user = openPage('menus/3', { queryClient });
+  const description = await screen.findByRole('textbox', { name: 'Description' });
+  change(description, 'Keep this');
+  const overflow = document.body.style.overflow;
+  const trigger = button(creating ? 'Add a section' : 'Rename Old');
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const input = screen.getByRole('textbox', { name: 'Section name' });
+  change(input, 'First');
+  await user.keyboard('{Enter}');
+  expect(await request.body).toEqual({ name: 'First' });
+  await waitFor(() => expect(input).toBeDisabled());
+  const finish = async () => {
+    mockApiResponse('get', '/api/menus/3', { ...menu, sections: [section] });
+    const refreshed = captureRequest('get', '/api/menus/3');
+    release();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(refreshed.count()).toBe(1);
+    expect(request.count()).toBe(1);
+  };
+  return { user, trigger, description, overflow, finish };
+}
+
 it.each(['create', 'rename', 'elsewhere'])(
   'restores section focus only if lost on success (%s)',
   async (mode) => {
     const creating = mode === 'create';
-    const section = buildMenuSection({ id: 41, menuId: 3, name: 'First' });
-    const menu = buildMenu({ id: 3, sections: creating ? [] : [{ ...section, name: 'Old' }] });
-    mockApiResponse('get', '/api/menus/3', menu);
-    const method = creating ? 'post' : 'put';
-    const path = creating ? '/api/menu-sections/menu/3/sections' : '/api/menu-sections/sections/41';
-    const release = holdApiResponse(method, path, section, creating ? 201 : 200);
-    const request = captureRequest(method, path);
-    const queryClient = createTestQueryClient();
-    const user = openPage('menus/3', { queryClient });
-    const description = await screen.findByRole('textbox', { name: 'Description' });
-    change(description, 'Keep this');
-    const overflow = document.body.style.overflow;
-    const trigger = button(creating ? 'Add a section' : 'Rename Old');
-    trigger.focus();
-    await user.keyboard('{Enter}');
-    const input = screen.getByRole('textbox', { name: 'Section name' });
-    change(input, 'First');
-    await user.keyboard('{Enter}');
-    expect(await request.body).toEqual({ name: 'First' });
-    await waitFor(() => expect(input).toBeDisabled());
+    const { user, trigger, description, overflow, finish } = await submitSection(creating);
     if (creating) escape();
     else await user.click(button('Cancel'));
     expect(button('Stay')).toHaveFocus();
@@ -622,12 +635,7 @@ it.each(['create', 'rename', 'elsewhere'])(
       await user.keyboard('{Enter}');
       description.focus();
     }
-    mockApiResponse('get', '/api/menus/3', { ...menu, sections: [section] });
-    const refreshed = captureRequest('get', '/api/menus/3');
-    release();
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(refreshed.count()).toBe(1);
-    expect(request.count()).toBe(1);
+    await finish();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.body.style.overflow).toBe(overflow);
@@ -638,6 +646,41 @@ it.each(['create', 'rename', 'elsewhere'])(
       await user.tab();
     }
     expect(mode === 'elsewhere' ? description : button('Rename First')).toHaveFocus();
+  },
+);
+
+it.each(['Stay', 'Leave'])(
+  'only returns to the saved section trigger on %s after Back',
+  async (choice) => {
+    history.pushState({ idx: 0 }, '', '/admin/units');
+    const { user, trigger, description, overflow, finish } = await submitSection(true);
+    const focused = vi.fn();
+    trigger.addEventListener('focus', focused);
+    history.back();
+    const question = await screen.findByRole('alertdialog');
+    await waitFor(() => expect(history.state.idx).toBe(1));
+    const stay = button('Stay');
+    expect(stay).toHaveFocus();
+    await finish();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('alertdialog')).toBe(question);
+    expect(stay).toHaveFocus();
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(description).toHaveValue('Keep this');
+    expect(focused).not.toHaveBeenCalled();
+    await user.click(button(choice));
+    expect(document.body.style.overflow).toBe(overflow);
+    if (choice === 'Leave') {
+      await screen.findByText('Unit list');
+      expect(history.state.idx).toBe(0);
+      expect(focused).not.toHaveBeenCalled();
+      return;
+    }
+    expect(history.state.idx).toBe(1);
+    expect(warned()).toBe(true);
+    expect(trigger).toHaveFocus();
+    await user.tab();
+    expect(button('Rename First')).toHaveFocus();
   },
 );
 

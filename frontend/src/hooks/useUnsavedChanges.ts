@@ -16,7 +16,7 @@ function createGuard(
   defer: (page?: DeferredPage) => void,
 ) {
   let drafts = 0;
-  let pending: { action: Action; owner?: symbol } | undefined;
+  let pending: { action: Action; owner?: symbol; onStay?: Action } | undefined;
   let currentKey: string;
   let replacementKey: string | undefined;
   let preserving = false;
@@ -90,6 +90,7 @@ function createGuard(
       return;
     }
     show(false);
+    if (!leave && !ended && request?.onStay) queueMicrotask(request.onStay);
     if (leave && request) transition.leave(request.action);
   }
 
@@ -115,6 +116,14 @@ function createGuard(
       replacementKey = undefined;
     },
     register,
+    // Another draft can keep this page question open after a form saves.
+    // Only declining that same departure can return focus to its trigger.
+    deferFocus(restore: Action) {
+      if (ended || transition.busy()) return true;
+      if (!pending || pending.owner) return false;
+      pending.onStay = restore;
+      return true;
+    },
     discard(owner: symbol, action: Action) {
       if (pending || transition.busy() || ended) return;
       const request = { owner, action };
