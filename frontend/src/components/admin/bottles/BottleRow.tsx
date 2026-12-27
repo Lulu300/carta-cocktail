@@ -78,13 +78,16 @@ export default function BottleRow({ bottle, indented = false, onEdit, onDelete }
   return (
     <tr className={cx('hover:bg-surface-2', indented && 'bg-canvas/30')}>
       <td className={cx('py-3 font-medium', indented ? 'pl-10 pr-4' : 'px-4')}>
-        {indented && (
-          <span aria-hidden="true" className="text-fg-muted mr-2">
-            └
-          </span>
-        )}
-        {bottle.name}
-        <BottleUsage isApero={bottle.isApero} isDigestif={bottle.isDigestif} />
+        {/* Match the 18rem total cell cap of BottleGroupRow (14.5rem + 3.5rem vs 16rem + 2rem) so opening a group does not shift columns. */}
+        <div className={cx('wrap-break-word', indented ? 'max-w-58' : 'max-w-64')}>
+          {indented && (
+            <span aria-hidden="true" className="text-fg-muted mr-2">
+              └
+            </span>
+          )}
+          {bottle.name}
+          <BottleUsage isApero={bottle.isApero} isDigestif={bottle.isDigestif} />
+        </div>
       </td>
       <td className={cx(TABLE_CELL_CLASSES, 'text-fg-muted')}>
         {bottle.category ? localize(bottle.category) : ''}
