@@ -18,6 +18,7 @@ import {
   UPLOADS_STAGING_PREFIX,
   UPLOADS_ASIDE_PREFIX,
   isRestoreFolder,
+  ambiguousReference,
   countMissingPhotos,
   referencedPhotos,
   photoReferences,
@@ -442,12 +443,16 @@ function ownPathSegments(entry: AdmZip.IZipEntry): string[] {
 // Any other code is a failure of the volume itself.
 const UNUSABLE_PATH_CODES = ['EEXIST', 'ENAMETOOLONG', 'EINVAL', 'EILSEQ'];
 
+function rethrowPathError(error: unknown): never {
+  if (UNUSABLE_PATH_CODES.includes((error as NodeJS.ErrnoException).code!)) throw pathConflict();
+  throw error;
+}
+
 function createOwnPath(create: () => void): void {
   try {
     create();
   } catch (error) {
-    if (UNUSABLE_PATH_CODES.includes((error as NodeJS.ErrnoException).code!)) throw pathConflict();
-    throw error;
+    rethrowPathError(error);
   }
 }
 
@@ -564,11 +569,171 @@ async function putNamesakesBack(
 }
 
 /**
+ * uploads.ts interpolates the original into src and srcset and the two WebP
+ * widths into srcset. public.ts encodes the whole JPEG preview name instead.
+ */
+function* ambiguousUploads(originals: ReadonlySet<string>) {
+  for (const original of originals) {
+    if (!ambiguousReference(original)) continue;
+    const [large, small, preview] = derivedVariantNames(original);
+    yield { candidates: [small, large, original], preview };
+  }
+}
+
+/** For comparisons in memory only. Never pass these strings to the filesystem. */
+function uploadPathname(url: string) {
+  try {
+    return decodeURIComponent(url.split(/[?#]/, 1)[0]);
+  } catch {
+    // A malformed escape cannot request a file through express.static.
+    return undefined;
+  }
+}
+
+/** src is the fallback even when a srcset width exists. Require its own
+ * unambiguous archive entry before flattening or backfill can supply a namesake. */
+function mainUploadName(original: string) {
+  const name = uploadPathname(original.replace(/[\t\r\n]/g, ''));
+  // Static serving ignores hidden files. Reject ambiguous path segments too.
+  if (
+    !name ||
+    name.split('/').some((part) => !part || part.startsWith('.')) ||
+    /[\\\0]/.test(name)
+  ) {
+    throw pathConflict();
+  }
+  return 'uploads/' + name;
+}
+
+// HTML accepts a nonnegative density or a positive width, optionally paired
+// with a positive height in either order. A bare URL is also a candidate.
+function plausibleDescriptors(values: string[]) {
+  if (values.length === 0) return true;
+  const width = /^0*[1-9]\d*w$/;
+  if (values.length === 2) {
+    return values.some((v) => width.test(v)) && values.some((v) => /^0*[1-9]\d*h$/.test(v));
+  }
+  if (values.length !== 1) return false;
+  const [value] = values;
+  const density = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?x$/;
+  return width.test(value) || (density.test(value) && Number(value.slice(0, -1)) >= 0);
+}
+
+/** Check the upload URL at the start of each getUploadSrcSet interpolation.
+ * Commas inside the URL belong to it. A trailing comma ends it without
+ * descriptors. After whitespace, even a comma inside parentheses already
+ * follows an invalid descriptor, so only the prefix needs checking. */
+function srcsetUploadName(name: string) {
+  const [url] = name.split(/[ \t\r\n\f]/, 1);
+  if (url === name) return url; // Only the generated width follows.
+  if (url.endsWith(',')) return url.replace(/,+$/, '');
+  const [prefix] = name.slice(url.length).split(',', 1);
+  const descriptors = prefix.match(/[^ \t\r\n\f]+/g) ?? [];
+  if (plausibleDescriptors(descriptors)) return url;
+}
+
+function requestedUploadNames(originals: ReadonlySet<string>) {
+  const photos = new Set([...originals].map(mainUploadName));
+  const requested = new Set(photos);
+  for (const { candidates } of ambiguousUploads(originals)) {
+    // Protect existing srcset candidates without requiring a hypothetical
+    // token (e.g. the first word of a filename with spaces) to exist.
+    for (const name of candidates) {
+      const url = srcsetUploadName(name);
+      if (!url) continue;
+      const decoded = uploadPathname(url);
+      if (!decoded) continue;
+      requested.add('uploads/' + decoded);
+      requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
+    }
+  }
+  return { photos, requested };
+}
+
+/** Probe only fixed names, never a path from a decoded recipe URL. */
+function volumeSpelling(dir: string) {
+  const probe = createNameLookup(dir, ['A.jpg', 'é.jpg']);
+  try {
+    const foldsCase = probe.find('a.jpg') !== undefined;
+    const foldsNormalization = probe.find('e\u0301.jpg') !== undefined;
+    return (name: string) => {
+      const normalized = foldsNormalization ? name.normalize('NFC') : name;
+      return foldsCase ? normalized.replace(/[A-Z]/g, (c) => c.toLowerCase()) : normalized;
+    };
+  } finally {
+    probe.remove();
+  }
+}
+
+function foldedSpelling(name: string) {
+  return name.normalize('NFC').toLowerCase();
+}
+
+/** Require a root match for every missing main URL. A missing width candidate can
+ * coexist with another spelling unless a nested entry could take its place.
+ * Nested paths still require an exact match for every segment. */
+function matchRequestedNames(
+  entries: AdmZip.IZipEntry[],
+  { requested, photos }: ReturnType<typeof requestedUploadNames>,
+  dir: string,
+) {
+  const unresolved = new Set<string>();
+  const names = new Set(entries.map((entry) => entry.entryName));
+  const spellings = new Set([...names].map(foldedSpelling));
+  const uncertain = [...requested].filter(
+    (name) => !names.has(name) && (photos.has(name) || spellings.has(foldedSpelling(name))),
+  );
+  if (!uncertain.length) return unresolved;
+  const key = volumeSpelling(dir);
+  const roots = new Map<string, string | null>();
+  for (const entry of entries.filter(isRootUpload)) {
+    const spelling = key(entry.entryName);
+    roots.set(spelling, roots.has(spelling) ? null : entry.entryName);
+  }
+  for (const name of uncertain) {
+    const file = name.slice('uploads/'.length);
+    if (file.includes('/')) throw pathConflict();
+    const match = roots.get(key(name));
+    // The literal name alone cannot guarantee access on the destination volume.
+    if (match) {
+      requested.add(match);
+      if (photos.has(name)) photos.add(match);
+    } else {
+      if (match === null || photos.has(name)) throw pathConflict();
+      unresolved.add(foldedSpelling(file));
+    }
+  }
+  return unresolved;
+}
+
+/** Route only matching ZIP entries through the existing checked folder writer. */
+function requestedNamesakes(
+  entries: AdmZip.IZipEntry[],
+  originals: ReadonlySet<string>,
+  dir: string,
+) {
+  const nested = new Set<AdmZip.IZipEntry>();
+  const roots = new Set<string>();
+  const uploads = requestedUploadNames(originals);
+  const unresolved = matchRequestedNames(entries, uploads, dir);
+  const { requested } = uploads;
+  // Determine root priority independently of the spelling of any nested file.
+  for (const entry of entries) {
+    if (!requested.has(entry.entryName)) continue;
+    if (!isRestorableEntry(entry)) throw pathConflict();
+    if (isRootUpload(entry)) roots.add(path.basename(entry.entryName));
+    else nested.add(entry);
+  }
+  return { nested, roots, unresolved, photos: uploads.photos };
+}
+
+/**
  * Extracts the image files of uploads/ to a flat folder; returns how many were
  * skipped. Two entries with the same name in different sub-folders would
  * overwrite each other once flattened: one is kept, the others skipped. That is
- * the root entry for the names of rootOnlyNames, the first one for the others.
- * One exception to the flat folder: when a copy is missing from the root and its
+ * the root entry for a protected name or requested alias, the first one for the others.
+ * A nested photo requested by a recipe keeps its own path even when a root
+ * namesake is present. When a copy is missing from the root and its
  * photo can make it again, the nested files this volume takes for that copy go
  * back to their own folders, so that none of them takes its place. The restore is
  * refused when one cannot, or when a root file in another spelling or a folder is
@@ -592,32 +757,51 @@ async function extractUploads(
   const hasNested = entries.some((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
   const copies = createNameLookup(targetDir, hasNested ? [...missing.keys()] : []);
   const regenerable = await copiesToProtect(entries, missing, copies);
+  const requested = requestedNamesakes(entries, originals, targetDir);
+  // Give requested roots priority without changing C-110's ownership check.
+  const preferredRoots = new Set([...rootOnly, ...requested.roots]);
   const writtenNames = new Set<string>();
   const kept: AdmZip.IZipEntry[] = [];
   let skippedFiles = 0;
 
+  // Only a flattened file or the first folder of a retained path reaches
+  // the root. Ignored entries and unrelated destinations cannot shadow it.
+  function checkNestedDestination(name: string) {
+    if (requested.unresolved.size && requested.unresolved.has(foldedSpelling(name))) {
+      throw pathConflict();
+    }
+  }
+
   function writeFlat(entry: AdmZip.IZipEntry): void {
     // basename: an entry named uploads/../../x cannot leave the target folder
     const fileName = path.basename(entry.entryName);
+    if (!isRootUpload(entry)) checkNestedDestination(fileName);
     if (writtenNames.has(fileName)) {
       skippedFiles++;
       return;
     }
+    const data = readEntry(entry);
     try {
       // Distinct names in the ZIP can refer to one file on this volume (case or Unicode).
       // Only an exclusive create tests the target file system's own comparison rules.
-      fs.writeFileSync(path.join(targetDir, fileName), readEntry(entry), { flag: 'wx' });
+      fs.writeFileSync(path.join(targetDir, fileName), data, { flag: 'wx' });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST')
         throw new BadRequestError('errors.backupPhotoNameCollision');
+      // Both the literal original and the file served at its URL are required.
+      if (originals.has(fileName) || requested.photos.has(entry.entryName)) rethrowPathError(error);
       throw error;
     }
     writtenNames.add(fileName);
   }
 
   for (const entry of entries) {
+    if (requested.nested.has(entry)) {
+      kept.push(entry);
+      continue;
+    }
     const fileName = path.basename(entry.entryName);
-    const shadowsRoot = rootOnly.has(fileName) && !isRootUpload(entry);
+    const shadowsRoot = preferredRoots.has(fileName) && !isRootUpload(entry);
     if (!isRestorableEntry(entry) || shadowsRoot) {
       skippedFiles++;
       continue;
@@ -628,6 +812,7 @@ async function extractUploads(
     else writeFlat(entry);
   }
   await requireFreeCopyNames(targetDir, rootPhotos, rootOnly, originals);
+  kept.forEach((entry) => checkNestedDestination(entry.entryName.split('/', 2)[1]));
   await putNamesakesBack(kept, targetDir, entries, originals);
   copies.remove();
   return skippedFiles;
@@ -648,6 +833,43 @@ function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
   });
 }
 
+/**
+ * An ambiguous URL can serve a copy as a main photo even if its literal
+ * filename is different. Only UUID copies (ASCII) can be omitted. Look for
+ * possible names in src and srcset without resolving a URL or opening a path.
+ */
+function possibleCopyAliases(originals: ReadonlySet<string>) {
+  const aliases = new Set<string>();
+  for (const { candidates, preview } of ambiguousUploads(originals)) {
+    // Retain the existing conservative export check for preview-like tokens.
+    // They alone cannot establish that restore needs a decoded nested path.
+    for (const name of [...candidates, preview]) {
+      // URL parsing strips tabs and newlines, srcset can also split on them.
+      for (const spelling of [name, name.replace(/[\t\r\n]/g, '')]) {
+        for (const token of possibleRootNames(spelling)) aliases.add(token);
+      }
+    }
+  }
+  return aliases;
+}
+
+function possibleRootNames(spelling: string): string[] {
+  // Only strip a query or fragment for a single URL. A srcset separator
+  // could introduce another candidate, so keep scanning in that case.
+  const single = !/[,\s]/u.test(spelling);
+  const request = single ? spelling.split(/[?#]/, 1)[0] : spelling;
+  const decoded = request.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
+    String.fromCharCode(parseInt(hex, 16)),
+  );
+  // A nested path alone does not request the root copy. Exclude only clear
+  // subpaths, leaving dot segments and empty parts alone.
+  const parts = decoded.split('/');
+  if (single && parts.length > 1 && parts.every((part) => part && part !== '.' && part !== '..')) {
+    return [];
+  }
+  return decoded.toLowerCase().split(/[^a-z\d.-]+/);
+}
+
 async function writeEntries(
   archive: ZipArchive,
   snapshotPath: string,
@@ -658,6 +880,7 @@ async function writeEntries(
 ): Promise<void> {
   const archived = new Set<string>();
   const { exclusiveCopies, sources } = photoReferences(originals);
+  const aliases = possibleCopyAliases(originals);
   const decodable = new Set<string>();
 
   // Only capture the actual bytes sent to the archive, one source at a time.
@@ -698,7 +921,7 @@ async function writeEntries(
   async function addUpload(file: string, name: string, rootName?: string) {
     if (!rootName) return addFile(file, name);
     const original = exclusiveCopies.get(rootName);
-    if (original) {
+    if (original && !aliases.has(rootName.toLowerCase())) {
       deferred.set(rootName, original);
       return;
     }
