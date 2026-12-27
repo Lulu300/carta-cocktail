@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { UnsavedChangesContext } from '../../../hooks/useUnsavedChanges';
 import type { Bottle, Category } from '../../../types';
 import type { EntityForm } from '../useEntityForm';
 import type { BottleForm } from './bottleForm';
@@ -42,6 +43,18 @@ export function withCategoryFilter(search: string, categoryId: number | null): s
   return params.toString();
 }
 
+/** Only for query changes made by this page that keep its drafts mounted. */
+export function useReplaceBottleQuery() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const guard = useContext(UnsavedChangesContext);
+  return (search: string) => {
+    const replace = () => void navigate({ pathname, search }, { replace: true });
+    if (guard) guard.preserveDraft(replace);
+    else replace();
+  };
+}
+
 interface BottleLinkTargets {
   /** `undefined` while loading. */
   bottles: Bottle[] | undefined;
@@ -60,30 +73,31 @@ interface BottleLinkTargets {
  * react-router chunk of the public menu's first load.
  */
 export function useOpenBottleFromLink({ bottles, categories, bottleForm }: BottleLinkTargets) {
-  const { key: locationKey, pathname, search } = useLocation();
-  const navigate = useNavigate();
+  const { key: locationKey, search } = useLocation();
+  const replaceQuery = useReplaceBottleQuery();
   // The functions of the form change at each render: a request is handled once per navigation.
   const handledLocation = useRef<string | null>(null);
-  const { open } = bottleForm;
+  const { open, isOpen } = bottleForm;
 
   useEffect(() => {
     const params = new URLSearchParams(search);
     const hasRequest = params.has(EDIT_PARAM) || params.has(NEW_IN_CATEGORY_PARAM);
-    if (!hasRequest || bottles === undefined || categories === undefined) return;
-    if (handledLocation.current === locationKey) return;
+    if (!hasRequest || handledLocation.current === locationKey) return;
+    // A manual opening supersedes the request even if closed before stock loads.
+    if (!isOpen && (!bottles || !categories)) return;
     handledLocation.current = locationKey;
 
     const editId = readId(params.get(EDIT_PARAM));
     const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
-    const bottle = bottles.find((candidate) => candidate.id === editId);
-    const category = categories.find((candidate) => candidate.id === newInCategoryId);
-    if (bottle) {
+    const bottle = bottles?.find((candidate) => candidate.id === editId);
+    const category = categories?.find((candidate) => candidate.id === newInCategoryId);
+    if (!isOpen && bottle) {
       open(bottle);
-    } else if (category) {
+    } else if (!isOpen && category) {
       open(undefined, { categoryId: category.id });
     }
     params.delete(EDIT_PARAM);
     params.delete(NEW_IN_CATEGORY_PARAM);
-    void navigate({ pathname, search: params.toString() }, { replace: true });
-  }, [search, pathname, locationKey, bottles, categories, open, navigate]);
+    replaceQuery(params.toString());
+  }, [search, locationKey, bottles, categories, open, isOpen, replaceQuery]);
 }

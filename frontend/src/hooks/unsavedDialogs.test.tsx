@@ -1,9 +1,9 @@
 import { afterEach, it, expect } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '../test/test-utils';
+import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import { button, link, openPage, warned, change } from '../test/unsavedChanges';
 import { clearToasts } from '../test/feedback';
 import { captureRequest, mockApiError, mockApiResponse, holdApiResponse } from '../test/msw/utils';
-import { buildMenu, buildMenuSection, buildApiToken } from '../test/factories';
+import { buildBottle, buildMenu, buildMenuSection, buildApiToken } from '../test/factories';
 import BottlesPage from '../pages/admin/BottlesPage';
 import CategoriesPage from '../pages/admin/CategoriesPage';
 import IngredientsPage from '../pages/admin/IngredientsPage';
@@ -87,6 +87,32 @@ it('protects invalid date text, then uses the successful duplicate as the next b
   escape();
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
+
+it.each(['newInCategory=2', 'edit=42'])(
+  'consumes %s without replacing a newer manual draft',
+  async (query) => {
+    const release = holdApiResponse('get', '/api/bottles', [buildBottle({ id: 42 })]);
+    const queryClient = createTestQueryClient();
+    const user = openPage('?' + query + '&keep=1', { dashboard: <BottlesPage />, queryClient });
+    await waitFor(() => expect(button('Add Bottle')).toBeEnabled());
+    await user.click(button('Add Bottle'));
+    const name = field('Name (brand)');
+    change(name, 'Manual');
+    change(field('Opened On'), '12/');
+    release();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await waitFor(() => expect(window.location.search).toBe('?keep=1'));
+    expect(field('Name (brand)')).toBe(name);
+    expect(name).toHaveValue('Manual');
+    expect(field('Opened On')).toHaveValue('12/');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(warned()).toBe(true);
+    escape();
+    await user.click(button('Discard'));
+    expect(window.location.pathname).toBe('/admin/');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
 
 it('treats a category supplied by the bottle link as initial', async () => {
   openPage('?newInCategory=2', { dashboard: <BottlesPage /> });
