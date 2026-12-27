@@ -1,4 +1,5 @@
 import type {
+  Bottle,
   CocktailExportFormat,
   EntityResolutionAction,
   ImportPreviewResponse,
@@ -26,7 +27,10 @@ export interface CocktailImportState {
   recipes: CocktailExportFormat[];
   currentIndex: number;
   preview: ImportPreviewResponse | null;
+  readsBeforePreview: number;
   resolutions: ImportResolutions;
+  /** Occurrences for which a missing bottle was replaced, even if it now has matches. */
+  substitutes: ReadonlyMap<string, Bottle | undefined>;
   quantityCorrections: QuantityCorrections;
   /** By recipe index: retrying a recipe replaces its result instead of adding one. */
   results: Record<number, ImportResult>;
@@ -46,9 +50,9 @@ export interface ImportRefusal {
 export type CocktailImportAction =
   | { type: 'LOADED'; recipes: CocktailExportFormat[] }
   | { type: 'PREVIEW_REQUESTED' }
-  | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse }
+  | { type: 'PREVIEW_OK'; preview: ImportPreviewResponse; readsBeforePreview: number }
   | ({ type: 'PREVIEW_FAILED' } & ImportRefusal)
-  | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions }
+  | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions; preview: ImportPreviewResponse }
   | { type: 'QUANTITY_CORRECTED'; line: number; value: string }
   | { type: 'NEXT' }
   | { type: 'CONFIRM_OK'; cocktail: { id: number; name: string } }
@@ -68,7 +72,9 @@ export const initialCocktailImportState: CocktailImportState = {
   recipes: [],
   currentIndex: 0,
   preview: null,
+  readsBeforePreview: 0,
   resolutions: emptyResolutions(),
+  substitutes: new Map(),
   quantityCorrections: {},
   results: {},
   ...NO_ERROR,
@@ -132,7 +138,9 @@ function advance(
     step: 'previewing',
     currentIndex: state.currentIndex + 1,
     preview: null,
+    readsBeforePreview: 0,
     resolutions: emptyResolutions(),
+    substitutes: new Map(),
     quantityCorrections: {},
     ...NO_ERROR,
   };
@@ -142,16 +150,47 @@ function sameContent(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** A bottle picked by hand holds as long as its occurrence still has the same matches. */
+// Record the intent from the displayed matches, which can differ from the file's
+// original category. Changing destination clears those choices in ImportStepResolve.
+function withChoices(
+  state: CocktailImportState,
+  resolutions: ImportResolutions,
+  preview: ImportPreviewResponse,
+) {
+  const substitutes = new Map<string, Bottle | undefined>();
+  for (const entry of preview.bottles) {
+    const { ref, status } = entry;
+    const choice = resolutions.bottles[ref.key];
+    if (!choice?.explicit || choice.action !== 'use_existing') continue;
+    if (status !== 'missing' && !state.substitutes.has(ref.key)) continue;
+    // A replacement picked from a preview may be absent from both the old cache
+    // and the next preview. Retain its label only for this occurrence and id.
+    const options = [
+      entry.existingMatch,
+      ...(entry.ambiguousMatches ?? []),
+      state.substitutes.get(ref.key),
+    ];
+    substitutes.set(ref.key, options.find((row) => row?.id === choice.existingId) ?? undefined);
+  }
+  return { ...state, resolutions, substitutes };
+}
+
+/** A new match for a missing bottle says nothing about its substitute. Check that
+ * choice against the destination stock in recipeBottleChoices instead. */
 function isBottleChoiceCurrent(
   key: string,
   choice: EntityResolutionAction,
+  substitutes: ReadonlyMap<string, Bottle | undefined>,
   previous: ImportPreviewResponse,
   preview: ImportPreviewResponse,
 ): boolean {
+  if (!choice.explicit) return false;
   const matchOf = ({ bottles }: ImportPreviewResponse) =>
     bottles.find((bottle) => bottle.ref.key === key);
-  return choice.explicit === true && sameContent(matchOf(previous), matchOf(preview));
+  const before = matchOf(previous);
+  const after = matchOf(preview);
+  if (substitutes.has(key)) return sameContent(before?.ref, after?.ref);
+  return sameContent(before, after);
 }
 
 /**
@@ -159,7 +198,7 @@ function isBottleChoiceCurrent(
  * but keeps the admin's edits to unrelated dependencies.
  */
 function resolutionsForPreview(
-  { preview: previous, resolutions: choices }: CocktailImportState,
+  { preview: previous, resolutions: choices, substitutes }: CocktailImportState,
   preview: ImportPreviewResponse,
 ): ImportResolutions {
   const resolutions = buildAutoResolutions(preview);
@@ -169,7 +208,7 @@ function resolutionsForPreview(
     for (const [key, choice] of Object.entries(choices[type])) {
       const isKept =
         type === 'bottles'
-          ? isBottleChoiceCurrent(key, choice, previous, preview)
+          ? isBottleChoiceCurrent(key, choice, substitutes, previous, preview)
           : !sameContent(choice, oldSuggestions[type][key]);
       if (isKept) resolutions[type][key] = choice;
     }
@@ -188,10 +227,10 @@ export function importCocktailReducer(
       return { ...state, step: 'previewing', ...NO_ERROR };
     case 'PREVIEW_OK':
       return {
-        ...state,
+        ...withChoices(state, resolutionsForPreview(state, action.preview), action.preview),
         step: 'resolve',
         preview: action.preview,
-        resolutions: resolutionsForPreview(state, action.preview),
+        readsBeforePreview: action.readsBeforePreview,
       };
     case 'PREVIEW_FAILED':
       return {
@@ -201,7 +240,7 @@ export function importCocktailReducer(
         failedRequest: 'preview',
       };
     case 'RESOLUTIONS_CHANGED':
-      return { ...state, resolutions: action.resolutions };
+      return withChoices(state, action.resolutions, action.preview);
     case 'QUANTITY_CORRECTED':
       return {
         ...state,

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildBottle, buildBottleRef, buildCategory, buildCategoryRef } from '../../test/factories';
 import type { ImportPreviewResponse } from '../../types';
-import { buildAutoResolutions, hasDuplicatePreferences } from './importResolutions';
+import {
+  buildAutoResolutions,
+  countIncompleteResolutions,
+  hasDuplicatePreferences,
+} from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
 
 const category = buildCategory({ id: 9, name: 'Rhum' });
@@ -14,6 +18,7 @@ const lists = {
   categoryTypes: [],
   hasError: false,
   areBottlesKnown: true,
+  bottleRead: 'sincePreview' as const,
 };
 const preview: ImportPreviewResponse = {
   cocktail: { name: 'Punch', tags: [], alreadyExists: false },
@@ -72,6 +77,79 @@ describe('recipeBottleChoices', () => {
       targetCategoryId: 9,
     });
     expect(result.resolutions.bottles).toEqual({});
+  });
+
+  describe('a substitute picked in the destination category', () => {
+    const clairin = buildBottle({ id: 3, name: 'Clairin', category });
+    const choices = buildAutoResolutions(preview);
+    choices.categories.rum = { action: 'use_existing', existingId: category.id };
+    const manual = { action: 'use_existing', explicit: true, existingId: clairin.id } as const;
+    choices.bottles['0'] = manual;
+    const substitute = (rows: typeof bottles, areBottlesKnown = true) =>
+      recipeBottleChoices(preview, choices, {
+        ...lists,
+        bottles: rows,
+        areBottlesKnown,
+        bottleRead: areBottlesKnown ? 'sincePreview' : 'none',
+      });
+
+    it('keeps a valid choice and waits for a successful read before ruling it out', () => {
+      expect(substitute([clairin]).resolutions.bottles['0']).toEqual(manual);
+      expect(substitute([], false).resolutions.bottles['0']).toEqual(manual);
+      expect(substitute(bottles, false).resolutions.bottles['0']).toEqual(manual);
+    });
+
+    it('checks a stock-only pick against the last successful read even if another preview started', () => {
+      const current = (bottles: typeof lists.bottles) =>
+        recipeBottleChoices(preview, choices, {
+          ...lists,
+          bottles,
+          areBottlesKnown: false,
+          bottleRead: 'beforePreview',
+        }).resolutions.bottles['0'];
+      expect(current([clairin])).toEqual(manual);
+      expect(current([])).toEqual({ action: 'use_existing', explicit: true });
+    });
+
+    it.each(['matched', 'ambiguous'] as const)(
+      'checks the actual stock despite a stale %s candidate',
+      (status) => {
+        const renamed = { ...clairin, name: 'Maison' };
+        const input: ImportPreviewResponse = {
+          ...preview,
+          categories: [{ ref: buildCategoryRef(), existingMatch: category, status: 'matched' }],
+          bottles: [
+            {
+              ref: buildBottleRef({ name: 'Maison' }),
+              status,
+              existingMatch: status === 'matched' ? renamed : null,
+              ambiguousMatches: status === 'ambiguous' ? [...bottles, renamed] : undefined,
+            },
+          ],
+        };
+        const resolutions = { ...buildAutoResolutions(input), bottles: { '0': manual } };
+        const current = (areBottlesKnown: boolean, hasReadStockSincePreview: boolean) =>
+          recipeBottleChoices(input, resolutions, {
+            ...lists,
+            areBottlesKnown,
+            bottleRead: hasReadStockSincePreview ? 'sincePreview' : 'beforePreview',
+          }).resolutions.bottles['0'];
+        expect(current(false, false)).toEqual(manual);
+        expect(current(true, false)).toEqual(manual);
+        const lost = { action: 'use_existing', explicit: true };
+        expect(current(true, true)).toEqual(lost);
+        expect(current(false, true)).toEqual(lost);
+      },
+    );
+
+    it('requires a new choice after a move or deletion, even with one match left', () => {
+      const moved = buildBottle({ id: clairin.id, name: clairin.name, categoryId: 10 });
+      for (const rows of [[], [moved], [bottles[0]!], [...bottles, moved]]) {
+        const result = substitute(rows);
+        expect(result.resolutions.bottles['0']).toEqual({ action: 'use_existing', explicit: true });
+        expect(countIncompleteResolutions(result.preview, result.resolutions, lists)).toBe(1);
+      }
+    });
   });
 
   describe('a preference the file puts in another category than its line', () => {

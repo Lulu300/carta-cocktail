@@ -1,6 +1,6 @@
 import type { ImportPreviewResponse } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import { pickableOptions } from './entitySelection';
+import { entitySelection } from './entitySelection';
 import {
   buildAutoResolutions,
   existingRowFor,
@@ -34,6 +34,28 @@ export function bottleDestinations(
     }
   }
   return targets;
+}
+
+function isBottleLost(
+  entry: BottleMatch,
+  manual: ImportResolutions['bottles'][string],
+  lists: ImportReferenceLists,
+) {
+  if (manual.existingId === undefined) return false;
+  // A later preview can supply a candidate missing from an older GET, but it
+  // says nothing about a substitute picked from stock alone. Check the same
+  // options as the row and summary, including this occurrence's fallback.
+  if (lists.bottleRead === 'none' && !isConflictingPreference(entry.ref)) return false;
+  return (
+    entitySelection(
+      entry,
+      'bottles',
+      lists.bottles,
+      manual,
+      lists.bottleRead === 'sincePreview',
+      lists.substitutes?.get(entry.ref.key),
+    ).selectedId === ''
+  );
 }
 
 /** Derive both the displayed matches and the payload from the same category choices.
@@ -92,6 +114,7 @@ export function recipeBottleChoices(
   const choices = buildAutoResolutions(effective).bottles;
   const reusable: Record<string, BottleMatch['ref'][]> = {};
   const creations: BottleMatch[] = [];
+  const lostSubstitutes: ImportResolutions['bottles'] = {};
   for (const entry of bottles) {
     const { ref } = entry;
     const isConflicting = isConflictingPreference(ref);
@@ -110,17 +133,21 @@ export function recipeBottleChoices(
       const isReuseLost =
         manual.action === 'reuse_created' &&
         !options.some((other) => other.ref.key === manual.createdKey);
-      // The bottle chosen may have moved or been deleted since: the conflict is open again
-      const isBottleLost =
-        isConflicting &&
-        manual.existingId !== undefined &&
-        !pickableOptions(entry, 'bottles', lists.bottles).some(
-          ({ id }) => id === manual.existingId,
-        );
-      if (isReuseLost || isBottleLost) delete choices[ref.key];
-      else choices[ref.key] = manual;
+      const lost = isBottleLost(entry, manual, lists);
+      if (isReuseLost || (lost && isConflicting)) delete choices[ref.key];
+      else if (lost) {
+        // Removing the action would restore automatic creation on the next edit.
+        const open = { action: 'use_existing', explicit: true } as const;
+        choices[ref.key] = open;
+        lostSubstitutes[ref.key] = open;
+      } else choices[ref.key] = manual;
     }
     if (choices[ref.key]?.action === 'create') creations.push(entry);
   }
-  return { preview: effective, resolutions: { ...resolutions, bottles: choices }, reusable };
+  return {
+    preview: effective,
+    resolutions: { ...resolutions, bottles: choices },
+    reusable,
+    lostSubstitutes: Object.keys(lostSubstitutes).length ? lostSubstitutes : undefined,
+  };
 }
