@@ -93,7 +93,9 @@ export default function BottleGroupRow({
           <RemainingBar percent={average} label={`~${average}%`} />
         </td>
         <td className={cx(TABLE_CELL_CLASSES, NUMERIC_CELL_CLASSES, 'text-fg-muted')}>
-          {group.alcoholPercentage ? t('units.abv', { value: group.alcoholPercentage }) : '-'}
+          {group.alcoholPercentage !== null
+            ? t('units.abv', { value: group.alcoholPercentage })
+            : '-'}
         </td>
         <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'text-fg-muted')}>-</td>
         <td className={cx(TABLE_CELL_CLASSES, SECONDARY_COLUMN_CLASSES, 'text-fg-muted')}>-</td>
