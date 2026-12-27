@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
+touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch: feature/C-117-keep-referenced-photos
 pr:
@@ -214,3 +214,9 @@ Accord consigné au commit `5c84e3d8`, puis fusion locale de `origin/develop` à
 **Tests permanents.** La matrice sur `-480.webp` couvre les deux pannes et les deux routes. Elle vérifie aussi la conservation des accès lors du refus, la base archivée, le fichier mis à l’abri, le ZIP initial et les octets après correction de la copie. Les tests de routes et du service passent sur APFS insensible (235 réussites, 6 cas de coexistence ignorés) et sensible (243 réussites, dont deux simulations supplémentaires de collision de casse dans la matrice inverse). Sur chaque volume, 39 tests ciblés de restauration C-110 réussissent. Les tests utilisent `foldSpelling` quand le volume distingue les noms.
 
 **Reprise.** Node 26.15.0, types, lint et format backend vérifiés. Les mesures de couverture précédentes restent celles de leur commit. Pas de validation complète, de Docker, de navigateur, de banc, de tests de performance ni de publication pendant cette passe. Relecture indépendante de la tête locale avant toute validation réelle sur signal du coordinateur.
+
+### 2026-12-27 · Deuxième relecture, protection des octets servis
+
+**Témoins à `84fb88e1`.** Deux opérations sur deux APFS réels. Avec `/old-480.webp` en base, le GET de `old-480.webp` passe quatre fois de 200 à 404. La sauvegarde était déjà incomplète. Autre montage, trois recettes pour `U.webp` (UUID v4), `U-480.webp` et un nom littéral contenant un fragment, une requête ou un tiret encodé. Les douze ZIP témoins se restaurent. Après suppression ou remplacement de la deuxième photo, son fichier reste servi avec ses octets mais disparaît des douze ZIP. Chaque restauration répond 200 puis le GET renvoie d’autres octets, malgré le maintien du fichier littéral. L’accord sur les refus C-110 ne couvre aucune de ces pertes.
+
+**Extension autorisée de `touches` à `backupService.ts`.** La conservation sur disque ne suffit donc pas. Seule la décision d’omettre une copie à l’export change. Pour les références ambiguës de C-100, l’export recherche les noms possibles de copies UUID dans les chaînes de la photo et des variantes, sans résoudre de chemin. Un nom trouvé même dans un paramètre peut coûter une entrée de plus. Aucun changement de `photoReferences`, de `missingCopies`, de `scanPhotos`, des plafonds, du schéma, des contrats ou de la restauration. Le nettoyage contrôle désormais les références brutes avant tout filtrage de chemin.

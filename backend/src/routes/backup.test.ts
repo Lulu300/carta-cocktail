@@ -576,6 +576,32 @@ describe('shared backup limits', () => {
     },
   );
 
+  it.each([
+    ['query', 0, (name: string) => name.toUpperCase() + '?v=1.jpg'],
+    ['percent escape', 1, (name: string) => name.replace('-480', '%2D480')],
+    ['srcset separator', 2, (name: string) => name + ' 1x,other.jpg'],
+  ] as const)(
+    'counts only the extra copy a %s could expose against the ZIP limit',
+    async (_, slot, alias) => {
+      const source = await storeUploadedImage(await testImage());
+      const other = await storeUploadedImage(await testImage());
+      const copy = derivedVariantNames(source)[slot];
+      const literal = alias(copy);
+      await writeStoredPhoto(literal);
+      const served = await writeStoredPhoto(copy, await testImage({ width: 29 }));
+      for (const imagePath of [source, other, literal]) await seedCocktail({ imagePath });
+      const files = [source, other, literal, copy];
+      BACKUP_LIMITS.entries = files.length + 2;
+      const archive = await exportBackup();
+      expect(uploadEntries(archive)).toEqual(files.map((name) => 'uploads/' + name).sort());
+      expect(new AdmZip(archive).readFile('uploads/' + copy)).toEqual(served);
+      BACKUP_LIMITS.entries--;
+      const refusal = await requestExport();
+      expect(refusal.status).toBe(400);
+      expect(JSON.parse(String(refusal.body)).error).toMatch(/ZIP entries/);
+    },
+  );
+
   it('still restores literal names that are ambiguous in an upload URL', async () => {
     const imagePath = `${crypto.randomUUID()}.webp#old.jpg`;
     const jpeg = await writeStoredPhoto(imagePath, await testImage());

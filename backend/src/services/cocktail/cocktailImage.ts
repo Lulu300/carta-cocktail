@@ -64,10 +64,9 @@ function pathsWithCopies(imagePath: string): string[] {
 async function referencedPaths(): Promise<Set<string>> {
   const paths = new Set<string>();
   for (const name of await referencedPhotos(prisma)) {
-    const filePath = safeUploadPath(name);
-    if (!filePath) continue;
     if (ambiguousReference(name)) throw new Error('Ambiguous photo reference in an upload URL');
-    paths.add(filePath);
+    const filePath = safeUploadPath(name);
+    if (filePath) paths.add(filePath);
   }
   return paths;
 }
@@ -76,11 +75,11 @@ async function referencedPaths(): Promise<Set<string>> {
  * Identity of the file the volume finds under a path, or undefined when there is none.
  * Two spellings the volume takes for one name (case, Unicode) have the same identity.
  */
-async function fileIdentity(filePath: string): Promise<string | undefined> {
+async function fileIdentity(filePath: string) {
   try {
     // bigint: a large inode number loses its last digits in a double
-    const { dev, ino } = await fs.promises.stat(filePath, { bigint: true });
-    return `${dev}:${ino}`;
+    const { dev, ino, nlink } = await fs.promises.stat(filePath, { bigint: true });
+    return { key: `${dev}:${ino}`, linked: nlink > 1n };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -96,13 +95,20 @@ async function unusedFiles(imagePath: string): Promise<string[]> {
   if (filePaths.length === 0) return [];
   const references = await referencedPaths();
   if (references.has(filePaths[0])) return [];
-  const used = new Set(await Promise.all([...references].map(fileIdentity)));
+  // Never schedule a missing candidate. A backfill can publish it under a
+  // referenced spelling between these two rounds of lookups.
   const identities = await Promise.all(filePaths.map(fileIdentity));
-  const isUsed = (identity: string | undefined) => identity !== undefined && used.has(identity);
-  if (isUsed(identities[0])) return [];
+  const remaining = await Promise.all([...references].map(fileIdentity));
+  const used = new Set(remaining.map((identity) => identity?.key));
+  for (const identity of identities) {
+    if (identity?.linked && used.has(identity.key)) {
+      throw new Error('Shared file has multiple hard links');
+    }
+  }
+  if (identities[0] && used.has(identities[0].key)) return [];
   // Keep exact references even if the two lookups disagree (e.g. backfill just wrote a copy).
   return filePaths.filter(
-    (file, index) => !references.has(file) && identities[index] && !isUsed(identities[index]),
+    (file, index) => !references.has(file) && identities[index] && !used.has(identities[index].key),
   );
 }
 

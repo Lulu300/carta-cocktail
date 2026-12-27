@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterAll, afterEach, beforeAll, beforeEach } 
 import fs from 'fs';
 import path from 'path';
 import { config } from '../../config';
+import { gate } from '../../test/gate';
 import {
   cleanDatabase,
   seedCocktail,
@@ -11,7 +12,7 @@ import {
 } from '../../test/helpers';
 import { uploadedFile } from '../../test/images';
 import { removeSuiteUploadDir } from '../../test/uploadDir';
-import { foldSpelling } from '../../test/volume';
+import { foldSpelling, volumeFolds } from '../../test/volume';
 import { removeImageFile } from './cocktailImage';
 import { safeUploadPath } from './imageVariants';
 
@@ -116,18 +117,24 @@ describe('removeImageFile', () => {
   });
 
   it.each(['photo-960.webp', 'photo-480.webp', 'photo-og.jpg'])(
-    'should keep the exact reference %s even if the file appears between checks',
+    'should keep the exact reference %s even if the reported identities differ',
     async (name) => {
       await seedCocktail({ imagePath: name });
       fs.writeFileSync(uploadedFile('photo.jpg'), 'old');
       fs.writeFileSync(uploadedFile(name), 'kept');
-      // Only the first lookup of the referenced file reports it missing.
-      vi.spyOn(fs.promises, 'stat').mockRejectedValueOnce(
-        Object.assign(new Error('missing'), { code: 'ENOENT' }),
-      );
+      const stat = fs.promises.stat;
+      let lookups = 0;
+      vi.spyOn(fs.promises, 'stat').mockImplementation((async (
+        ...args: Parameters<typeof stat>
+      ) => {
+        const info = await stat(...args);
+        if (args[0] === uploadedFile(name) && ++lookups === 2) return { ...info, ino: -1n };
+        return info;
+      }) as typeof stat);
 
       await removeImageFile('photo.jpg');
 
+      expect(lookups).toBe(2);
       expect(fs.readdirSync(config.uploadDir)).toEqual([name]);
       expect(fs.readFileSync(uploadedFile(name), 'utf8')).toBe('kept');
     },
@@ -162,6 +169,68 @@ describe('removeImageFile', () => {
     expect(fs.readFileSync(uploadedFile('link.jpg'), 'utf8')).toBe('image');
   });
 
+  it('should keep and report an original sharing a hard link with another recipe', async () => {
+    await seedCocktail({ imagePath: 'old.jpg' });
+    fs.writeFileSync(uploadedFile('old.jpg'), 'shared');
+    fs.linkSync(uploadedFile('old.jpg'), uploadedFile('OLD-480.WEBP'));
+    fs.writeFileSync(uploadedFile('OLD-480-og.jpg'), 'preview');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await removeImageFile('OLD-480.WEBP');
+
+    expect(fs.readdirSync(config.uploadDir).sort()).toEqual([
+      'OLD-480-og.jpg',
+      'OLD-480.WEBP',
+      'old.jpg',
+    ]);
+    expect(fs.readFileSync(uploadedFile('old.jpg'), 'utf8')).toBe('shared');
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Kept .*hard link/i));
+  });
+
+  it.each([
+    ['old.jpg', 'old-480.webp', 'OLD-480.WEBP'],
+    ['café.jpg', 'café-480.webp', 'cafe\u0301-480.webp'],
+  ])(
+    'should keep a newly published copy of %s under a referenced alias',
+    async (source, copy, alias) => {
+      const folds = volumeFolds(copy, alias);
+      await seedCocktail({ imagePath: alias });
+      fs.writeFileSync(uploadedFile(source), 'source');
+      const pause = gate();
+      const stat = fs.promises.stat;
+      let first = true;
+      vi.spyOn(fs.promises, 'stat').mockImplementation((async (
+        ...args: Parameters<typeof stat>
+      ) => {
+        if (!first || ![uploadedFile(alias), uploadedFile(copy)].includes(String(args[0])))
+          return stat(...args);
+        first = false;
+        try {
+          return await stat(...args);
+        } finally {
+          await pause.wait();
+        }
+      }) as typeof stat);
+      const running = removeImageFile(source);
+      try {
+        await Promise.race([
+          pause.held,
+          running.then(() => {
+            throw new Error('Lookup skipped');
+          }),
+        ]);
+        fs.writeFileSync(uploadedFile(copy), 'just published');
+      } finally {
+        pause.release();
+        await running;
+      }
+
+      expect(fs.existsSync(uploadedFile(source))).toBe(false);
+      expect(fs.readFileSync(uploadedFile(copy), 'utf8')).toBe('just published');
+      expect(fs.existsSync(uploadedFile(alias))).toBe(folds);
+    },
+  );
+
   it('should tell apart two files whose large numbers are equal once rounded', async () => {
     await seedCocktail({ imagePath: 'other.jpg' });
     for (const name of ['photo.jpg', 'other.jpg']) fs.writeFileSync(uploadedFile(name), name);
@@ -180,10 +249,12 @@ describe('removeImageFile', () => {
     await seedCocktail({ imagePath: '../outside.jpg' });
     fs.writeFileSync(uploadedFile('photo.jpg'), 'image');
     const stat = vi.spyOn(fs.promises, 'stat');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await removeImageFile('photo.jpg');
 
-    expect(fs.readdirSync(config.uploadDir)).toEqual([]);
-    for (const [file] of stat.mock.calls) expect(path.dirname(String(file))).toBe(config.uploadDir);
+    expect(fs.readdirSync(config.uploadDir)).toEqual(['photo.jpg']);
+    expect(stat).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
   });
 });

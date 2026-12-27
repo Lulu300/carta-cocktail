@@ -18,6 +18,7 @@ import {
   UPLOADS_STAGING_PREFIX,
   UPLOADS_ASIDE_PREFIX,
   isRestoreFolder,
+  ambiguousReference,
   countMissingPhotos,
   referencedPhotos,
   photoReferences,
@@ -648,6 +649,29 @@ function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
   });
 }
 
+/**
+ * An ambiguous URL can serve a copy as a main photo even if its literal
+ * filename is different. Only UUID copies (ASCII) can be omitted. Look for
+ * possible names in src and srcset without resolving a URL or opening a path.
+ * Extra matches, e.g. in a query string, cost space but preserve the bytes.
+ */
+function possibleCopyAliases(originals: ReadonlySet<string>) {
+  const aliases = new Set<string>();
+  for (const original of originals) {
+    if (!ambiguousReference(original)) continue;
+    for (const name of [original, ...derivedVariantNames(original)]) {
+      // URL parsing strips tabs and newlines, srcset can also split on them.
+      for (const spelling of [name, name.replace(/[\t\r\n]/g, '')]) {
+        const decoded = spelling.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
+          String.fromCharCode(parseInt(hex, 16)),
+        );
+        for (const token of decoded.toLowerCase().split(/[^a-z\d.-]+/)) aliases.add(token);
+      }
+    }
+  }
+  return aliases;
+}
+
 async function writeEntries(
   archive: ZipArchive,
   snapshotPath: string,
@@ -658,6 +682,7 @@ async function writeEntries(
 ): Promise<void> {
   const archived = new Set<string>();
   const { exclusiveCopies, sources } = photoReferences(originals);
+  const aliases = possibleCopyAliases(originals);
   const decodable = new Set<string>();
 
   // Only capture the actual bytes sent to the archive, one source at a time.
@@ -698,7 +723,7 @@ async function writeEntries(
   async function addUpload(file: string, name: string, rootName?: string) {
     if (!rootName) return addFile(file, name);
     const original = exclusiveCopies.get(rootName);
-    if (original) {
+    if (original && !aliases.has(rootName.toLowerCase())) {
       deferred.set(rootName, original);
       return;
     }

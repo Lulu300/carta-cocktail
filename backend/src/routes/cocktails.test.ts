@@ -2393,18 +2393,49 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
     });
 
     it.each(OPERATIONS)(
-      'a %s keeps the only served file when the literal photo is missing',
+      'a %s preserves the served bytes when an alias outlives a UUID copy',
       async (operation) => {
+        const source = '12121212-1212-4212-8212-121212121212.webp';
+        const copy = derivedVariantNames(source)[1];
+        const literal = `${copy}#ancienne.jpg`;
+        const [, recipe, other] = await storePhotos([source, copy, literal]);
+        await backfillImageVariants(prisma);
+        const files = uploadedFiles();
+        const served = readPhoto(copy);
+        const photo = readPhoto(literal);
+        expect(served).not.toEqual(photo);
+        expect(served).not.toEqual(readPhoto(source));
+        const get = () => request.get(`/uploads/${copy}`).expect(200);
+        expect((await get()).body).toEqual(served);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const added = await run(operation, recipe);
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
+        expect((await get()).body).toEqual(served);
+        await withBackupArchive(new AbortController().signal, async (file) => {
+          expect(new AdmZip(file).getEntry(`uploads/${copy}`)?.getData()).toEqual(served);
+        });
+        await expectKept(other, photo, [...files, ...added]);
+        expect((await get()).body).toEqual(served);
+      },
+    );
+
+    it.each(forEachOperation([['old-480.webp#ancienne.jpg'], ['/old-480.webp']]))(
+      'a %s keeps the only served file when the literal photo %s is missing',
+      async (operation, name) => {
         const [recipe] = await storePhotos(['old.jpg']);
         await backfillImageVariants(prisma);
-        const name = 'old-480.webp#ancienne.jpg';
         const other = await seedCocktail({ imagePath: name });
+        const get = () => request.get('/uploads/old-480.webp').expect(200);
+        const served = (await get()).body;
         const before = uploadedFiles();
         const contents = before.map(readPhoto);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const added = await run(operation, recipe);
 
+        expect((await get()).body).toEqual(served);
         expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiguous/i));
         expect(await recipes()).toContainEqual({ id: other.id, imagePath: name });
         expect(uploadedFiles()).toEqual([...before, ...added].sort());
@@ -2545,17 +2576,27 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
         await client.$disconnect();
       }
       const entry = `uploads/${name}`;
+      const entries = new AdmZip(original).getEntries();
+      expect(entries.filter((item) => item.entryName === entry)).toHaveLength(1);
       expect(archive.getEntry(`uploads/${copy}`)).toBeNull();
       const saved = path.join(dir, 'saved.webp');
       fs.writeFileSync(saved, archive.getEntry(entry)!.getData());
       const former = readPhoto(name);
       expect(fs.readFileSync(saved)).toEqual(former);
       archive.deleteFile(entry);
+      const repaired = archive.toBuffer();
+      const checked = new AdmZip(repaired);
+      expect(checked.getEntries()).toHaveLength(entries.length - 1);
+      for (const item of entries) {
+        if (item.entryName !== entry) {
+          expect(checked.readFile(item.entryName)?.equals(item.getData())).toBe(true);
+        }
+      }
 
       const restored = await request
         .post('/api/backup/import')
         .set(authHeader())
-        .attach('backup', archive.toBuffer(), 'copy.zip');
+        .attach('backup', repaired, 'copy.zip');
       if (restored.status === 200) await backfillImageVariants(prisma);
       expect(restored.status).toBe(200);
       expect(restored.body.skippedFiles).toBe(0);
