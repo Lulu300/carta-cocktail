@@ -1,3 +1,5 @@
+import { pageHistory } from '../hooks/pageHistory';
+
 const LAST_RELOAD_KEY = 'chunkReloadAt';
 // A second failure this soon after a reload means the fresh page is broken too:
 // stop reloading so the visitor does not get stuck in a loop.
@@ -19,7 +21,7 @@ export function registerChunkReloadHandler(target: ReloadTarget = window): void 
   target.addEventListener('vite:preloadError', () => {
     // Offline, the chunk is not missing but unreachable: a reload would only
     // replace the page with the browser's offline error.
-    if (target.navigator.onLine === false) return;
+    if (pageHistory.dirty || target.navigator.onLine === false) return;
     const now = Date.now();
     try {
       if (reloadedRecently(target.sessionStorage, now)) return;

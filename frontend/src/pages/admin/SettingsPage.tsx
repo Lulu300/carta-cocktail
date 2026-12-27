@@ -7,6 +7,8 @@ import {
   backup as backupApi,
 } from '../../services/api';
 import type { AdminSiteSettings, BackupRestoreResult } from '../../types';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { readSessionToken } from '../../services/sessionToken';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -85,7 +87,13 @@ function needsAdminAttention(result: BackupRestoreResult): boolean {
   return result.restartRecommended || result.skippedFiles > 0;
 }
 
-function RestoreReport({ result }: { result: BackupRestoreResult }) {
+function RestoreReport({
+  result,
+  onSignIn,
+}: {
+  result: BackupRestoreResult;
+  onSignIn: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className="mt-4 space-y-3">
@@ -101,7 +109,7 @@ function RestoreReport({ result }: { result: BackupRestoreResult }) {
           {t('settings.backup.skippedFiles', { count: result.skippedFiles })}
         </p>
       )}
-      <Button variant="secondary" size="sm" onClick={openSignInAfterRestore}>
+      <Button variant="secondary" size="sm" onClick={onSignIn}>
         {result.restartRecommended
           ? t('settings.backup.signInAfterRestart')
           : t('auth.signInAgain')}
@@ -115,20 +123,31 @@ function SiteSettingsForm({ initial }: { initial: AdminSiteSettings }) {
   const { refresh: refreshSiteSettings } = useSiteSettings();
   const [siteName, setSiteName] = useState(initial.siteName);
   const [siteIcon, setSiteIcon] = useState(initial.siteIcon);
+  const [savedSite, setSavedSite] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  useUnsavedChanges(siteName !== savedSite.siteName, siteName);
+  useUnsavedChanges(siteIcon !== savedSite.siteIcon, siteIcon);
   const [siteMessage, setSiteMessage] = useState('');
   const [siteError, setSiteError] = useState('');
   const siteIconHintId = useId();
 
   const handleSiteSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setSiteMessage('');
     setSiteError('');
     try {
-      await settingsApi.update({ siteName, siteIcon });
+      const saved = await settingsApi.update({ siteName, siteIcon });
+      setSavedSite(saved);
+      setSiteName((current) => (current === siteName ? saved.siteName : current));
+      setSiteIcon((current) => (current === siteIcon ? saved.siteIcon : current));
       setSiteMessage(t('settings.siteUpdated'));
       await refreshSiteSettings();
     } catch (err: unknown) {
       setSiteError(err instanceof Error ? err.message : t('common.error'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -175,16 +194,26 @@ function SiteSettingsForm({ initial }: { initial: AdminSiteSettings }) {
       {siteMessage && <p className="mt-4 text-sm text-success">{siteMessage}</p>}
       {siteError && <p className="mt-4 text-sm text-danger">{siteError}</p>}
 
-      <Button type="submit" className="mt-6">
+      <Button type="submit" disabled={saving} className="mt-6">
         {t('common.save')}
       </Button>
     </form>
   );
 }
 
+function profileValidationError(
+  sessionToken: string | null,
+  password: string,
+  confirmation: string,
+) {
+  // HTTP reads storage at dispatch. Never send these credentials with a different session.
+  if (!sessionToken || readSessionToken() !== sessionToken) return 'settings.sessionChanged';
+  if (password && password !== confirmation) return 'settings.passwordMismatch';
+}
+
 export default function SettingsPage() {
   const { t } = useTranslation();
-  const { user, updateSession, logout } = useAuth();
+  const { user, updateSession, logout, token: sessionToken } = useAuth();
   const confirm = useConfirm();
 
   const siteQuery = useInitialSettings();
@@ -196,15 +225,20 @@ export default function SettingsPage() {
   // Profile settings
   // What the admin typed; null while the field shows the email of the session.
   const [typedEmail, setTypedEmail] = useState<string | null>(null);
-  const email = typedEmail ?? user?.email ?? '';
+  const sessionEmail = user?.email ?? '';
+  const email = typedEmail ?? sessionEmail;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
   const [loggingOutEverywhere, setLoggingOutEverywhere] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   // The server asks for the current password before changing the login email or the password
-  const isEmailChanged = email !== user?.email;
+  const isEmailChanged = email !== sessionEmail;
+  const guard = useUnsavedChanges(
+    [isEmailChanged, currentPassword, newPassword, confirmPassword].some(Boolean),
+  );
   const isCurrentPasswordRequired = isEmailChanged || newPassword !== '';
 
   // Backup settings
@@ -223,29 +257,36 @@ export default function SettingsPage() {
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProfile) return;
     setProfileMessage('');
     setProfileError('');
 
-    if (newPassword && newPassword !== confirmPassword) {
-      setProfileError(t('settings.passwordMismatch'));
+    const validationError = profileValidationError(sessionToken, newPassword, confirmPassword);
+    if (validationError) {
+      setProfileError(t(validationError));
       return;
     }
 
     try {
+      setSavingProfile(true);
       const data: { email?: string; currentPassword?: string; newPassword?: string } = {};
       if (isEmailChanged) data.email = email;
       if (newPassword) data.newPassword = newPassword;
       if (isCurrentPasswordRequired) data.currentPassword = currentPassword;
 
       const { token, ...updatedUser } = await settingsApi.updateProfile(data);
+      // A late password change must not sign a logged-out admin back in.
+      if (readSessionToken() !== sessionToken) return;
       updateSession(updatedUser, token);
       setProfileMessage(t('settings.profileUpdated'));
-      setTypedEmail(null);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      setTypedEmail((current) => (current === typedEmail ? null : current));
+      setCurrentPassword((current) => (current === currentPassword ? '' : current));
+      setNewPassword((current) => (current === newPassword ? '' : current));
+      setConfirmPassword((current) => (current === confirmPassword ? '' : current));
     } catch (err: unknown) {
       setProfileError(err instanceof Error ? err.message : t('common.error'));
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -271,6 +312,7 @@ export default function SettingsPage() {
       return;
     }
     // The token of this session is revoked too: clear it, then reload on the sign-in page.
+    guard?.endSession();
     logout();
     openSignInAfterLogoutEverywhere();
   };
@@ -324,6 +366,11 @@ export default function SettingsPage() {
     }
   };
 
+  const signInAfterRestore = () => {
+    guard?.endSession();
+    openSignInAfterRestore();
+  };
+
   const handleBackupImport = async () => {
     if (!backupFile) return;
     const confirmed = await confirm({
@@ -361,7 +408,7 @@ export default function SettingsPage() {
         setRestoreResult(result);
       } else {
         // Nothing to read here: the sign-in page says that the backup was restored.
-        openSignInAfterRestore();
+        signInAfterRestore();
       }
     } catch (err: unknown) {
       showBackupError(err, restoreMayStillRun('settings.backup.restoreTimeout'));
@@ -391,6 +438,7 @@ export default function SettingsPage() {
 
       {/* Profile Settings */}
       <form
+        onChangeCapture={() => guard?.edit()}
         onSubmit={handleProfileSave}
         className="bg-surface border border-line rounded-card p-6 mb-8"
       >
@@ -444,7 +492,9 @@ export default function SettingsPage() {
         {profileError && <p className="mt-4 text-sm text-danger">{profileError}</p>}
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button type="submit">{t('common.save')}</Button>
+          <Button type="submit" disabled={savingProfile}>
+            {t('common.save')}
+          </Button>
           <Button
             variant="secondary"
             onClick={handleLogoutEverywhere}
@@ -534,7 +584,7 @@ export default function SettingsPage() {
         </div>
 
         {backupMessage && <p className="mt-4 text-sm text-success">{backupMessage}</p>}
-        {restoreResult && <RestoreReport result={restoreResult} />}
+        {restoreResult && <RestoreReport result={restoreResult} onSignIn={signInAfterRestore} />}
         {backupError && (
           <p role="alert" className="mt-4 text-sm text-danger">
             {backupError}

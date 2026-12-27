@@ -5,6 +5,7 @@ import {
   EMPTY_COCKTAIL_FORM,
   cocktailFormSchema,
   fromCocktail,
+  sameRecipe,
   newIngredientRow,
   toCocktailInput,
   type CocktailFormValues,
@@ -29,6 +30,20 @@ function formWith(
 ): CocktailFormValues {
   return { ...EMPTY_COCKTAIL_FORM, name: 'Mojito', ingredients: rows, ...overrides };
 }
+
+it('ignores only the order of preferences when comparing recipe drafts', () => {
+  const first = { ...EMPTY_ROW, preferredBottleIds: [1, 2] };
+  const second = { ...EMPTY_ROW, quantity: 3 };
+  const steps = [{ text: 'Mix' }, { text: 'Pour' }];
+  const initial = formWith([first, second], { instructions: steps });
+  const withRows = (...rows: IngredientRowValues[]) => formWith(rows, { instructions: steps });
+  expect(sameRecipe(initial, withRows({ ...first, preferredBottleIds: [2, 1] }, second))).toBe(
+    true,
+  );
+  expect(sameRecipe(initial, withRows({ ...first, preferredBottleIds: [2] }, second))).toBe(false);
+  expect(sameRecipe(initial, withRows(second, first))).toBe(false);
+  expect(sameRecipe(initial, { ...initial, instructions: [...steps].reverse() })).toBe(false);
+});
 
 /** Error messages by path, e.g. { 'ingredients.0.bottleId': 'validation.sourceRequired' }. */
 function errorsOf(values: CocktailFormValues): Record<string, string> {
