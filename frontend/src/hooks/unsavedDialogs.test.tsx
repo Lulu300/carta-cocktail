@@ -95,6 +95,26 @@ it('treats a category supplied by the bottle link as initial', async () => {
   expect(warned()).toBe(false);
 });
 
+it.each([
+  ['Add Category', <CategoriesPage />],
+  ['Add Ingredient', <IngredientsPage />],
+] as const)('protects just a collapsed translation in %s until reset', async (add, page) => {
+  const user = openPage('', { dashboard: page });
+  await user.click(button(add));
+  const translations = action('Translations');
+  await user.click(translations);
+  change(field('Français'), 'Citron');
+  await user.click(translations);
+  escape();
+  await user.click(button('Stay'));
+  await user.click(translations);
+  expect(field('Français')).toHaveValue('Citron');
+  change(field('Français'), '');
+  expect(warned()).toBe(false);
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
 it('keeps the missing type error on cancelled discard', async () => {
   const user = openPage('', { dashboard: <CategoriesPage /> });
   await user.click(button('Add Category'));
