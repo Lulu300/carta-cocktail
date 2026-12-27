@@ -148,7 +148,7 @@ export function BottleImportResult({
 function RecordedStock({ matches }: { matches: StockMatch[] }) {
   const { t } = useTranslation();
   return (
-    <ul className="max-h-[30vh] overflow-y-auto space-y-3">
+    <ul className="max-h-[30vh] overflow-y-auto space-y-3 wrap-anywhere">
       {matches.map((match) => (
         <li key={match.id}>
           <p className="font-semibold">

@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { expectAccessible } from '../support/a11y';
@@ -10,11 +11,12 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   request,
 }) => {
   const api = new AdminApi(request);
-  const original = uniqueName('Rum');
+  // Both stock lists must wrap unbroken names even when the dialog itself fits.
+  const original = uniqueName('Rum').replace(' ', '').padEnd(80, 'M');
   const other = uniqueName('Gold');
   const rum = await api.createCategory(original);
   const gold = await api.createCategory(other);
-  const first = uniqueName('Reserve');
+  const first = uniqueName('Reserve').replace(' ', '').padEnd(80, 'W');
   const second = uniqueName('Amber');
 
   const attempts: unknown[] = [];
@@ -116,9 +118,19 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await open.click();
   await focused('Import outcome unknown');
   await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
-  const match = dialog.getByRole('listitem').filter({ hasText: first });
-  await expect(match).toContainText(original);
-  await expect(match).toContainText('Total recorded 2 · Available 2 · Empty in history 0');
+  const expectRecordedStock = async (list: Locator) => {
+    const match = list.getByRole('listitem').filter({ hasText: first });
+    await expect(match).toBeVisible();
+    await expect(match).toContainText(original);
+    await expect(match).toContainText('Total recorded 2 · Available 2 · Empty in history 0');
+    const { clientWidth, scrollWidth } = await list.evaluate((node) => ({
+      clientWidth: node.clientWidth,
+      scrollWidth: node.scrollWidth,
+    }));
+    expect(scrollWidth, 'stock list width').toBeLessThanOrEqual(clientWidth);
+  };
+  const initialStock = dialog.locator('details').getByRole('list');
+  await expectRecordedStock(initialStock);
   await expect(confirm).toHaveCount(0);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual({
@@ -136,7 +148,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await expect(dialog.getByText('Potential duplicates detected')).toBeVisible();
   await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
   await dialog.locator('summary').click();
-  await expect(match).toBeVisible();
+  await expectRecordedStock(initialStock);
   expect(uploads).toHaveLength(2);
   expect(attempts).toHaveLength(2);
   await action('Back').click();
@@ -160,8 +172,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await next.click();
   await focused('Import summary');
   const current = dialog.getByRole('status').filter({ hasText: first });
-  await expect(current).toContainText(original);
-  await expect(current).toContainText('Total recorded 2 · Available 2 · Empty in history 0');
+  await expectRecordedStock(current.getByRole('list'));
   expect(stockReads).toBe(3);
   expect(attempts).toHaveLength(2);
   await action('Back').click();
