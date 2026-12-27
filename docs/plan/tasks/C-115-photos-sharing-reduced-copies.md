@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-110]
 touches: [docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/D-84-plan-relative-links.md]
 sources: []
 branch: docs/C-115-photos-sharing-reduced-copies
-pr:
+pr: 461
 ---
 
 ## Contexte
@@ -48,9 +48,9 @@ Un diagnostic, sans changer le comportement :
 
 ## Critères d'acceptation
 
-- [ ] Chaque effet déduit est reproduit ou écarté, avec la commande et le résultat.
-- [ ] Une recommandation chiffrée est au Journal, avec la question à poser au propriétaire si elle change le produit.
-- [ ] Aucune règle de refus, migration ni modification de photo n’est ajoutée par cette fiche.
+- [x] Chaque effet déduit est reproduit ou écarté, avec la commande et le résultat.
+- [x] Une recommandation chiffrée est au Journal, avec la question à poser au propriétaire si elle change le produit.
+- [x] Aucune règle de refus, migration ni modification de photo n’est ajoutée par cette fiche.
 
 ## Tests à ajouter ou adapter
 
@@ -132,3 +132,5 @@ La relecture a révélé que le tableau généré résout le lien relatif préex
 ### 2026-12-27 · Intégration après E-104
 
 Fusion locale de `6caaee7eb5963a3ed1818d454f18d197ab3c754d` dans `4f7313f7` sans conflit. Les huit fichiers entrants sont distincts des deux fiches. Les deux diffs comparés avant et après intégration sont identiques dans chaque sens. Les contrôles de la branche intégrée sont distincts de la campagne photo sur `2e79fb27`, qui n’a pas été rejouée. Aucun changement de comportement en production dans C-115.
+
+Après simulation, `node scripts/workflow/verify.mjs C-115 --targeted --json --frontend-workers 3` réussit les 11 commandes sur `65300f9c` propre, dont les contrôles de parité Compose et des workflows. Les deux fiches sont dans le périmètre. La [PR 461](https://github.com/Lulu300/carta-cocktail/pull/461) porte le bilan complet du dernier commit. D-84 reste à faire séparément.
