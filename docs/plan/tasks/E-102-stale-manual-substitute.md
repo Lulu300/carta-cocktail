@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-86]
 touches: [frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportStepConfirm.tsx, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/components/import/ImportStepResolve.test.tsx, frontend/src/components/import/useImportReferenceLists.ts, frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts]
 sources: []
 branch: fix/E-102-stale-manual-substitute
-pr:
+pr: 455
 ---
 
 ## Contexte
@@ -45,12 +45,12 @@ Constat fait pendant [C-86](C-86-moved-preference-reimport.md). À l’étape de
 
 ## Critères d'acceptation
 
-- [ ] Après une actualisation, une bouteille de remplacement déplacée ou supprimée n’est plus envoyée et un choix est redemandé.
-- [ ] Aucune création ni autre bouteille ne remplace d’office le choix perdu.
-- [ ] Un choix encore valable est conservé pendant le chargement, pendant l’actualisation et après un échec de lecture des bouteilles.
-- [ ] La liste n’affiche jamais une autre bouteille que celle qui sera envoyée.
-- [ ] Les autres choix, les saisies et les autres recettes du lot sont conservés.
-- [ ] Les préférences en conflit de C-86 gardent leur comportement.
+- [x] Après une actualisation, une bouteille de remplacement déplacée ou supprimée n’est plus envoyée et un choix est redemandé.
+- [x] Aucune création ni autre bouteille ne remplace d’office le choix perdu.
+- [x] Un choix encore valable est conservé pendant le chargement, pendant l’actualisation et après un échec de lecture des bouteilles.
+- [x] La liste n’affiche jamais une autre bouteille que celle qui sera envoyée.
+- [x] Les autres choix, les saisies et les autres recettes du lot sont conservés.
+- [x] Les préférences en conflit de C-86 gardent leur comportement.
 
 ## Tests à ajouter ou adapter
 
@@ -93,3 +93,8 @@ Constat fait pendant [C-86](C-86-moved-preference-reimport.md). À l’étape de
 - 2026-12-27 — Cinquième relecture, reproduite sur `9d9ceaf6`. Sept échecs sur huit tests ciblés. Après réaffectation de Rhum 10 vers Gin 11, Clairin 43 choisie dans Gin devient Maison 43 dans Rhum. Après le refus simulé et un retour au fichier pendant le contrôle, une correspondance simple ou ambiguë du fichier réintroduit 43 dans la liste de Gin. Suivant reste actif ou le résumé reste ouvert. Le second POST renvoie 43 pour la destination 11.
 - 2026-12-27 — Sur `4ba25a85`, la sélection applique le même filtre de destination au stock, aux correspondances et au substitut mémorisé. Le test du réducteur fournit désormais une bouteille dans la catégorie de sa référence au lieu de la catégorie par défaut de la fabrique. Dix paires Chromium simulées en français et en anglais. Dans les huit cas de perte, la liste revient à son invitation, le badge indique « Choix requis » et Suivant est bloqué, avec retour aux choix depuis le résumé. Seul 42 est envoyé après sélection explicite, toujours vers Gin 11. Les deux témoins compatibles gardent 43 dans Gin. Les 68 parcours précédents gardent les mêmes états, résumés et 110 POST.
 - 2026-12-27 — Deux passages des huit nouveaux tests, les 392 tests d’import et les 2 771 tests frontend réussissent. Couverture de 99,61 % des lignes et de 92 lignes modifiées sur 92 mesurées. Format, types, lint, build et deux CSS contrôlés. JavaScript public de 139 987 octets gzip à l’intégration puis 139 978 sur 140 000 après correction. Précache de 20 fichiers sans code administrateur. Les essais sur pile, la vérification complète, la publication et la relecture finale restent à faire.
+- 2026-12-27 — Fusion locale `5b2ea7fc` de la tête relue `b0b1a7d3` avec `8126b472`. Sur cette fusion, trois parcours Chromium supplémentaires sur pile isolée avec données synthétiques, sans simulation du réseau. Les 78 parcours bilingues sur `4ba25a85` gardent leur portée propre, dont les deux ordres d’arrivée, les pannes et les retours au fichier.
+- 2026-12-27 — Après le choix de Clairin, le déplacement en anglais donne un vrai 400 `importBottleCategory` sans détails et la suppression en français un vrai 400 `importUnresolved` pour Maison à l’index 1. Après actualisation, la liste revient à son invitation, le badge redemande un choix et Suivant est bloqué. La contenance de Reserve reste à 800 ml. Seul l’identifiant du substitut change après le choix explicite de Dorado. Les deux confirmations donnent 201 et les détails relus indiquent 1 cl de Reserve et 3 cl de Dorado.
+- 2026-12-27 — Comparaison de quatorze tables métier en lecture seule. La première différence correspond à la seule mutation volontaire du stock. Même état après chaque refus et avant le nouvel envoi. Chaque succès ajoute uniquement le cocktail, les deux lignes et Reserve. Les relevés portent sur les différences persistantes aux instants observés. Ils ne tracent ni les opérations annulées ou compensées, ni les autres tables, séquences ou fichiers.
+- 2026-12-27 — Témoin C-71 séparé sur la même pile. Le GET initial connaît une seule Maison. Après ajout d’un homonyme, l’aperçu et la liste proposent les deux. Le résumé, la confirmation explicite en 201 et le détail relu indiquent le second. Seuls le cocktail et sa ligne sont ajoutés. Les trois parcours et leur connexion totalisent 79 requêtes mesurées sur 600, sans 429 ni réponse manquante.
+- 2026-12-27 — PR #455 vers `develop`. Sur la fusion propre, les 23 commandes de vérification ciblée passent avec trois workers frontend. Les 2 771 tests frontend, les deux passages Smoke et les quatre profils Playwright réussissent. Les profils totalisent respectivement 387, 188, 346 et 346 requêtes par pile, sans réponse manquante ni 429. JavaScript initial de 139 978 octets gzip sur 140 000. Le bilan de la vérification complète du dernier commit et la relecture indépendante seront consignés sur la PR.
