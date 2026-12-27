@@ -18,6 +18,7 @@ export default function BottleGroupRow({
   const { t } = useTranslation();
   const hasStrength = group.alcoholPercentage !== null;
   const hiddenLocationCount = group.locations.length - MAX_VISIBLE_LOCATIONS;
+  const moreLabel = hiddenLocationCount > 0 ? `+${hiddenLocationCount}` : null;
 
   return (
     <div className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
@@ -47,14 +48,17 @@ export default function BottleGroupRow({
               {group.count > 1 && ` (${location.count})`}
             </span>
           ))}
-          {hiddenLocationCount > 0 && (
+          {moreLabel && (
             <button
               type="button"
               onClick={() => onShowLocations(group)}
-              aria-label={t('public.showAllLocations', { count: group.locations.length })}
+              aria-label={t('public.showAllLocations', {
+                label: moreLabel,
+                count: group.locations.length,
+              })}
               className="text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1"
             >
-              +{hiddenLocationCount}
+              {moreLabel}
             </button>
           )}
         </div>
