@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-105]
 touches: [backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, docs/plan/tasks/C-119-recipe-import-confirm-diagnostics.md]
 sources: []
 branch: fix/C-112-import-confirm-bounded-diagnostics
-pr:
+pr: 451
 ---
 
 ## Contexte
@@ -72,4 +72,10 @@ Sur SQLite de test, les mêmes cas synthétiques donnent 19, 20 et 21 détails s
 
 Avant et après, les 2 000 lignes sans catégorie dans le fichier, chacune avec son choix, donnent un 201 et 2 000 bouteilles dans la catégorie choisie. Les tests ciblés couvrent aussi les limites de lignes, de bouteilles, de quantité par ligne et de taille du corps JSON.
 
-Seule extension de `touches`, la fiche [C-119](C-119-recipe-import-confirm-diagnostics.md) consigne la configuration lue pour les recettes. Aucun essai ni changement de cette route. La validation complète et la PR restent à faire après le signal du coordinateur.
+Seule extension de `touches`, la fiche [C-119](C-119-recipe-import-confirm-diagnostics.md) consigne la configuration lue pour les recettes. Aucun essai spécifique ni changement de cette route.
+
+### 2026-12-27 · Intégration et [PR #451](https://github.com/Lulu300/carta-cocktail/pull/451)
+
+Après la relecture intermédiaire favorable, fusion de `develop` (`a88b04c5`) sans conflit. Les quatre fichiers relus sont inchangés. Les onze tests témoins passent sur `77e946a9`. La limite de 2 000 lignes est contrôlée par le schéma. À 5 Mio exactement, le corps de test est lu puis refusé en 400 pour son contenu invalide. Un octet de plus donne un 413.
+
+Sur ce commit propre, les 24 commandes de la validation ciblée réussissent sous Node 26.15.0, dont les 3 088 tests backend, les deux passages Smoke et les 82 tests Playwright. Sur 600 requêtes par lancement, il en reste 240 pour Chromium principal, 412 pour les menus, 257 pour le menu public et 256 sur mobile. La requête sans réponse du menu public est comptée. Aucun 429. La PR regroupe les preuves de validation complète et le bilan de CI du dernier commit.
