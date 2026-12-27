@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
 sources: []
 branch: fix/C-117-keep-referenced-photos
-pr:
+pr: 454
 ---
 
 ## Contexte
@@ -53,16 +53,16 @@ Le contrat des deux routes ne change pas : la recette est déjà supprimée ou m
 
 ## Critères d'acceptation
 
-- [ ] La perte est reproduite par les deux routes avant correctif, avec les preuves au Journal.
-- [ ] Après suppression ou remplacement, toute photo principale encore référencée garde ses octets et sa référence, pour les trois suffixes et sur les deux types de volumes.
-- [ ] Une photo référencée par deux recettes reste en place tant que l’une d’elles l’utilise, et disparaît avec la dernière.
-- [ ] Si la vérification des références échoue, aucun fichier n’est supprimé, la réponse de la route ne change pas et l’échec est journalisé.
-- [ ] Quand la vérification et le nettoyage réussissent, les fichiers que plus aucune recette n’utilise sont supprimés. En cas d’échec du nettoyage, le fichier concerné reste en place et l’erreur est journalisée.
-- [ ] Pour une sauvegarde initialement complète, l’aller-retour automatique réussit en dehors des motifs de refus admis. Toute restauration réussie restitue les octets des photos restantes aux chemins demandés. Si un échec de vérification ou de nettoyage laisse une ancienne photo sans référence à la place d’une copie recréable, C-110 refuse avant toute bascule (400) quand cette copie manque sous son nom exact et que le volume confond les deux graphies. Le retrait sur copie exige une entrée simple, unique, réellement inutilisée et mise à l’abri.
-- [ ] Avec ou sans fichier en sous-dossier, refuser avant tout remplacement (HTTP 400) si l’accès à une photo principale n’est pas garanti sur le volume cible. Vérifier l’adresse réellement demandée en plus du nom littéral. Aucune substitution. Une largeur WebP facultative absente ne suffit pas à justifier ce refus. Préserver l’instance, la session, le jeton et le ZIP.
-- [ ] Quand les deux images sont nécessaires, conserver les chemins à la racine et en sous-dossier et leurs contenus, ou refuser avant bascule (400) si leur coexistence sûre est impossible. Aucune image nécessaire ignorée, aplatie ou remplacée. Vérifier l’instance, la session, le jeton et le ZIP après refus.
-- [ ] Pour l’alias encore servi qui déclenche C-110, documenter et tester séparément la réattribution à la bonne recette sous un nom distinct sur copie isolée. Vérifier les associations, les GET, les octets et le nouvel aller-retour, l’intégrité du ZIP source et les arrêts au moindre doute.
-- [ ] Maintenir C-107 à C-110, les plafonds, les contrats des deux routes, le format et le traitement des autres archives. Aucune migration ni réattribution automatique en production.
+- [x] La perte est reproduite par les deux routes avant correctif, avec les preuves au Journal.
+- [x] Après suppression ou remplacement, toute photo principale encore référencée garde ses octets et sa référence, pour les trois suffixes et sur les deux types de volumes.
+- [x] Une photo référencée par deux recettes reste en place tant que l’une d’elles l’utilise, et disparaît avec la dernière.
+- [x] Si la vérification des références échoue, aucun fichier n’est supprimé, la réponse de la route ne change pas et l’échec est journalisé.
+- [x] Quand la vérification et le nettoyage réussissent, les fichiers que plus aucune recette n’utilise sont supprimés. En cas d’échec du nettoyage, le fichier concerné reste en place et l’erreur est journalisée.
+- [x] Pour une sauvegarde initialement complète, l’aller-retour automatique réussit en dehors des motifs de refus admis. Toute restauration réussie restitue les octets des photos restantes aux chemins demandés. Si un échec de vérification ou de nettoyage laisse une ancienne photo sans référence à la place d’une copie recréable, C-110 refuse avant toute bascule (400) quand cette copie manque sous son nom exact et que le volume confond les deux graphies. Le retrait sur copie exige une entrée simple, unique, réellement inutilisée et mise à l’abri.
+- [x] Avec ou sans fichier en sous-dossier, refuser avant tout remplacement (HTTP 400) si l’accès à une photo principale n’est pas garanti sur le volume cible. Vérifier l’adresse réellement demandée en plus du nom littéral. Aucune substitution. Une largeur WebP facultative absente ne suffit pas à justifier ce refus. Préserver l’instance, la session, le jeton et le ZIP.
+- [x] Quand les deux images sont nécessaires, conserver les chemins à la racine et en sous-dossier et leurs contenus, ou refuser avant bascule (400) si leur coexistence sûre est impossible. Aucune image nécessaire ignorée, aplatie ou remplacée. Vérifier l’instance, la session, le jeton et le ZIP après refus.
+- [x] Pour l’alias encore servi qui déclenche C-110, documenter et tester séparément la réattribution à la bonne recette sous un nom distinct sur copie isolée. Vérifier les associations, les GET, les octets et le nouvel aller-retour, l’intégrité du ZIP source et les arrêts au moindre doute.
+- [x] Maintenir C-107 à C-110, les plafonds, les contrats des deux routes, le format et le traitement des autres archives. Aucune migration ni réattribution automatique en production.
 
 ## Tests à ajouter ou adapter
 
@@ -393,3 +393,16 @@ Les 48 essais de chemins donnent 46 succès et deux refus C-110 (`aaafd9be`, `01
 ### 2026-12-27 · Intégration d’E-112 et préparation de la validation
 
 Fusion locale de `8a8381f4` à `959925a0`. Les quinze chemins entrants sont distincts des treize de C-117. Renommage de la branche locale encore inédite en `fix/C-117-keep-referenced-photos`. Le backend entier, les constructeurs d’adresses et le composant de photo, les deux guides concernés et la fiche C-120 ont les mêmes objets Git qu’à `728f7970`. Les résultats APFS ci-dessus restent ceux des sondes à `adea5ed4` et `728f7970`. Parmi les 138 instances de la seconde révision, 18 atteignent 10 sauvegardes sur 10 sans 429. Les 5 594 réponses cumulées des deux révisions ne mesurent aucun profil de pile.
+
+### 2026-12-27 · Validation ciblée et PR 454
+
+Le ciblé réel à `c66a034f4a003fc8b540dc491ef084eaa60d89de`, base `8a8381f4996704f5dea3da3668b9cc2a523eb3f8`, passe les 24 commandes sur tête propre. Backend en série, 3 289 réussites et six cas de coexistence ignorés sur le volume insensible. Parité Compose, Smoke et UID personnalisé réussis. Les quatre profils Playwright passent sur leurs piles isolées. Les marges ci-dessous portent sur chaque lancement entier et incluent les requêtes sans réponse. Aucun HTTP 429.
+
+| Profil | Tests réussis | Requêtes | Sans réponse | Décompte API | Marge sur 600 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| chromium-main | 29 | 387 | 0 | 387 | 213 |
+| chromium-menus | 10 | 188 | 2 | 188 | 412 |
+| chromium-public | 22 | 345 | 0 | 345 | 255 |
+| mobile | 22 | 344 | 0 | 344 | 256 |
+
+Les deux requêtes sans réponse ont été transmises par nginx. Le ciblé ne vaut pas contrôle complet. La [PR 454](https://github.com/Lulu300/carta-cocktail/pull/454) porte le bilan du dernier commit, les couvertures et l’état de la CI. Aucune migration ni action de mise à niveau requise. C-120 reste à réaliser après la fusion de C-117.
