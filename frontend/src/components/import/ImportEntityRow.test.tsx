@@ -25,6 +25,7 @@ interface HarnessProps {
   categoryTypes?: CategoryType[];
   categories?: Category[];
   units?: Unit[];
+  reusable?: ImportEntityRef[];
 }
 
 /** Holds the resolution like the resolve step does. */
@@ -37,6 +38,7 @@ function Harness({
   categoryTypes = [],
   categories = [],
   units = [],
+  reusable = [],
 }: HarnessProps) {
   const [resolution, setResolution] = useState(initial);
   return (
@@ -46,10 +48,12 @@ function Harness({
       existingOptions={existingOptions}
       resolution={resolution}
       onChange={(next) => {
-        setResolution(next);
+        const stored = type === 'bottles' ? { ...next, explicit: true } : next;
+        setResolution(stored);
         onChange?.(next);
       }}
       allowSkip={type === 'bottles'}
+      reusable={reusable}
       existingRows={{ categoryTypes, categories, units }}
     />
   );
@@ -998,5 +1002,304 @@ describe('ImportEntityRow - names of the file that differ only by case', () => {
 
       expect(screen.queryByText(/Conversion in the file/)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('ImportEntityRow - status presentation (E-104)', () => {
+  const toneClasses = {
+    success: { dot: 'bg-success', badge: ['bg-success/10', 'text-success'] },
+    warning: { dot: 'bg-warning', badge: ['bg-warning/10', 'text-warning'] },
+    danger: { dot: 'bg-danger', badge: ['bg-danger/10', 'text-danger'] },
+    info: { dot: 'bg-info', badge: ['bg-info/10', 'text-info'] },
+  } as const;
+
+  function expectRowStatus(
+    header: HTMLElement,
+    tone: keyof typeof toneClasses,
+    label: string,
+  ): void {
+    const spans = header.querySelectorAll(':scope > span');
+    const dot = spans[0];
+    const badge = spans[2];
+    expect(dot).toHaveClass(toneClasses[tone].dot);
+    expect(badge).toHaveTextContent(label);
+    expect(badge).toHaveClass(...toneClasses[tone].badge);
+  }
+
+  const rhumBottles: ExistingOption[] = [
+    { id: 101, name: 'Havana 3', category: { name: 'Rhum' } },
+    { id: 102, name: 'Havana 3', category: { name: 'Rhum' } },
+    { id: 103, name: 'Clairin', category: { name: 'Rhum' } },
+  ];
+
+  it('aligns dot and badge on an ordinary ambiguous bottle across replace, create, invalid create, skip, reuse, and cancel', async () => {
+    const user = userEvent.setup();
+    const ambiguousBottle: ImportEntityResolution = {
+      ref: { key: '1', line: 1, name: 'Havana 3', categoryName: 'Rhum' },
+      existingMatch: null,
+      status: 'ambiguous',
+      ambiguousMatches: [
+        { id: 101, name: 'Havana 3' },
+        { id: 102, name: 'Havana 3' },
+      ],
+    };
+    const reusable: ImportEntityRef[] = [
+      { key: '0', line: 0, name: 'Havana 3', categoryName: 'Rhum' },
+    ];
+    render(
+      <Harness
+        entity={ambiguousBottle}
+        type="bottles"
+        existingOptions={rhumBottles}
+        reusable={reusable}
+      />,
+    );
+
+    const header = screen.getByRole('button', { name: /^Havana 3 · Rhum · Row 2/ });
+    expectRowStatus(header, 'danger', 'Choice required');
+
+    // Replacement
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '101');
+    expectRowStatus(header, 'info', 'Choice made');
+    expect(ambiguousBottle.status).toBe('ambiguous');
+
+    // Valid creation, then invalid creation (empty name, then empty capacity)
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(header, 'info', 'Choice made');
+
+    const name = screen.getByLabelText(/Name \(brand\)/);
+    await user.clear(name);
+    expectRowStatus(header, 'danger', 'Choice required');
+    await user.type(name, 'Havana 3');
+    expectRowStatus(header, 'info', 'Choice made');
+
+    const capacity = screen.getByLabelText(/Capacity \(ml\)/);
+    await user.clear(capacity);
+    expectRowStatus(header, 'danger', 'Choice required');
+    await user.type(capacity, '700');
+    expectRowStatus(header, 'info', 'Choice made');
+
+    // Reuse created bottle
+    await user.click(screen.getByRole('button', { name: /Reuse new bottle from Havana 3/ }));
+    expectRowStatus(header, 'info', 'Choice made');
+
+    // Skip
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expectRowStatus(header, 'info', 'Choice made');
+
+    // Cancel back to Use existing without picking a bottle
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(header, 'danger', 'Choice required');
+  });
+
+  it('aligns dot and badge on a C-86 conflicting preference across replace, remove, and cancel', async () => {
+    const user = userEvent.setup();
+    const conflictingPreference: ImportEntityResolution = {
+      ref: {
+        key: '0/0',
+        line: 0,
+        preferredIndex: 0,
+        name: 'Lagavulin',
+        categoryName: 'Rhum',
+        conflictingCategoryName: 'Whisky',
+      },
+      existingMatch: null,
+      status: 'ambiguous',
+      ambiguousMatches: [],
+    };
+    render(<Harness entity={conflictingPreference} type="bottles" existingOptions={rhumBottles} />);
+
+    const header = screen.getByRole('button', {
+      name: /^Lagavulin · Whisky · Row 1, preference 1/,
+    });
+    expectRowStatus(header, 'danger', 'Choice required');
+
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(header, 'danger', 'Choice required');
+
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '103');
+    expectRowStatus(header, 'info', 'Choice made');
+
+    await user.click(screen.getByRole('button', { name: 'Remove the preference' }));
+    expectRowStatus(header, 'info', 'Choice made');
+
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(header, 'danger', 'Choice required');
+  });
+
+  it('keeps default creation warning on missing bottles while flagging required choices and manual overrides', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        entity={missingBottle}
+        type="bottles"
+        existingOptions={rhumBottles}
+        initial={createResolution('bottles', missingBottle)}
+      />,
+    );
+
+    const header = screen.getByRole('button', { name: /^Havana 3/ });
+    expectRowStatus(header, 'warning', 'To create');
+
+    // Incomplete default creation keeps "To create" warning alongside the field error
+    const name = screen.getByLabelText(/Name \(brand\)/);
+    await user.clear(name);
+    expectRowStatus(header, 'warning', 'To create');
+    await user.type(name, 'Havana 3');
+    expectRowStatus(header, 'warning', 'To create');
+
+    // Switching to Use existing with several bottles requires a choice (danger)
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(header, 'danger', 'Choice required');
+
+    // Picking a substitute settles it in info
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '101');
+    expectRowStatus(header, 'info', 'Choice made');
+
+    // Skipping does not leave "To create"
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expectRowStatus(header, 'info', 'Choice made');
+
+    // Returning to Create restores default creation warning
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(header, 'warning', 'To create');
+  });
+
+  it('distinguishes an automatic match from manual overrides on matched bottles and units', async () => {
+    const user = userEvent.setup();
+    const matchedBottle: ImportEntityResolution = {
+      ref: { key: '0', line: 0, name: 'Clairin', categoryName: 'Rhum' },
+      existingMatch: { id: 103, name: 'Clairin' },
+      status: 'matched',
+    };
+    const { unmount } = render(
+      <Harness
+        entity={matchedBottle}
+        type="bottles"
+        existingOptions={rhumBottles}
+        initial={{ action: 'use_existing', existingId: 103 }}
+      />,
+    );
+
+    const bottleHeader = screen.getByRole('button', { name: /^Clairin · Rhum · Row 1/ });
+    expectRowStatus(bottleHeader, 'success', 'Match found');
+
+    await user.click(bottleHeader);
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '101');
+    expectRowStatus(bottleHeader, 'info', 'Choice made');
+
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '103');
+    expectRowStatus(bottleHeader, 'success', 'Match found');
+
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(bottleHeader, 'info', 'Choice made');
+    await user.clear(screen.getByLabelText(/Name \(brand\)/));
+    expectRowStatus(bottleHeader, 'danger', 'Choice required');
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expectRowStatus(bottleHeader, 'info', 'Choice made');
+    unmount();
+
+    const cl = buildUnit({ id: 1, name: 'Centilitre', abbreviation: 'cl' });
+    const ml = buildUnit({ id: 2, name: 'Millilitre', abbreviation: 'ml' });
+    const matchedUnit: ImportEntityResolution = {
+      ref: { name: 'Centilitre', abbreviation: 'cl' },
+      existingMatch: cl,
+      status: 'matched',
+    };
+    render(
+      <Harness
+        entity={matchedUnit}
+        type="units"
+        existingOptions={[cl, ml]}
+        units={[cl, ml]}
+        initial={{ action: 'use_existing', existingId: 1 }}
+      />,
+    );
+
+    const unitHeader = screen.getByRole('button', { name: /^Centilitre \(cl\)/ });
+    expectRowStatus(unitHeader, 'success', 'Match found');
+    await user.click(unitHeader);
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '2');
+    expectRowStatus(unitHeader, 'info', 'Choice made');
+
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(unitHeader, 'info', 'Choice made');
+    await user.clear(screen.getByLabelText(/Abbreviation/));
+    expectRowStatus(unitHeader, 'warning', 'To create');
+  });
+
+  it('updates dot, badge, and open-panel notice on ambiguous categories and units when resolved and cancelled', async () => {
+    const user = userEvent.setup();
+    const rhum = buildCategory({ id: 1, name: 'Rhum' });
+    const upperRhum = buildCategory({ id: 2, name: 'RHUM' });
+    const ambiguousCategory: ImportEntityResolution = {
+      ref: { name: 'rhum', type: 'SPIRIT', desiredStock: 1 },
+      existingMatch: null,
+      status: 'ambiguous',
+      ambiguousMatches: [rhum, upperRhum],
+    };
+    render(
+      <Harness
+        entity={ambiguousCategory}
+        type="categories"
+        existingOptions={[rhum, upperRhum]}
+        categories={[rhum, upperRhum]}
+        categoryTypes={[buildCategoryType({ name: 'SPIRIT' })]}
+      />,
+    );
+
+    const header = screen.getByRole('button', { name: /^rhum/ });
+    const notice = screen.getByText(/Several existing ones differ only by case: Rhum, RHUM/);
+    expectRowStatus(header, 'danger', 'Several matches');
+    expect(notice).toHaveClass('text-danger');
+
+    // Picking one settles header and removes red warning from the open notice
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '2');
+    expectRowStatus(header, 'info', 'Choice made');
+    expect(notice).toHaveClass('text-fg-muted');
+    expect(notice).not.toHaveClass('text-danger');
+
+    // Switching to Create with ambiguous name restores danger until renamed
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(header, 'danger', 'Several matches');
+    expect(notice).toHaveClass('text-danger');
+
+    await user.type(screen.getByLabelText(/^Name/), ' blanc');
+    expectRowStatus(header, 'info', 'Choice made');
+    expect(notice).toHaveClass('text-fg-muted');
+
+    // Cancelling back to Use existing without picking restores danger
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(header, 'danger', 'Several matches');
+    expect(notice).toHaveClass('text-danger');
+  });
+
+  it('shows French labels without relying on colour alone', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    const conflict: ImportEntityResolution = {
+      ref: {
+        key: '0/0',
+        line: 0,
+        preferredIndex: 0,
+        name: 'Lagavulin',
+        categoryName: 'Rhum',
+        conflictingCategoryName: 'Whisky',
+      },
+      existingMatch: null,
+      status: 'ambiguous',
+      ambiguousMatches: [],
+    };
+    render(<Harness entity={conflict} type="bottles" existingOptions={rhumBottles} />);
+
+    const header = screen.getByRole('button', { name: /^Lagavulin/ });
+    expectRowStatus(header, 'danger', 'Choix requis');
+
+    await user.click(screen.getByRole('button', { name: 'Retirer la préférence' }));
+    expectRowStatus(header, 'info', 'Choix effectué');
+
+    await user.click(screen.getByRole('button', { name: 'Utiliser existant' }));
+    expectRowStatus(header, 'danger', 'Choix requis');
   });
 });

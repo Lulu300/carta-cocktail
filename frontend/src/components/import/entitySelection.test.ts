@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityResolutionAction, ImportEntityResolution } from '../../types';
-import { entitySelection, mergedConversionGap, statusLabelKey } from './entitySelection';
-import type { ImportEntityType } from './importResolutions';
+import {
+  entitySelection,
+  matchStatusPresentation,
+  mergedConversionGap,
+  type MatchPresentation,
+} from './entitySelection';
+import type { ExistingRows, ImportEntityType } from './importResolutions';
 
 const havana = { id: 1, name: 'Havana', categoryId: 9, category: { name: 'Rhum' } };
 const maison = { id: 2, name: 'Maison', categoryId: 9, category: { name: 'RHUM' } };
@@ -144,22 +149,218 @@ describe('entitySelection', () => {
   });
 });
 
-describe('statusLabelKey', () => {
-  it.each<[EntityResolutionAction | undefined, string]>([
-    [undefined, 'chooseBottle'],
-    [{ action: 'use_existing' }, 'chooseBottle'],
-    [{ action: 'use_existing', existingId: 1 }, 'bottleChosen'],
-    [{ action: 'skip' }, 'bottleChosen'],
-  ])('says whether an ambiguous bottle still needs a choice (%o)', (resolution, key) => {
-    expect(statusLabelKey('bottles', 'ambiguous', resolution)).toBe(
-      `cocktails.importWizard.${key}`,
-    );
+describe('matchStatusPresentation', () => {
+  const emptyRows: ExistingRows = { categoryTypes: [], categories: [], units: [] };
+  const rowsWithTwins: ExistingRows = {
+    categoryTypes: [{ name: 'SPIRIT', color: 'amber', nameTranslations: null }],
+    categories: [
+      { id: 1, name: 'Rhum' },
+      { id: 2, name: 'RHUM' },
+    ],
+    units: [
+      { id: 1, name: 'Once', abbreviation: 'OZ', conversionFactorToMl: 30 },
+      { id: 2, name: 'Once US', abbreviation: 'Oz', conversionFactorToMl: 29.57 },
+    ],
+  };
+
+  const validBottleCreate: EntityResolutionAction = {
+    action: 'create',
+    data: { name: 'Havana 3', categoryName: 'Rhum', capacityMl: 700, remainingPercent: 100 },
+  };
+  const invalidBottleCreate: EntityResolutionAction = {
+    action: 'create',
+    data: { name: '', categoryName: 'Rhum', capacityMl: 700, remainingPercent: 100 },
+  };
+
+  it.each<[string, EntityResolutionAction | undefined, MatchPresentation]>([
+    [
+      'unpicked ambiguous bottle',
+      undefined,
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'use_existing without id',
+      { action: 'use_existing' },
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'replaced bottle',
+      { action: 'use_existing', existingId: 1 },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'valid creation',
+      validBottleCreate,
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'invalid creation (blank name)',
+      invalidBottleCreate,
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'reuse created',
+      { action: 'reuse_created', createdKey: '0' },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'skipped bottle',
+      { action: 'skip' },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+  ])('presents an ambiguous bottle: %s', (_case, resolution, expected) => {
+    expect(matchStatusPresentation(ambiguous, 'bottles', resolution, emptyRows)).toEqual(expected);
   });
 
-  it('gives the match of the other entities, whatever the choice', () => {
-    const skip: EntityResolutionAction = { action: 'skip' };
-    expect(statusLabelKey('units', 'ambiguous', skip)).toBe('importMatches.ambiguous');
-    expect(statusLabelKey('bottles', 'missing', skip)).toBe('cocktails.importWizard.missing');
+  it.each<[string, EntityResolutionAction | undefined, MatchPresentation]>([
+    [
+      'undefined resolution (default)',
+      undefined,
+      { tone: 'warning', labelKey: 'cocktails.importWizard.missing' },
+    ],
+    [
+      'default valid creation',
+      validBottleCreate,
+      { tone: 'warning', labelKey: 'cocktails.importWizard.missing' },
+    ],
+    [
+      'default incomplete creation',
+      invalidBottleCreate,
+      { tone: 'warning', labelKey: 'cocktails.importWizard.missing' },
+    ],
+    [
+      'use_existing without id (lost substitute)',
+      { action: 'use_existing', explicit: true },
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'picked substitute',
+      { action: 'use_existing', existingId: 1, explicit: true },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'skipped missing bottle',
+      { action: 'skip', explicit: true },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+  ])('presents a missing bottle: %s', (_case, resolution, expected) => {
+    expect(matchStatusPresentation(missing, 'bottles', resolution, emptyRows)).toEqual(expected);
+  });
+
+  it.each<[string, EntityResolutionAction | undefined, MatchPresentation]>([
+    [
+      'undefined resolution (auto)',
+      undefined,
+      { tone: 'success', labelKey: 'cocktails.importWizard.matched' },
+    ],
+    [
+      'automatic match id',
+      { action: 'use_existing', existingId: maison.id },
+      { tone: 'success', labelKey: 'cocktails.importWizard.matched' },
+    ],
+    [
+      'different existing bottle',
+      { action: 'use_existing', existingId: havana.id, explicit: true },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'lost substitute on matched bottle',
+      { action: 'use_existing', explicit: true },
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'switched to valid creation',
+      validBottleCreate,
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'switched to invalid creation',
+      invalidBottleCreate,
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
+    ],
+    [
+      'switched to skip',
+      { action: 'skip', explicit: true },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+  ])('presents a matched bottle: %s', (_case, resolution, expected) => {
+    expect(matchStatusPresentation(matched, 'bottles', resolution, emptyRows)).toEqual(expected);
+  });
+
+  it.each<[string, ImportEntityType, EntityResolutionAction | undefined, MatchPresentation]>([
+    [
+      'unpicked ambiguous unit',
+      'units',
+      undefined,
+      { tone: 'danger', labelKey: 'importMatches.ambiguous' },
+    ],
+    [
+      'picked ambiguous unit',
+      'units',
+      { action: 'use_existing', existingId: 1 },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'ambiguous unit creation with conflicting abbreviation',
+      'units',
+      { action: 'create', data: { name: 'Once', abbreviation: 'oz' } },
+      { tone: 'danger', labelKey: 'importMatches.ambiguous' },
+    ],
+    [
+      'ambiguous unit creation with unique abbreviation',
+      'units',
+      { action: 'create', data: { name: 'Once', abbreviation: 'oz2' } },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'ambiguous category picked',
+      'categories',
+      { action: 'use_existing', existingId: 2 },
+      { tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' },
+    ],
+    [
+      'ambiguous category unpicked after cancel',
+      'categories',
+      { action: 'use_existing' },
+      { tone: 'danger', labelKey: 'importMatches.ambiguous' },
+    ],
+  ])('presents ambiguous units and categories: %s', (_case, type, resolution, expected) => {
+    expect(matchStatusPresentation(ambiguous, type, resolution, rowsWithTwins)).toEqual(expected);
+  });
+
+  it('handles non-bottle matched overrides, including incomplete creation and unpicked use_existing', () => {
+    const matchedUnit: ImportEntityResolution = {
+      ref: { name: 'Once', abbreviation: 'OZ' },
+      status: 'matched',
+      existingMatch: { id: 1, name: 'OZ' },
+    };
+    expect(
+      matchStatusPresentation(
+        matchedUnit,
+        'units',
+        { action: 'use_existing', existingId: 1 },
+        rowsWithTwins,
+      ),
+    ).toEqual({ tone: 'success', labelKey: 'cocktails.importWizard.matched' });
+    expect(
+      matchStatusPresentation(
+        matchedUnit,
+        'units',
+        { action: 'use_existing', existingId: 2 },
+        rowsWithTwins,
+      ),
+    ).toEqual({ tone: 'info', labelKey: 'cocktails.importWizard.bottleChosen' });
+    expect(
+      matchStatusPresentation(
+        matchedUnit,
+        'units',
+        { action: 'create', data: { name: 'Once', abbreviation: '' } },
+        rowsWithTwins,
+      ),
+    ).toEqual({ tone: 'warning', labelKey: 'cocktails.importWizard.missing' });
+    expect(
+      matchStatusPresentation(matchedUnit, 'units', { action: 'use_existing' }, rowsWithTwins),
+    ).toEqual({ tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' });
   });
 });
 

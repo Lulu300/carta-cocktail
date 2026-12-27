@@ -7,10 +7,12 @@ import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import {
   existingRowFor,
   isConflictingPreference,
+  isResolutionComplete,
   resolutionKey,
   type ExistingRows,
   type ImportEntityType,
 } from './importResolutions';
+import type { MatchTone } from './MatchStatus';
 import type { ExistingOption } from './useImportReferenceLists';
 
 export type ResolutionChoice = EntityResolutionAction['action'];
@@ -26,26 +28,65 @@ export interface EntitySelection {
   selectedId: number | '';
 }
 
-const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
-  matched: 'cocktails.importWizard.matched',
-  missing: 'cocktails.importWizard.missing',
-  ambiguous: 'importMatches.ambiguous',
+export interface MatchPresentation {
+  tone: MatchTone;
+  labelKey: string;
+}
+
+const DEFAULT_PRESENTATIONS: Record<ImportMatchStatus, MatchPresentation> = {
+  matched: { tone: 'success', labelKey: 'cocktails.importWizard.matched' },
+  missing: { tone: 'warning', labelKey: 'cocktails.importWizard.missing' },
+  ambiguous: { tone: 'danger', labelKey: 'importMatches.ambiguous' },
+};
+
+const SETTLED_PRESENTATION: MatchPresentation = {
+  tone: 'info',
+  labelKey: 'cocktails.importWizard.bottleChosen',
+};
+
+const CHOICE_REQUIRED_PRESENTATION: MatchPresentation = {
+  tone: 'danger',
+  labelKey: 'cocktails.importWizard.chooseBottle',
 };
 
 function manualPick(resolution: EntityResolutionAction | undefined) {
   return resolution?.explicit && resolution.action === 'use_existing' ? resolution : undefined;
 }
 
-/** A substitute or ambiguous bottle says whether the admin still has to choose. */
-export function statusLabelKey(
-  type: ImportEntityType,
-  status: ImportMatchStatus,
+function isDefaultResolution(
+  { status, existingMatch }: Pick<ImportEntityResolution, 'status' | 'existingMatch'>,
   resolution: EntityResolutionAction | undefined,
-): string {
-  if (type !== 'bottles' || (status !== 'ambiguous' && !manualPick(resolution)))
-    return STATUS_LABEL_KEYS[status];
-  const isChosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
-  return isChosen ? 'cocktails.importWizard.bottleChosen' : 'cocktails.importWizard.chooseBottle';
+): boolean {
+  if (status === 'missing') return !resolution || resolution.action === 'create';
+  if (status === 'matched') {
+    if (!resolution) return true;
+    return (
+      resolution.action === 'use_existing' &&
+      existingMatch !== null &&
+      resolution.existingId === existingMatch.id
+    );
+  }
+  return false;
+}
+
+/**
+ * Shared tone and label key for `MatchDot` and `MatchBadge` in `ImportEntityRow`.
+ * Keeps `entity.status` intact for C-71 and C-86 rules while reflecting whether the admin's
+ * choice is complete, still required, or differs from the preview's default.
+ */
+export function matchStatusPresentation(
+  entity: Pick<ImportEntityResolution, 'status' | 'existingMatch'>,
+  type: ImportEntityType,
+  resolution: EntityResolutionAction | undefined,
+  existingRows: ExistingRows,
+): MatchPresentation {
+  if (isDefaultResolution(entity, resolution)) return DEFAULT_PRESENTATIONS[entity.status];
+  if (isResolutionComplete(type, resolution, existingRows)) return SETTLED_PRESENTATION;
+  if (type === 'bottles') return CHOICE_REQUIRED_PRESENTATION;
+  if (entity.status === 'ambiguous') return DEFAULT_PRESENTATIONS.ambiguous;
+  return resolution?.action === 'create'
+    ? DEFAULT_PRESENTATIONS.missing
+    : CHOICE_REQUIRED_PRESENTATION;
 }
 
 /**
