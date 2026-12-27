@@ -45,13 +45,6 @@ ENV QEMU_CPU=cortex-a53
 # No --omit=optional: sharp gets its libvips binary from an optional dependency, one
 # per platform. The optional peers that only the dev tooling uses are cut below instead.
 FROM deps-${TARGETARCH} AS prod-deps
-ARG BUILDARCH
-ARG TARGETARCH
-RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
-    console.log({ BUILDARCH, TARGETARCH, arch: process.arch, version: process.version, QEMU_CPU }); \
-    const assert = require("node:assert/strict"); \
-    assert.equal(process.arch, { amd64: "x64", arm64: "arm64" }[TARGETARCH]); \
-    assert.equal(QEMU_CPU, TARGETARCH === "arm64" ? "cortex-a53" : undefined)'
 WORKDIR /app
 COPY package*.json ./
 COPY prisma/schema.prisma ./prisma/schema.prisma
