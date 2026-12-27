@@ -134,6 +134,28 @@ function section(id: string) {
   return document.getElementById(id)!;
 }
 
+function expectFullyVisible(list: HTMLElement, button: HTMLElement) {
+  expect(button).toHaveFocus();
+  const left = button.offsetLeft - list.scrollLeft;
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(left + button.offsetWidth).toBeLessThanOrEqual(list.clientWidth);
+}
+
+function renderOverflowingStrip() {
+  installResizeObserverMock();
+  const frames = installFrameStub();
+  const view = renderWithSections();
+  const list = screen.getByRole('list');
+  const first = link('Classics');
+  const second = link('Signatures');
+  const third = link('Mocktails');
+  setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
+  setLayout(first, { offsetLeft: 32, offsetWidth: 903 });
+  setLayout(second, { offsetLeft: 959, offsetWidth: 152 });
+  setLayout(third, { offsetLeft: 1135, offsetWidth: 158 });
+  return { ...view, frames, list, first, second, third, user: userEvent.setup() };
+}
+
 describe('SectionNav', () => {
   const scrollIntoView = vi.fn();
 
@@ -556,6 +578,163 @@ describe('SectionNav', () => {
     expect(resizeObserver.disconnect).toHaveBeenCalled();
     expect(smooth.targets).toEqual([296, 322, 327]);
     expect(smooth.current).toBe(510);
+  });
+
+  it('keeps a visible Tab destination on screen when the running animation finishes', async () => {
+    const { user, frames, list, third } = renderOverflowingStrip();
+    act(() =>
+      IntersectionObserverMock.latest().trigger([
+        { target: section('section-3'), isIntersecting: true },
+      ]),
+    );
+    const smooth = installSmoothScrollStub(list, 1003);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smooth.targets.at(-1)).toBe(296);
+    smooth.step(943);
+    await user.tab();
+    await user.tab();
+    expectFullyVisible(list, third);
+
+    smooth.step(smooth.targets.at(-1)!);
+    frames.flush(8);
+    expectFullyVisible(list, third);
+    expect(frames.pendingCount).toBe(0);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Tab destination visible when the active section changes after focus', async () => {
+    const { user, list, first, second, third } = renderOverflowingStrip();
+    const observer = IntersectionObserverMock.latest();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    await user.tab();
+    // The browser has already revealed the focused button.
+    list.scrollLeft = 1026;
+    fireEvent.scroll(list);
+    expectFullyVisible(list, third);
+    for (const [id, active] of [
+      ['section-2', second],
+      ['section-1', first],
+    ] as const) {
+      act(() => observer.trigger([{ target: section(id), isIntersecting: true }]));
+      expect(active).toHaveAttribute('aria-current', 'true');
+      expectFullyVisible(list, third);
+    }
+
+    setLayout(third, { offsetLeft: 1240, offsetWidth: 170 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expectFullyVisible(list, third);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('protects the current button reached with Shift+Tab, then follows the page after activation', async () => {
+    const { user, list, first, second } = renderOverflowingStrip();
+    const observer = IntersectionObserverMock.latest();
+    act(() => observer.trigger([{ target: section('section-2'), isIntersecting: true }]));
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expectFullyVisible(list, second);
+    act(() => observer.trigger([{ target: section('section-1'), isIntersecting: true }]));
+    expect(first).toHaveAttribute('aria-current', 'true');
+    expectFullyVisible(list, second);
+
+    await user.keyboard('{Enter}');
+    expect(second).toHaveAttribute('aria-current', 'true');
+    expect(list.scrollLeft).toBe(847.5);
+    act(() => observer.trigger([{ target: section('section-1'), isIntersecting: true }]));
+    expect(second).toHaveFocus();
+    expect(list.scrollLeft).toBe(296);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a native reveal, then respects a later manual scroll on resize and blur', async () => {
+    const { user, list, second, third } = renderOverflowingStrip();
+    const smooth = installSmoothScrollStub(list, 1026);
+    await user.tab({ shift: true });
+    expectFullyVisible(list, third);
+    expect(smooth.targets).toEqual([]);
+    fireEvent.wheel(list, { deltaX: -600 });
+    smooth.step(426);
+    setLayout(third, { offsetLeft: 1198, offsetWidth: 170 });
+    act(() => ResizeObserverMock.latest().trigger());
+    await user.tab();
+    expect(third).not.toHaveFocus();
+    expect(smooth.targets).toEqual([]);
+    expect(smooth.current).toBe(426);
+
+    act(() =>
+      IntersectionObserverMock.latest().trigger([
+        { target: section('section-2'), isIntersecting: true },
+      ]),
+    );
+    expect(second).toHaveAttribute('aria-current', 'true');
+    expect(smooth.targets).toEqual([847.5]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('releases the Tab destination on exit and protects the same button on re-entry', async () => {
+    const { user, list, third, first } = renderOverflowingStrip();
+    await user.tab({ shift: true });
+    expectFullyVisible(list, third);
+    await user.tab();
+    setLayout(first, { offsetLeft: 32, offsetWidth: 955 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(list.scrollLeft).toBe(322);
+    await user.tab({ shift: true });
+    expectFullyVisible(list, third);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('stops tracking a filtered-out Tab destination even if a new button uses its ID', async () => {
+    const { user, list, third, rerender } = renderOverflowingStrip();
+    await user.tab({ shift: true });
+    expectFullyVisible(list, third);
+    rerender(<SectionNav items={items.slice(0, 2)} />);
+    expect(third).not.toBeInTheDocument();
+    expect(list.scrollLeft).toBe(296);
+    rerender(<SectionNav items={items} />);
+    expect(link('Mocktails')).not.toBe(third);
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 955 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(list.scrollLeft).toBe(322);
+  });
+
+  it('retargets late font changes in flight and lets a later horizontal gesture win', async () => {
+    const { user, list, third, frames } = renderOverflowingStrip();
+    const smooth = installSmoothScrollStub(list);
+    await user.tab({ shift: true });
+    expect(smooth.targets).toEqual([1026.5]);
+    smooth.step(870);
+    setLayout(third, { offsetLeft: 1198, offsetWidth: 170 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smooth.targets).toEqual([1026.5, 1095.5]);
+    fireEvent.wheel(list, { deltaX: -120 });
+    smooth.step(750);
+    frames.flush(4);
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smooth.current).toBe(750);
+    expect(smooth.targets).toEqual([1026.5, 1095.5]);
+    expect(frames.pendingCount).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('reveals an oversized Tab destination without ResizeObserver and centers on direct click', async () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const user = userEvent.setup();
+    renderWithSections();
+    const list = screen.getByRole('list');
+    setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 903 });
+    setLayout(link('Signatures'), { offsetLeft: 959, offsetWidth: 152 });
+    list.scrollLeft = 1003;
+    await user.tab();
+    expect(list.scrollLeft).toBe(296);
+    await user.click(link('Signatures'));
+    expect(list.scrollLeft).toBe(847.5);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
   it('preserves focus scroll during an in-flight animation, without locking when focus does not scroll', () => {

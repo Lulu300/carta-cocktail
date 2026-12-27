@@ -10,38 +10,47 @@ interface SectionNavProps {
   items: SectionNavItem[];
 }
 
+interface TabDestination {
+  button: HTMLButtonElement;
+}
+
 // A section is active while it crosses a band at 30-40 % of the viewport height,
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
-
-type DeferredSettle = [id: string, target: number, start: number, pastTarget: boolean];
 
 /**
  * Keeps the active link visible and centered on an overflowing strip, including when a late
  * font load, resize, or search update changes link or list geometry. Scrolling the list
  * itself (not scrollIntoView) leaves a running page scroll untouched, and a confirmed manual
- * horizontal scroll or focus shift stops automatic recentering until activeId changes.
+ * horizontal scroll stops automatic recentering until the active section or Tab target changes.
  */
 function useCenterActiveLink(
-  listRef: RefObject<HTMLUListElement | null>,
+  refreshRef: RefObject<(() => void) | undefined>,
   activeId: string | undefined,
-  itemKey: string,
+  navigation?: TabDestination,
 ) {
-  const lockedIdRef = useRef<string | undefined>(undefined);
+  const listRef = useRef<HTMLUListElement>(null);
   const inFlightRef = useRef(false);
-  const deferredRef = useRef<DeferredSettle | undefined>(undefined);
 
   useEffect(() => {
-    if (lockedIdRef.current !== activeId) lockedIdRef.current = undefined;
-    const deferred = deferredRef.current;
-    deferredRef.current = undefined;
     const list = listRef.current;
-    const link = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!list || !link || lockedIdRef.current === activeId) return;
+    const active = list?.querySelector<HTMLElement>('[aria-current]');
+    if (!active || !list) return;
 
     const clamp = (value: number) =>
       Math.max(0, Math.min(value, list.scrollWidth - list.clientWidth));
-    const desired = () => clamp(link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2);
+    const desired = () => {
+      // Leaving the strip or filtering out the button drops its priority without
+      // moving a manually positioned list on blur.
+      const focused = navigation?.button;
+      const link = focused === document.activeElement ? focused : active;
+      const gap = list.clientWidth - link.offsetWidth;
+      const left = link.offsetLeft - list.scrollLeft;
+      // Keep native reveals intact unless a competing animation can still hide the button.
+      if (link === focused && !inFlightRef.current && left >= 0 && left <= gap)
+        return list.scrollLeft;
+      return clamp(link.offsetLeft - gap / 2);
+    };
     if (!window.ResizeObserver) {
       list.scrollLeft = desired();
       return;
@@ -54,7 +63,6 @@ function useCenterActiveLink(
     let start = 0;
     let pastTarget = false;
     let manualGesture = false;
-    let pendingResize = false;
     let frameId = 0;
     let lastScroll = -1;
     let stableFrames = 0;
@@ -80,9 +88,9 @@ function useCenterActiveLink(
         if (isNear(end) && !(manualGesture && pastTarget && end < target - 1)) {
           inFlightRef.current = false;
           manualGesture = false;
-          pastTarget = false;
           target = end;
-          if (pendingResize) center();
+          // Replay any size change deferred by a gesture that did not stop the movement.
+          center();
         } else if (manualGesture) {
           lock();
         }
@@ -92,24 +100,26 @@ function useCenterActiveLink(
     };
 
     const watchSettle = () => {
-      cancelAnimationFrame(frameId);
       lastScroll = -1;
-      frameId = requestAnimationFrame(tick);
+      if (!frameId) frameId = requestAnimationFrame(tick);
     };
 
     const center = () => {
       const next = desired();
-      pendingResize = false;
       if (next === target) return;
       start = list.scrollLeft;
       pastTarget = false;
       target = next;
       manualGesture = false;
-      list.scrollLeft = next;
+      if (!navigation || inFlightRef.current || start !== next) list.scrollLeft = next;
       // Keep inFlight set until consecutive unchanged frames confirm arrival, so inertia
       // after a rapid A->B->A or a fleeting pass near target is not mistaken for a manual scroll.
       if (!isNear(next)) inFlightRef.current = true;
       if (inFlightRef.current) watchSettle();
+    };
+
+    const noteGesture = (x: number, y: number) => {
+      if (Math.abs(x) > Math.abs(y)) manualGesture = true;
     };
 
     const listeners: [string, EventListener][] = [
@@ -129,8 +139,8 @@ function useCenterActiveLink(
       [
         'wheel',
         (event) => {
-          const { deltaX, deltaY } = event as WheelEvent;
-          if (Math.abs(deltaX) > Math.abs(deltaY)) manualGesture = true;
+          const wheel = event as WheelEvent;
+          noteGesture(wheel.deltaX, wheel.deltaY);
         },
       ],
       [
@@ -138,7 +148,7 @@ function useCenterActiveLink(
         (event) => {
           // Focus on another button signals potential navigation intent (keyboard, mouse or script);
           // ignore focus landing on the active link itself (e.g. click or Enter).
-          if (event.target !== link) manualGesture = true;
+          if (event.target !== active) manualGesture = true;
         },
       ],
       [
@@ -156,29 +166,31 @@ function useCenterActiveLink(
         'touchmove',
         (event) => {
           const touch = (event as TouchEvent).touches[0];
-          if (touch && Math.abs(touch.clientX - touchX) > Math.abs(touch.clientY - touchY)) {
-            manualGesture = true;
-          }
+          if (touch) noteGesture(touch.clientX - touchX, touch.clientY - touchY);
         },
       ],
     ];
 
-    const observer = new ResizeObserver(() => {
-      if (inFlightRef.current) {
-        if (manualGesture) {
-          pendingResize = true;
-          if (!frameId) watchSettle();
-        } else {
-          center();
-        }
-      } else if (isNear(clamp(target))) {
-        center();
-      } else {
+    const resize = () => {
+      if (inFlightRef.current && manualGesture) {
+        if (!frameId) watchSettle();
+      } else if (target >= 0 && !inFlightRef.current && !isNear(clamp(target))) {
         lock();
+      } else {
+        center();
       }
-    });
+    };
+
+    let observer: ResizeObserver;
+    const observe = () => {
+      observer?.disconnect();
+      observer = new ResizeObserver(resize);
+      for (const element of [list, ...list.children]) observer.observe(element);
+      resize();
+    };
 
     const stop = () => {
+      refreshRef.current = undefined;
       cancelAnimationFrame(frameId);
       observer.disconnect();
       for (const [type, fn] of listeners) list.removeEventListener(type, fn);
@@ -186,29 +198,15 @@ function useCenterActiveLink(
 
     const lock = () => {
       inFlightRef.current = false;
-      lockedIdRef.current = activeId;
       stop();
     };
 
-    if (deferred && deferred[0] === activeId) {
-      [, target, start, pastTarget] = deferred;
-      manualGesture = true;
-      pendingResize = true;
-      watchSettle();
-    } else {
-      center();
-    }
     for (const [type, fn] of listeners) list.addEventListener(type, fn, { passive: true });
-    [list, ...list.children].forEach((element) => observer.observe(element));
-    return () => {
-      if (inFlightRef.current && manualGesture && activeId) {
-        deferredRef.current = [activeId, target, start, pastTarget];
-      } else if (!inFlightRef.current && !isNear(clamp(target))) {
-        lockedIdRef.current = activeId;
-      }
-      stop();
-    };
-  }, [listRef, activeId, itemKey]);
+    refreshRef.current = observe;
+    observe();
+    return stop;
+  }, [refreshRef, activeId, navigation]);
+  return listRef;
 }
 
 /**
@@ -217,37 +215,37 @@ function useCenterActiveLink(
  */
 export default function SectionNav({ items }: SectionNavProps) {
   const { t } = useTranslation();
-  const [observedId, setObservedId] = useState(items[0]?.anchorId);
-  const listRef = useRef<HTMLUListElement>(null);
+  const ids = items.map((item) => item.anchorId);
+  const [observedId, setObservedId] = useState(ids[0]);
+  const [navigation, setNavigation] = useState<TabDestination>();
+  const refreshRef = useRef<() => void>(undefined);
   // A search can remove the active section: fall back to the first one left.
-  const activeId = items.some((item) => item.anchorId === observedId)
-    ? observedId
-    : items[0]?.anchorId;
-  // Re-center and refresh ResizeObserver targets when search removes or restores sections.
-  const itemKey = items.map((item) => item.anchorId).join('\0');
+  const activeId = ids.find((id) => id === observedId) ?? ids[0];
 
   useEffect(() => {
-    const targets = items
-      .map((item) => document.getElementById(item.anchorId))
-      .filter((element): element is HTMLElement => element !== null);
-    if (targets.length === 0) return;
-
+    // Filtering can replace siblings without changing the destination. Retain the
+    // current gesture and settling frames while refreshing the observed sizes.
+    refreshRef.current?.();
     const observer = new IntersectionObserver(
       (entries) => {
         const topmost = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+          .find((entry) => entry.isIntersecting);
         if (topmost) setObservedId(topmost.target.id);
       },
       { rootMargin: ACTIVE_BAND_MARGIN },
     );
-    targets.forEach((target) => observer.observe(target));
+    for (const item of items) {
+      const target = document.getElementById(item.anchorId);
+      if (target) observer.observe(target);
+    }
     return () => observer.disconnect();
   }, [items]);
 
-  useCenterActiveLink(listRef, activeId, itemKey);
+  const listRef = useCenterActiveLink(refreshRef, activeId, navigation);
 
   const scrollToSection = (anchorId: string) => {
+    setNavigation(undefined);
     setObservedId(anchorId);
     document.getElementById(anchorId)?.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -262,6 +260,11 @@ export default function SectionNav({ items }: SectionNavProps) {
           <li key={item.anchorId}>
             <button
               type="button"
+              onKeyUp={(event) => {
+                // Tab keyup reaches the new button after the browser has handled focus.
+                // Returning to the same button after leaving the strip is a new request.
+                if (event.key === 'Tab') setNavigation({ button: event.currentTarget });
+              }}
               onClick={() => scrollToSection(item.anchorId)}
               aria-current={item.anchorId === activeId ? 'true' : undefined}
             >
