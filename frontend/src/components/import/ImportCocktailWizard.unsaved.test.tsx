@@ -388,6 +388,32 @@ it.each([false, true])(
   },
 );
 
+it('keeps recovery on category filter changes and guards the next actual exit', async () => {
+  const { user, writes } = await openStockRows(true);
+  escape();
+  const idx = window.history.state.idx;
+  await user.type(screen.getByRole('combobox', { name: 'Filter by category' }), 'gol');
+  await user.click(screen.getByRole('option', { name: 'Gold' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(window.location.search).toBe('?categoryId=2');
+  await user.click(button('Clear'));
+  expect(window.location.search).toBe('');
+  expect(window.history.state.idx).toBe(idx);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await user.click(button('Import'));
+  expect(button('Preview again')).toBeEnabled();
+  escape();
+  await user.click(link('Units'));
+  await user.click(button('Stay'));
+  await user.click(button('Import'));
+  expect(button('Preview again')).toBeEnabled();
+  escape();
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  await screen.findByText('Unit list');
+  expect(writes.count()).toBe(1);
+});
+
 it('distinguishes an explicit stock id from the original category name until a row is restored', async () => {
   const { user } = await openStockRows();
   await user.selectOptions(destination(), 'Gold');
