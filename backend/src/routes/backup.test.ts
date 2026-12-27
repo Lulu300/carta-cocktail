@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import crypto from 'crypto';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -1534,6 +1534,213 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         expect((await request.get('/uploads/COVER.JPG').expect(200)).body).toEqual(original);
       },
     );
+
+    describe('isolated case transfer in the operations guide (C-120)', () => {
+      const literal = 'COVER.JPG#photo.jpg';
+      const served = 'cover.jpg';
+      const hash = (bytes: Buffer) => crypto.hash('sha256', bytes);
+      const recipes = () =>
+        prisma.cocktail.findMany({
+          select: { id: true, name: true, imagePath: true },
+          orderBy: { id: 'asc' },
+        });
+
+      async function transferSource() {
+        const target = await seedCocktail({ name: 'Sunrise', imagePath: literal });
+        const file = await writeStoredPhoto(literal, await testImage({ width: 73 }));
+        const response = await writeStoredPhoto(served, await testImage({ width: 103 }));
+        expect(file).not.toEqual(response);
+        await seedCocktail({ name: 'Sunset', imagePath: 'sunset.jpg' });
+        await writeStoredPhoto('sunset.jpg', await testImage({ width: 79 }));
+        return { target, file, response, destination: `transfert-${target.id}.jpg` };
+      }
+      type Source = Awaited<ReturnType<typeof transferSource>>;
+
+      // Exercise the printed instructions, including their prompts, on a private copy.
+      function runGuide(archive: Buffer, source: Source, answers: Record<number, string> = {}) {
+        const guide = fs.readFileSync(path.resolve('../docs/operations.md'), 'utf8');
+        const script = guide
+          .split('### Récupérer sur copie un transfert refusé pour la casse')[1]
+          .split('```python\n')[1]
+          .split('\n```')[0];
+        const { target, file, response } = source;
+        const original = hash(archive);
+        const input =
+          [original, String(target.id), target.name, hash(file), hash(response), 'oui']
+            .map((answer, index) => answers[index] ?? answer)
+            .join('\n') + '\n';
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-transfer-'));
+        const copy = path.join(folder, 'sauvegarde.zip');
+        const output = path.join(folder, 'transfert.zip');
+        try {
+          fs.writeFileSync(copy, archive);
+          fs.writeFileSync(path.join(folder, 'reponse.jpg'), response);
+          const result = spawnSync('python3', ['-I', '-c', script], {
+            cwd: folder,
+            input,
+            encoding: 'utf8',
+          });
+          expect(hash(fs.readFileSync(copy))).toBe(original);
+          if (result.status !== 0) {
+            expect(result.stderr, result.error?.message).toContain('Arrêt.');
+            expect(fs.existsSync(output)).toBe(false);
+            return null;
+          }
+          expect(result.stdout).toContain('Transfert à tester en isolation');
+          expect(fs.readFileSync(path.join(folder, 'litteral.jpg'))).toEqual(file);
+          expect(fs.readFileSync(path.join(folder, 'servie.jpg'))).toEqual(response);
+          return fs.readFileSync(output);
+        } finally {
+          fs.rmSync(folder, { recursive: true });
+        }
+      }
+
+      async function checkTransfer(
+        archive: Buffer,
+        skipped: number,
+        rows: Awaited<ReturnType<typeof recipes>>,
+        files: Map<string, Buffer>,
+      ) {
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(skipped);
+        expect(await recipes()).toEqual(rows);
+        expect(uploadTree()).toEqual([...files.keys()].sort());
+        for (const [name, bytes] of files) {
+          expect(readUpload(name)).toEqual(bytes);
+          expect(
+            (await request.get('/uploads/' + encodeURIComponent(name)).expect(200)).body,
+          ).toEqual(bytes);
+        }
+      }
+
+      it.each(
+        ['delete', 'replace'].flatMap((action) =>
+          [false, true].map((note) => [action, note] as const),
+        ),
+      )(
+        'recovers the served bytes through two restores after %s (note: %s)',
+        async (action, note) => {
+          const source = await transferSource();
+          const third = await seedCocktail({ name: 'Third', imagePath: 'third.jpg' });
+          await writeStoredPhoto('third.jpg', await testImage({ width: 83 }));
+          if (note) await addNestedEntry('notes.txt');
+          const folds = volumeFolds(served, 'COVER.JPG');
+          const getSource = async () => {
+            const result = await request.get('/uploads/COVER.JPG').expect(folds ? 200 : 404);
+            if (folds) expect(result.body).toEqual(source.response);
+          };
+          await getSource();
+          const route = '/api/cocktails/' + third.id;
+          if (action === 'delete') await request.delete(route).set(authHeader()).expect(200);
+          else
+            await request
+              .post(route + '/image')
+              .set(authHeader())
+              .attach('image', await testImage(), 'new.jpg')
+              .expect(200);
+          await getSource();
+          const archive = await exportBackup();
+          const rows = await recipes();
+          // A modern replacement's upload-time copies can differ from a fresh backfill.
+          const original = new AdmZip(archive);
+          const files = new Map<string, Buffer>();
+          for (const name of uploadEntries(archive)) {
+            if (!name.startsWith('uploads/sub/')) {
+              const file = name.slice('uploads/'.length);
+              expect(original.readFile(name)).toEqual(readUpload(file));
+              files.set(file, readUpload(file));
+            }
+          }
+          expect(files.get('third.jpg')).toEqual(readUpload('third.jpg'));
+          const skipped = note ? 1 : 0;
+          if (folds) {
+            await checkTransfer(archive, skipped, rows, await withCopies(rows, files));
+            await getSource();
+          } else {
+            // On a sensitive runner use the synthetic source bytes for the offline step.
+            await expectRefused(archive);
+          }
+          const corrected = runGuide(archive, source);
+          expect(corrected).not.toBeNull();
+          const zip = new AdmZip(corrected!);
+          expect(uploadEntries(corrected!)).toEqual(
+            [...uploadEntries(archive), 'uploads/' + source.destination].sort(),
+          );
+          for (const name of uploadEntries(archive))
+            expect(zip.readFile(name)).toEqual(original.readFile(name));
+          const updated = rows.map((row) =>
+            row.id === source.target.id ? { ...row, imagePath: source.destination } : row,
+          );
+          files.set(source.destination, source.response);
+          const expected = await withCopies(updated, files);
+          await checkTransfer(corrected!, skipped, updated, expected);
+          await checkTransfer(await exportBackup(), 0, updated, expected);
+        },
+      );
+
+      // Generate the expected missing copies independently from each stored original.
+      async function withCopies(
+        rows: Awaited<ReturnType<typeof recipes>>,
+        files: Map<string, Buffer>,
+      ) {
+        const expected = new Map(files);
+        for (const { imagePath } of rows) {
+          const control = await storeUploadedImage(files.get(imagePath!)!);
+          const copies = derivedVariantNames(control);
+          for (const [index, name] of derivedVariantNames(imagePath!).entries()) {
+            if (!expected.has(name)) expected.set(name, readUpload(copies[index]));
+          }
+        }
+        return expected;
+      }
+
+      it('stops on inconsistent source evidence or an uncertain association', async () => {
+        const source = await transferSource();
+        const archive = await exportBackup();
+        for (const [index, value] of [
+          'wrong ZIP',
+          '0',
+          'Sunset',
+          hash(source.response),
+          hash(source.file),
+          'non',
+        ].entries()) {
+          expect(runGuide(archive, source, { [index]: value })).toBeNull();
+        }
+        for (const name of [literal, served]) {
+          const zip = new AdmZip(archive);
+          zip.deleteFile('uploads/' + name);
+          expect(runGuide(zip.toBuffer(), source)).toBeNull();
+        }
+        await seedCocktail({ imagePath: literal });
+        expect(runGuide(await exportBackup(), source)).toBeNull();
+      });
+
+      it('stops on ambiguous spellings, occupied names and absent but reserved variants', async () => {
+        const source = await transferSource();
+        const archive = await exportBackup();
+        const { destination } = source;
+        for (const name of ['COVER.JPG', destination, ...derivedVariantNames(destination)]) {
+          expect(
+            runGuide(
+              withEntries(archive, { ['uploads/' + name.toUpperCase()]: 'occupied' }),
+              source,
+            ),
+          ).toBeNull();
+        }
+        expect(
+          runGuide(
+            withEntries(archive, { 'uploads/café.jpg': 'one', 'uploads/cafe\u0301.jpg': 'two' }),
+            source,
+          ),
+        ).toBeNull();
+        const shared = destination.replace('.jpg', '.png');
+        await seedCocktail({ imagePath: shared });
+        await writeStoredPhoto(shared, await testImage({ format: 'png' }));
+        expect(runGuide(await exportBackup(), source)).toBeNull();
+      });
+    });
 
     for (const extra of ['none', 'notes.txt']) {
       it.each([
