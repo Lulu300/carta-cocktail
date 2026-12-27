@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
 sources: []
@@ -59,6 +59,7 @@ Le contrat des deux routes ne change pas : la recette est déjà supprimée ou m
 - [ ] Si la vérification des références échoue, aucun fichier n’est supprimé, la réponse de la route ne change pas et l’échec est journalisé.
 - [ ] Quand la vérification et le nettoyage réussissent, les fichiers que plus aucune recette n’utilise sont supprimés. En cas d’échec du nettoyage, le fichier concerné reste en place et l’erreur est journalisée.
 - [ ] Pour une sauvegarde initialement complète, l’aller-retour automatique réussit en dehors des motifs de refus admis. Toute restauration réussie restitue les octets des photos restantes aux chemins demandés. Si un échec de vérification ou de nettoyage laisse une ancienne photo sans référence à la place d’une copie recréable, C-110 refuse avant toute bascule (400) quand cette copie manque sous son nom exact et que le volume confond les deux graphies. Le retrait sur copie exige une entrée simple, unique, réellement inutilisée et mise à l’abri.
+- [ ] Avec ou sans fichier en sous-dossier, refuser avant tout remplacement (HTTP 400) si l’accès à une photo principale n’est pas garanti sur le volume cible. Vérifier l’adresse réellement demandée en plus du nom littéral. Aucune substitution. Une largeur WebP facultative absente ne suffit pas à justifier ce refus. Préserver l’instance, la session, le jeton et le ZIP.
 - [ ] Quand les deux images sont nécessaires, conserver les chemins à la racine et en sous-dossier et leurs contenus, ou refuser avant bascule (400) si leur coexistence sûre est impossible. Aucune image nécessaire ignorée, aplatie ou remplacée. Vérifier l’instance, la session, le jeton et le ZIP après refus.
 - [ ] Pour l’alias encore servi qui déclenche C-110, documenter et tester séparément la réattribution à la bonne recette sous un nom distinct sur copie isolée. Vérifier les associations, les GET, les octets et le nouvel aller-retour, l’intégrité du ZIP source et les arrêts au moindre doute.
 - [ ] Maintenir C-107 à C-110, les plafonds, les contrats des deux routes, le format et le traitement des autres archives. Aucune migration ni réattribution automatique en production.
@@ -83,6 +84,8 @@ Dans [cocktails.test.ts](../../../backend/src/routes/cocktails.test.ts), par les
 Pour chaque cas, comparer les octets de la photo voisine et la valeur de sa référence, la liste exacte des fichiers restants, puis exporter et restaurer.
 
 Le volume insensible peut être simulé comme dans [backup.test.ts](../../../backend/src/routes/backup.test.ts) (`foldSpelling`). Cette aide ne couvre pas `fs.promises.unlink`, que `removeImageFile` utilise : l’étendre ou essayer sur un vrai volume, et dire au Journal ce qui est mesuré ou simulé.
+
+Pour les deux opérations, transférer les mêmes ZIP entre volumes. Tester les cibles absentes et ambiguës, les graphies exactes, la casse et les formes Unicode, avec et sans note. Comparer les GET et les empreintes avant et après rattrapage, ainsi que les données et les accès en cas de refus.
 
 ## Points d'attention
 
@@ -336,3 +339,9 @@ La relecture de `0c45b6d3` confirme que les deux GET principaux à 404 après im
 2. Admettre les huit refus et accepter temporairement les deux pertes d’accès documentées après import réussi, puis traiter ces deux cas dans C-120.
 
 **Condition de reprise.** Aucune réponse reçue à ce stade. C-117 reprendra uniquement sur décision explicite du propriétaire transmise par la coordination. C-120 reste séparée et en attente. Sa réalisation ne conditionne pas la reprise de C-117.
+
+### 2026-12-27 · Décision du propriétaire transmise par la coordination
+
+« Dès C‑117, refuser avant remplacement si l’accès à une photo principale n’est pas garanti, avec ou sans sous-dossier. Réserver la procédure de récupération à C‑120. »
+
+L’attente est levée. C-117 reprend sous la responsabilité de l’agent. La garantie vaut pour toute restauration réussie. La présence d’une note ne détermine pas le contrôle. Seule la future récupération de ce transfert sur copie isolée relève de C-120. Les deux procédures déjà décidées pour C-117 et la conservation des deux chemins indispensables quand elle est sûre restent en vigueur. Aucune migration ni réattribution automatique.

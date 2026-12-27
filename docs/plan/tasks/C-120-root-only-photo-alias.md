@@ -1,14 +1,14 @@
 ---
 id: C-120
-title: "Traiter une adresse principale devenue inaccessible après transfert d’un ZIP sans sous-dossier"
+title: "Guider la récupération sur copie isolée après refus d’un transfert pour alias de casse"
 phase: C
 lane: backend
 criticite: haute
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-117]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/operations.md]
+touches: [docs/operations.md, backend/src/routes/backup.test.ts]
 sources: []
 branch:
 pr:
@@ -28,25 +28,24 @@ Sur le volume d’origine, les mêmes ZIP rendent les bons octets. Avec un fichi
 
 ## Ce qu'il faut faire
 
-Après décision du propriétaire et fusion de C-117, reproduire le transfert sur la base courante. Mettre en œuvre uniquement le choix consigné au Journal. Adapter le guide et les tests à ses conséquences pour une restauration complète et pour la récupération sur copie.
+Après fusion de C-117, documenter et éprouver uniquement la récupération sur copie isolée pour ce transfert refusé. Exiger une preuve de l’association entre la recette et les octets servis sur le volume source. Préserver l’archive originale et l’instance active. Arrêter la procédure au moindre doute.
 
 ## Critères d'acceptation
 
-- [ ] Le choix du propriétaire et le comportement attendu en cas d’ambiguïté sont consignés.
-- [ ] Les deux opérations et les mêmes ZIP transférés entre volumes permettent de vérifier le résultat retenu, par les références, les octets et les GET après rattrapage.
-- [ ] Le ZIP source et tous les contenus nécessaires restent intacts. Tout refus intervient avant bascule et laisse l’instance, la session et le jeton utilisables.
-- [ ] Les témoins sans conflit et les contrôles de C-107 à C-110 et C-117 restent conformes. Le guide décrit comment vérifier la restauration et s’arrêter en cas de doute.
+- [ ] Le guide limite les opérations à une copie isolée et préserve le ZIP source, vérifié par empreinte, ainsi que chaque contenu nécessaire.
+- [ ] La procédure s’arrête si la bonne association, le contenu servi ou la disponibilité des noms nécessaires ne peut pas être établi sans ambiguïté.
+- [ ] Après restauration de la copie sur le volume cible, les bonnes recettes retrouvent leurs photos. Les GET et les octets attendus sont vérifiés après rattrapage puis après un nouvel export et une nouvelle restauration.
+- [ ] Aucun changement du refus avant bascule de C-117, aucune réattribution automatique ni migration.
 
 ## Tests à ajouter ou adapter
 
-- Rejouer les deux ZIP de principe sur les deux types de volumes avec des données synthétiques. Comparer les empreintes des fichiers littéraux et servis, les références et les compteurs avant et après rattrapage.
-- Contrôler une graphie exacte, une cible absente dès le départ et plusieurs graphies possibles. Vérifier la distinction avec une largeur WebP facultative.
-- Répéter avec une note, une autre image, un second chemin demandé et un troisième homonyme en sous-dossier. En cas de refus, comparer les données en place, les accès et le ZIP.
-- Tester sur copie isolée la récupération retenue et ses conditions d’arrêt, puis exporter et restaurer le résultat.
+- Reproduire sur données synthétiques les transferts refusés après suppression et remplacement, avec et sans note. Conserver les preuves des GET et des contenus distincts sur la source.
+- Exécuter les étapes du guide sur des copies jetables. Vérifier les associations, les noms et empreintes des fichiers, les GET et les variantes sur la destination, puis le nouvel aller-retour.
+- Vérifier l’arrêt sans altération de l’original en cas d’identité incertaine, de fichier absent, d’empreinte discordante, de plusieurs graphies possibles ou de collision de noms, y compris les miniatures réservées.
 
 ## Points d'attention
 
-Ne déduire aucune destination d’écriture d’une adresse décodée. Une ressemblance de noms ne prouve ni l’identité du fichier ni son association avec une recette. Ne pas confondre ce transfert avec le retrait d’une entrée inutilisée ou la réattribution séparée sur copie approuvés pour C-117. Aucun changement de contrat avant décision.
+Ne déduire aucune destination d’écriture d’une adresse décodée. Une ressemblance de noms ne prouve ni l’identité du fichier ni son association avec une recette. Distinguer cette procédure du retrait d’une entrée inutilisée et de la réattribution séparée sur copie approuvés pour C-117. Ne contourner aucun contrôle de restauration.
 
 ## Journal
 
@@ -63,3 +62,9 @@ Ne déduire aucune destination d’écriture d’une adresse décodée. Une ress
 3. Réattribuer automatiquement la photo en cas de certitude et refuser avant bascule en cas de doute.
 
 **Reprise après réponse du propriétaire transmise par la coordination et fusion de C-117 dans `develop`.** Aucun choix acquis et aucune mise en œuvre dans C-117.
+
+### 2026-12-27 · Décision du propriétaire transmise par la coordination
+
+« Dès C‑117, refuser avant remplacement si l’accès à une photo principale n’est pas garanti, avec ou sans sous-dossier. Réserver la procédure de récupération à C‑120. »
+
+C-117 assure le refus. C-120 redevient autonome et reste à faire après fusion de C-117. Sa seule portée est la procédure sur copie isolée pour ce transfert. Aucun changement de comportement en production.
