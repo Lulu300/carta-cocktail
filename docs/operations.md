@@ -366,11 +366,16 @@ L’application n’écrit aucune photo dans un sous-dossier. À la restauration
 
 Le site construit les adresses de la photo et des deux tailles WebP de 480 et 960 pixels. Pour l’aperçu de partage JPEG, il encode le nom entier. Ainsi, `sub%2Fphoto.jpg` peut demander `sub/photo.jpg`, mais son aperçu JPEG, une fois créé, demande le fichier littéral `sub%2Fphoto-og.jpg` à la racine. Une référence directe à `sub%2Fphoto-og.jpg` demande bien `sub/photo-og.jpg`. Les noms contenant des séparateurs de `srcset` exigent une vérification des adresses effectivement utilisées.
 
+Une miniature WebP manquante peut avoir un nom proche de celui d’une autre recette. Sur un volume sensible à la casse, `cover-main-480.webp` peut manquer alors que `COVER-MAIN-480.webp` existe. Si la photo principale reste accessible, une simple note ignorée ou une autre image sans rapport dans un sous-dossier n’empêche pas la restauration pour cette raison. En cas d’échec de chargement d’une miniature, le site peut revenir à la photo principale.
+
+**En changeant de volume, vérifiez aussi les adresses principales.** Même avec tous les fichiers à la racine, une restauration peut réussir et laisser une adresse inaccessible. Par exemple, `COVER.JPG#photo.jpg` peut afficher `cover.jpg` sur un volume insensible à la casse, puis répondre 404 sur un volume sensible malgré la présence des deux fichiers. Essayez la restauration sur un volume qui compare les noms comme celui de départ. Conservez l’original intact et arrêtez-vous si une photo manque à son adresse.
+
 Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les octets réellement servis après régénération, même si la réponse vaut 200 ou si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
 
 La restauration est refusée avant tout remplacement (HTTP 400) quand un des fichiers à remettre dans son sous-dossier ne peut pas retrouver sa place sans ambiguïté ni collision :
 
-- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire. Pour la racine, la graphie exacte prime. À défaut, une graphie voisine doit correspondre à une seule entrée selon les contrôles de casse ASCII et de normalisation Unicode du volume de préparation ;
+- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire. Pour une photo principale à la racine, la graphie exacte prime. À défaut, le contrôle des homonymes exige une correspondance unique selon la casse ASCII et la normalisation Unicode du volume de préparation ;
+- une image aplatie ou le premier dossier d’un chemin conservé risque de prendre la place d’une miniature WebP dont seule une graphie voisine figure à la racine ;
 - son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
 - un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
 - le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
