@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [frontend/src/index.css, frontend/vite.config.ts]
 sources: []
-branch:
+branch: feature/E-95-tailwind-test-only-rules
 pr:
 ---
 
@@ -49,3 +49,4 @@ Comparer les sélecteurs du CSS construit avant et après, et mesurer sa taille 
 ## Journal
 
 - 2026-12-23 — Créée pendant E-88, à la demande du coordinateur, à partir du constat de la clôture de la PR #403. Références et présence des deux règles vérifiées sur `ee8df55c`. Rien n’est corrigé dans E-88.
+- 2026-12-27 — Diagnostic puis correction en option A sur `feature/E-95-tailwind-test-only-rules` (base `4da0314e`). Ajout de `@source not './test';` et `@source not './**/*.test.*';` dans `frontend/src/index.css` sans toucher `vite.config.ts`, `quantity-list` ni les tests Scalar. Les 9 candidats exclusifs aux 199 fichiers de tests (10 règles CSS, dont `.border-r-0` et `.pt-12!` pour 132 o) sortent de `assets/index-*.css` (`68 094 o` → `67 467 o` bruts, `13 677 o` → `13 551 o` gzip 9 ; `ApiReference-*.css` identique). Test de non-régression ajouté dans `frontend/src/tailwindSources.test.ts`. En attente de relecture indépendante puis des parcours Playwright sur pile isolée.
