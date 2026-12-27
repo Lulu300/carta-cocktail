@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { buildCsvPayload, protectFormula, unprotectFormula, UTF8_BOM } from './bottlesExport';
+import {
+  buildCsvPayload,
+  buildExportPayload,
+  protectFormula,
+  splitRow,
+  splitRowsBytes,
+  unprotectFormula,
+  UTF8_BOM,
+} from './bottlesExport';
 import { parseCsvBottles } from './bottlesImport';
 
 type ExportedBottle = Parameters<typeof buildCsvPayload>[0][number];
@@ -51,6 +59,48 @@ describe('protectFormula', () => {
     expect(protectFormula('Havana 7')).toBe('Havana 7');
     expect(protectFormula("'Ti Punch")).toBe("'Ti Punch");
     expect(unprotectFormula("'Ti Punch")).toBe("'Ti Punch");
+  });
+});
+
+describe('splitRowsBytes', () => {
+  const written = (rows: { quantity: number }[]) =>
+    Buffer.byteLength(JSON.stringify(rows.flatMap((row) => splitRow(row))));
+
+  it.each([1, 9, 10, 49, 50, 51, 59, 60, 99, 100, 101, 110, 2000])(
+    'weighs the rows made of %i bottles as they are written',
+    (quantity) => {
+      const row = { name: 'Havana', location: null, quantity };
+      expect(splitRowsBytes([row])).toBe(written([row]));
+    },
+  );
+
+  it.each([
+    ['accents', 'Liqueur de châtaigne'],
+    ['a character on four bytes', 'Mai Tai 🍹'],
+    ['half of such a character', '\ud83c'],
+    ['escaped characters', 'Old "Tom"\n\\ \u0001'],
+  ])('counts the bytes of %s', (_case, name) => {
+    const rows = [
+      { name, quantity: 60 },
+      { name: 'Gin', quantity: 3 },
+      { name, quantity: 101 },
+    ];
+    expect(splitRowsBytes(rows)).toBe(written(rows));
+  });
+});
+
+describe('buildExportPayload', () => {
+  it('cuts a set of identical bottles into rows of 50 at most, side by side where the set starts', () => {
+    const full = Array.from({ length: 30 }, () => bottle({ remainingPercent: 100 }));
+    const half = bottle({ remainingPercent: 50 });
+
+    const { bottles } = buildExportPayload([...full, half, ...full]);
+
+    expect(bottles.map((row) => [row.remainingPercent, row.quantity])).toEqual([
+      [100, 50],
+      [100, 10],
+      [50, 1],
+    ]);
   });
 });
 

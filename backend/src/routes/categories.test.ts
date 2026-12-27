@@ -14,6 +14,7 @@ import {
   seedMenu,
   addBottleToMenu,
 } from '../test/helpers';
+import { sendTogether } from '../test/gate';
 
 beforeAll(async () => {
   await setupTestDatabase();
@@ -720,4 +721,121 @@ describe('Category names in another Unicode form', () => {
       .send({ name: COMPOSED });
     expect(res.status).toBe(404);
   });
+});
+
+describe('Category writes that arrive together', () => {
+  const create = (name: string, type = 'SPIRIT') =>
+    request.post('/api/categories').set(authHeader()).send({ name, type });
+  const rename = (id: number, name: string, type?: string) =>
+    request.put(`/api/categories/${id}`).set(authHeader()).send({ name, type });
+  const storedNames = async () =>
+    (await prisma.category.findMany({ orderBy: { id: 'asc' } })).map(({ name }) => name);
+  const newTypes = async () =>
+    (
+      await prisma.categoryType.findMany({
+        where: { name: { startsWith: 'NEW' } },
+        orderBy: { name: 'asc' },
+      })
+    ).map(({ name }) => name);
+
+  const SAME_NAMES = [
+    ['another case', COMPOSED, 'CR\u00C8ME'],
+    ['a decomposed accent', COMPOSED, DECOMPOSED],
+    ['a decomposed accent and another case', DECOMPOSED, 'CR\u00C8ME'],
+  ] as const;
+
+  it.each(SAME_NAMES)(
+    'should create only one of two categories whose names differ by %s, with its type only',
+    async (_label, first, second) => {
+      const responses = await sendTogether(prisma, [
+        create(first, 'NEW 1'),
+        create(second, 'NEW 2'),
+      ]);
+
+      expect(responses.map(({ status }) => status)).toEqual([201, 409]);
+      expect(await storedNames()).toEqual([COMPOSED]);
+      expect(await newTypes()).toEqual(['NEW 1']);
+    },
+  );
+
+  it.each(SAME_NAMES)(
+    'should let only the first of a creation and a renaming take names that differ by %s',
+    async (_label, first, second) => {
+      const { id } = await seedCategory({ name: 'Cassis' });
+
+      const creationFirst = await sendTogether(prisma, [
+        create(first, 'NEW 1'),
+        rename(id, second, 'NEW 2'),
+      ]);
+      expect(creationFirst.map(({ status }) => status)).toEqual([201, 409]);
+      expect(await storedNames()).toEqual(['Cassis', COMPOSED]);
+      expect(await newTypes()).toEqual(['NEW 1']);
+
+      await prisma.category.delete({ where: { id: creationFirst[0].body.id } });
+      const renamingFirst = await sendTogether(prisma, [
+        rename(id, first, 'NEW 3'),
+        create(second, 'NEW 4'),
+      ]);
+      expect(renamingFirst.map(({ status }) => status)).toEqual([200, 409]);
+      expect(await storedNames()).toEqual([COMPOSED]);
+      expect(await newTypes()).toEqual(['NEW 1', 'NEW 3']);
+    },
+  );
+
+  it.each(SAME_NAMES)(
+    'should rename only one of two categories to names that differ by %s',
+    async (_label, first, second) => {
+      const cassis = await seedCategory({ name: 'Cassis' });
+      const mint = await seedCategory({ name: 'Mint' });
+
+      const responses = await sendTogether(prisma, [
+        rename(cassis.id, first, 'NEW 1'),
+        rename(mint.id, second, 'NEW 2'),
+      ]);
+
+      expect(responses.map(({ status }) => status)).toEqual([200, 409]);
+      expect(await storedNames()).toEqual([COMPOSED, 'Mint']);
+      expect(await newTypes()).toEqual(['NEW 1']);
+    },
+  );
+
+  it('should create two categories with different names under the same new type', async () => {
+    const responses = await sendTogether(prisma, [create('Cassis', 'NEW'), create('Mint', 'NEW')]);
+
+    expect(responses.map(({ status }) => status)).toEqual([201, 201]);
+    expect(await storedNames()).toEqual(['Cassis', 'Mint']);
+    expect(await newTypes()).toEqual(['NEW']);
+  });
+
+  it.each([
+    ['INSERT', () => create('Mint', 'NEW'), 201, ['Cassis', 'Mint']],
+    ['UPDATE', (id: number) => rename(id, 'Mint', 'NEW'), 200, ['Mint']],
+  ])(
+    'should leave no new type behind when the %s fails after it, and accept the same request later',
+    async (statement, send, success, names) => {
+      const cassis = await seedCategory({ name: 'Cassis' });
+      // Fails only once the new type is there: the statement comes after its creation
+      await prisma.$executeRawUnsafe(
+        `CREATE TRIGGER fail_category_write BEFORE ${statement} ON Category
+         WHEN EXISTS (SELECT 1 FROM CategoryType WHERE name = 'NEW')
+         BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`,
+      );
+      try {
+        const refused = await send(cassis.id);
+        // SQLite reports the trigger abort as a constraint failure: any error status will do
+        expect(refused.status).toBeGreaterThanOrEqual(400);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER fail_category_write');
+      }
+      expect(await newTypes()).toEqual([]);
+      expect(await prisma.category.findMany()).toEqual([cassis]);
+
+      // The trigger alone refused it: the request itself is valid
+      const accepted = await send(cassis.id);
+      expect(accepted.status).toBe(success);
+      expect(accepted.body).toMatchObject({ name: 'Mint', type: 'NEW' });
+      expect(await storedNames()).toEqual(names);
+      expect(await newTypes()).toEqual(['NEW']);
+    },
+  );
 });
