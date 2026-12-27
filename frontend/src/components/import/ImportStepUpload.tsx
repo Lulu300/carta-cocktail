@@ -1,5 +1,6 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { CocktailExportFormat } from '../../types';
 import Button from '../ui/Button';
 import FileDropzone from './FileDropzone';
@@ -44,13 +45,13 @@ function readAsText(file: File): Promise<string> {
 }
 
 /** Validate a candidate without mutating the active selection or its error. */
-async function readRecipes(file: File) {
+async function readRecipes(file: File, t: TFunction) {
   if (!file.name.toLowerCase().endsWith('.zip')) {
     try {
       const parsed = parseRecipe(await readAsText(file));
-      return parsed ? [parsed] : ('invalidFile' as const);
+      return parsed ? [parsed] : t('cocktails.importWizard.invalidFile');
     } catch {
-      return 'fileReadError' as const;
+      return t('cocktails.importWizard.fileReadError');
     }
   }
   try {
@@ -60,12 +61,12 @@ async function readRecipes(file: File) {
     const entries = Object.entries(zip.files).filter(
       ([name, entry]) => name.endsWith('.json') && !entry.dir,
     );
-    if (!entries.length) return 'zipNoRecipes' as const;
+    if (!entries.length) return t('cocktails.importWizard.zipNoRecipes');
     const texts = await Promise.all(entries.map(([, entry]) => entry.async('text')));
     const valid = texts.map(parseRecipe).filter((recipe) => recipe !== null);
-    return valid.length ? valid : ('zipNoValidRecipes' as const);
+    return valid.length ? valid : t('cocktails.importWizard.zipNoValidRecipes');
   } catch {
-    return 'zipReadError' as const;
+    return t('cocktails.importWizard.zipReadError');
   }
 }
 
@@ -102,7 +103,7 @@ export default function ImportStepUpload({
 
   const handleFile = async (file: File) => {
     const id = beginRead();
-    const result = await readRecipes(file);
+    const result = await readRecipes(file, t);
     const replacing = candidate.current === id;
     if (!replacing && selected.current !== id) return;
     if (replacing) candidate.current = undefined;
@@ -115,7 +116,7 @@ export default function ImportStepUpload({
         if (selected.current) return;
         onReading?.(false);
       }
-      setError(t(`cocktails.importWizard.${result}`));
+      setError(result);
       return;
     }
     const apply = () => {
