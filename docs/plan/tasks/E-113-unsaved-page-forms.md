@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-108, E-110, E-107]
 touches: [frontend/src/main.tsx, frontend/src/App.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/admin/UpdateAvailableBanner.tsx, frontend/src/hooks/useUnsavedChanges.ts, frontend/src/hooks/useUnsavedChanges.test.tsx, frontend/src/hooks/pageHistory.ts, frontend/src/hooks/pageTransition.ts, frontend/src/hooks/pageTransition.test.tsx, frontend/src/test/unsavedChanges.tsx, frontend/src/utils/chunkReload.ts, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/NewIngredientField.tsx, frontend/src/components/admin/menus/MenuEditorLayout.tsx, frontend/src/components/admin/menus/MenuInfoForm.tsx, frontend/src/pages/admin/SettingsPage.tsx, frontend/src/components/admin/EmbedMenuSettings.tsx, frontend/src/i18n/locales/admin/, e2e/tests/unsaved-changes.spec.ts]
 sources: ["14-audit.md §V6", "14-audit.md §Accords"]
 branch: feature/E-113-unsaved-page-forms
-pr:
+pr: 458
 ---
 
 ## Contexte
@@ -65,3 +65,6 @@ Ne jamais persister de brouillon sensible ni bloquer une fin de session imposée
 - 2026-12-27 — Après E-102 (`dcb9473d`), intégration locale de C-120 et D-81 (base fixe `002472d4`) dans `b1d77502`. Diff E-113 identique. Le JS initial atteint 139 976 octets gzip sur 140 000, avec 20 fichiers en précache sans code admin et deux feuilles CSS conformes.
 - 2026-12-27 — Deux piles neuves pour le profil entier `chromium-main`. Sur `b1d77502`, 30 tests réussis, 398 requêtes dont 11 pour Réglages, 202 libres. Avec le second parcours de `unsaved-changes.spec.ts`, 31 tests réussis, 417 requêtes, 183 libres. Chaque total comprend la connexion. Aucun 429 ni appel sans réponse. La création ajoute 19 requêtes, dont deux du client API.
 - 2026-12-27 — À 375 px, le test retient la livraison du vrai 201 de création pendant la saisie d’une note. La note reste après réception et « Rester ». Un seul POST atteint le serveur, puis un PUT du même identifiant enregistre la note et ouvre la liste sans nouvelle alerte. Une lecture indépendante confirme une seule recette de ce nom avec la note. Cet ordre précède la réception du 201 par l’éditeur. Le cas de liste lente après réception reste couvert séparément sur API simulée. La vérification complète et la relecture de la nouvelle tête restent à faire.
+- 2026-12-27 — [PR 458](https://github.com/Lulu300/carta-cocktail/pull/458). Sur `ee5d5ef07fd3d0721706e18a6c646b8ce6c6cea1` et la base `002472d4a52b876526bdd29497a368fb88b85185`, les 23 commandes du ciblé passent sur arbre propre, dont la parité Compose, les 2 831 tests frontend, Smoke avec changement d’UID et 85 exécutions Playwright.
+  - Connexions comprises, les profils principal, cartes, public et mobile consomment 416, 186, 346 et 345 requêtes, sans réponse manquante ni 429. Les réglages en consomment 11 et la création 18. Le GET de disponibilité supplémentaire observé lors de la mesure préparatoire ne se répète pas ici. Le POST unique, le PUT du même identifiant et la lecture indépendante sont confirmés.
+  - Le ciblé exclut la qualité, le paquet backend, l’audit, la construction, les budgets et la couverture frontend ainsi que les constructions multiplateformes. Le bilan complet du commit de clôture et les résultats de CI sont à consulter dans la PR. Aucune action de mise à niveau requise.
