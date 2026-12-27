@@ -78,7 +78,7 @@ Fiche ouverte à la demande du coordinateur après la relecture intermédiaire. 
 
 #### Commandes exécutées et conditions de reproduction
 
-Base `2e79fb279b262663158fb23ff4634a1ec80f9092`, Node 26.15.0. Commandes lancées depuis la racine, avec les sondes temporaires dans `$D`. Pour les rejouer, copier les deux scripts dans un dossier privé neuf sans résultats et faire pointer `$D` dessus. La sonde exige des dossiers de sortie absents au départ. L’audit relit uniquement `first` et `second` à côté des scripts.
+Campagne photo sur `2e79fb279b262663158fb23ff4634a1ec80f9092`, Node 26.15.0. Commandes lancées depuis la racine, avec les sondes temporaires dans `$D`. Pour les rejouer, partir d’un répertoire de travail neuf à cette révision, sans `backend/.env`. La sonde s’arrête si ce fichier existe. Copier les deux scripts dans un dossier privé neuf sans résultats et faire pointer `$D` dessus. La sonde exige des dossiers de sortie absents au départ. L’audit relit uniquement `first` et `second` à côté des scripts.
 
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_SKIP_BROWSER_GC=1
@@ -128,3 +128,7 @@ Pour contrôler le fichier choisi, relever après chargement dans la console du 
 ### 2026-12-27 · Suivi distinct du lien vers le guide
 
 La relecture a révélé que le tableau généré résout le lien relatif préexistant depuis un autre dossier que la fiche. D-84 suit ce défaut séparément. Le périmètre `touches` inclut donc la nouvelle fiche `D-84-plan-relative-links.md`. Le générateur reste inchangé.
+
+### 2026-12-27 · Intégration après E-104
+
+Fusion locale de `6caaee7eb5963a3ed1818d454f18d197ab3c754d` dans `4f7313f7` sans conflit. Les huit fichiers entrants sont distincts des deux fiches. Les deux diffs comparés avant et après intégration sont identiques dans chaque sens. Les contrôles de la branche intégrée sont distincts de la campagne photo sur `2e79fb27`, qui n’a pas été rejouée. Aucun changement de comportement en production dans C-115.
