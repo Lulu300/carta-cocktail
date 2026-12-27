@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-84]
-touches: [backend/src/services/cocktail/cocktailExport.ts, backend/src/validation/cocktailImport.ts, backend/src/utils/translations.ts, backend/src/i18n/, backend/src/routes/cocktails.ts, backend/src/routes/public.ts, frontend/src/utils/validationMessage.ts, frontend/src/i18n/locales/admin/]
+touches: [backend/src/services/cocktail/cocktailExport.ts, backend/src/validation/cocktailImport.ts, backend/src/utils/translations.ts, backend/src/i18n/, backend/src/routes/cocktails.ts, backend/src/routes/public.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/services/exportZip.ts, frontend/src/components/ui/ExportCocktailButton.tsx, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/utils/validationMessage.ts, frontend/src/i18n/locales/admin/]
 sources: ["14-audit.md §BE-08"]
 branch:
 pr:
@@ -39,47 +39,36 @@ Hypothèse : ces valeurs ne viennent que d’anciens appels directs à l’API. 
 - L’export est identique dans `110af1df1dcd02dfbb7ca6aea872215f298a7b27` : comparaison du code. Le refus de l’aperçu n’a pas été mesuré sur cette base.
 - `develop` (`0b31d8898e2bd6bf3ef76604630f9104c96391c9`) n’a pas été mesuré. La présence du défaut y est déduite, car [D-72](D-72-closing-front-matter-delimiter.md) ne touche pas ces fichiers.
 
-## Ce qui ne demande pas de décision
+## Décision du propriétaire du 27 décembre 2026
 
-Nommer la ligne refusée à l’aperçu suit le principe de C-84 : un refus dit quelle ligne corriger. Aucune valeur n’est convertie ni écrite.
-
-## Décision à soumettre au propriétaire
-
-Que doit faire **l’export** quand une traduction illisible serait omise du fichier, ou écrite sous une forme que l’import refuse ?
-
-- **A. Garder l’export actuel.** Il répond 200. L’administrateur découvre le refus à l’import, et rien ne lui dit qu’une valeur a été omise.
-- **B. Avertir et donner le fichier.** L’avertissement nomme la ligne. Le contrat de l’export doit changer, car la réponse est aujourd’hui le fichier seul.
-- **C. Refuser l’export** en nommant les lignes, comme le 409 de [C-73](C-73-orphan-recipe-roundtrip.md). L’administrateur corrige avant d’obtenir un fichier.
-
-La réponse peut différer entre une valeur omise et une valeur refusée à l’import. [C-87](C-87-negative-factor-recovery.md) pose la même question pour un facteur négatif. Aucune option n’est choisie ici.
-
-Reprise après la réponse, avec `status: todo` et `owner: agent`.
+Fournir le fichier et avertir l’administrateur dès l’export, comme pour les catégories de [C-94](C-94-bottle-export-unreadable-translations.md). Distinguer une traduction omise d’une traduction que l’import refusera. Préserver les données lisibles sans convertir les valeurs illisibles.
 
 ## Ce qu'il faut faire
 
-1. Nommer à l’aperçu la ligne et le champ d’une traduction illisible.
-2. Appliquer à l’export l’option retenue. Réduire `touches` à cette option.
+1. Repérer les traductions concernées avant que le convertisseur ne les écarte. Pour chaque recette, indiquer à l’administrateur les lignes, champs et langues concernés lorsqu’ils sont identifiables. Couvrir l’export individuel et les lots ZIP.
+2. À l’aperçu, préciser la ligne et le champ pour chaque erreur de traduction encore présente dans le fichier, y compris dans un nom imbriqué.
+3. Vérifier le contrat des routes et des types générés. Définir lors de l’implémentation comment transmettre les avertissements tout en gardant le fichier téléchargeable.
 
 ## Critères d'acceptation
 
-- [ ] Au refus de l’aperçu, l’administrateur sait quelle ligne et quel nom sont en cause.
-- [ ] L’export d’une valeur illisible suit la réponse du propriétaire, consignée au Journal.
-- [ ] Aucune traduction illisible n’est convertie.
-- [ ] Une recette dont les traductions sont des textes garde le même résultat.
+- [ ] Dans les deux cas du tableau, l’administrateur obtient le fichier et voit un avertissement qui localise le problème et en précise la conséquence.
+- [ ] L’aperçu refusé indique la ligne et le champ à corriger. Une valeur déjà omise ne peut être diagnostiquée qu’à l’export.
+- [ ] Les langues lisibles d’un même nom sont préservées, sans conversion des autres valeurs. Une recette entièrement lisible garde le même résultat sans avertissement.
 
 ## Tests à ajouter ou adapter
 
-Pour le convertisseur commun, vérifier le contrat de réponse avec relations imbriquées et deux lectures successives d’une même valeur illisible. Le diagnostic doit éviter de recopier la valeur brute et de se répéter à chaque lecture.
+Reprendre le tableau pour une unité, une catégorie et un ingrédient, avec plusieurs lignes fautives et une langue lisible à côté d’une langue invalide. Vérifier le fichier, les avertissements en français et en anglais, puis les erreurs de l’assistant à l’aperçu. Tester l’export individuel et un lot dont une seule recette est concernée.
 
-Reprendre les cas du tableau pour une unité, une catégorie et un ingrédient. Vérifier le message dans l’assistant en français et en anglais.
+Pour le convertisseur commun, vérifier le contrat de réponse avec relations imbriquées et deux lectures successives d’une même valeur illisible. Le diagnostic doit éviter de recopier la valeur brute et de se répéter à chaque lecture.
 
 ## Points d'attention
 
-- Ne pas convertir un nombre en texte.
-- `parseTranslations` sert à toutes les réponses. Mesurer l’effet d’un changement avant de le modifier.
+- Ne pas convertir un nombre en texte. Conserver les restrictions de visibilité de chaque route, y compris depuis la fiche publique.
+- `parseTranslations` sert à toutes les réponses. Mesurer l’effet d’un changement avant de le modifier et coordonner le travail avec C-94.
 - L’import de bouteilles relève de [C-89](C-89-bottle-import-category-languages.md).
 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-84 à partir d’une sonde par les routes. Question au propriétaire : quand une traduction illisible serait omise ou refusée à l’import, l’export doit-il rester tel quel (A), avertir (B) ou refuser (C) ? Condition de reprise : réponse consignée ici.
 - 2026-12-25 — BE-08 complète la vérification des traductions à la reprise de cette fiche. L’arbitrage sur l’export reste ouvert, sans modification de sa condition de reprise.
+- 2026-12-27 — Le propriétaire retient le fichier avec avertissement pour les traductions omises ou refusées à la réimportation. Préciser aussi les erreurs à l’aperçu. C-84 terminée, reprise autonome. Ajout des contrats, du client et des commandes d’export individuel et ZIP à `touches` pour faire parvenir le diagnostic à l’administrateur.

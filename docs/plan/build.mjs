@@ -93,7 +93,9 @@ function inline(src, ctx) {
     ctx?.link?.(href);
     const safe = /^(https?:|#|\.{0,2}\/|[\w.-]+\.(md|html)\b)/.test(href) ? href : '#';
     const ext = /^https?:/.test(safe);
-    return `<a href="${safe}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`;
+    // The dashboard sits one level above tasks. Let the browser resolve any dot segments.
+    const prefix = ctx?.fromTask && !ext && !/^[#/]/.test(safe) ? 'tasks/' : '';
+    return `<a href="${prefix}${safe}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${text}</a>`;
   });
   s = s.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>');
@@ -606,7 +608,7 @@ function buildHtml(plan, max) {
     tasks: tasks.map(({ body, sourcesRaw, ...t }) => ({
       ...t,
       prompt: t.ready ? taskPrompt({ ...t, body }, reports) : null,
-      html: md(body.replace(/^#\s+.*\n/, ''), { taskIds, anchor: (x) => `t-${t.id}--${slugify(x)}` }),
+      html: md(body.replace(/^#\s+.*\n/, ''), { taskIds, fromTask: true, anchor: (x) => `t-${t.id}--${slugify(x)}` }),
       text: stripMd(body).slice(0, 4000),
     })),
   };
