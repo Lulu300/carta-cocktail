@@ -22,18 +22,22 @@ import NotFoundPage from './pages/public/NotFoundPage';
 const AdminLayout = lazyWithAdminMessages(() => import('./components/layout/AdminLayout'));
 const LoginPage = lazyWithAdminMessages(() => import('./pages/auth/LoginPage'));
 const DashboardPage = lazyWithAdminMessages(() => import('./pages/admin/DashboardPage'));
-const CategoriesPage = lazyWithAdminMessages(() => import('./pages/admin/CategoriesPage'));
-const BottlesPage = lazyWithAdminMessages(() => import('./pages/admin/BottlesPage'));
-const IngredientsPage = lazyWithAdminMessages(() => import('./pages/admin/IngredientsPage'));
-const UnitsPage = lazyWithAdminMessages(() => import('./pages/admin/UnitsPage'));
-const CocktailsPage = lazyWithAdminMessages(() => import('./pages/admin/CocktailsPage'));
 const CocktailFormPage = lazyWithAdminMessages(() => import('./pages/admin/CocktailFormPage'));
-const MenusPage = lazyWithAdminMessages(() => import('./pages/admin/MenusPage'));
-const MenuEditPage = lazyWithAdminMessages(() => import('./pages/admin/MenuEditPage'));
-const MenuBottleEditPage = lazyWithAdminMessages(() => import('./pages/admin/MenuBottleEditPage'));
-const ShortagesPage = lazyWithAdminMessages(() => import('./pages/admin/ShortagesPage'));
-const SettingsPage = lazyWithAdminMessages(() => import('./pages/admin/SettingsPage'));
-const ApiDocsPage = lazyWithAdminMessages(() => import('./pages/admin/ApiDocsPage'));
+const adminPages = {
+  categories: lazyWithAdminMessages(() => import('./pages/admin/CategoriesPage')),
+  bottles: lazyWithAdminMessages(() => import('./pages/admin/BottlesPage')),
+  ingredients: lazyWithAdminMessages(() => import('./pages/admin/IngredientsPage')),
+  units: lazyWithAdminMessages(() => import('./pages/admin/UnitsPage')),
+  cocktails: lazyWithAdminMessages(() => import('./pages/admin/CocktailsPage')),
+  'cocktails/new': CocktailFormPage,
+  'cocktails/:id': CocktailFormPage,
+  menus: lazyWithAdminMessages(() => import('./pages/admin/MenusPage')),
+  'menus/:id': lazyWithAdminMessages(() => import('./pages/admin/MenuEditPage')),
+  'menus/:id/bottles': lazyWithAdminMessages(() => import('./pages/admin/MenuBottleEditPage')),
+  shortages: lazyWithAdminMessages(() => import('./pages/admin/ShortagesPage')),
+  settings: lazyWithAdminMessages(() => import('./pages/admin/SettingsPage')),
+  api: lazyWithAdminMessages(() => import('./pages/admin/ApiDocsPage')),
+};
 
 function RouteFallback() {
   const { t } = useTranslation();
@@ -84,11 +88,11 @@ function SessionCheckError({ error, onRetry, onSignInAgain }: SessionCheckErrorP
   );
 }
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute() {
   const { user, isLoading, sessionError, retrySession, logout } = useAuth();
   const location = useLocation();
   if (isLoading) return <RouteFallback />;
-  if (user) return <>{children}</>;
+  if (user) return <AdminLayout />;
   if (sessionError) {
     // logout() also clears the error: the next render redirects to /login below.
     return <SessionCheckError error={sessionError} onRetry={retrySession} onSignInAgain={logout} />;
@@ -128,26 +132,14 @@ export default function App() {
             path="/admin"
             element={
               <OutsideFrameOnly>
-                <ProtectedRoute>
-                  <AdminLayout />
-                </ProtectedRoute>
+                <ProtectedRoute />
               </OutsideFrameOnly>
             }
           >
             <Route index element={<DashboardPage />} />
-            <Route path="categories" element={<CategoriesPage />} />
-            <Route path="bottles" element={<BottlesPage />} />
-            <Route path="ingredients" element={<IngredientsPage />} />
-            <Route path="units" element={<UnitsPage />} />
-            <Route path="cocktails" element={<CocktailsPage />} />
-            <Route path="cocktails/new" element={<CocktailFormPage />} />
-            <Route path="cocktails/:id" element={<CocktailFormPage />} />
-            <Route path="menus" element={<MenusPage />} />
-            <Route path="menus/:id" element={<MenuEditPage />} />
-            <Route path="menus/:id/bottles" element={<MenuBottleEditPage />} />
-            <Route path="shortages" element={<ShortagesPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="api" element={<ApiDocsPage />} />
+            {Object.entries(adminPages).map(([path, Page]) => (
+              <Route key={path} path={path} element={<Page />} />
+            ))}
           </Route>
         </Routes>
       </Suspense>

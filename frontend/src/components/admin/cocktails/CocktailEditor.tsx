@@ -1,8 +1,9 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import type { Cocktail, CocktailAvailability, CocktailDetail, CocktailInput } from '../../../types';
 import {
   useCreateCocktail,
@@ -26,6 +27,7 @@ import {
   EMPTY_COCKTAIL_FORM,
   cocktailFormSchema,
   fromCocktail,
+  sameRecipe,
   toCocktailInput,
   type CocktailFormValues,
   type ValidCocktailForm,
@@ -58,13 +60,19 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   // formState.isSubmitting only disables the button once React re-renders:
   // this ref also stops a second submit fired before that (fast double click).
   const isSaving = useRef(false);
+  // This keyed editor can still receive a submit before history returns to its entry.
+  const recipeId = useRef(cocktail?.id);
 
+  const [savedValues, setSavedValues] = useState<CocktailFormValues>();
+  const [completed, setCompleted] = useState<Cocktail>();
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
   const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
     resolver: zodResolver(cocktailFormSchema),
     defaultValues: EMPTY_COCKTAIL_FORM,
-    values,
+    // Once a write succeeds, its response is authoritative even if a stale
+    // refetch arrives during the image upload.
+    values: savedValues ? undefined : values,
     resetOptions: { keepDirtyValues: true },
   });
   const {
@@ -73,35 +81,59 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     handleSubmit,
     formState: { errors, isSubmitting },
   } = form;
-  const tags = useWatch({ control, name: 'tags' });
+  const draft = useWatch({ control, compute: (values) => ({ ...values }) });
+  const baseline = savedValues ?? values ?? EMPTY_COCKTAIL_FORM;
+  const recipeChanged = !sameRecipe(draft, baseline);
+  const guard = useUnsavedChanges(recipeChanged, draft);
+  useUnsavedChanges(imageFile !== null, imageFile);
 
-  /**
-   * The cocktail exists now: its page updates it on the next save instead of
-   * creating a duplicate. The same form stays (same key, cocktail already cached),
-   * so the picked image is still there for that save.
-   */
-  const openCreatedCocktail = (created: Cocktail) => {
-    setCreatedCocktailData(created);
+  // Run after dirty flags have committed, and never from a departed editor's
+  // late response. A newer draft (or a failed upload) stays in this form.
+  const finishSave = useEffectEvent((saved: Cocktail) => {
+    const showList = !recipeChanged && !imageFile && !guard?.hasDrafts();
+    if (showList) void navigate(LIST_PATH);
+    if (cocktail) return;
+
+    // The lazy list may still be loading when Back or a new edit cancels
+    // the departure. Only replace the creation entry if it is still active.
+    setCreatedCocktailData(saved);
     const state: CocktailFormLocationState = { formKey };
-    void navigate(`${LIST_PATH}/${created.id}`, { replace: true, state });
-  };
+    const edit = () => void navigate(`${LIST_PATH}/${saved.id}`, { replace: true, state });
+    if (guard) guard.preserveDraft(edit);
+    else if (!showList) edit();
+  });
+  useEffect(() => {
+    if (completed) finishSave(completed);
+  }, [completed]);
 
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
   const saveRecipe = async (data: CocktailInput) => {
+    const sent = structuredClone(form.getValues());
     let saved: Cocktail;
     try {
-      saved = cocktail
-        ? await update.mutateAsync({ id: cocktail.id, data })
-        : await create.mutateAsync(data);
+      const id = recipeId.current;
+      saved =
+        id === undefined ? await create.mutateAsync(data) : await update.mutateAsync({ id, data });
+      recipeId.current = saved.id;
     } catch {
       return;
     }
-    try {
-      if (imageFile) await uploadImage.mutateAsync({ id: saved.id, file: imageFile });
-      void navigate(LIST_PATH);
-    } catch {
-      if (!cocktail) openCreatedCocktail(saved);
+    const confirmed = fromCocktail(saved);
+    setSavedValues(confirmed);
+    form.reset(confirmed, {
+      keepDirtyValues: false,
+      keepValues: !sameRecipe(sent, form.getValues()),
+    });
+    if (imageFile) {
+      try {
+        const uploaded = await uploadImage.mutateAsync({ id: saved.id, file: imageFile });
+        saved = { ...saved, imagePath: uploaded.imagePath };
+        setImageFile((current) => (current === imageFile ? null : current));
+      } catch {
+        // Keep the picked image so the next save retries it on the existing recipe.
+      }
     }
+    setCompleted(saved);
   };
 
   const save = async (validValues: ValidCocktailForm) => {
@@ -136,7 +168,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
             <Field label={t('cocktails.tags')}>
               <Input placeholder={t('cocktails.tagsPlaceholder')} {...register('tags')} />
             </Field>
-            <TagList tags={tags} />
+            <TagList tags={draft.tags} />
             <div className="space-y-1">
               <Controller
                 control={control}
@@ -165,7 +197,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
             <Button variant="ghost" onClick={() => navigate(LIST_PATH)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={isSubmitting}>
+            <Button type="submit" loading={isSubmitting || uploadImage.isPending}>
               {t('common.save')}
             </Button>
           </div>
