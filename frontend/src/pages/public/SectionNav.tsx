@@ -67,7 +67,7 @@ function useCenterActiveLink(
       if (clamp(target) === target) pastTarget = list.scrollLeft > Math.max(start, target) + 1;
     };
 
-    // Wait for 3 consecutive animation frames with unchanged scrollLeft (above observed
+    // Wait for 1 initial read plus 3 consecutive unchanged animation frames (above observed
     // 1-frame deceleration repeats, no arbitrary timer, Safari 16 compatible).
     const tick = () => {
       notePosition();
@@ -167,7 +167,7 @@ function useCenterActiveLink(
       if (inFlightRef.current) {
         if (manualGesture) {
           pendingResize = true;
-          watchSettle();
+          if (!frameId) watchSettle();
         } else {
           center();
         }
@@ -201,11 +201,10 @@ function useCenterActiveLink(
     for (const [type, fn] of listeners) list.addEventListener(type, fn, { passive: true });
     [list, ...list.children].forEach((element) => observer.observe(element));
     return () => {
-      if (!isNear(clamp(target))) {
-        if (!inFlightRef.current) lockedIdRef.current = activeId;
-        else if (manualGesture && activeId) {
-          deferredRef.current = [activeId, target, start, pastTarget];
-        }
+      if (inFlightRef.current && manualGesture && activeId) {
+        deferredRef.current = [activeId, target, start, pastTarget];
+      } else if (!inFlightRef.current && !isNear(clamp(target))) {
+        lockedIdRef.current = activeId;
       }
       stop();
     };

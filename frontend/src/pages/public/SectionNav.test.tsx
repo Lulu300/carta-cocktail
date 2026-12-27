@@ -187,12 +187,17 @@ describe('SectionNav', () => {
 
     expect(link('Classics')).toHaveAttribute('aria-current', 'true');
     expect(link('Signatures')).not.toHaveAttribute('aria-current');
-    expect(sectionNavCss).toContain("&[aria-current='true']");
-    expect(sectionNavCss).toContain('border-bottom-color: var(--color-accent);');
+    const buttonBlock = readBraceBlock(sectionNavCss, '& button {');
+    const activeBlock = readBraceBlock(buttonBlock, "&[aria-current='true'] {");
+    const focusBlock = readBraceBlock(buttonBlock, '&:focus-visible {');
+    expect(buttonBlock).toContain('color: var(--color-fg-muted);');
+    expect(buttonBlock).toContain('border-bottom: 2px solid transparent;');
+    expect(activeBlock).toContain('border-bottom-color: var(--color-accent);');
+    expect(activeBlock).toContain('color: var(--color-fg);');
     expect(sectionNavCss).not.toContain('background');
     // Inside the link: the scrolling list would clip an outer ring to a vertical line
-    expect(sectionNavCss).toContain('outline-offset: -2px;');
-    expect(sectionNavCss).not.toContain('outline-offset: 2px');
+    expect(focusBlock).toContain('outline-offset: -2px;');
+    expect(focusBlock).not.toContain('outline-offset: 2px');
   });
 
   it('scrolls to the section on click and marks it active', async () => {
@@ -867,6 +872,221 @@ describe('SectionNav', () => {
 
     // 240 stayed within [190, 350] so widening must still recenter to 90.
     expect(smoothD.targets).toEqual([190, 90]);
+  });
+
+  it('documents the 1 px bound tolerance on in-flight overshoot (510 px recenters, 512 px locks)', async () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+
+    // At 510 px (maxScroll = 190 === target), end < target - 1 is false -> prioritizes recentering to 95.
+    const view510 = renderWithSections();
+    await user.click(link('Signatures'));
+    const list510 = screen.getByRole('list');
+    const smooth510 = installSmoothScrollStub(list510, 0);
+    setLayout(list510, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    fireEvent.wheel(list510, { deltaX: 120, deltaY: 0 });
+    smooth510.step(240);
+    frames.flush(1);
+    setLayout(list510, { clientWidth: 510, scrollWidth: 700 });
+    smooth510.step(190);
+    act(() => ResizeObserverMock.latest().trigger());
+    frames.flush(4);
+    expect(smooth510.targets).toEqual([190, 95]);
+    view510.unmount();
+
+    // At 512 px (maxScroll = 188 < 189), end < target - 1 is true -> locks clamped overshoot at 188.
+    renderWithSections();
+    await user.click(link('Signatures'));
+    const list512 = screen.getByRole('list');
+    const smooth512 = installSmoothScrollStub(list512, 0);
+    setLayout(list512, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    fireEvent.wheel(list512, { deltaX: 120, deltaY: 0 });
+    smooth512.step(240);
+    frames.flush(1);
+    setLayout(list512, { clientWidth: 512, scrollWidth: 700 });
+    smooth512.step(188);
+    act(() => ResizeObserverMock.latest().trigger());
+    frames.flush(4);
+    expect(smooth512.targets).toEqual([190]);
+    expect(smooth512.current).toBe(188);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+  });
+
+  it('does not let progressive ResizeObserver notifications reset confirmation of a stable manual stop at 180, while still recentering a non-durable impulse', async () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+
+    // Case A: manual wheel stops at 180 (target 190), then width grows by +10 px per frame from 320 to 520.
+    const viewA = renderWithSections();
+    await user.click(link('Signatures'));
+    const listA = screen.getByRole('list');
+    const smoothA = installSmoothScrollStub(listA, 0);
+    setLayout(listA, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothA.targets).toEqual([190]);
+
+    fireEvent.wheel(listA, { deltaX: 40, deltaY: 0 });
+    smoothA.step(180);
+
+    // Grow clientWidth progressively 330..520 (20 resize notifications, 1 rAF per step, scrollLeft immobile at 180).
+    for (let width = 330; width <= 520; width += 10) {
+      setLayout(listA, { clientWidth: width, scrollWidth: 700 });
+      act(() => ResizeObserverMock.latest().trigger());
+      frames.flush(1);
+    }
+    frames.flush(4);
+
+    // Must lock at 180 with zero extra writes, NOT overwrite to 90.
+    expect(smoothA.targets).toEqual([190]);
+    expect(smoothA.current).toBe(180);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+
+    // Switching to another active section unlocks centering.
+    setLayout(link('Mocktails'), { offsetLeft: 560, offsetWidth: 100 });
+    await user.click(link('Mocktails'));
+    expect(smoothA.targets).toEqual([190, 180]);
+    viewA.unmount();
+
+    // Case B (control): non-durable impulse while animation keeps moving toward target during progressive widening -> must reach final center 90.
+    const viewB = renderWithSections();
+    await user.click(link('Signatures'));
+    const listB = screen.getByRole('list');
+    const smoothB = installSmoothScrollStub(listB, 0);
+    setLayout(listB, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+
+    fireEvent.wheel(listB, { deltaX: 40, deltaY: 0 });
+    const steps = [60, 100, 130, 155, 170, 180];
+    steps.forEach((pos, idx) => {
+      smoothB.step(pos);
+      setLayout(listB, { clientWidth: 340 + idx * 36, scrollWidth: 700 });
+      act(() => ResizeObserverMock.latest().trigger());
+      frames.flush(1);
+    });
+    setLayout(listB, { clientWidth: 520, scrollWidth: 700 });
+    act(() => ResizeObserverMock.latest().trigger());
+    frames.flush(4);
+
+    expect(smoothB.targets).toEqual([190, 90]);
+    viewB.unmount();
+
+    // Case C: when a slow start has already stopped its rAF loop (frameId === 0, inFlight still true),
+    // a subsequent manual wheel + ResizeObserver must re-arm watchSettle and lock once stable.
+    const viewC = renderWithSections();
+    await user.click(link('Signatures'));
+    const listC = screen.getByRole('list');
+    const smoothC = installSmoothScrollStub(listC, 0);
+    setLayout(listC, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    // Let the initial rAF loop terminate off-target without any manual gesture (frameId becomes 0).
+    frames.flush(4);
+    expect(frames.pendingCount).toBe(0);
+    fireEvent.wheel(listC, { deltaX: 40, deltaY: 0 });
+    setLayout(listC, { clientWidth: 340, scrollWidth: 700 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(frames.pendingCount).toBe(1);
+    frames.flush(4);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+    expect(smoothC.targets).toEqual([190]);
+    viewC.unmount();
+  });
+
+  it('preserves an in-flight manual overshoot when filtering clamps scrollLeft before effect cleanup, while recentering normal arrival and cleaning up on section change or unmount', async () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+
+    // Case A: active section is #2 (Signatures, offsetLeft 300, width 100, scrollWidth 700, clientWidth 320, target 190).
+    // Manual overshoot to 240, then search removes preceding Classics (-284 px -> scrollWidth 416, maxScroll 96, clamped 240 -> 96)
+    // BEFORE effect cleanup reads the DOM!
+    const viewA = renderWithSections();
+    await user.click(link('Signatures'));
+    const listA = screen.getByRole('list');
+    const smoothA = installSmoothScrollStub(listA, 0);
+    setLayout(listA, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothA.targets).toEqual([190]);
+
+    fireEvent.wheel(listA, { deltaX: 120, deltaY: 0 });
+    smoothA.step(240);
+    frames.flush(1);
+
+    // Mutate layout to post-filter clamped geometry BEFORE rerender so cleanup sees already-clamped dimensions (96 === clamp(190)).
+    setLayout(listA, { clientWidth: 320, scrollWidth: 416 });
+    setLayout(link('Signatures'), { offsetLeft: 16, offsetWidth: 100 });
+    smoothA.step(96);
+    viewA.rerender(<SectionNav items={items.slice(1)} />);
+    frames.flush(4);
+
+    // Must preserve 96 (zero overwrite to 0) and lock.
+    expect(smoothA.targets).toEqual([190]);
+    expect(smoothA.current).toBe(96);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+
+    // Switching section unlocks cleanly.
+    setLayout(link('Mocktails'), { offsetLeft: 260, offsetWidth: 100 });
+    await user.click(link('Mocktails'));
+    expect(smoothA.targets).toEqual([190, 96]);
+    viewA.unmount();
+
+    // Case B (control): non-durable impulse without overshoot (scrollLeft at 190), predecessor removed clamping 190 -> 96 before cleanup -> must recenter to 0.
+    const viewB = renderWithSections();
+    await user.click(link('Signatures'));
+    const listB = screen.getByRole('list');
+    const smoothB = installSmoothScrollStub(listB, 0);
+    setLayout(listB, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+
+    fireEvent.wheel(listB, { deltaX: 40, deltaY: 0 });
+    smoothB.step(190);
+    frames.flush(1);
+    setLayout(listB, { clientWidth: 320, scrollWidth: 416 });
+    setLayout(link('Signatures'), { offsetLeft: 16, offsetWidth: 100 });
+    smoothB.step(96);
+    viewB.rerender(<SectionNav items={items.slice(1)} />);
+    frames.flush(4);
+    expect(smoothB.targets).toEqual([190, 0]);
+    viewB.unmount();
+
+    // Case C: activeId changes during deferred handoff -> new section centers immediately without stale lock.
+    const viewC = renderWithSections();
+    await user.click(link('Signatures'));
+    const listC = screen.getByRole('list');
+    const smoothC = installSmoothScrollStub(listC, 0);
+    setLayout(listC, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    setLayout(link('Mocktails'), { offsetLeft: 420, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    fireEvent.wheel(listC, { deltaX: 120, deltaY: 0 });
+    smoothC.step(240);
+    await user.click(link('Mocktails'));
+    expect(smoothC.targets).toEqual([190, 310]);
+    viewC.unmount();
+
+    // Case D: unmount during deferred handoff leaves zero pending rAF callbacks.
+    const viewD = renderWithSections();
+    await user.click(link('Signatures'));
+    const listD = screen.getByRole('list');
+    const smoothD = installSmoothScrollStub(listD, 0);
+    setLayout(listD, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    fireEvent.wheel(listD, { deltaX: 120, deltaY: 0 });
+    smoothD.step(240);
+    viewD.rerender(<SectionNav items={items.slice(1)} />);
+    viewD.unmount();
+    expect(frames.pendingCount).toBe(0);
   });
 
   it('defers lock across itemKey filtering during an in-flight impulse: recenters if it reaches target, locks if durable', () => {
