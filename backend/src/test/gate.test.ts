@@ -1,4 +1,3 @@
-import supertest from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../generated/prisma/client';
 import { sendTogether } from './gate';
@@ -76,17 +75,27 @@ describe('sendTogether', () => {
     expect(isSpied()).toBe(false);
   });
 
-  // Vitest also fails the run on an unhandled rejection, which the refused connection would be
-  it('should report a request that never authenticates, once the ones sent before are answered', async () => {
+  it('should preserve the authentication wait failure after a request rejects', async () => {
     const answered: string[] = [];
-    const unreachable = supertest('http://127.0.0.1:1').get('/');
+    // This local request never looks up a user. Reject it while the first write is still held.
+    const failure = new Error('rejected by Supertest');
+    const reject = vi.fn(() => {
+      throw failure;
+    });
+    const second = request.get('/api/units').expect(401).expect(reject);
+    const thirdSent = vi.fn();
+    const third = createUnit('c', answered).on('request', thirdSent);
 
-    await expect(
-      sendTogether(prisma, [createUnit('a', answered), unreachable, createUnit('c', answered)]),
-    ).rejects.toThrow('to be called 2 times');
+    await expect(sendTogether(prisma, [createUnit('a', answered), second, third])).rejects.toThrow(
+      'to be called 2 times',
+    );
 
     expect(answered).toEqual(['a']);
+    expect(reject).toHaveBeenCalledOnce();
+    expect(thirdSent).not.toHaveBeenCalled();
     expect(isSpied()).toBe(false);
+    // Supertest reuses the settled promise. Vitest also fails on any unhandled rejection.
+    await expect(second).rejects.toBe(failure);
     expect(await prisma.unit.findMany()).toMatchObject([{ abbreviation: 'a' }]);
   });
 });

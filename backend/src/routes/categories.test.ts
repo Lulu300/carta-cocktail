@@ -731,9 +731,12 @@ describe('Category writes that arrive together', () => {
   const storedNames = async () =>
     (await prisma.category.findMany({ orderBy: { id: 'asc' } })).map(({ name }) => name);
   const newTypes = async () =>
-    (await prisma.categoryType.findMany({ where: { name: { startsWith: 'NEW' } } })).map(
-      ({ name }) => name,
-    );
+    (
+      await prisma.categoryType.findMany({
+        where: { name: { startsWith: 'NEW' } },
+        orderBy: { name: 'asc' },
+      })
+    ).map(({ name }) => name);
 
   const SAME_NAMES = [
     ['another case', COMPOSED, 'CR\u00C8ME'],
