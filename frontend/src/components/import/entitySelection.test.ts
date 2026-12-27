@@ -214,9 +214,9 @@ describe('matchStatusPresentation', () => {
 
   it.each<[string, EntityResolutionAction | undefined, MatchPresentation]>([
     [
-      'undefined resolution (default)',
+      'missing resolution (invalidated reuse)',
       undefined,
-      { tone: 'warning', labelKey: 'cocktails.importWizard.missing' },
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
     ],
     [
       'default valid creation',
@@ -249,9 +249,9 @@ describe('matchStatusPresentation', () => {
 
   it.each<[string, EntityResolutionAction | undefined, MatchPresentation]>([
     [
-      'undefined resolution (auto)',
+      'missing resolution (invalidated reuse)',
       undefined,
-      { tone: 'success', labelKey: 'cocktails.importWizard.matched' },
+      { tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' },
     ],
     [
       'automatic match id',
@@ -361,6 +361,10 @@ describe('matchStatusPresentation', () => {
     expect(
       matchStatusPresentation(matchedUnit, 'units', { action: 'use_existing' }, rowsWithTwins),
     ).toEqual({ tone: 'danger', labelKey: 'cocktails.importWizard.chooseBottle' });
+    expect(matchStatusPresentation(matchedUnit, 'units', undefined, rowsWithTwins)).toEqual({
+      tone: 'danger',
+      labelKey: 'cocktails.importWizard.chooseBottle',
+    });
   });
 });
 

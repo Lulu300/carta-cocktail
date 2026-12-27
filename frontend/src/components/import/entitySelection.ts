@@ -57,9 +57,9 @@ function isDefaultResolution(
   { status, existingMatch }: Pick<ImportEntityResolution, 'status' | 'existingMatch'>,
   resolution: EntityResolutionAction | undefined,
 ): boolean {
-  if (status === 'missing') return !resolution || resolution.action === 'create';
+  if (!resolution) return false;
+  if (status === 'missing') return resolution.action === 'create';
   if (status === 'matched') {
-    if (!resolution) return true;
     return (
       resolution.action === 'use_existing' &&
       existingMatch !== null &&

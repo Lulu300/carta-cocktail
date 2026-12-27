@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   Category,
@@ -1018,11 +1018,9 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     tone: keyof typeof toneClasses,
     label: string,
   ): void {
-    const spans = header.querySelectorAll(':scope > span');
-    const dot = spans[0];
-    const badge = spans[2];
+    const dot = header.querySelector('span[aria-hidden="true"]');
+    const badge = within(header).getByText(label);
     expect(dot).toHaveClass(toneClasses[tone].dot);
-    expect(badge).toHaveTextContent(label);
     expect(badge).toHaveClass(...toneClasses[tone].badge);
   }
 
@@ -1229,6 +1227,37 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     expectRowStatus(unitHeader, 'warning', 'To create');
   });
 
+  it('flags a matched or missing bottle with no effective resolution as choice required', () => {
+    const matchedBottle: ImportEntityResolution = {
+      ref: { key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' },
+      existingMatch: { id: 201, name: 'Maison' },
+      status: 'matched',
+    };
+    const { unmount } = render(
+      <Harness entity={matchedBottle} type="bottles" existingOptions={rhumBottles} />,
+    );
+    expectRowStatus(
+      screen.getByRole('button', { name: /^Maison · Sirop · Row 2/ }),
+      'danger',
+      'Choice required',
+    );
+    unmount();
+
+    const missingWithoutResolution: ImportEntityResolution = {
+      ref: { key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' },
+      existingMatch: null,
+      status: 'missing',
+    };
+    render(
+      <Harness entity={missingWithoutResolution} type="bottles" existingOptions={rhumBottles} />,
+    );
+    expectRowStatus(
+      screen.getByRole('button', { name: /^Maison · Sirop · Row 2/ }),
+      'danger',
+      'Choice required',
+    );
+  });
+
   it('updates dot, badge, and open-panel notice on ambiguous categories and units when resolved and cancelled', async () => {
     const user = userEvent.setup();
     const rhum = buildCategory({ id: 1, name: 'Rhum' });
@@ -1239,7 +1268,7 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
       status: 'ambiguous',
       ambiguousMatches: [rhum, upperRhum],
     };
-    render(
+    const { unmount } = render(
       <Harness
         entity={ambiguousCategory}
         type="categories"
@@ -1273,6 +1302,48 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     await user.click(screen.getByRole('button', { name: 'Use existing' }));
     expectRowStatus(header, 'danger', 'Several matches');
     expect(notice).toHaveClass('text-danger');
+    unmount();
+
+    const ozUpper = buildUnit({ id: 11, name: 'Once', abbreviation: 'OZ' });
+    const ozMixed = buildUnit({ id: 12, name: 'Once US', abbreviation: 'Oz' });
+    const ambiguousUnit: ImportEntityResolution = {
+      ref: { name: 'Once', abbreviation: 'oz' },
+      existingMatch: null,
+      status: 'ambiguous',
+      ambiguousMatches: [
+        { id: 11, name: 'OZ' },
+        { id: 12, name: 'Oz' },
+      ],
+    };
+    render(
+      <Harness
+        entity={ambiguousUnit}
+        type="units"
+        existingOptions={[ozUpper, ozMixed]}
+        units={[ozUpper, ozMixed]}
+      />,
+    );
+
+    const unitHeader = screen.getByRole('button', { name: /^Once \(oz\)/ });
+    const unitNotice = screen.getByText(/Several existing ones differ only by case: OZ, Oz/);
+    expectRowStatus(unitHeader, 'danger', 'Several matches');
+    expect(unitNotice).toHaveClass('text-danger');
+
+    await user.selectOptions(screen.getByLabelText('Existing entry'), '11');
+    expectRowStatus(unitHeader, 'info', 'Choice made');
+    expect(unitNotice).toHaveClass('text-fg-muted');
+
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expectRowStatus(unitHeader, 'danger', 'Several matches');
+    expect(unitNotice).toHaveClass('text-danger');
+
+    await user.type(screen.getByLabelText(/^Abbreviation/), '2');
+    expectRowStatus(unitHeader, 'info', 'Choice made');
+    expect(unitNotice).toHaveClass('text-fg-muted');
+
+    await user.click(screen.getByRole('button', { name: 'Use existing' }));
+    expectRowStatus(unitHeader, 'danger', 'Several matches');
+    expect(unitNotice).toHaveClass('text-danger');
   });
 
   it('shows French labels without relying on colour alone', async () => {
