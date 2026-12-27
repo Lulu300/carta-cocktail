@@ -77,6 +77,7 @@ function CategoryTypesPanel({ categoryTypes, onClose }: Omit<CategoryTypesManage
                   <IconButton
                     icon="edit"
                     label={t('common.edit')}
+                    disabled={typeForm.deleting === categoryType.name}
                     onClick={() => typeForm.discard(() => typeForm.open(categoryType))}
                   />
                   <IconButton

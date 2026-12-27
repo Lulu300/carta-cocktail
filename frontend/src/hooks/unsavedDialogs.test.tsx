@@ -3,7 +3,13 @@ import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../te
 import { button, link, openPage, warned, change } from '../test/unsavedChanges';
 import { clearToasts } from '../test/feedback';
 import { captureRequest, mockApiError, mockApiResponse, holdApiResponse } from '../test/msw/utils';
-import { buildBottle, buildMenu, buildMenuSection, buildApiToken } from '../test/factories';
+import {
+  buildCategoryTypeListItem,
+  buildBottle,
+  buildMenu,
+  buildMenuSection,
+  buildApiToken,
+} from '../test/factories';
 import BottlesPage from '../pages/admin/BottlesPage';
 import CategoriesPage from '../pages/admin/CategoriesPage';
 import IngredientsPage from '../pages/admin/IngredientsPage';
@@ -177,6 +183,64 @@ it('guards the initial type, a switch to editing, reset and the manager close se
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(warned()).toBe(false);
 });
+
+it.each([
+  [true, 200],
+  [false, 200],
+  [true, 409],
+] as const)(
+  'locks only the type being deleted (already editing=%s, HTTP %i)',
+  async (editing, status) => {
+    mockApiResponse('get', '/api/category-types', [
+      buildCategoryTypeListItem({ name: 'HOUSE', _count: { categories: 0 } }),
+      buildCategoryTypeListItem({ name: 'OTHER', _count: { categories: 1 } }),
+    ]);
+    const release = holdApiResponse(
+      'delete',
+      '/api/category-types/:name',
+      { error: 'Already used' },
+      status,
+    );
+    const request = captureRequest('delete', '/api/category-types/:name');
+    const user = openPage('', { dashboard: <CategoriesPage /> });
+    await user.click(button('Manage Types'));
+    const [target, other] = await within(modal()).findAllByRole('button', { name: 'Edit' });
+    if (editing) {
+      await user.click(target!);
+      change(field('Français'), 'Maison');
+    }
+    await user.click(action('Delete'));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+    );
+    await request.url;
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect.soft(target).toBeDisabled();
+    expect(other).toBeEnabled();
+    if (editing) {
+      expect.soft(field('Français')).toBeDisabled();
+      await user.type(field('Français'), ' tardive');
+      expect.soft(field('Français')).toHaveValue('Maison');
+    } else {
+      await user.click(target!);
+      expect.soft(field('Type Name')).toBeEnabled();
+      change(field('Type Name'), 'New');
+    }
+    release();
+    await waitFor(() => expect(target).toBeEnabled());
+    if (status === 409) {
+      expect(await screen.findByText('Already used')).toBeVisible();
+      expect(action('Dismiss error')).toHaveFocus();
+      expect(field('Français')).toBeEnabled();
+      expect(field('Français')).toHaveValue('Maison');
+    } else {
+      await screen.findByText('Type deleted');
+      expect(field('Type Name')).toHaveValue(editing ? '' : 'New');
+    }
+    expect(warned()).toBe(!editing || status === 409);
+    expect(request.count()).toBe(1);
+  },
+);
 
 it('protects custom emoji before and after applying it, then clears on save', async () => {
   const user = openPage('', { dashboard: <IngredientsPage /> });

@@ -72,6 +72,7 @@ export function useCategoryTypeForm() {
   });
 
   const save = editing ? update : create;
+  const deleting = remove.isPending ? remove.variables : undefined;
 
   const open = (item?: CategoryType) => {
     if (remove.isError) remove.reset();
@@ -103,7 +104,8 @@ export function useCategoryTypeForm() {
     submit,
     resetForm,
     isSubmitting: remove.isSubmitting || save.isSubmitting,
-    saving: save.isPending,
+    deleting,
+    saving: save.isPending || (deleting !== undefined && editing?.name === deleting),
     detach: save.reset,
     remove: (name: string) => {
       if (save.isError) save.reset();
