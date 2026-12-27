@@ -78,7 +78,13 @@ function pickableOptions(
 ): ExistingOption[] {
   const sameCategory = optionsInCategory(entity, type, options);
   if (stockOnly) return sameCategory;
-  const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
+  // A preview or a remembered substitute can still describe the file's category
+  // after the admin has picked a different destination.
+  const matches = optionsInCategory(
+    entity,
+    type,
+    entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []),
+  );
   const unlisted = matches.filter(
     (match) => !sameCategory.some((option) => option.id === match.id),
   );
@@ -90,7 +96,8 @@ function pickableOptions(
     ...unlisted,
     ...sameCategory.map((row) => matches.find((match) => match.id === row.id) ?? row),
   ];
-  if (substitute && !offered.some((row) => row.id === substitute.id)) offered.push(substitute);
+  if (substitute && !offered.some((row) => row.id === substitute.id))
+    offered.push(...optionsInCategory(entity, type, [substitute]));
   return offered;
 }
 
@@ -101,6 +108,8 @@ function suggestedOption(
   options: ExistingOption[],
 ): number | undefined {
   if (status === 'ambiguous') return undefined;
+  if (type === 'bottles' && existingMatch)
+    return options.find((row) => row.id === existingMatch.id)?.id;
   if (type === 'bottles' && status !== 'matched' && options.length !== 1) return undefined;
   return existingMatch?.id ?? options[0]?.id;
 }

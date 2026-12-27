@@ -108,7 +108,15 @@ describe('importCocktailReducer', () => {
       const ref = buildBottleRef({ key, line: Number(key), name: `Bottle ${key}` });
       return matchId === null
         ? { ref, status: 'missing', existingMatch: null }
-        : { ref, status: 'matched', existingMatch: buildBottle({ id: matchId }) };
+        : {
+            ref,
+            status: 'matched',
+            existingMatch: buildBottle({
+              id: matchId,
+              name: ref.name,
+              category: buildCategory({ id: 10, name: ref.categoryName }),
+            }),
+          };
     };
     const withBottles = (...matchIds: (number | null)[]): ImportPreviewResponse => ({
       ...preview,

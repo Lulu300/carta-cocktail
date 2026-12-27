@@ -1066,9 +1066,106 @@ describe('ImportCocktailWizard', () => {
       },
     );
 
+    const ginDorado = buildBottle({ ...dorado, category: gin, categoryId: gin.id });
+
+    async function chooseInGin() {
+      const queryClient = createTestQueryClient();
+      render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+      uploadJson(single);
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByRole('button', { name: /^Rhum/ }));
+      await user.selectOptions(rowOf(/^Rhum/).getByLabelText('Existing entry'), '11');
+      const row = screen.getByRole('button', { name: /^Maison/ });
+      if (row.getAttribute('aria-expanded') === 'false') await user.click(row);
+      await user.click(rowOf(/^Maison/).getByRole('button', { name: 'Use existing' }));
+      await user.selectOptions(rowOf(/^Maison/).getByLabelText('Existing entry'), '43');
+      return queryClient;
+    }
+
+    it.each([
+      { match: 'single', at: 'row' },
+      { match: 'single', at: 'summary' },
+      { match: 'ambiguous', at: 'row' },
+      { match: 'ambiguous', at: 'summary' },
+      { match: 'kept', at: 'row' },
+    ])(
+      'checks the Gin destination after a third preview ($match at $at)',
+      async ({ match, at }) => {
+        mockApiResponse('get', '/api/bottles', [ginDorado, moved]);
+        const client = await chooseInGin();
+        const kept = match === 'kept';
+        answerConfirm = (name, attempt) => {
+          if (attempt > 1) return HttpResponse.json(buildCocktail({ name }), { status: 201 });
+          return kept ? errorResponse(503, 'Down') : errorResponse(400, wrongCategory);
+        };
+        await user.click(next());
+        expect(screen.getByText(/Clairin · Gin .*#43/)).toBeInTheDocument();
+        await confirmImport();
+        const refresh = await screen.findByRole('button', { name: 'Refresh matches' });
+        const renamed = { ...clairin, name: 'Maison' };
+        const matches = match === 'ambiguous' ? [renamed, maison] : [renamed];
+        if (!kept)
+          answerPreview = () =>
+            HttpResponse.json(
+              match === 'ambiguous'
+                ? ambiguousPreview(matches)
+                : {
+                    ...singlePreview,
+                    bottles: [
+                      { ...singlePreview.bottles[0]!, status: 'matched', existingMatch: renamed },
+                    ],
+                  },
+            );
+        const release = holdApiResponse('get', '/api/bottles', [
+          ginDorado,
+          ...(kept ? [moved] : matches),
+        ]);
+        const control = captureRequest('get', '/api/bottles');
+        await user.click(refresh);
+        await control.url;
+        expect(await screen.findByLabelText('Existing entry')).toHaveValue('43');
+        await back();
+        await user.click(next());
+        const row = await screen.findByRole('button', { name: /^Maison/ });
+        expect(row).toHaveTextContent('Choice made');
+        expect(chosen()).toHaveTextContent(/Clairin · Gin .*#43/);
+        if (at === 'summary') {
+          await user.click(next());
+          expect(screen.getByText(/Clairin · Gin .*#43/)).toBeInTheDocument();
+        }
+        release();
+        await waitFor(() => expect(client.isFetching({ queryKey: qk.bottles })).toBe(0));
+        await act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+        expect(control.count()).toBe(1);
+        expect(confirmations).toHaveLength(1);
+        if (!kept) {
+          expect(screen.getByRole('button', { name: /^Maison/ })).toHaveTextContent(
+            'Choice required',
+          );
+          expect(list()).toHaveValue('');
+          expect(within(list()).queryByRole('option', { name: /Rhum/ })).toBeNull();
+          expect(next()).toBeDisabled();
+          await user.selectOptions(list(), '42');
+        }
+        const label = kept ? /Clairin · Gin .*#43/ : /Dorado · Gin .*#42/;
+        expect(chosen()).toHaveTextContent(label);
+        await user.click(next());
+        expect(screen.getByText(label)).toBeInTheDocument();
+        await confirmImport();
+        await screen.findByText('Cocktail imported successfully!');
+        for (const post of confirmations)
+          expect(post.resolutions.categories).toEqual({
+            rhum: { action: 'use_existing', existingId: 11 },
+          });
+        expect(confirmations.map((c) => c.resolutions.bottleOccurrences)).toEqual([
+          { 0: pick(43) },
+          { 0: pick(kept ? 43 : 42) },
+        ]);
+      },
+    );
+
     it('keeps a substitute in a reassigned category when the original match disappears', async () => {
       const match = buildBottle({ name: 'Maison', category: rhum, id: 44 });
-      const ginDorado = buildBottle({ ...dorado, category: gin, categoryId: gin.id });
       mockApiResponse('get', '/api/bottles', [match, moved, ginDorado]);
       answerPreview = () =>
         HttpResponse.json({
@@ -1081,15 +1178,7 @@ describe('ImportCocktailWizard', () => {
             },
           ],
         });
-      render(<ImportCocktailWizard onClose={vi.fn()} />);
-      uploadJson(single);
-      await user.click(await screen.findByRole('button', { name: 'Next' }));
-      await user.click(await screen.findByRole('button', { name: /^Rhum/ }));
-      await user.selectOptions(rowOf(/^Rhum/).getByLabelText('Existing entry'), '11');
-      const row = screen.getByRole('button', { name: /^Maison/ });
-      if (row.getAttribute('aria-expanded') === 'false') await user.click(row);
-      await user.click(rowOf(/^Maison/).getByRole('button', { name: 'Use existing' }));
-      await user.selectOptions(rowOf(/^Maison/).getByLabelText('Existing entry'), '43');
+      await chooseInGin();
       answerConfirm = () => errorResponse(503, 'Down');
       await goToConfirmationFromResolve();
       await confirmImport();
