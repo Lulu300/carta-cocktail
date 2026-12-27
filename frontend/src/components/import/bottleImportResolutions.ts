@@ -1,4 +1,6 @@
+import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import type {
+  Bottle,
   BottleCategoryResolution,
   BottleImportCategoryRecord,
   BottleImportPreviewResponse,
@@ -296,4 +298,86 @@ export function rowCategories(
     return categoryOfName(rowCategoryName(fileCategory, resolution));
   };
   return { options: categories, categoryOf };
+}
+
+export interface StockMatch {
+  id: number;
+  name: string;
+  capacityMl: number;
+  category: string;
+  total: number;
+  empty: number;
+}
+
+function product({ name, capacityMl }: Pick<Bottle, 'name' | 'capacityMl'>) {
+  return JSON.stringify([caseInsensitiveKey(name), capacityMl]);
+}
+
+// Preview compares category names from the file. Confirmation uses the chosen
+// destination, including renames and rows with no category in the file.
+export function destinationsOutsidePreview(
+  preview: BottleImportPreviewResponse,
+  resolutions: BottleImportResolutions,
+  categories: Category[],
+) {
+  const { categoryOf } = rowCategories(categories, resolutions.categories);
+  const keys = new Set<string>();
+  const key = (item: Pick<Bottle, 'name' | 'capacityMl'>, category: number | string) =>
+    JSON.stringify([product(item), category]);
+  preview.bottles.forEach(({ ref }, index) => {
+    const choice = resolutions.bottles[index];
+    if (choice?.action === 'skip') return;
+    const target = categoryOf(ref.categoryName, choice);
+    if (!target || caseInsensitiveKey(target.name) === caseInsensitiveKey(ref.categoryName)) return;
+    // A proposed new category could now exist under its chosen name.
+    keys.add(
+      key(
+        ref,
+        'categoryId' in target.choice ? target.choice.categoryId : caseInsensitiveKey(target.name),
+      ),
+    );
+  });
+  if (!keys.size) return null;
+  return (bottle: Bottle) =>
+    keys.has(key(bottle, bottle.categoryId)) ||
+    keys.has(key(bottle, caseInsensitiveKey(bottle.category.name)));
+}
+
+// The server previews the category in the file. The lost request may have put a row
+// elsewhere, so show the stock of the same name and capacity across all categories.
+export function matchingStock(rows: BottleImportPreviewResponse['bottles'], stock: Bottle[]) {
+  const products = new Set(rows.map(({ ref }) => product(ref)));
+  const matches = new Map<string, StockMatch>();
+  for (const bottle of stock) {
+    const key = product(bottle);
+    if (!products.has(key)) continue;
+    const group = JSON.stringify([key, bottle.categoryId]);
+    const match = matches.get(group) ?? {
+      id: bottle.id,
+      name: bottle.name,
+      capacityMl: bottle.capacityMl,
+      category: bottle.category.name,
+      total: 0,
+      empty: 0,
+    };
+    match.total++;
+    if (bottle.remainingPercent === 0) match.empty++;
+    matches.set(group, match);
+  }
+  return [...matches.values()];
+}
+
+// A new preview may already know a category whose list is still loading.
+// Never allow an apparently empty destination to pass as a valid choice.
+export function missingDestination(resolutions: BottleImportResolutions, categories: Category[]) {
+  const ids = new Set(categories.map((category) => category.id));
+  const missing = (id?: number) => id !== undefined && !ids.has(id);
+  return (
+    Object.values(resolutions.categories).some(
+      (choice) => choice.action === 'use_existing' && missing(choice.existingId),
+    ) ||
+    Object.values(resolutions.bottles).some(
+      (choice) => choice.action === 'import' && missing(choice.categoryId),
+    )
+  );
 }
