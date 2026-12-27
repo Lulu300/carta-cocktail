@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { listFieldErrors, parseFrontmatter } from './build.mjs';
 
@@ -45,14 +46,14 @@ function fixture(t, tasks, refs = []) {
   for (const file of ['build.mjs', 'template.html']) {
     copyFileSync(new URL(file, import.meta.url), join(dir, file));
   }
-  for (const [id, overrides] of Object.entries(tasks)) {
+  for (const [id, { body = `Task ${id}`, ...overrides }] of Object.entries(tasks)) {
     const fields = {
       id, title: `Task ${id}`, phase: id[0], lane: 'docs', criticite: 'haute', effort: 'S',
       status: 'todo', owner: 'agent', touches: `[docs/${id}.md]`, depends_on: '[]', ...overrides,
     };
     const lines = Object.entries(fields).filter(([, value]) => value !== null)
       .map(([key, value]) => `${key}: ${value}`);
-    writeFileSync(join(dir, 'tasks', `${id}-test.md`), `---\n${lines.join('\n')}\n---\nTask ${id}\n`);
+    writeFileSync(join(dir, 'tasks', `${id}-test.md`), `---\n${lines.join('\n')}\n---\n${body}\n`);
   }
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
   git('init', '-q', '-b', 'develop');
@@ -66,7 +67,7 @@ function fixture(t, tasks, refs = []) {
   const output = run();
   const html = readFileSync(join(dir, 'index.html'), 'utf8');
   const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
-  return { ...json, cli, output, render: (view) => render(script, view) };
+  return { ...json, cwd, cli, output, render: (view) => render(script, view) };
 }
 
 // Run the generated page's router and templates. Only the rendered markup is needed.
@@ -84,6 +85,44 @@ function render(script, view) {
   });
   return elements;
 }
+
+test('task details resolve file links as they do in the source Markdown', (t) => {
+  const links = {
+    guide: '../../operations.md#deux-photos-pour-une-même-copie-réduite',
+    plan: '../README.md#auteur',
+    root: '../../../README.md#running-tests',
+    sibling: 'D-01-test.md',
+    local: './D-01-test.md?view=full#section',
+  };
+  const body = Object.entries(links).map(([label, href]) => `- [${label}](${href})`).join('\n');
+  const plan = fixture(t, { 'C-115': { body }, 'D-01': {} });
+  const drawer = plan.render('tache/C-115')['#drawer'].innerHTML;
+  const board = pathToFileURL(join(plan.cwd, 'docs/plan/index.html'));
+  const source = pathToFileURL(join(plan.cwd, plan.tasks.find((task) => task.id === 'C-115').path));
+  const rendered = new Map([...drawer.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map(([, href, label]) => [label, href]));
+  for (const [label, href] of Object.entries(links)) {
+    const actual = new URL(rendered.get(label), board);
+    const expected = new URL(href, source);
+    assert.equal(actual.href, expected.href, label);
+  }
+});
+
+test('task details preserve external protections, dashboard navigation, escaping and link filtering', (t) => {
+  const body = [
+    '[web](https://example.test/guide?a=1&b=2#part)',
+    '[plan](#/plan) [section](#points-dattention) D-01',
+    '[root](/docs/guide.md) [escaped](./file.md?a="x"&b=2)',
+    '[script](javascript:alert) [data](data:text/html,test) [file](file:///tmp/test.md)',
+  ].join('\n');
+  const plan = fixture(t, { 'C-115': { body }, 'D-01': {} });
+  const drawer = plan.render('tache/C-115')['#drawer'].innerHTML;
+  assert.ok(drawer.includes('<a href="https://example.test/guide?a=1&amp;b=2#part" target="_blank" rel="noopener noreferrer">web</a>'));
+  assert.ok(drawer.includes('<a href="#/plan">plan</a> <a href="#points-dattention">section</a>'));
+  assert.ok(drawer.includes('<a href="#/tache/D-01" class="tref">D-01</a>'));
+  assert.ok(drawer.includes('<a href="/docs/guide.md">root</a>'));
+  assert.ok(drawer.includes('file.md?a=&quot;x&quot;&amp;b=2">escaped</a>'));
+  for (const label of ['script', 'data', 'file']) assert.ok(drawer.includes(`<a href="#">${label}</a>`));
+});
 
 function assertSelection(plan, expected) {
   assert.deepEqual(plan.lot.picked, expected);
