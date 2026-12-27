@@ -21,7 +21,7 @@ import {
 } from '../test/helpers';
 import type { BottlesExportPayload } from '../utils/bottlesExport';
 import { MAX_BOTTLE_IMPORT_BYTES, type ImportCategoryRecord } from '../utils/bottlesImport';
-import { BottleImportPreviewResponse } from '../validation/bottleImport';
+import { BottleImportPreviewResponse, MAX_IMPORT_ROWS } from '../validation/bottleImport';
 import { windows1252Bytes } from '../test/windows1252';
 
 beforeAll(async () => {
@@ -1459,6 +1459,125 @@ describe('POST /api/bottles/import/confirm', () => {
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.payload.bottles.1.openedAt');
     expect(await prisma.bottle.count()).toBe(0);
+  });
+
+  describe('validation details', () => {
+    async function stock() {
+      return {
+        bottles: await prisma.bottle.findMany({ orderBy: { id: 'asc' } }),
+        categories: await prisma.category.findMany({ orderBy: { id: 'asc' } }),
+      };
+    }
+
+    async function expectRefusal(body: object, paths: string[], language: string) {
+      const rum = await seedCategory({ name: 'Rhum' });
+      await seedBottle({ categoryId: rum.id });
+      const before = await stock();
+
+      const res = await request
+        .post('/api/bottles/import/confirm')
+        .set(authHeader())
+        .set('Accept-Language', language)
+        .send(body);
+
+      expect(res.status).toBe(400);
+      expect(await stock()).toEqual(before);
+      expect(res.body.error).toBe(language === 'fr' ? 'Erreur de validation' : 'Validation error');
+      expect(res.body.details).toHaveLength(paths.length);
+      expect(res.body.details).toEqual(
+        paths.map((path) => ({ path, code: 'too_small', message: expect.any(String) })),
+      );
+    }
+
+    describe.each([
+      { kind: 'bottles', choice: { action: 'import', categoryId: 0 }, field: 'categoryId' },
+      {
+        kind: 'categories',
+        choice: { action: 'use_existing', existingId: 0 },
+        field: 'existingId',
+      },
+    ])('resolutions.$kind', ({ kind, choice, field }) => {
+      it.each([
+        [19, 19, 'en'],
+        [20, 20, 'fr'],
+        [21, 20, 'en'],
+        [21, 20, 'fr'],
+      ] as const)(
+        'for %i invalid choices, reports %i issues in %s',
+        async (count, reported, language) => {
+          const keys = Array.from({ length: count }, (_, i) =>
+            kind === 'bottles' ? String(i) : `category${i}`,
+          );
+          const resolutions = { [kind]: Object.fromEntries(keys.map((key) => [key, choice])) };
+          const payload = { version: 1, bottles: keys.map(() => importRow()) };
+          const paths = keys
+            .slice(0, reported)
+            .map((key) => `body.resolutions.${kind}.${key}.${field}`);
+
+          await expectRefusal({ payload, resolutions }, paths, language);
+        },
+      );
+    });
+
+    it('still rejects an invalid choice after 20 valid ones', async () => {
+      const bottles = Array.from({ length: 21 }, () => importRow());
+      const choices = bottles.map((_, i) => [i, { action: 'import' }]);
+      const resolutions = {
+        bottles: { ...Object.fromEntries(choices), 20: { action: 'import', categoryId: 0 } },
+      };
+      await expectRefusal(
+        { payload: { version: 1, bottles }, resolutions },
+        ['body.resolutions.bottles.20.categoryId'],
+        'en',
+      );
+    });
+
+    it('shares the limit between rows and both kinds of resolution in validation order', async () => {
+      const rows = Array.from({ length: 19 }, () => importRow());
+      const payload = {
+        version: 1,
+        bottles: [...rows, importRow({ quantity: 0 }), importRow({ categoryName: 'Gin' })],
+      };
+      const resolutions = {
+        bottles: Object.fromEntries(rows.map((_, i) => [i, { action: 'import', categoryId: 0 }])),
+        categories: {
+          gin: { action: 'create', data: { name: 'Gin' } },
+          rhum: { action: 'use_existing', existingId: 0 },
+        },
+      };
+
+      await expectRefusal(
+        { payload, resolutions },
+        [
+          'body.payload.bottles.19.quantity',
+          'body.resolutions.categories.rhum.existingId',
+          ...rows.slice(0, 18).map((_, i) => `body.resolutions.bottles.${i}.categoryId`),
+        ],
+        'en',
+      );
+    });
+  });
+
+  it('applies a category choice for every row at the import limit', async () => {
+    const rum = await seedCategory({ name: 'Rhum' });
+    // Without its choice a row has no category and would be skipped.
+    const bottles = Array.from({ length: MAX_IMPORT_ROWS }, () => importRow({ categoryName: '' }));
+    const choices = bottles.map((_, i) => [i, { action: 'import', categoryId: rum.id }]);
+    const res = await request
+      .post('/api/bottles/import/confirm')
+      .set(authHeader())
+      .send({
+        payload: { version: 1, bottles },
+        resolutions: { bottles: Object.fromEntries(choices) },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      created: { bottles: MAX_IMPORT_ROWS },
+      duplicatesCreated: 0,
+      skippedNoCategory: 0,
+    });
+    expect(await prisma.bottle.count({ where: { categoryId: rum.id } })).toBe(MAX_IMPORT_ROWS);
   });
 
   it('should refuse rows that would create more than 2,000 bottles', async () => {

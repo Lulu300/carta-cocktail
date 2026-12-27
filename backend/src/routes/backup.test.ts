@@ -58,6 +58,7 @@ import { gate, type Hold } from '../test/gate';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
+import { foldSpelling, volumeFolds } from '../test/volume';
 
 const dbPath = resolveDatabasePath();
 const preRestoreDir = path.join(path.dirname(dbPath), 'backups');
@@ -575,15 +576,56 @@ describe('shared backup limits', () => {
     },
   );
 
-  it('still restores literal names that are ambiguous in an upload URL', async () => {
+  it.each([
+    ['query', 0, (name: string) => name.toUpperCase() + '?v=1.jpg'],
+    ['percent escape', 1, (name: string) => name.replace('-480', '%2D480')],
+    ['srcset separator', 2, (name: string) => name + ' 1x,other.jpg'],
+    ['srcset tab', 1, (name: string) => name + '\t1x,other.jpg'],
+  ] as const)(
+    'counts only the extra copy a %s could expose against the ZIP limit',
+    async (_, slot, alias) => {
+      const source = await storeUploadedImage(await testImage());
+      const other = await storeUploadedImage(await testImage());
+      const copy = derivedVariantNames(source)[slot];
+      const literal = alias(copy);
+      await writeStoredPhoto(literal);
+      const served = await writeStoredPhoto(copy, await testImage({ width: 29 }));
+      for (const imagePath of [source, other, literal]) await seedCocktail({ imagePath });
+      const files = [source, other, literal, copy];
+      BACKUP_LIMITS.entries = files.length + 2;
+      const archive = await exportBackup();
+      expect(uploadEntries(archive)).toEqual(files.map((name) => 'uploads/' + name).sort());
+      expect(new AdmZip(archive).readFile('uploads/' + copy)).toEqual(served);
+      BACKUP_LIMITS.entries--;
+      const refusal = await requestExport();
+      expect(refusal.status).toBe(400);
+      expect(JSON.parse(String(refusal.body)).error).toMatch(/ZIP entries/);
+    },
+  );
+
+  it('keeps both srcset widths and the conservative export of the JPEG with an escaped UUID stem', async () => {
+    const source = await storeUploadedImage(await testImage());
+    const alias = source.replace('-', '%2D').replace('.webp', '.jpg');
+    await writeStoredPhoto(alias);
+    for (const imagePath of [source, alias]) await seedCocktail({ imagePath });
+    const archive = new AdmZip(await exportBackup());
+    for (const copy of derivedVariantNames(source)) {
+      expect(archive.readFile('uploads/' + copy)).toEqual(fs.readFileSync(uploadedFile(copy)));
+    }
+  });
+
+  it('restores both a literal name and the photo at its main URL', async () => {
     const imagePath = `${crypto.randomUUID()}.webp#old.jpg`;
     const jpeg = await writeStoredPhoto(imagePath, await testImage());
+    const photo = imagePath.split('#')[0];
+    const expected = await writeStoredPhoto(photo, await testImage({ width: 103, format: 'webp' }));
     await seedCocktail({ imagePath });
     const archive = await exportBackup();
     emptyUploadDir();
     expect((await importBackup(archive)).status).toBe(200);
     await backfillImageVariants(prisma);
     expect(fs.readFileSync(uploadedFile(imagePath))).toEqual(jpeg);
+    expect((await request.get('/uploads/' + photo).expect(200)).body).toEqual(expected);
     expect(await prisma.cocktail.count({ where: { imagePath } })).toBe(1);
   });
 
@@ -788,18 +830,27 @@ describe('backup photo integrity', () => {
     },
   );
 
-  it('distinguishes a staging write failure from a name collision', async () => {
+  it.each([
+    ['ENOSPC', 'photo.jpg', 500],
+    ['EIO', 'photo.jpg', 500],
+    ['EACCES', 'photo.jpg', 500],
+    ['EILSEQ', 'photo.jpg', 400],
+    ['EINVAL', 'photo.jpg', 400],
+    ['ENAMETOOLONG', 'unrelated.jpg', 500],
+  ])('reports a staging write failure (%s) for %s as %i', async (code, name, status) => {
     const original = await writeStoredPhoto('photo.jpg');
-    await seedCocktail({ imagePath: 'photo.jpg' });
+    await writeStoredPhoto('photo.jpg#recipe.jpg');
+    await writeStoredPhoto('unrelated.jpg');
+    await seedCocktail({ imagePath: 'photo.jpg#recipe.jpg' });
     const archive = await exportBackup();
     const write = fs.writeFileSync;
     vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-      if (typeof file === 'string' && path.basename(file) === 'photo.jpg')
-        throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+      if (typeof file === 'string' && path.basename(file) === name)
+        throw Object.assign(new Error(code), { code });
       write(file, data, options);
     });
 
-    expect((await importBackup(archive)).status).toBe(500);
+    expect((await importBackup(archive)).status).toBe(status);
     expect(fs.readFileSync(uploadedFile('photo.jpg'))).toEqual(original);
     expect(restoreLeftovers()).toEqual([]);
   });
@@ -1125,6 +1176,31 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         .sort();
     }
 
+    it.each(['?', '#'])(
+      'ignores a copy name mentioned only after %s in a URL',
+      async (separator) => {
+        const { copies } = await modernPhotoWithCopies();
+        const copy = copies[1];
+        const literal = `plain.jpg${separator}next=${copy}`;
+        const nested = 'sub/' + copy;
+        await writeNamesakes([nested]);
+        const expected = readUpload(nested);
+        await writeStoredPhoto(literal);
+        const served = await writeStoredPhoto('plain.jpg');
+        await seedCocktail({ imagePath: literal });
+
+        const backup = await exportBackup();
+        expect(uploadEntries(backup)).not.toContain('uploads/' + copy);
+        expect(uploadEntries(backup)).toContain('uploads/' + nested);
+        const result = await importBackup(backup);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(0);
+        await backfillImageVariants(prisma);
+        expect(readUpload(nested)).toEqual(expected);
+        expect(readUpload('plain.jpg')).toEqual(served);
+      },
+    );
+
     it.each(ORDERS)(
       'makes the copies from the photo and puts namesakes back in their folder, %s',
       async (order) => {
@@ -1233,7 +1309,11 @@ describe('backup restore of namesakes of smaller photo copies', () => {
      * Imports an archive over a live instance of its own, which the refusal must leave
      * as it was: photos, database, session, API token and no copy made before a switch.
      */
-    async function expectRefused(archive: Buffer, message = /put back in its folder/) {
+    async function expectRefused(
+      archive: Buffer,
+      message = /restored safely at its expected path/,
+    ) {
+      const original = Buffer.from(archive);
       emptyUploadDir();
       await prisma.cocktail.deleteMany();
       await writeStoredPhoto('live.jpg');
@@ -1250,6 +1330,7 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       if (res.status !== 400) await backfillImageVariants(prisma);
 
       expect(res.status).toBe(400);
+      expect(archive.equals(original)).toBe(true);
       expect(res.body.error).toMatch(message);
       expect(uploadTree()).toEqual(before);
       expect(before.map(readUpload)).toEqual(contents);
@@ -1261,41 +1342,423 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       expect(restoreLeftovers()).toEqual([]);
     }
 
-    /**
-     * On a volume that tells two spellings apart, makes it find a file or folder
-     * written under one through the other, as a case or Unicode insensitive one does:
-     * what is written keeps its spelling. Returns false when the volume already does.
-     */
-    function foldSpelling(spelling: string, name: string): boolean {
-      // In a folder of its own: either name may already be in uploads/
-      const probe = fs.mkdtempSync(uploadedFile('.fold-'));
-      fs.writeFileSync(path.join(probe, name), '');
-      const folds = fs.existsSync(path.join(probe, spelling));
-      fs.rmSync(probe, { recursive: true });
-      if (folds) return false;
-      const exists = fs.existsSync;
-      const fold = (file: unknown) => {
-        if (typeof file !== 'string') return file;
-        return file.split(path.sep).reduce((folder, part) => {
-          const asWritten = `${folder}${path.sep}${part}`;
-          if (part !== spelling && part !== name) return asWritten;
-          const other = `${folder}${path.sep}${part === spelling ? name : spelling}`;
-          return !exists(asWritten) && exists(other) ? other : asWritten;
-        });
-      };
-      for (const method of [
-        'existsSync',
-        'readFileSync',
-        'writeFileSync',
-        'mkdirSync',
-        'statSync',
-      ] as const) {
-        const real = fs[method] as (...args: unknown[]) => unknown;
-        vi.spyOn(fs, method).mockImplementation(((file: unknown, ...rest: unknown[]) =>
-          real(fold(file), ...rest)) as never);
-      }
-      return true;
+    async function addReference(name: string) {
+      await writeStoredPhoto(name, await testImage());
+      await seedCocktail({ imagePath: name });
     }
+
+    it.each(
+      ORDERS.flatMap((order) =>
+        ['cover.jpg', 'cover.jpg#photo.jpg'].map((ref) => [order, ref] as const),
+      ),
+    )(
+      'restores a requested nested image beside its root original, %s, via %s',
+      async (order, ref) => {
+        await addReference(ref);
+        if (ref !== 'cover.jpg') await writeStoredPhoto('cover.jpg', await testImage());
+        await addReference('sub%2fcover.jpg#recipe.jpg');
+        await writeNamesakes(['sub/cover.jpg', 'other/cover.jpg']);
+        const root = readUpload('cover.jpg');
+        const nested = readUpload('sub/cover.jpg');
+        const archive = withLastEntries(
+          await exportBackup(),
+          inOrder(order, ['uploads/cover.jpg'], ['uploads/sub/cover.jpg']),
+        );
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(1);
+        expect(readUpload('cover.jpg')).toEqual(root);
+        expect(readUpload('sub/cover.jpg')).toEqual(nested);
+      },
+    );
+
+    it.each([
+      'cover.jpg',
+      'cover-480.webp',
+      '.cover-480.webp.partial',
+      '.restore-x',
+      '.pre-restore-x',
+    ])('refuses a requested nested image when its folder is %s', async (folder) => {
+      await addReference('cover.jpg');
+      await addReference(folder + '%2Fcover.jpg');
+      await expectRefused(await withPhotos(await exportBackup(), [folder + '/cover.jpg']));
+    });
+
+    for (const order of ORDERS) {
+      it.each([
+        ['cover.jpg', 'COVER.JPG', 'cover.jpg'],
+        ['cover.jpg', 'cover.jpg', 'COVER.JPG'],
+        ['café.jpg', 'cafe\u0301.jpg', 'café.jpg'],
+        ['café.jpg', 'café.jpg', 'cafe\u0301.jpg'],
+      ])(`protects %s requested as %s beside sub/%s, ${order}`, async (root, alias, nested) => {
+        const refs = [alias + '#photo.jpg', 'sub%2F' + nested + '#recipe.jpg'];
+        for (const ref of refs) await addReference(ref);
+        const names = [root, 'sub/' + nested, 'other/' + root];
+        await writeNamesakes(names);
+        const expected = names.slice(0, 2).map(readUpload);
+        const archive = withLastEntries(
+          await exportBackup(),
+          inOrder(order, inUploads([root]), inUploads(names.slice(1))),
+        );
+        if (alias !== root && !volumeFolds(alias, root)) {
+          await expectRefused(archive);
+          return;
+        }
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(1);
+        expect(await referencedNames()).toEqual(refs);
+        expect([readUpload(alias), readUpload(names[1])]).toEqual(expected);
+      });
+    }
+
+    it('keeps distinct requested root spellings on a volume that can hold both', async () => {
+      const roots = ['cover.jpg', 'COVER.JPG'];
+      for (const [index, root] of roots.entries())
+        await addReference(root + '#photo' + index + '.jpg');
+      await writeNamesakes(['other/cover.jpg', 'other2/COVER.JPG']);
+      const archive = await withPhotos(await exportBackup(), roots);
+      if (volumeFolds(roots[0], roots[1])) {
+        await expectRefused(archive, /Two photo names/);
+        return;
+      }
+      const result = await restoreInto(archive);
+      expect(result.status).toBe(200);
+      for (const root of roots) {
+        expect(readUpload(root)).toEqual(new AdmZip(archive).readFile('uploads/' + root));
+      }
+    });
+
+    it.each(['link', 'different spelling'])(
+      'ignores a spurious nested JPEG preview, %s',
+      async (kind) => {
+        await addReference('cover.jpg#photo.jpg');
+        await writeStoredPhoto('cover.jpg');
+        await addReference('sub%2Fcover.jpg');
+        await writeNamesakes(['sub/cover.jpg']);
+        const expected = readUpload('sub/cover.jpg');
+        await backfillImageVariants(prisma);
+        const preview = previewImageName('sub%2Fcover.jpg');
+        expect(encodeURIComponent(preview)).toBe('sub%252Fcover-og.jpg');
+        const zip = new AdmZip(await exportBackup());
+        if (kind === 'link') {
+          zip.addFile('uploads/sub/cover-og.jpg', Buffer.from('elsewhere')).attr =
+            (0o120777 << 16) >>> 0;
+        } else {
+          zip.addFile('uploads/sub/COVER-OG.JPG', await testImage());
+        }
+        const result = await restoreInto(zip.toBuffer());
+        expect(result.status).toBe(200);
+        expect(readUpload('sub/cover.jpg')).toEqual(expected);
+        expect(readUpload(preview)).toEqual(zip.readFile('uploads/' + preview));
+      },
+    );
+
+    it.each([
+      ['sub%2Fcover-og.jpg', 'cover-og.jpg', 'sub/cover-og.jpg'],
+      ['sub%2Fcover.jpg', 'cover-480.webp', 'sub/cover.jpg'],
+      ['sub%2Fcover.jpg', 'cover-960.webp', 'sub/cover.jpg'],
+      ['sub%2Fcover.jpg 1x,other.jpg', 'cover.jpg', 'sub/cover.jpg 1x,other.jpg'],
+      ['sub%2Fcover.jpg\t1x,other.jpg', 'cover.jpg', 'sub/cover.jpg1x,other.jpg'],
+      ['sub%2Fcover.jpg, other.jpg', 'cover.jpg', 'sub/cover.jpg, other.jpg'],
+      ['sub%2Fcover,inside.jpg', 'cover,inside.jpg', 'sub/cover,inside.jpg'],
+    ])('restores a real upload candidate of %s at sub/%s', async (alias, name, main) => {
+      await addReference(name);
+      await addReference(alias);
+      // A width or a srcset token alone does not establish access to src.
+      await writeNamesakes([...new Set(['sub/' + name, main])]);
+      const expected = readUpload('sub/' + name);
+      const original = readUpload(main);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(0);
+      expect(readUpload('sub/' + name)).toEqual(expected);
+      expect(
+        (await request.get(new URL('/uploads/' + alias, 'http://localhost').pathname).expect(200))
+          .body,
+      ).toEqual(original);
+    });
+
+    async function photosWithDistinctWidthSpellings() {
+      const refs = ['cover%2Dmain.jpg', 'COVER-MAIN.png'];
+      await addReference(refs[0]);
+      await writeStoredPhoto(refs[1], await testImage({ width: 82, format: 'png' }));
+      await seedCocktail({ imagePath: refs[1] });
+      await writeStoredPhoto('cover-main.jpg', await testImage({ width: 103 }));
+      await backfillImageVariants(prisma);
+      return refs;
+    }
+
+    async function addNestedEntry(entry: string) {
+      if (entry === 'notes.txt') {
+        fs.mkdirSync(uploadedFile('sub'));
+        fs.writeFileSync(uploadedFile('sub/notes.txt'), 'notes');
+      } else await writeNamesakes(['sub/' + entry]);
+    }
+
+    it.each(['none', 'notes.txt', 'other.jpg'])(
+      'keeps the original and supplied widths with an unrelated nested entry (%s)',
+      async (extra) => {
+        const refs = await photosWithDistinctWidthSpellings();
+        const expected = [...refs, ...refs.flatMap(derivedVariantNames), 'cover-main.jpg'];
+        if (extra !== 'none') await addNestedEntry(extra);
+        const bytes = expected.map(readUpload);
+        const served = ['cover-main.jpg', 'COVER-MAIN.png'].map(readUpload);
+        const result = await restoreInto(await exportBackup());
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(extra === 'notes.txt' ? 1 : 0);
+        expect(await referencedNames()).toEqual(refs);
+        expect(expected.map(readUpload)).toEqual(bytes);
+        for (const [index, ref] of refs.entries()) {
+          expect((await request.get('/uploads/' + ref).expect(200)).body).toEqual(served[index]);
+        }
+        if (extra === 'other.jpg') expected.push(extra);
+        expect(uploadTree()).toEqual(expected.sort());
+      },
+    );
+
+    it.each(['none', 'notes.txt', 'other.jpg', 'cover.jpg'])(
+      'keeps the main alias check when importing %s from a case-insensitive volume',
+      async (entry) => {
+        await addReference('COVER.JPG#photo.jpg');
+        await writeStoredPhoto('cover.jpg', await testImage({ width: 103 }));
+        if (entry === 'cover.jpg') await addReference('sub%2Fcover.jpg#recipe.jpg');
+        if (entry !== 'none') await addNestedEntry(entry);
+        const archive = await exportBackup();
+        if (!volumeFolds('cover.jpg', 'COVER.JPG')) {
+          await expectRefused(archive);
+          return;
+        }
+        const original = readUpload('cover.jpg');
+        expect((await restoreInto(archive)).status).toBe(200);
+        expect((await request.get('/uploads/COVER.JPG').expect(200)).body).toEqual(original);
+      },
+    );
+
+    for (const extra of ['none', 'notes.txt']) {
+      it.each([
+        'missing.jpg#photo.jpg',
+        'missing.jpg?raw=photo.jpg',
+        'sub%2Fmissing.jpg',
+        'sub%2Fbad%ZZ.jpg',
+        'cover%2Dmain.jpg',
+        'cover.jpg\t1x,other.jpg',
+        '.hidden.jpg',
+        'sub%2F.hidden.jpg',
+        '%2e%2e%2Fcover.jpg',
+      ])(`refuses an unavailable main URL for %s with ${extra}`, async (ref) => {
+        await addReference(ref);
+        await writeNamesakes(['cover.jpg', 'cover-main-480.webp']);
+        if (extra !== 'none') await addNestedEntry(extra);
+        await expectRefused(await exportBackup());
+      });
+
+      it.each([
+        ['café.jpg', 'cafe\u0301.jpg'],
+        ['cafe\u0301.jpg', 'café.jpg'],
+        ['cover.jpg', 'cover.jpg'],
+      ])(`checks the main URL for %s served as %s with ${extra}`, async (alias, root) => {
+        const ref = alias + '#recipe.jpg';
+        await addReference(ref);
+        await writeNamesakes([root]);
+        if (extra !== 'none') await addNestedEntry(extra);
+        const archive = await exportBackup();
+        if (alias !== root && !volumeFolds(alias, root)) return expectRefused(archive);
+        const expected = readUpload(root);
+        expect((await restoreInto(archive)).status).toBe(200);
+        expect(await referencedNames()).toEqual([ref]);
+        expect(
+          (await request.get('/uploads/' + encodeURIComponent(alias)).expect(200)).body,
+        ).toEqual(expected);
+      });
+
+      it(`preserves exact main URLs that differ only by case with ${extra}`, async () => {
+        const roots = ['cover.jpg', 'COVER.JPG'];
+        const refs = ['cover.jpg#first.jpg', 'COVER.JPG#second.jpg'];
+        for (const ref of refs) await addReference(ref);
+        if (extra !== 'none') await addNestedEntry(extra);
+        const archive = await withPhotos(await exportBackup(), roots);
+        if (volumeFolds(roots[0], roots[1])) return expectRefused(archive, /Two photo names/);
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(await referencedNames()).toEqual(refs);
+        const zip = new AdmZip(archive);
+        for (const root of roots) {
+          expect((await request.get('/uploads/' + root).expect(200)).body).toEqual(
+            zip.readFile('uploads/' + root),
+          );
+        }
+      });
+
+      it(`refuses an ambiguous main URL with ${extra}`, async () => {
+        await addReference('Cover.jpg#photo.jpg');
+        if (extra !== 'none') await addNestedEntry(extra);
+        await expectRefused(
+          await withPhotos(await exportBackup(), ['cover.jpg', 'COVER.JPG']),
+          /Two photo names|restored safely at its expected path/,
+        );
+      });
+
+      it(`rejects a link in place of a main URL with ${extra}`, async () => {
+        await addReference('cover%2Dmain.jpg');
+        if (extra !== 'none') await addNestedEntry(extra);
+        const zip = new AdmZip(await exportBackup());
+        zip.addFile('uploads/cover-main.jpg', Buffer.from('elsewhere')).attr =
+          (0o120777 << 16) >>> 0;
+        await expectRefused(zip.toBuffer());
+      });
+
+      it.each(['notes.txt holiday.jpg', 'notes.txt holiday,summer.jpg'])(
+        `ignores text matching the first word of %s with ${extra}`,
+        async (name) => {
+          await addReference(name);
+          fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+          if (extra !== 'none') await addNestedEntry(extra);
+          const expected = readUpload(name);
+          const url = '/uploads/' + name.replace(' ', '%20');
+          expect((await request.get(url).expect(200)).body).toEqual(expected);
+          const result = await restoreInto(await exportBackup());
+          expect(result.status).toBe(200);
+          expect(result.body.skippedFiles).toBe(extra === 'none' ? 1 : 2);
+          expect(await referencedNames()).toEqual([name]);
+          expect((await request.get(url).expect(200)).body).toEqual(expected);
+        },
+      );
+
+      it(`rejects text requested by the main URL with ${extra}`, async () => {
+        await addReference('notes.txt#photo.jpg');
+        fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+        if (extra !== 'none') await addNestedEntry(extra);
+        await expectRefused(await exportBackup());
+      });
+
+      it(`does not require a hypothetical srcset token with ${extra}`, async () => {
+        const name = 'summer.jpg holiday.jpg';
+        await addReference(name);
+        if (extra !== 'none') await addNestedEntry(extra);
+        const expected = readUpload(name);
+        expect((await restoreInto(await exportBackup())).status).toBe(200);
+        expect((await request.get('/uploads/summer.jpg%20holiday.jpg').expect(200)).body).toEqual(
+          expected,
+        );
+      });
+    }
+
+    it.each([
+      '0w',
+      '0h 1w',
+      '2h',
+      '-1x',
+      '1.x',
+      '10w 20w',
+      '1x 2x',
+      '10w 1x',
+      '1x extra',
+      'type(a,b)',
+    ])('ignores a srcset word with invalid descriptors %s before a comma', async (descriptors) => {
+      const name = `notes.txt ${descriptors},other.jpg`;
+      await addReference(name);
+      fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+      const expected = readUpload(name);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(1);
+      expect(readUpload(name)).toEqual(expected);
+    });
+
+    it.each([
+      ' 1x,other.jpg',
+      ' 0x,other.jpg',
+      ' .5e+1x,other.jpg',
+      ' 0480w,other.jpg',
+      ' 480w 320h,other.jpg',
+      ' 320h 480w ,other.jpg',
+      ' ,other.jpg',
+      ', other.jpg',
+      ',, other.jpg',
+    ])('refuses a link at a real srcset candidate in cover.jpg%s', async (tail) => {
+      await addReference('cover.jpg' + tail);
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('refuses a root photo name too long for the destination volume', async () => {
+      const name = 'a'.repeat(300) + '.jpg';
+      await seedCocktail();
+      const backup = await withDatabaseChanged(await exportBackup(), [
+        `UPDATE "Cocktail" SET "imagePath" = '${name}'`,
+      ]);
+      await expectRefused(await withPhotos(backup, [name]));
+    });
+
+    it('refuses a missing main URL before an unrelated nested image can take its place', async () => {
+      await addReference('missing.jpg#photo.jpg');
+      await writeNamesakes(['sub/missing.jpg']);
+      await expectRefused(await exportBackup());
+    });
+
+    it('refuses a real namesake flattened onto a width candidate with a close root spelling', async () => {
+      await photosWithDistinctWidthSpellings();
+      await writeNamesakes(['sub/cover-main-480.webp']);
+      await expectRefused(
+        await exportBackup(),
+        /Two photo names|restored safely at its expected path/,
+      );
+    });
+
+    it('checks the folder of a requested path against uncertain root candidates', async () => {
+      await photosWithDistinctWidthSpellings();
+      await addReference('cover-main-480.webp%2Fother.jpg');
+      await expectRefused(
+        await withPhotos(await exportBackup(), ['cover-main-480.webp/other.jpg']),
+      );
+    });
+
+    it('keeps a requested width namesake in its own folder without flattening it', async () => {
+      await photosWithDistinctWidthSpellings();
+      await addReference('sub%2Fcover-main-480.webp');
+      await writeNamesakes(['sub/cover-main-480.webp']);
+      const paths = ['sub/cover-main-480.webp', 'COVER-MAIN-480.webp'];
+      const bytes = paths.map(readUpload);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(0);
+      expect(paths.map(readUpload)).toEqual(bytes);
+    });
+
+    it('refuses a link in place of a requested nested image', async () => {
+      await addReference('cover.jpg');
+      await addReference('sub%2Fcover.jpg');
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/sub/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('refuses a link in place of a requested root alias beside its nested namesake', async () => {
+      await addReference('cover.jpg#root.jpg');
+      await addReference('sub%2Fcover.jpg');
+      await writeNamesakes(['sub/cover.jpg']);
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
+    it('ignores a query mention of a nested path', async () => {
+      await addReference('cover.jpg');
+      await addReference('cover.jpg?next=sub%2Fcover.jpg');
+      await writeNamesakes(['sub/cover.jpg']);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(1);
+      expect(uploadTree()).not.toContain('sub/cover.jpg');
+    });
+
+    it('refuses an ambiguous spelling of a requested nested image', async () => {
+      await addReference('cover.jpg');
+      await addReference('Sub%2Fcover.jpg');
+      await expectRefused(await withPhotos(await exportBackup(), ['sub/cover.jpg']));
+    });
 
     // Raw names, of the same length as the placeholder they replace
     it.each([
@@ -1357,6 +1820,28 @@ describe('backup restore of namesakes of smaller photo copies', () => {
 
     const NFC = 'caf\u00e9';
     const NFD = 'cafe\u0301';
+
+    it.each([
+      ['Sub/cover.jpg', 'sub/other.jpg', 'Sub', 'sub'],
+      [NFC + '/cover.jpg', NFD + '/other.jpg', NFC, NFD],
+      ['sub/cover.jpg', 'sub/COVER.JPG', 'cover.jpg', 'COVER.JPG'],
+    ])(
+      'checks requested nested paths %s and %s on the staging volume',
+      async (first, second, a, b) => {
+        await addReference('cover.jpg');
+        await addReference('other.jpg');
+        await addReference(first.replace('/', '%2F'));
+        await addReference(second.replace('/', '%2F').replace('COVER', '%43OVER'));
+        const archive = await withPhotos(await exportBackup(), [first, second]);
+        if (volumeFolds(a, b)) return expectRefused(archive);
+        const result = await restoreInto(archive);
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(0);
+        for (const name of [first, second]) {
+          expect(readUpload(name)).toEqual(new AdmZip(archive).readFile('uploads/' + name));
+        }
+      },
+    );
 
     it.each([
       ['two cases of a folder', 'Sub', 'sub'],

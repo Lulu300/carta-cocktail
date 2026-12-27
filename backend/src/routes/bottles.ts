@@ -182,6 +182,8 @@ router.post(
 );
 
 const importConfirmSchemas = { body: BottleImportConfirm };
+// The wizard shows the first issue it can name. Keep the choices themselves unrestricted.
+const MAX_IMPORT_ISSUES = 20;
 
 router.post(
   '/import/confirm',
@@ -195,7 +197,7 @@ router.post(
       409: 'A category name of the file matches several categories ignoring case.',
     },
   }),
-  validate(importConfirmSchemas),
+  validate(importConfirmSchemas, { maxIssues: MAX_IMPORT_ISSUES }),
   async (_req: AuthRequest, res: Response) => {
     const input = valid<typeof importConfirmSchemas>(res).body;
     const result = await confirmBottleImport(input);

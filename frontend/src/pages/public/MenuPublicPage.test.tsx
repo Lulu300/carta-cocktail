@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import { createTestQueryClient } from '../../test/test-utils';
 import { installIntersectionObserverMock } from '../../test/intersectionObserverMock';
 import {
@@ -366,7 +367,7 @@ describe('MenuPublicPage', () => {
         const search = await screen.findByRole('searchbox', {
           name: 'Rechercher dans les recettes...',
         });
-        const toolbar = search.closest('.sticky');
+        const toolbar = search.closest('.menu-toolbar');
         const toggle = screen.getByRole('group', { name: 'Affichage' });
         expect(toolbar).toContainElement(toggle);
         expect(
@@ -383,9 +384,22 @@ describe('MenuPublicPage', () => {
 
       const grid = await screen.findByRole('button', { name: 'Vue grille' });
       expect(grid).toHaveAttribute('aria-pressed', 'true');
-      // Hidden under sm while pressed: the phone shows a single button that switches
-      expect(grid).toHaveClass('aria-pressed:max-sm:hidden', 'bg-surface', 'text-fg');
-      expect(grid).not.toHaveClass('bg-accent');
+      expect(grid.closest('.menu-toolbar')).toBeInTheDocument();
+      const stylesheet = readIndexStylesheet();
+      const block = readBraceBlock(stylesheet, '@utility menu-toolbar {');
+      const printBlock = readBraceBlock(block, '@media print {');
+      const pressedBlock = readBraceBlock(block, "&[aria-pressed='true'] {");
+      const mobilePressedBlock = readBraceBlock(
+        pressedBlock,
+        '@media not all and (min-width: 40rem) {',
+      );
+      // Sticky bar hidden on paper; pressed view button hidden under sm so one tap switches.
+      expect(block).toContain('position: sticky;');
+      expect(printBlock).toContain('display: none;');
+      expect(pressedBlock).toContain('background-color: var(--color-surface);');
+      expect(pressedBlock).toContain('color: var(--color-fg);');
+      expect(mobilePressedBlock).toContain('display: none;');
+      expect(block).not.toContain('var(--color-accent)');
     });
 
     it('titles the menu in Cormorant under a small eyebrow, and each section between brass rules', async () => {

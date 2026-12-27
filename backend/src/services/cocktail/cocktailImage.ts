@@ -2,9 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import type { Cocktail } from '../../generated/prisma/client';
-import { config } from '../../config';
 import { prisma } from '../../lib/prisma';
 import { NotFoundError } from '../../errors';
+import { describeError } from '../../utils/describeError';
+import { ambiguousReference, referencedPhotos } from '../photoInventory';
 import { derivedVariantNames, safeUploadPath, storeUploadedImage } from './imageVariants';
 
 /** Accepted image extensions and the only MIME type each one may come with. */
@@ -51,14 +52,83 @@ async function deleteFileQuietly(filePath: string): Promise<void> {
   }
 }
 
-/** Deletes a stored photo and its smaller copies, if they are still there. Never throws. */
-export async function removeImageFile(imagePath: string): Promise<void> {
-  const filePath = safeUploadPath(imagePath);
-  if (!filePath) return;
-  const variantPaths = derivedVariantNames(imagePath).map((name) =>
-    path.join(config.uploadDir, name),
+function pathsWithCopies(imagePath: string): string[] {
+  // Checked first: `..` is no photo, but the names of its copies would pass
+  const photo = safeUploadPath(imagePath);
+  if (!photo) return [];
+  const copies = derivedVariantNames(imagePath).map(safeUploadPath);
+  return [photo, ...copies.filter((filePath) => filePath !== null)];
+}
+
+/** A literal filename may point to a different photo in a URL. Never try to resolve it here. */
+async function referencedPaths(): Promise<Set<string>> {
+  const paths = new Set<string>();
+  for (const name of await referencedPhotos(prisma)) {
+    if (ambiguousReference(name)) throw new Error('Ambiguous photo reference in an upload URL');
+    const filePath = safeUploadPath(name);
+    if (filePath) paths.add(filePath);
+  }
+  return paths;
+}
+
+/**
+ * Identity of the file the volume finds under a path, or undefined when there is none.
+ * Two spellings the volume takes for one name (case, Unicode) have the same identity.
+ */
+async function fileIdentity(filePath: string) {
+  try {
+    // bigint: a large inode number loses its last digits in a double
+    const { dev, ino, nlink } = await fs.promises.stat(filePath, { bigint: true });
+    return { key: `${dev}:${ino}`, linked: nlink > 1n };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Files of a photo that no recipe uses as its own photo. While a recipe still has
+ * this very photo, its copies stay too. Throws when the database or the volume cannot tell.
+ */
+async function unusedFiles(imagePath: string): Promise<string[]> {
+  const filePaths = pathsWithCopies(imagePath);
+  if (filePaths.length === 0) return [];
+  const references = await referencedPaths();
+  if (references.has(filePaths[0])) return [];
+  // Never schedule a missing candidate. A backfill can publish it under a
+  // referenced spelling between these two rounds of lookups.
+  const identities = await Promise.all(filePaths.map(fileIdentity));
+  const remaining = await Promise.all([...references].map(fileIdentity));
+  const used = new Set(remaining.map((identity) => identity?.key));
+  for (const identity of identities) {
+    if (identity?.linked && used.has(identity.key)) {
+      throw new Error('Shared file has multiple hard links');
+    }
+  }
+  if (identities[0] && used.has(identities[0].key)) return [];
+  // Keep exact references even if the two lookups disagree (e.g. backfill just wrote a copy).
+  return filePaths.filter(
+    (file, index) => !references.has(file) && identities[index] && !used.has(identities[index].key),
   );
-  await Promise.all([filePath, ...variantPaths].map(deleteFileQuietly));
+}
+
+/**
+ * Deletes a photo that a recipe no longer has, and its smaller copies, except the files
+ * another recipe uses as its own photo. Never throws, and deletes nothing when the check
+ * fails: an extra file can be removed later, a lost photo cannot be brought back.
+ *
+ * Call it once the recipe is changed or deleted. No request gives a recipe the name of an
+ * existing photo, and a restore waits for this work to end: a reference can disappear
+ * during the check, never appear. The last of several recipes deletes the file they share.
+ */
+export async function removeImageFile(imagePath: string): Promise<void> {
+  try {
+    await Promise.all((await unusedFiles(imagePath)).map(deleteFileQuietly));
+  } catch (error) {
+    console.warn(
+      `[uploads] Kept ${imagePath} and its copies, their use was not checked: ${describeError(error)}`,
+    );
+  }
 }
 
 /**
@@ -76,7 +146,8 @@ export async function setImage(id: number, file: Express.Multer.File): Promise<C
       return { cocktail, previousImagePath: existing.imagePath };
     });
   } catch (error) {
-    await removeImageFile(imagePath);
+    // The name is new and no recipe got it: delete without a check that could fail as well
+    await Promise.all(pathsWithCopies(imagePath).map(deleteFileQuietly));
     throw error;
   }
   if (result.previousImagePath) await removeImageFile(result.previousImagePath);
