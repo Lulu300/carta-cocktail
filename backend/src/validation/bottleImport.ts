@@ -18,6 +18,8 @@ import { CategoryTypeName, DesiredStock } from './categories';
 export const MAX_IMPORT_ROWS = 2000;
 /** Bottles one import can create, quantities included: keeps the transaction short. */
 export const MAX_IMPORT_BOTTLES = 2000;
+/** Largest body the confirmation reads, this size included: the previewed rows and the choices. */
+export const MAX_IMPORT_CONFIRM_BYTES = 5 * 1024 * 1024;
 
 const ImportCategoryRecord = z.object({
   name: RequiredText,
@@ -93,7 +95,7 @@ const BottleResolution = z.discriminatedUnion('action', [
 /** What the admin chose for the categories of the file, keyed by category name. */
 export const BottleCategoryResolutions = z.record(z.string(), CategoryResolution);
 
-/** What the admin chose for the rows of the file, keyed by the row index in payload.bottles. */
+/** What the admin chose for the rows of the preview, keyed by the row index in payload.bottles. */
 export const BottleRowResolutions = z.record(z.string(), BottleResolution);
 
 export const BottleImportConfirm = z.object({
@@ -120,7 +122,10 @@ export const BottleImportCategoryRecord = z.strictObject({
   nameTranslations: StoredTranslations,
 });
 
-/** A row of the file, standing for `quantity` identical bottles. */
+/**
+ * A row of the preview or of an export, standing for `quantity` identical bottles. A larger row of
+ * the file to import gives several, as neighbours.
+ */
 export const BottleImportRecord = z.strictObject({
   name: z.string(),
   /** Empty when the file gives no category: the admin picks one. */
