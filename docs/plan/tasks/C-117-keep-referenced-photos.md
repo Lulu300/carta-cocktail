@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
@@ -57,9 +57,9 @@ Le contrat des deux routes ne change pas : la recette est déjà supprimée ou m
 - [ ] Après suppression ou remplacement, toute photo principale encore référencée garde ses octets et sa référence, pour les trois suffixes et sur les deux types de volumes.
 - [ ] Une photo référencée par deux recettes reste en place tant que l’une d’elles l’utilise, et disparaît avec la dernière.
 - [ ] Si la vérification des références échoue, aucun fichier n’est supprimé, la réponse de la route ne change pas et l’échec est journalisé.
-- [ ] Les fichiers que plus aucune recette n’utilise sont toujours supprimés, y compris dans le cas ordinaire sans collision.
-- [ ] Un export suivi d’une restauration réussit après chaque opération, avec les octets des photos restantes.
-- [ ] Aucune règle de refus à la restauration, aucune migration.
+- [ ] Quand la vérification et le nettoyage réussissent, les fichiers que plus aucune recette n’utilise sont supprimés. En cas d’échec du nettoyage, le fichier concerné reste en place et l’erreur est journalisée.
+- [ ] Pour une sauvegarde initialement complète, l’export puis la restauration après chaque opération restituent les octets des photos restantes. Seule exception acceptée le 27 décembre 2026, un échec de vérification ou de nettoyage laisse une ancienne photo sans référence qui occupe, sous une autre casse ou forme Unicode, la place d’une copie recréable absente sous son nom exact. Si le volume confond ces noms, l’export réussit et C-110 refuse la restauration (400) avant toute bascule. Après vérification des références et mise à l’abri du fichier, la restauration d’une copie corrigée réussit, ZIP d’origine intact.
+- [ ] Aucune nouvelle règle de refus à la restauration, aucune migration.
 
 ## Tests à ajouter ou adapter
 
@@ -191,3 +191,9 @@ Avec la panne injectée, tous les anciens octets restent et le journal signale l
 **Contrôles locaux sur le code corrigé.** Tests ciblés sur APFS insensible puis sensible, 231 réussites et 6 cas ignorés, puis 239 réussites. Les suites backend passent dans 111 fichiers sur chaque volume, avec 3 025 réussites et 9 cas ignorés, puis 3 033 réussites et 3 cas ignorés. Les trois cas `scripts/performance` sont exclus à chaque passage de cette deuxième passe. Les six autres demandent la coexistence des deux casses. Sur chaque APFS, couverture des lignes 99,64 %, branches 96,54 %, fonctions 99,51 % et instructions 99,12 %. Delta depuis `69c3ee69` de 30/30 lignes mesurables. Typecheck, lint, format, build, `db:check`, diff, validation du plan et 19 tests du plan et des guides réussis. Les deux simulations `verify --dry-run` sur la tête propre de code ne signalent aucun chemin hors périmètre. Aucun lancement réel de `verify`, Docker, navigateur, banc, changement du frontend ou publication.
 
 **Question au propriétaire et reprise.** Le critère d’aller-retour systématique reste décoché. Acceptez-vous de limiter ce critère aux archives initialement complètes et de prévoir, en cas de conservation prudente qui crée une collision C-110, un refus 400 sans bascule suivi de la récupération documentée ? La présente passe conserve les fichiers et respecte le refus existant. Aucun changement de contrat, de restauration ou de schéma. Reprendre après décision consignée et signal du coordinateur, avant toute intégration ou validation complète.
+
+### 2026-12-27 · Accord du propriétaire et reprise locale
+
+Le propriétaire répond « Oui » à la question « Pour C-117, acceptes-tu une exception à la restauration automatique des sauvegardes initialement complètes ? Si le nettoyage échoue après suppression ou remplacement d’une photo, l’ancien fichier conservé peut bloquer une miniature. L’export réussit alors, mais la restauration refuse le ZIP (HTTP 400) avant de toucher aux données actuelles. Je recommande de garder les fichiers et de documenter la récupération sur une copie du ZIP. »
+
+L’accord porte uniquement sur l’aller-retour automatique en cas de collision C-110 après échec. La protection de chaque photo encore référencée reste absolue. Conserver et journaliser en cas de doute, sans forcer le nettoyage ni modifier le refus avant bascule, les contrats ou le schéma. Garder le ZIP initial intact, vérifier les références et sauvegarder le fichier à part avant de corriger la copie. Le coordinateur a donné le signal de reprise locale sur la branche existante.
