@@ -19,8 +19,15 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
 
   const attempts: unknown[] = [];
   let previews = 0;
+  let stockReads = 0;
+  let releaseReply!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
   page.on('request', (req) => {
-    if (new URL(req.url()).pathname === '/api/bottles/import/preview') previews++;
+    const path = new URL(req.url()).pathname;
+    if (path === '/api/bottles/import/preview') previews++;
+    if (path === '/api/bottles' && req.method() === 'GET') stockReads++;
   });
   await page.route('**/api/bottles/import/confirm', async (route) => {
     const body = route.request().postDataJSON();
@@ -38,13 +45,15 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
       const response = await route.fetch();
       expect(response.status()).toBe(201);
       expect(await response.json()).toMatchObject({ created: { bottles: 2 } });
+      await held;
       return route.abort('failed');
     }
     await route.continue();
   });
 
   await page.goto('/admin/bottles');
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  const open = page.getByRole('button', { name: 'Import', exact: true });
+  await open.click();
   const dialog = page.getByRole('dialog');
   const action = (name: string) => dialog.getByRole('button', { name, exact: true });
   const focused = (name: string) =>
@@ -86,11 +95,28 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await categories.first().selectOption({ label: original });
   await next.click();
   await confirm.dblclick();
+  try {
+    await focused('Importing...');
+    await expect.poll(() => attempts.length).toBe(2);
+    await action('Close').click();
+    await expect(open).toBeFocused();
+    await open.click();
+    await focused('Importing...');
+    await expect(confirm).toHaveCount(0);
+    await expect(next).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(open).toBeFocused();
+    expect(stockReads).toBe(1);
+  } finally {
+    releaseReply();
+  }
+  await expect.poll(() => stockReads).toBe(2);
+  await open.click();
   await focused('Import outcome unknown');
   await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
   const match = dialog.getByRole('listitem').filter({ hasText: first });
   await expect(match).toContainText(original);
-  await expect(match).toContainText('×2');
+  await expect(match).toContainText('Total recorded 2 · Available 2 · Empty in history 0');
   await expect(confirm).toHaveCount(0);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual({
@@ -106,6 +132,9 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await expect(dialog.getByText('2 existing duplicates')).toBeVisible();
   await next.click();
   await expect(dialog.getByText('Potential duplicates detected')).toBeVisible();
+  await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
+  await dialog.locator('summary').click();
+  await expect(match).toBeVisible();
   expect(previews).toBe(2);
   expect(attempts).toHaveLength(2);
   await action('Back').click();
@@ -122,6 +151,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
     1: { action: 'import', categoryId: gold.id },
   });
   const stock: { name: string; categoryId: number }[] = await (await updated).json();
+  expect(stockReads).toBe(3);
   const destinations = (name: string) =>
     stock.filter((row) => row.name === name).map((row) => row.categoryId);
   expect(destinations(first)).toEqual([rum.id, rum.id]);

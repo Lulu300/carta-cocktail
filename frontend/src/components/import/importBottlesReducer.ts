@@ -5,16 +5,24 @@ import type {
 } from '../../types';
 import { buildAutoBottleImportResolutions, type StockMatch } from './bottleImportResolutions';
 
-export interface BottleImportDraft {
+export interface StockCheck {
+  fileName: string;
+  matches: StockMatch[];
+}
+
+interface ImportFile {
   file: File;
+  checked?: StockCheck;
+}
+
+export interface BottleImportDraft extends ImportFile {
   preview: BottleImportPreviewResponse;
   resolutions: BottleImportResolutions;
-  afterUncertain: boolean;
 }
 
 export type BottleImportState =
-  | { step: 'upload'; file?: File; error?: string; afterUncertain?: boolean }
-  | { step: 'previewing'; file: File; afterUncertain: boolean }
+  | ({ step: 'upload'; error?: string } & Partial<ImportFile>)
+  | ({ step: 'previewing' } & ImportFile)
   | { step: 'resolve' | 'confirm' | 'submitting'; draft: BottleImportDraft }
   | { step: 'refused'; draft: BottleImportDraft; error: string }
   | {
@@ -22,12 +30,12 @@ export type BottleImportState =
       file: File;
       rows: BottleImportPreviewResponse['bottles'];
     }
-  | { step: 'refreshed'; file: File; matches: StockMatch[] }
+  | { step: 'refreshed'; file: File; checked: StockCheck }
   | { step: 'success'; result: BottleImportConfirmResponse };
 
 export type BottleImportAction =
   | { type: 'select'; file?: File; error?: string }
-  | { type: 'preview' }
+  | { type: 'preview' | 'dismiss' }
   | { type: 'previewed'; preview: BottleImportPreviewResponse }
   | { type: 'previewFailed'; error: string }
   | { type: 'edit'; resolutions: BottleImportResolutions }
@@ -41,14 +49,14 @@ function previewTransition(
   state: Extract<BottleImportState, { step: 'previewing' }>,
   action: BottleImportAction,
 ): BottleImportState {
-  const { file, afterUncertain } = state;
+  const { file, checked } = state;
   if (action.type === 'previewFailed')
-    return { step: 'upload', file, error: action.error, afterUncertain };
+    return { step: 'upload', file, error: action.error, checked };
   if (action.type !== 'previewed') return state;
   const { preview } = action;
   // Row indexes and category matches belong to this preview alone.
   const resolutions = buildAutoBottleImportResolutions(preview);
-  return { step: 'resolve', draft: { file, preview, resolutions, afterUncertain } };
+  return { step: 'resolve', draft: { file, preview, resolutions, checked } };
 }
 
 type DraftState = Extract<BottleImportState, { draft: BottleImportDraft }>;
@@ -69,7 +77,7 @@ function draftTransition(state: DraftState, action: BottleImportAction): BottleI
   if (step === 'submitting') return submissionTransition(state, action);
   if (action.type === 'back')
     return step === 'resolve'
-      ? { step: 'upload', file: draft.file, afterUncertain: draft.afterUncertain }
+      ? { step: 'upload', file: draft.file, checked: draft.checked }
       : { step: 'resolve', draft };
   if (step === 'confirm' && action.type === 'submit') return { step: 'submitting', draft };
   if (step !== 'resolve') return state;
@@ -86,25 +94,49 @@ function recoveryTransition(
     return action.type === 'retryRefresh' ? { ...state, step: 'refreshing' } : state;
   if (state.step === 'refreshed')
     return action.type === 'preview'
-      ? { step: 'previewing', file: state.file, afterUncertain: true }
+      ? { step: 'previewing', file: state.file, checked: state.checked }
       : state;
   if (action.type === 'refreshFailed') return { ...state, step: 'refreshFailed' };
   if (action.type === 'refreshed')
-    return { step: 'refreshed', file: state.file, matches: action.matches };
+    return {
+      step: 'refreshed',
+      file: state.file,
+      checked: { fileName: state.file.name, matches: action.matches },
+    };
   return state;
+}
+
+// The page outlives the dialog. Let pending requests finish there, even when
+// the result or a failed stock read won't be seen until the next opening.
+function dismiss(state: BottleImportState): BottleImportState {
+  switch (state.step) {
+    case 'success':
+      return { step: 'upload' };
+    case 'upload':
+      return state.checked ? state : { step: 'upload' };
+    case 'refused':
+    case 'resolve':
+    case 'confirm': {
+      const { file, checked } = state.draft;
+      return checked ? { step: 'refreshed', file, checked } : { step: 'upload' };
+    }
+    default:
+      return state;
+  }
 }
 
 export function importBottlesReducer(
   state: BottleImportState,
   action: BottleImportAction,
 ): BottleImportState {
+  if (action.type === 'dismiss') return dismiss(state);
   if ('draft' in state) return draftTransition(state, action);
   switch (state.step) {
     case 'upload':
       if (action.type === 'select')
-        return { step: 'upload', file: action.file, error: action.error };
+        return { step: 'upload', file: action.file, error: action.error, checked: state.checked };
       if (action.type === 'preview' && state.file)
-        return { step: 'previewing', file: state.file, afterUncertain: !!state.afterUncertain };
+        return { step: 'previewing', file: state.file, checked: state.checked };
       return state;
     case 'previewing':
       return previewTransition(state, action);

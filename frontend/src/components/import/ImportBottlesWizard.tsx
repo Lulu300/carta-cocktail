@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useReducer, type Dispatch, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type Dispatch, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
+import { checkPreview, confirmationShape } from './bottleImportResponses';
 import { refreshBottleStock } from '../../queries/bottles';
 import { ApiError, bottles as bottlesApi } from '../../services/api';
 import { useCategories } from '../../queries/categories';
@@ -28,9 +29,11 @@ import BottleImportRowsStep from './BottleImportRowsStep';
 import BottleImportConfirmStep, {
   BottleImportResult,
   BottleImportRecovery,
+  StockNotice,
 } from './BottleImportConfirmStep';
 import {
   matchingStock,
+  missingDestination,
   countCategoriesToResolve,
   countCategoriesWithoutType,
   countRowsLeftOut,
@@ -40,7 +43,6 @@ import {
 } from './bottleImportResolutions';
 import Alert from '../ui/Alert';
 import {
-  importBottlesReducer,
   type BottleImportDraft,
   type BottleImportAction,
   type BottleImportState,
@@ -50,6 +52,7 @@ type Step = BottleImportState['step'];
 type DispatchAction = Dispatch<BottleImportAction>;
 
 interface ImportBottlesWizardProps {
+  session: [BottleImportState, DispatchAction];
   onClose: () => void;
   onImported?: () => void;
   onStockUncertain?: () => void;
@@ -74,7 +77,7 @@ function useImportRequests(
   async function preview(file: File) {
     dispatch({ type: 'preview' });
     try {
-      dispatch({ type: 'previewed', preview: await bottlesApi.importPreview(file) });
+      dispatch({ type: 'previewed', preview: checkPreview(await bottlesApi.importPreview(file)) });
     } catch (error) {
       dispatch({
         type: 'previewFailed',
@@ -99,13 +102,13 @@ function useImportRequests(
     dispatch({ type: 'submit' });
     let result: BottleImportConfirmResponse;
     try {
-      result = await bottlesApi.importConfirm({ payload: preview.payload, resolutions });
-      // A 2xx with a missing or incomplete body does not prove what was written.
-      if (!Number.isInteger(result?.created?.bottles)) throw new Error('Missing import count');
+      result = confirmationShape.parse(
+        await bottlesApi.importConfirm({ payload: preview.payload, resolutions }),
+      );
     } catch (error) {
-      // The route rejects invalid or conflicting choices without writing. Size and
-      // rate limits run before the route. Treat every other failure as uncertain.
-      if (error instanceof ApiError && [400, 409, 413, 429].includes(error.status)) {
+      // The route rejects invalid or conflicting choices without writing. Authentication,
+      // size and rate limits run before the route. Treat every other failure as uncertain.
+      if (error instanceof ApiError && [400, 401, 409, 413, 429].includes(error.status)) {
         dispatch({ type: 'refused', error: validationErrorMessage(error) ?? error.message });
       } else {
         dispatch({ type: 'uncertain' });
@@ -211,9 +214,6 @@ function Upload({
   return (
     <div className="space-y-4">
       {error && <Alert tone="danger">{error}</Alert>}
-      {state.afterUncertain && (
-        <Alert tone="warning">{t('bottles.importWizard.uncertainWarning')}</Alert>
-      )}
       <BottleImportFormat />
       <FileDropzone
         accept=".json,.csv,.zip"
@@ -240,7 +240,14 @@ function StepContent({ label, children }: { label: string; children: ReactNode }
     if (!node) return;
     node.focus({ preventScroll: true });
     const dialog = node.closest('dialog');
-    if (dialog) dialog.scrollTop = 0;
+    if (!dialog) return;
+    dialog.scrollTop = 0;
+    // The second press can land on the bare dialog after the footer moves.
+    const keepStepFocus = (event: MouseEvent) => {
+      if (event.detail > 1 && event.target === dialog) event.preventDefault();
+    };
+    dialog.addEventListener('mousedown', keepStepFocus);
+    return () => dialog.removeEventListener('mousedown', keepStepFocus);
   }, [label]);
   return (
     <section ref={content} aria-label={label} tabIndex={-1} className="space-y-4">
@@ -301,42 +308,82 @@ function useStepLabel(state: BottleImportState) {
   return t(keys[state.step]);
 }
 
+function useCategoryWarning(
+  draft: BottleImportDraft | undefined,
+  categories: ReturnType<typeof useCategories>,
+) {
+  const { t } = useTranslation();
+  if (!draft?.checked) return null;
+  if (categories.fetchStatus !== 'idle')
+    return <Alert tone="info">{t('bottles.importWizard.loadingCategories')}</Alert>;
+  if (!categories.isError && !missingDestination(draft.resolutions, categories.data ?? []))
+    return null;
+  return (
+    <Alert tone="warning">
+      <p>{t('bottles.importWizard.staleCategories')}</p>
+      <Button
+        variant="secondary"
+        onClick={(event) => {
+          // This action disappears as soon as the list starts loading.
+          event.currentTarget.closest('section')?.focus();
+          void categories.refetch();
+        }}
+      >
+        {t('bottles.importWizard.reloadCategories')}
+      </Button>
+    </Alert>
+  );
+}
+
 export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
   const { t } = useTranslation();
-  const [state, dispatch] = useReducer(importBottlesReducer, { step: 'upload' });
+  const [state, dispatch] = props.session;
   const { preview, confirm, refresh } = useImportRequests(dispatch, props);
-  const { data: existingCategories = [] } = useCategories();
+  const categories = useCategories();
+  const existingCategories = categories.data ?? [];
   const { data: categoryTypes = [] } = useCategoryTypes();
   const { step } = state;
   const label = useStepLabel(state);
   const draft = 'draft' in state ? state.draft : undefined;
-  const { disabled, blockingWarning } = useBlockingReasons(
+  const { disabled: incomplete, blockingWarning } = useBlockingReasons(
     draft,
     existingCategories,
     categoryTypes,
   );
+  const waitingForCategories = useCategoryWarning(draft, categories);
+  const disabled = incomplete || !!waitingForCategories;
   const back = () => dispatch({ type: 'back' });
   const closeButton = (
     <Button variant={step === 'success' ? 'primary' : 'ghost'} onClick={props.onClose}>
       {t('bottles.importWizard.close')}
     </Button>
   );
-  const footer = (step === 'resolve' || step === 'confirm') && (
-    <>
-      <Button variant="ghost" className="mr-auto" onClick={back}>
-        {t('bottles.importWizard.back')}
-      </Button>
-      {step === 'resolve' ? (
-        <Button key="next" onClick={() => dispatch({ type: 'next' })} disabled={disabled}>
-          {t('bottles.importWizard.next')}
+  function footer() {
+    if (state.step !== 'resolve' && state.step !== 'confirm') return;
+    return (
+      <>
+        <Button variant="ghost" className="mr-auto" onClick={back}>
+          {t('bottles.importWizard.back')}
         </Button>
-      ) : (
-        <Button key="confirm" onClick={() => confirm(state.draft)} disabled={disabled}>
-          {t('bottles.importWizard.confirmImport')}
-        </Button>
-      )}
-    </>
-  );
+        {state.step === 'resolve' ? (
+          <Button key="next" onClick={() => dispatch({ type: 'next' })} disabled={disabled}>
+            {t('bottles.importWizard.next')}
+          </Button>
+        ) : (
+          <Button
+            key="confirm"
+            onClick={(event) => {
+              // A double click on Next is not consent to import.
+              if (event.detail < 2) void confirm(state.draft);
+            }}
+            disabled={disabled}
+          >
+            {t('bottles.importWizard.confirmImport')}
+          </Button>
+        )}
+      </>
+    );
+  }
 
   function screen() {
     switch (state.step) {
@@ -349,9 +396,7 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
       case 'confirm':
         return (
           <>
-            {state.draft.afterUncertain && (
-              <Alert tone="warning">{t('bottles.importWizard.uncertainWarning')}</Alert>
-            )}
+            {waitingForCategories}
             {blockingWarning}
             {state.step === 'resolve' ? (
               <Rows
@@ -397,9 +442,12 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
       ]}
       currentStep={STEP_INDICATOR_INDEX[step] ?? null}
       onClose={props.onClose}
-      footer={footer || undefined}
+      footer={footer()}
     >
-      <StepContent label={label}>{screen()}</StepContent>
+      <StepContent label={label}>
+        <StockNotice state={state} />
+        {screen()}
+      </StepContent>
     </WizardModal>
   );
 }

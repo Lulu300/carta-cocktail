@@ -305,7 +305,8 @@ export interface StockMatch {
   name: string;
   capacityMl: number;
   category: string;
-  count: number;
+  total: number;
+  empty: number;
 }
 
 // The server previews the category in the file. The lost request may have put a row
@@ -319,16 +320,32 @@ export function matchingStock(rows: BottleImportPreviewResponse['bottles'], stoc
     const key = product(bottle);
     if (!products.has(key)) continue;
     const group = JSON.stringify([key, bottle.categoryId]);
-    const match = matches.get(group);
-    if (match) match.count++;
-    else
-      matches.set(group, {
-        id: bottle.id,
-        name: bottle.name,
-        capacityMl: bottle.capacityMl,
-        category: bottle.category.name,
-        count: 1,
-      });
+    const match = matches.get(group) ?? {
+      id: bottle.id,
+      name: bottle.name,
+      capacityMl: bottle.capacityMl,
+      category: bottle.category.name,
+      total: 0,
+      empty: 0,
+    };
+    match.total++;
+    if (bottle.remainingPercent === 0) match.empty++;
+    matches.set(group, match);
   }
   return [...matches.values()];
+}
+
+// A new preview may already know a category whose list is still loading.
+// Never allow an apparently empty destination to pass as a valid choice.
+export function missingDestination(resolutions: BottleImportResolutions, categories: Category[]) {
+  const ids = new Set(categories.map((category) => category.id));
+  const missing = (id?: number) => id !== undefined && !ids.has(id);
+  return (
+    Object.values(resolutions.categories).some(
+      (choice) => choice.action === 'use_existing' && missing(choice.existingId),
+    ) ||
+    Object.values(resolutions.bottles).some(
+      (choice) => choice.action === 'import' && missing(choice.categoryId),
+    )
+  );
 }

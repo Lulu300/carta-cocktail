@@ -58,15 +58,42 @@ describe('bottle import transitions', () => {
     const reading = reduce(checked, { type: 'preview' });
     cannotSubmit(reading);
     const error = reduce(reading, { type: 'previewFailed', error: 'Bad file' });
-    expect(error).toMatchObject({ step: 'upload', file, afterUncertain: true });
+    expect(error).toMatchObject({
+      step: 'upload',
+      file,
+      checked: { fileName: file.name, matches: [] },
+    });
     cannotSubmit(error);
     const again = reduce(error, { type: 'preview' });
     const reviewed = reduce(again, { type: 'previewed', preview });
     expect(reviewed).toEqual({
       step: 'resolve',
-      draft: { file, preview, resolutions: { categories: {}, bottles: {} }, afterUncertain: true },
+      draft: {
+        file,
+        preview,
+        resolutions: { categories: {}, bottles: {} },
+        checked: { fileName: file.name, matches: [] },
+      },
     });
     expect(reduce(reviewed, { type: 'submit' })).toBe(reviewed);
+  });
+
+  it('keeps only the recovery context when dismissing a new summary', () => {
+    const { sending, edited } = submission();
+    const dismiss = { type: 'dismiss' } as const;
+    expect(reduce(edited, dismiss)).toEqual({ step: 'upload' });
+    const refreshing = reduce(sending, { type: 'uncertain' });
+    const failed = reduce(refreshing, { type: 'refreshFailed' });
+    const checked = reduce(refreshing, { type: 'refreshed', matches: [] });
+    const reading = reduce(checked, { type: 'preview' });
+    for (const state of [sending, refreshing, failed, checked, reading])
+      expect(reduce(state, dismiss)).toBe(state);
+    const rows = reduce(reading, { type: 'previewed', preview });
+    const summary = reduce(rows, { type: 'next' });
+    expect(reduce(summary, dismiss)).toEqual(checked);
+    const upload = reduce(rows, { type: 'back' });
+    expect(reduce(upload, dismiss)).toBe(upload);
+    expect(reduce({ step: 'upload', file }, dismiss)).toEqual({ step: 'upload' });
   });
 
   it('cannot leave success or confirm without a file', () => {

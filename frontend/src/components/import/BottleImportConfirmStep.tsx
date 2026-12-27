@@ -126,6 +126,57 @@ export function BottleImportResult({
   );
 }
 
+function UncertainNotice() {
+  const { t } = useTranslation();
+  return (
+    <Alert tone="warning" role="alert" title={t('bottles.importWizard.uncertain')}>
+      <p>{t('bottles.importWizard.uncertainWarning')}</p>
+    </Alert>
+  );
+}
+
+// A snapshot of every category at the time of the read. Keep it separate from
+// the duplicate flags the server computes for the file's category on each preview.
+export function StockNotice({ state }: { state: BottleImportState }) {
+  const { t } = useTranslation();
+  const checked =
+    'draft' in state ? state.draft.checked : 'checked' in state ? state.checked : undefined;
+  if (!checked) return null;
+  return (
+    <>
+      <UncertainNotice />
+      <details open={state.step === 'refreshed'} className="space-y-2 text-sm wrap-anywhere">
+        <summary className="cursor-pointer font-semibold">
+          {t('bottles.importWizard.refreshed', { file: checked.fileName })}
+        </summary>
+        {checked.matches.length ? (
+          <>
+            <p className="text-fg-muted">{t('bottles.importWizard.matches')}</p>
+            <ul className="max-h-[30vh] overflow-y-auto space-y-3">
+              {checked.matches.map((match) => (
+                <li key={match.id}>
+                  <p className="font-semibold">
+                    {match.name} · {t('units.ml', { value: match.capacityMl })} · {match.category}
+                  </p>
+                  <p className="tabular-nums">
+                    {t('bottles.importWizard.recorded', {
+                      total: match.total,
+                      available: match.total - match.empty,
+                      empty: match.empty,
+                    })}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>{t('bottles.importWizard.noMatches')}</p>
+        )}
+      </details>
+    </>
+  );
+}
+
 export function BottleImportRecovery({
   state,
   preview,
@@ -140,38 +191,13 @@ export function BottleImportRecovery({
   const { t } = useTranslation();
   return (
     <>
-      <Alert tone="warning" role="alert" title={t('bottles.importWizard.uncertain')}>
-        <p>{t('bottles.importWizard.uncertainWarning')}</p>
-      </Alert>
+      {state.step !== 'refreshed' && <UncertainNotice />}
       {state.step === 'refreshing' && <p role="status">{t('bottles.importWizard.refreshing')}</p>}
       {state.step === 'refreshFailed' && (
         <p role="status">{t('bottles.importWizard.refreshFailed')}</p>
       )}
       {state.step === 'refreshed' && (
-        <>
-          <div className="space-y-2 text-sm">
-            <h3 className="font-semibold">{t('bottles.importWizard.refreshed')}</h3>
-            {state.matches.length ? (
-              <>
-                <p className="text-fg-muted">{t('bottles.importWizard.matches')}</p>
-                <ul className="max-h-[30vh] overflow-y-auto space-y-2">
-                  {state.matches.map((match) => (
-                    <li key={match.id} className="flex items-center justify-between gap-2">
-                      <span className="wrap-anywhere">
-                        {match.name} · {t('units.ml', { value: match.capacityMl })} ·{' '}
-                        {match.category}
-                      </span>
-                      <span className="font-semibold tabular-nums">×{match.count}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p>{t('bottles.importWizard.noMatches')}</p>
-            )}
-          </div>
-          <p className="text-sm">{t('bottles.importWizard.resetChoices')}</p>
-        </>
+        <p className="text-sm">{t('bottles.importWizard.resetChoices')}</p>
       )}
       <div className="flex flex-wrap justify-end gap-3">
         {closeButton}

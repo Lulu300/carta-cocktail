@@ -10,7 +10,9 @@ import {
 import { mockDownload } from '../../test/download';
 import { qk } from '../../queries/keys';
 import userEvent from '@testing-library/user-event';
-import ImportBottlesWizard from './ImportBottlesWizard';
+import { useReducer, type ComponentProps } from 'react';
+import { importBottlesReducer } from './importBottlesReducer';
+import Wizard from './ImportBottlesWizard';
 import { server } from '../../test/msw/server';
 import { http, HttpResponse } from 'msw';
 import { axe } from '../../test/axe';
@@ -35,6 +37,11 @@ import type {
   BottleImportPreviewResponse,
   BottleImportRowWarning,
 } from '../../types';
+
+function ImportBottlesWizard(props: Omit<ComponentProps<typeof Wizard>, 'session'>) {
+  const session = useReducer(importBottlesReducer, { step: 'upload' });
+  return <Wizard session={session} {...props} />;
+}
 
 const samplePreview: BottleImportPreviewResponse = {
   payload: {
@@ -652,6 +659,13 @@ describe('ImportBottlesWizard', () => {
     render(<ImportBottlesWizard onClose={() => undefined} />);
     const user = await previewWith({
       ...samplePreview,
+      payload: {
+        ...samplePreview.payload,
+        bottles: [
+          { ...samplePreview.bottles[0]!.ref, categoryName: '' },
+          samplePreview.bottles[0]!.ref,
+        ],
+      },
       bottles: [
         {
           ref: { ...samplePreview.bottles[0]!.ref, categoryName: '' },
@@ -1094,6 +1108,10 @@ describe('ImportBottlesWizard - categories equal ignoring case', () => {
           status: 'matched',
         },
       ],
+      payload: {
+        ...ambiguousPreview.payload,
+        bottles: [ambiguousPreview.bottles[0]!.ref, ambiguousPreview.bottles[0]!.ref],
+      },
       bottles: [ambiguousPreview.bottles[0]!, ambiguousPreview.bottles[0]!],
     });
     await user.click(screen.getByText('Create'));
@@ -1438,6 +1456,9 @@ describe('bottle import recovery', () => {
     render(<ImportBottlesWizard onClose={vi.fn()} />);
     const user = await previewWith(samplePreview);
     await user.click(button('Next'));
+    fireEvent.click(button('Confirm import'), { detail: 2 });
+    focused('Import summary');
+    expect(attempts.count()).toBe(0);
     await user.dblClick(button('Confirm import'));
     focused('Importing...');
     expect(screen.queryByText('Back')).not.toBeInTheDocument();
@@ -1453,7 +1474,8 @@ describe('bottle import recovery', () => {
       next: 'Next',
       confirm: 'Confirm import',
       warning: 'Import outcome unknown',
-      stock: 'Stock checked',
+      stock: 'Stock checked for “stock.csv”',
+      counts: 'Total recorded 2 · Available 2 · Empty in history 0',
       again: 'Preview again',
       duplicates: '2 existing duplicates',
       rows: 'Check the rows',
@@ -1465,7 +1487,8 @@ describe('bottle import recovery', () => {
       next: 'Suivant',
       confirm: "Confirmer l'import",
       warning: 'Résultat de l’import incertain',
-      stock: 'Stock vérifié',
+      stock: 'Stock vérifié pour « stock.csv »',
+      counts: 'Total enregistré 2 · Disponibles 2 · Vides dans l’historique 0',
       again: 'Nouvel aperçu',
       duplicates: '2 doublons existants',
       rows: 'Vérifier les lignes',
@@ -1522,7 +1545,8 @@ describe('bottle import recovery', () => {
       await screen.findByText(labels.stock);
       focused(labels.warning);
       expect(screen.getByRole('alert')).toHaveTextContent(labels.warning);
-      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rhum×2');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rhum');
+      expect(screen.getByRole('listitem')).toHaveTextContent(labels.counts);
       expect(screen.queryByText(labels.confirm)).not.toBeInTheDocument();
       expect(calls).toEqual(['preview', 'confirm', 'stock']);
       expect(client.getQueryData(qk.bottles)).toEqual({ bottles: stock, version: 'new' });
@@ -1565,7 +1589,7 @@ describe('bottle import recovery', () => {
       await screen.findByText(
         outcome === 'success'
           ? '2 bottles imported'
-          : 'No bottles with the same name and capacity were found in stock.',
+          : 'No bottles with the same name and capacity were recorded at the time of this check.',
       );
       release();
       await waitFor(() => expect(stock.count()).toBe(1));
@@ -1605,9 +1629,9 @@ describe('bottle import recovery', () => {
       expect(screen.queryByText('Confirm import')).not.toBeInTheDocument();
       expect(reads).toBe(1);
       await user.click(button('Check stock again'));
-      await screen.findByText('Stock checked');
+      await screen.findByText('Stock checked for “bottles.json”');
       expect(reads).toBe(2);
-      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rum×1');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rum');
       expect(screen.getByRole('list')).not.toHaveTextContent('500 ml');
       mockApiError('post', preview, 400, 'Invalid file');
       await user.click(button('Preview again'));

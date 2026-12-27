@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSort } from '../../hooks/useSort';
@@ -15,6 +15,7 @@ import Button from '../../components/ui/Button';
 import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
 import LocationAutocomplete from '../../components/ui/LocationAutocomplete';
 import SearchInput from '../../components/ui/SearchInput';
+import { importBottlesReducer } from '../../components/import/importBottlesReducer';
 import ImportBottlesWizard from '../../components/import/ImportBottlesWizard';
 import DataTable, { type Column } from '../../components/admin/DataTable';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
@@ -41,9 +42,16 @@ const IMPORT_DEPENDENT_KEYS = [...BOTTLE_DEPENDENT_KEYS, qk.categoryTypes];
 
 type BottleListItem = ListedBottle | BottleGroup<ListedBottle>;
 
-export default function BottlesPage() {
+// Keep one in-memory session for this page. Closing only the dialog must
+// never free a pending confirmation or lose its eventual outcome.
+function BottleImportButton() {
   const { t } = useTranslation();
-  const confirmDelete = useConfirmDelete();
+  const session = useReducer(importBottlesReducer, { step: 'upload' });
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) opener.current?.focus();
+  }, [open]);
   const client = useQueryClient();
   const invalidateQueries = useInvalidateQueries();
   const refreshAfterImport = async (keys: QueryKey[]) => {
@@ -51,6 +59,37 @@ export default function BottlesPage() {
     await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
     invalidateQueries(keys);
   };
+
+  const close = () => {
+    session[1]({ type: 'dismiss' });
+    setOpen(false);
+  };
+  return (
+    <>
+      <Button
+        variant="secondary"
+        onClick={(event) => {
+          opener.current = event.currentTarget;
+          setOpen(true);
+        }}
+      >
+        {t('bottles.import')}
+      </Button>
+      {open && (
+        <ImportBottlesWizard
+          session={session}
+          onClose={close}
+          onImported={() => refreshAfterImport([qk.bottles, ...IMPORT_DEPENDENT_KEYS])}
+          onStockUncertain={() => refreshAfterImport(IMPORT_DEPENDENT_KEYS)}
+        />
+      )}
+    </>
+  );
+}
+
+export default function BottlesPage() {
+  const { t } = useTranslation();
+  const confirmDelete = useConfirmDelete();
   const stockQuery = useBottleStock();
   const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
@@ -78,7 +117,6 @@ export default function BottlesPage() {
     bottleForm,
   });
   const filters = useBottleFilters(bottles, categoriesQuery.data);
-  const [showImportWizard, setShowImportWizard] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
 
   const sort = useSort<ListedBottle>(filters.activeBottles);
@@ -157,9 +195,7 @@ export default function BottlesPage() {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <PageTitle>{t('bottles.title')}</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => setShowImportWizard(true)}>
-            {t('bottles.import')}
-          </Button>
+          <BottleImportButton />
           <ExportMenu
             bottleIds={listedBottleIds}
             stockVersion={stockQuery.data?.version ?? ''}
@@ -225,13 +261,6 @@ export default function BottlesPage() {
         mutation={bottleForm.editing ? update : create}
         onSubmit={handleSubmit}
       />
-      {showImportWizard && (
-        <ImportBottlesWizard
-          onClose={() => setShowImportWizard(false)}
-          onImported={() => refreshAfterImport([qk.bottles, ...IMPORT_DEPENDENT_KEYS])}
-          onStockUncertain={() => refreshAfterImport(IMPORT_DEPENDENT_KEYS)}
-        />
-      )}
     </PageContainer>
   );
 }
