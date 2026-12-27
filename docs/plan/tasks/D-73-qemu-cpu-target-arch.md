@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
 touches: [backend/Dockerfile, scripts/workflow/README.md]
 sources: []
-branch:
+branch: chore/D-73-qemu-cpu-target-arch
 pr:
 ---
 
@@ -75,6 +75,18 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 - Contrôler l’environnement de l’image finale avec `docker image inspect`.
 - Le job « Docker build (backend arm64 dependencies) » couvre déjà la cible arm64 sous QEMU. Aucun job ne couvre l’autre sens. Évaluer le coût d’un contrôle avant d’en proposer un.
 
+Pour la sonde, arrêter une copie temporaire du Dockerfile juste après le `FROM` de `prod-deps` et y ajouter ce contrôle. Construire sans cache, puis reprendre le fichier intact pour les builds réels. `undefined` distingue une variable absente d’une chaîne vide.
+
+```dockerfile
+ARG BUILDARCH
+ARG TARGETARCH
+RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
+    console.log({ BUILDARCH, TARGETARCH, arch: process.arch, QEMU_CPU }); \
+    const assert = require("node:assert/strict"); \
+    assert.equal(process.arch, { amd64: "x64", arm64: "arm64" }[TARGETARCH]); \
+    assert.equal(QEMU_CPU, TARGETARCH === "arm64" ? "cortex-a53" : undefined)'
+```
+
 ## Points d'attention
 
 - Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
@@ -87,3 +99,5 @@ Ce résultat avec Rosetta vaut pour ce moteur et cet essai, pas pour tous les mo
 
 - 2026-12-22 — Préparée pendant C-75, à la demande du coordinateur.
 - 2026-12-23 — Sources séparées (sonde, rapport de C-75, Dockerfile) et résultat avec Rosetta de la PR #382 ajouté, après la relecture intermédiaire de la PR #392.
+- 2026-12-27 — Deux bases sélectionnées par `TARGETARCH` gardent une seule suite d’étapes `prod-deps`. Un `export` dans un `RUN` arriverait après le lancement du shell émulé et ne persisterait pas au `RUN` suivant. Seule la base arm64 définit `QEMU_CPU`. L’étage final repart de Node.
+- 2026-12-27 — Sonde préparée, mesures en attente. Sur le moteur privé arm64, identifier l’émulateur utilisé pour amd64. Une réussite sous Rosetta ne valide pas QEMU. La CI amd64 couvre le sens inverse. Pour un contrôle CI sur runner arm64, la sonde ne lance que Node après chargement de la base. Un build complet à froid ajoute notamment `npm ci`, Prisma et les contrôles natifs sous émulation. Chronométrer les deux avant de proposer un job.
