@@ -96,9 +96,7 @@ La fiche prévoit `dropped` si le coût est négligeable. Or `scripts/workflow/v
 
 ### 2026-12-27 · Décision du propriétaire et reprise
 
-Le propriétaire a tranché la question de clôture.
-
-> Considérer le diagnostic terminé après validation complète de la fiche. Abandonner l'optimisation, conserver le contrat de l'aperçu et le vérificateur inchangés.
+Le 27 décembre, le propriétaire a approuvé la recommandation pour C-118. Le diagnostic pourra être clos après validation complète de la fiche. Seule l’optimisation est abandonnée. Le contrat de l’aperçu et le vérificateur restent inchangés.
 
 Sur les six paires étudiées, le poids absolu des répétitions et la dispersion des durées ne justifient pas de modifier la réponse. Cette conclusion se limite aux 72 aperçus observés. Seule la fiche reste dans `touches`. La responsabilité revient à l’agent et la fiche passe en relecture.
 
