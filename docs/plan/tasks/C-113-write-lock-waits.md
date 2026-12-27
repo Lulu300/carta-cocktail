@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-101]
-touches: [backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md]
+touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/plan/tasks/C-121-restore-external-writer.md]
 sources: ["14-audit.md §BE-12"]
-branch:
+branch: feature/C-113-write-lock-waits
 pr:
 ---
 
@@ -102,15 +102,15 @@ L’interface affiche déjà le message renvoyé par le serveur. Aucune clé n�
 ## Critères d'acceptation
 
 - [x] La réponse du propriétaire sur `P1008` est consignée.
-- [ ] Sous un verrou externe, toute modification testée répond 503 alors que le verrou est encore tenu, dans une transaction, hors transaction et en SQL brut.
-- [ ] Le corps suit le contrat ci-dessus, en français et en anglais, et OpenAPI le décrit.
-- [ ] Pendant le verrou, le serveur continue de répondre aux autres requêtes. Les durées avant et après sont au Journal.
-- [ ] La première utilisation d’un jeton n’attend plus. Une lecture autorisée réussit même si sa date d’usage n’est pas enregistrée.
-- [ ] Après un 503, rien n’est enregistré, ni tout de suite ni après la libération du verrou. Aucune écriture n’est relancée.
-- [ ] La même requête renvoyée volontairement après la libération réussit une seule fois.
-- [ ] Les autres erreurs gardent leur statut et leur message, `P2028` et un `P2010` sans verrou compris.
-- [ ] Les conditions mesurées de `P2028` sont testées, sans changer les délais.
-- [ ] `docs/agents/backend.md`, `docs/agents/api.md` et le commentaire de `prisma.ts` disent quand une écriture attend, et distinguent une transaction jamais démarrée d’une transaction expirée.
+- [x] Sous un verrou externe, toute modification testée répond 503 alors que le verrou est encore tenu, dans une transaction, hors transaction et en SQL brut.
+- [x] Le corps suit le contrat ci-dessus, en français et en anglais, et OpenAPI le décrit.
+- [x] Pendant le verrou, le serveur continue de répondre aux autres requêtes. Les durées avant et après sont au Journal.
+- [x] La première utilisation d’un jeton n’attend plus. Une lecture autorisée réussit même si sa date d’usage n’est pas enregistrée.
+- [x] Après un 503, rien n’est enregistré, ni tout de suite ni après la libération du verrou. Aucune écriture n’est relancée.
+- [x] La même requête renvoyée volontairement après la libération réussit une seule fois.
+- [x] Les autres erreurs gardent leur statut et leur message, `P2028` et un `P2010` sans verrou compris.
+- [x] Les conditions mesurées de `P2028` sont testées, sans changer les délais.
+- [x] `docs/agents/backend.md`, `docs/agents/api.md` et le commentaire de `prisma.ts` disent quand une écriture attend, et distinguent une transaction jamais démarrée d’une transaction expirée.
 
 ## Tests à ajouter ou adapter
 
@@ -179,3 +179,43 @@ La condition de reprise sur la réponse est remplie. La fiche passe à `todo` et
 - **Interprétation à confirmer en relecture.** Pour la date d’usage du jeton, la fiche supprime l’attente sans faire échouer une lecture autorisée. Le code actuel ignore déjà cet échec.
 
 Aucun code écrit.
+
+### 2026-12-27 · Correction locale après C-101
+
+Base `c64ef279`, correction `1b3e24cb`. Node 26.15.0, Prisma 7.10.1 et better-sqlite3 12.11.1. La publication et la vérification complète restent à faire sur signal du coordinateur.
+
+**Portée.** Trois extensions de code dans `touches` préservent les autres usages de SQLite.
+
+- `index.ts` désactive l’attente SQLite juste avant l’écoute. Le choix du journal, le plancher des sessions et l’enregistrement de version gardent ainsi les 5 s du pilote. Le seed et les clients temporaires ouvrent toujours leur propre connexion avec ce réglage. SQLite peut néanmoins refuser aussitôt la conversion d’une lecture en écriture.
+- `backupService.ts` réapplique le réglage de service après reconnexion, y compris au retour à la base précédente. Le réglage est propre à la connexion, pas au fichier.
+- `middleware/maintenance.ts` distingue déjà les lectures, dont certains POST, des modifications. Il indique au gestionnaire d’erreurs quand le message sur la modification refusée s’applique. Les sauvegardes, la connexion de l’admin et les lectures gardent leurs erreurs. La santé et la maintenance conservent leurs réponses propres.
+
+**Erreurs constatées.** Sur `BEGIN IMMEDIATE`, une création d’ingrédient, le `upsert` des paramètres et une transaction de catégorie donnent `P1008`. La version de carte en SQL brut donne `P2010`. La cause `meta.driverAdapterError.cause` porte `SocketTimeout` et `SQLITE_BUSY`. Sans WAL, un lecteur peut bloquer le `COMMIT` explicite. L’erreur est alors directement `DriverAdapterError` avec la même cause. L’adaptateur SQLite installé réserve `SocketTimeout` aux variantes de `SQLITE_BUSY`. Une transaction WAL qui a lu avant l’écriture déjà validée d’une autre connexion donne `SQLITE_BUSY_SNAPSHOT` et `P1008`. Une écriture brute en lecture seule donne `P2010` et `SQLITE_READONLY`, toujours 500. La détection ne dépend pas du texte de l’erreur SQLite.
+
+**Atomicité.** Les écritures applicatives multiples examinées passent déjà par une même transaction, y compris les imports, les suppressions en cascade, la synchronisation des bouteilles, les versions de carte et la révocation globale. Le retour arrière de `serializedAdapter.ts` suffit après un refus de validation. Les fichiers neufs d’une photo refusée sont écartés, l’ancienne photo reste intacte. Comme avant, un échec du système de fichiers pendant le nettoyage peut laisser un fichier sans référence. Le message vise la modification demandée. La date d’usage du jeton, indépendante, peut avoir été enregistrée si le tiers prend son verrou après l’authentification. Un échec de cette date ou du rehachage facultatif est journalisé sans refuser la lecture ou la connexion.
+
+**Attente interne.** La barrière de C-101 place la requête avant ou après l’authentification réelle. Si une transaction est ouverte à l’arrivée, la lecture de l’utilisateur attend 2,3 s et la création réussit. Après authentification, un minuteur de 2,7 s dans la transaction concurrente provoque le 500 de démarrage après 2 s, avec une session et un jeton récent. Aucune unité en base, même après la fin et une seconde supplémentaire. Le renvoi volontaire réussit. Une suite de requêtes SQLite sans tour de boucle pendant 2,3 s laisse au contraire la création réussir. Dans une transaction déjà démarrée, une pause de 5,3 s après la création provoque le 500 d’expiration avec retour arrière. Les deux erreurs portent `P2028`. Le délai de 30 s de l’import de bouteilles reste inchangé et n’a pas été provoqué.
+
+**Limites.** Le test de verrou utilise un processus Node distinct. Il confirme l’ouverture de la transaction avant l’envoi et la vérifie encore après la réponse. Une seconde connexion relit les données pendant le verrou puis 1 s après sa libération. Un verrou exclusif sans WAL empêche aussi la lecture publique et l’authentification, désormais sans attendre. Une lecture bloquée garde le 500. Les refus prononcés avant écriture restent prioritaires. La restauration n’entre pas dans le nouveau contrat. Sur copies synthétiques, son checkpoint WAL sous verrou répond toujours 500 avant remplacement, mais sans attendre. Sans WAL, le fichier a été remplacé sous `BEGIN IMMEDIATE`, avec les deux réglages. La fiche [C-121](C-121-restore-external-writer.md), ajoutée à `touches`, isole ce constat. Aucune écriture du tiers ni perte de données observée.
+
+### 2026-12-27 · Mesures séparées des tests
+
+Chaque ligne compare `c64ef279` à `1b3e24cb` sur macOS. Un processus distinct garde `BEGIN IMMEDIATE` pendant 6 s. Après confirmation du verrou, le même processus Node que l’application lance ensemble `POST /api/ingredients` et `GET /api/public/menus` par HTTP local. Il mesure chaque réponse depuis le départ commun et le plus grand écart entre passages sur la boucle (minuteur de 5 ms, départ et fin compris). Une observation par cas, en ms, sur données synthétiques. Cet écart inclut le travail normal et l’ordonnancement. Il ne donne ni une durée exacte de blocage ni une garantie de latence.
+
+| Journal, authentification | POST avant | GET avant | Écart avant | POST après | GET après | Écart après |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WAL, session | 500 en 5 313,8 | 5 320,8 | 5 313,5 | 503 en 33,2 | 41,5 | 32,7 |
+| WAL, premier usage du jeton | 201 en 6 028,3 | 6 029,5 | 6 028,1 | 503 en 7,1 | 8,3 | 6,9 |
+| Sans WAL, session | 500 en 5 362,5 | 5 363,7 | 5 362,2 | 503 en 3,0 | 3,9 | 3,9 |
+| Sans WAL, premier usage du jeton | 201 en 6 005,3 | 6 006,3 | 6 005,0 | 503 en 4,0 | 5,1 | 4,9 |
+
+Le GET a toujours répondu 200. Avant, au premier usage du jeton, l’écriture de sa date épuisait d’abord son attente. La création d’ingrédient attendait à son tour et réussissait après libération. Après, les deux requêtes ont répondu pendant le verrou. Le test de l’interface constate une seule tentative de modification et trois tentatives de lecture pour un 503 persistant.
+
+Sur une autre base privée, le seed a créé 18 unités et un admin avec un délai de 5 000 ms. Un tiers a retenu le verrou encore 0,9 s pendant le démarrage en WAL. Le serveur a appliqué le plancher de session de 10 en portant la version du jeton à 11 avant l’écoute. La connexion indiquait alors 0 ms. Le test de restauration retrouve aussi 0 ms après la bascule.
+
+### 2026-12-27 · Contrôles locaux
+
+- Types, lint, formatage et compilation des deux paquets réussis. Aucun écart de schéma ni changement des types générés. Chargement public de 139,98 ko gzip pour un budget de 140. Audit de production au seuil élevé réussi, avec une alerte modérée sur `semver` côté backend.
+- Backend en série, 3 309 tests réussis dont les 16 de `writeLocks.test.ts`. Six tests de photos ignorés sur volume insensible à la casse. Huit tests de scripts avaient échoué au premier passage, car le chemin du socket de `tsx` dépassait la limite de macOS. Ils ont réussi isolément puis dans la suite complète avec un chemin temporaire plus court dans le même worktree.
+- Frontend, 2 772 tests réussis. Couverture en pourcentage, dans l’ordre lignes, branches, fonctions, instructions : backend 99,61 / 96,47 / 99,53 / 99,09, frontend 99,61 / 95,86 / 98,67 / 99,04. Delta backend 18/18 lignes mesurables, frontend sans ligne exécutable modifiée.
+- Phase locale uniquement. Les simulations de vérification ne remplacent ni la pile isolée, ni la vérification complète, ni la relecture indépendante. Aucun envoi distant.
