@@ -87,8 +87,32 @@ describe('UnitConverter', () => {
     await user.click(button);
 
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    expect(document.getElementById(button.getAttribute('aria-controls')!)).toBeInTheDocument();
+    const panel = document.getElementById(button.getAttribute('aria-controls')!);
+    // The recipe list bounds the panel. Playwright checks the rendered width and placement.
+    expect(panel).toHaveClass('w-48', 'max-w-full', 'print:hidden');
     expect(screen.getByRole('button', { name: /3 cl/, pressed: true })).toBeInTheDocument();
+  });
+
+  it('lets the keyboard reach the last conversion without loading the units again', async () => {
+    const requests = captureRequest('get', '/api/public/units');
+    const user = userEvent.setup();
+    render(converter(3, CENTILITER));
+    const trigger = await screen.findByRole('button', { name: '3 cl' });
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    for (const name of ['3 cl', '30 ml', '1.01 oz']) {
+      await user.tab();
+      expect(screen.getByRole('button', { name, pressed: name === '3 cl' })).toHaveFocus();
+    }
+    await user.keyboard('{Enter}');
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAccessibleName('1.01 oz');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: '1.01 oz', pressed: true })).toHaveTextContent('✓');
+    expect(requests.count()).toBe(1);
   });
 
   it('converts to the chosen unit and marks it as selected', async () => {

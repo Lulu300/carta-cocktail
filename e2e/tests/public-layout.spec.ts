@@ -24,6 +24,10 @@ function unbrokenName() {
 async function expectWholeName(element: Locator, name: string) {
   await expect(element).toBeVisible();
   await expect(element).toContainText(name, { useInnerText: true });
+  await expectUnclippedText(element);
+}
+
+async function expectUnclippedText(element: Locator) {
   const cuts = await element.evaluate((node) => {
     const range = document.createRange();
     range.selectNodeContents(node);
@@ -41,7 +45,46 @@ async function expectWholeName(element: Locator, name: string) {
     }
     return found;
   });
-  expect(cuts, 'boxes that cut the name').toEqual([]);
+  expect(cuts, 'boxes that cut the text').toEqual([]);
+}
+
+/** The list can extend down the page. Tab must reach every choice without scrolling sideways. */
+async function expectUnitListFits(page: Page) {
+  const trigger = page.getByRole('term').getByRole('button', { expanded: true });
+  await expect(trigger).toBeVisible();
+  const panel = page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`);
+  const options = panel.getByRole('button');
+  // The original and at least one conversion are both present before we walk the list.
+  await expect(options.nth(1)).toBeVisible();
+  await expectFitsScreen(page);
+
+  const quantity = await trigger.boundingBox();
+  const list = await panel.boundingBox();
+  const rem = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  expect(list!.x).toBeCloseTo(quantity!.x, 1);
+  expect(list!.x).toBeGreaterThanOrEqual(0);
+  expect(list!.x + list!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(list!.y).toBeCloseTo(quantity!.y + quantity!.height + rem / 4, 1);
+  if (rem === 16) expect(list!.width).toBe(192);
+
+  for (const option of await options.all()) {
+    await page.keyboard.press('Tab');
+    await expect(option).toBeFocused();
+    const box = await option.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(list!.x);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(list!.x + list!.width);
+    await expectUnclippedText(option);
+  }
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+}
+
+async function checkUnitListByKeyboard(page: Page, quantity: Locator) {
+  await quantity.press('Enter');
+  await expectUnitListFits(page);
+  await page.keyboard.press('Escape');
+  await expect(quantity).toBeFocused();
 }
 
 /** Whether the ingredient's name is under its quantity, rather than beside it. */
@@ -121,6 +164,7 @@ async function expectLargeTextFits(page: Page, cocktailName: string) {
   await glasses.blur();
   await expect(glasses).not.toHaveAttribute('aria-invalid');
   expect(await next.boundingBox()).toEqual(pressed);
+  await checkUnitListByKeyboard(page, next);
 
   // On the narrowest phone, a quantity of three figures wraps within the screen
   const count = await glasses.inputValue();
@@ -129,6 +173,7 @@ async function expectLargeTextFits(page: Page, cocktailName: string) {
   await expect(next).toContainText('999');
   await expectFitsScreen(page);
   await expectArrowAfterLastWord(next);
+  await checkUnitListByKeyboard(page, next);
   await glasses.fill(count);
   await page.setViewportSize(PHONE);
 }
@@ -296,6 +341,7 @@ test.describe('on a 375 px phone', () => {
     await expectFitsScreen(page);
 
     await page.getByRole('button', { name: '1 dash' }).click();
+    await expectUnitListFits(page);
     const cup = page.getByRole('button', { name: '0.0024 cup' });
     await cup.click();
     await expect(cup).toBeVisible();
