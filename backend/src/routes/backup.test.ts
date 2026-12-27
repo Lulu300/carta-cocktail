@@ -1468,17 +1468,19 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       return refs;
     }
 
+    async function addNestedEntry(entry: string) {
+      if (entry === 'notes.txt') {
+        fs.mkdirSync(uploadedFile('sub'));
+        fs.writeFileSync(uploadedFile('sub/notes.txt'), 'notes');
+      } else await writeNamesakes(['sub/' + entry]);
+    }
+
     it.each(['none', 'notes.txt', 'other.jpg'])(
       'keeps the original and supplied widths with an unrelated nested entry (%s)',
       async (extra) => {
         const refs = await photosWithDistinctWidthSpellings();
         const expected = [...refs, ...refs.flatMap(derivedVariantNames), 'cover-main.jpg'];
-        if (extra === 'notes.txt') {
-          fs.mkdirSync(uploadedFile('sub'));
-          fs.writeFileSync(uploadedFile('sub/notes.txt'), 'notes');
-        } else if (extra === 'other.jpg') {
-          await writeNamesakes(['sub/other.jpg']);
-        }
+        if (extra !== 'none') await addNestedEntry(extra);
         const bytes = expected.map(readUpload);
         const served = ['cover-main.jpg', 'COVER-MAIN.png'].map(readUpload);
         const result = await restoreInto(await exportBackup());
@@ -1491,6 +1493,24 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         }
         if (extra === 'other.jpg') expected.push(extra);
         expect(uploadTree()).toEqual(expected.sort());
+      },
+    );
+
+    it.each(['notes.txt', 'other.jpg', 'cover.jpg'])(
+      'keeps the main alias check when importing sub/%s from a case-insensitive volume',
+      async (entry) => {
+        await addReference('COVER.JPG#photo.jpg');
+        await writeStoredPhoto('cover.jpg', await testImage({ width: 103 }));
+        if (entry === 'cover.jpg') await addReference('sub%2Fcover.jpg#recipe.jpg');
+        await addNestedEntry(entry);
+        const archive = await exportBackup();
+        if (!volumeFolds('cover.jpg', 'COVER.JPG')) {
+          await expectRefused(archive);
+          return;
+        }
+        const original = readUpload('cover.jpg');
+        expect((await restoreInto(archive)).status).toBe(200);
+        expect((await request.get('/uploads/COVER.JPG').expect(200)).body).toEqual(original);
       },
     );
 

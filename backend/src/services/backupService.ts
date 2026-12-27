@@ -577,25 +577,30 @@ function* ambiguousUploads(originals: ReadonlySet<string>) {
 }
 
 /** For comparisons in memory only. Never pass these strings to the filesystem. */
+function addUploadNames(names: Set<string>, url: string) {
+  const [pathname] = url.split(/[?#]/, 1);
+  try {
+    const decoded = decodeURIComponent(pathname);
+    names.add('uploads/' + decoded);
+    names.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
+  } catch {
+    // A malformed escape cannot request a file through express.static.
+  }
+}
+
 function requestedUploadNames(originals: ReadonlySet<string>) {
-  const requested = new Set<string>();
+  const photos = new Set<string>();
+  const widths = new Set<string>();
   for (const { original, candidates } of ambiguousUploads(originals)) {
     // src strips tabs and line breaks. A srcset URL ends at ASCII whitespace
     // and excludes trailing separator commas, but can include internal commas.
-    const src = original.replace(/[\t\r\n]/g, '');
-    const urls = candidates.map((name) => name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, ''));
-    for (const url of [src, ...urls]) {
-      const [pathname] = url.split(/[?#]/, 1);
-      try {
-        const decoded = decodeURIComponent(pathname);
-        requested.add('uploads/' + decoded);
-        requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
-      } catch {
-        // A malformed escape cannot request a file through express.static.
-      }
+    addUploadNames(photos, original.replace(/[\t\r\n]/g, ''));
+    for (const name of candidates) {
+      const url = name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, '');
+      addUploadNames(name === original ? photos : widths, url);
     }
   }
-  return requested;
+  return { photos, requested: new Set([...photos, ...widths]) };
 }
 
 /** Probe only fixed names, never a path from a decoded recipe URL. */
@@ -620,9 +625,12 @@ function foldedSpelling(name: string) {
 /** Match close root aliases on this volume. A missing width candidate can
  * coexist with another spelling unless a nested entry could take its place.
  * Nested paths still require an exact match for every segment. */
-function matchRequestedNames(entries: AdmZip.IZipEntry[], requested: Set<string>, dir: string) {
+function matchRequestedNames(
+  entries: AdmZip.IZipEntry[],
+  { requested, photos }: ReturnType<typeof requestedUploadNames>,
+  dir: string,
+) {
   const unresolved = new Set<string>();
-  if (!requested.size) return unresolved;
   const names = new Set(entries.map((entry) => entry.entryName));
   const spellings = new Set([...names].map(foldedSpelling));
   const uncertain = [...requested].filter(
@@ -639,9 +647,13 @@ function matchRequestedNames(entries: AdmZip.IZipEntry[], requested: Set<string>
     const file = name.slice('uploads/'.length);
     if (file.includes('/')) throw pathConflict();
     const match = roots.get(key(name));
-    if (match === null) throw pathConflict();
-    if (match === undefined) unresolved.add(foldedSpelling(file));
-    else requested.add(match);
+    // A main photo can lose its URL when moving between volumes. Only a
+    // missing srcset width has the original photo as a fallback.
+    if (match) requested.add(match);
+    else {
+      if (match === null || photos.has(name)) throw pathConflict();
+      unresolved.add(foldedSpelling(file));
+    }
   }
   return unresolved;
 }
@@ -654,11 +666,12 @@ function requestedNamesakes(
 ) {
   const nested = new Set<AdmZip.IZipEntry>();
   const roots = new Set<string>();
-  const requested = entries.some((entry) => !isRootUpload(entry))
-    ? requestedUploadNames(originals)
-    : new Set<string>();
-  const unresolved = matchRequestedNames(entries, requested, dir);
-  if (!requested.size) return { nested, roots, unresolved };
+  const empty = { nested, roots, unresolved: new Set<string>() };
+  if (!entries.some((entry) => !isRootUpload(entry))) return empty;
+  const uploads = requestedUploadNames(originals);
+  if (!uploads.requested.size) return empty;
+  const unresolved = matchRequestedNames(entries, uploads, dir);
+  const { requested } = uploads;
   // Determine root priority independently of the spelling of any nested file.
   for (const entry of entries) {
     if (!requested.has(entry.entryName)) continue;
