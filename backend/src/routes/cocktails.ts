@@ -120,6 +120,8 @@ router.post(
 
 // Import confirm: create missing entities + cocktail in a transaction
 const importConfirmSchemas = { body: ImportConfirm };
+// Limit validation details only. The wizard needs every row the import service asks it to fix.
+const MAX_IMPORT_ISSUES = 20;
 
 router.post(
   '/import/confirm',
@@ -133,7 +135,7 @@ router.post(
       400: 'Invalid request, negative quantities, translations in a language neither supported nor given by the recipe, unresolved or ambiguous references, preferred bottles the file puts in another category than their line without an explicit choice each (details give the zero-based line and preferredIndex, and the name), ingredients that differ only by case without a choice each, units that differ only by case but convert differently or are distinct in stock, distinct stock categories that differ only by case, different choices for units or categories that share one, or duplicate preferred bottles.',
     },
   }),
-  validate(importConfirmSchemas),
+  validate(importConfirmSchemas, { maxIssues: MAX_IMPORT_ISSUES }),
   async (_req: AuthRequest, res: Response) => {
     const { recipe, resolutions } = valid<typeof importConfirmSchemas>(res).body;
     const cocktail = await confirmImport(recipe.cocktail, resolutions);
