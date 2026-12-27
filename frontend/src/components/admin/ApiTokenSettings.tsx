@@ -12,6 +12,7 @@ import {
 } from '../../types';
 import { useApiTokens, useCreateApiToken, useRevokeApiToken } from '../../queries/apiTokens';
 import { useConfirm } from '../../contexts/ConfirmContext';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { formatDate } from '../../utils/dates';
 import Alert from '../ui/Alert';
 import Badge from '../ui/Badge';
@@ -150,6 +151,10 @@ export default function ApiTokenSettings() {
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(null);
+  const [defaults, setDefaults] = useState({ scope, lifetime });
+  useUnsavedChanges(name !== '', name);
+  useUnsavedChanges(scope !== defaults.scope, scope);
+  useUnsavedChanges(lifetime !== defaults.lifetime, lifetime);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,7 +163,8 @@ export default function ApiTokenSettings() {
       {
         onSuccess: (created) => {
           setCreatedToken(created);
-          setName('');
+          setName((current) => (current === name ? '' : current));
+          setDefaults({ scope, lifetime });
         },
       },
     );

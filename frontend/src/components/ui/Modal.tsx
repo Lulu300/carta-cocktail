@@ -1,7 +1,6 @@
 import {
-  useCallback,
-  useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -9,7 +8,6 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-  type Ref,
   type SyntheticEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -45,29 +43,25 @@ let scrollLockCount = 0;
 let overflowBeforeLock = '';
 
 function lockPageScroll() {
+  const { style } = document.body;
   if (scrollLockCount === 0) {
-    overflowBeforeLock = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    overflowBeforeLock = style.overflow;
+    style.overflow = 'hidden';
   }
   scrollLockCount += 1;
-}
-
-function unlockPageScroll() {
-  scrollLockCount -= 1;
-  if (scrollLockCount === 0) document.body.style.overflow = overflowBeforeLock;
-}
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') ref(value);
-  else if (ref) ref.current = value;
+  return () => {
+    scrollLockCount -= 1;
+    if (scrollLockCount === 0) style.overflow = overflowBeforeLock;
+  };
 }
 
 /**
  * True when the pointer is on the backdrop: the dialog is the target (it has no
  * padding) and the point lies outside its box, which excludes its own scrollbar.
  */
-function isOnBackdrop(dialog: HTMLDialogElement | null, event: MouseEvent<HTMLDialogElement>) {
-  if (!dialog || event.target !== dialog) return false;
+function isOnBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  const dialog = event.currentTarget;
+  if (event.target !== dialog) return false;
   const box = dialog.getBoundingClientRect();
   return (
     event.clientX < box.left ||
@@ -96,6 +90,7 @@ export default function Modal({
 }: ModalProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const active = useRef(false);
   const pressStartedOnBackdrop = useRef(false);
   const titleId = useId();
   // The body is mounted only once showModal() has run: React applies `autoFocus`
@@ -104,26 +99,28 @@ export default function Modal({
   // when the body asks for no autoFocus.
   const [isShown, setIsShown] = useState(false);
 
-  const setDialogRef = useCallback(
-    (node: HTMLDialogElement | null) => {
-      dialogRef.current = node;
-      assignRef(ref, node);
-    },
-    [ref],
+  // The dialog stays mounted even when its contents are hidden.
+  useImperativeHandle<HTMLDialogElement | null, HTMLDialogElement | null>(
+    ref,
+    () => dialogRef.current,
+    [],
   );
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open) dialog.showModal();
     setIsShown(dialog.open);
-  }, [open]);
-
-  useEffect(() => {
     if (!open) return;
-    lockPageScroll();
-    return unlockPageScroll;
+    active.current = true;
+    const unlockPageScroll = lockPageScroll();
+    return () => {
+      // Some implementations emit close synchronously, including on a
+      // StrictMode cleanup before the first interaction.
+      active.current = false;
+      dialog.close();
+      unlockPageScroll();
+    };
   }, [open]);
 
   // Escape: keep the dialog open and let the parent decide through onClose.
@@ -133,27 +130,31 @@ export default function Modal({
   };
 
   // The browser may still close the dialog by itself (e.g. Chrome ignores a
-  // repeated preventDefault on cancel): report it so the parent state follows.
-  const handleNativeClose = () => {
-    if (open) onClose();
+  // repeated preventDefault on cancel). Restore it before asking the parent
+  // for permission. Ignore delayed close events from a previous opening.
+  const handleNativeClose = ({ currentTarget }: SyntheticEvent<HTMLDialogElement>) => {
+    if (active.current && !currentTarget.open) {
+      currentTarget.showModal();
+      onClose();
+    }
   };
 
   // A drag that starts in the content and ends on the backdrop fires a click on
   // the dialog too: only close when the press also started on the backdrop.
   const handlePointerDown = (event: PointerEvent<HTMLDialogElement>) => {
-    pressStartedOnBackdrop.current = isOnBackdrop(dialogRef.current, event);
+    pressStartedOnBackdrop.current = isOnBackdrop(event);
   };
 
   const handleClick = (event: MouseEvent<HTMLDialogElement>) => {
     const startedOnBackdrop = pressStartedOnBackdrop.current;
     pressStartedOnBackdrop.current = false;
-    if (closeOnBackdrop && startedOnBackdrop && isOnBackdrop(dialogRef.current, event)) onClose();
+    if (closeOnBackdrop && startedOnBackdrop && isOnBackdrop(event)) onClose();
   };
 
   return (
     <dialog
       {...rest}
-      ref={setDialogRef}
+      ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}
       onClose={handleNativeClose}

@@ -40,7 +40,7 @@ function toCategoryTypeForm(categoryType?: CategoryType): CategoryTypeForm {
  * picked in the list (its name is its key and cannot change).
  */
 export function useCategoryTypeForm() {
-  const typeForm = useEntityForm(toCategoryTypeForm);
+  const typeForm = useEntityForm(toCategoryTypeForm, true);
   const { form, editing } = typeForm;
   const editedName = useRef(editing?.name);
   useLayoutEffect(() => {
@@ -72,6 +72,7 @@ export function useCategoryTypeForm() {
   });
 
   const save = editing ? update : create;
+  const deleting = remove.isPending ? remove.variables : undefined;
 
   const open = (item?: CategoryType) => {
     if (remove.isError) remove.reset();
@@ -103,6 +104,8 @@ export function useCategoryTypeForm() {
     submit,
     resetForm,
     isSubmitting: remove.isSubmitting || save.isSubmitting,
+    deleting,
+    saving: save.isPending || (deleting !== undefined && editing?.name === deleting),
     detach: save.reset,
     remove: (name: string) => {
       if (save.isError) save.reset();

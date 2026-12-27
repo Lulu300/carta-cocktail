@@ -250,69 +250,72 @@ export default function UnitsPage() {
       />
       <Modal
         open={unitForm.isOpen}
-        onClose={unitForm.close}
+        onClose={unitForm.requestClose}
         title={editing ? t('units.edit') : t('units.add')}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label={t('units.name')} required>
-            <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
-          </Field>
-          <TranslationFields
-            value={form.translations}
-            onChange={(translations) => setField('translations', translations)}
-            placeholder={form.name}
-          />
-          <Field label={t('units.pluralName')} hint={t('units.pluralNameHint')}>
-            <Input
-              value={form.pluralName}
-              onChange={(event) => setField('pluralName', event.target.value)}
+          <fieldset disabled={save.isPending} className="space-y-4">
+            <Field label={t('units.name')} required>
+              <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
+            </Field>
+            <TranslationFields
+              value={form.translations}
+              onChange={(translations) => setField('translations', translations)}
+              placeholder={form.name}
             />
-          </Field>
-          <TranslationFields
-            label={t('units.pluralTranslations')}
-            value={form.pluralTranslations}
-            onChange={(translations) => setField('pluralTranslations', translations)}
-            placeholder={form.pluralName}
-          />
-          <Field label={t('units.abbreviation')} required>
-            <Input
-              value={form.abbreviation}
-              onChange={(event) => setField('abbreviation', event.target.value)}
+            <Field label={t('units.pluralName')} hint={t('units.pluralNameHint')}>
+              <Input
+                value={form.pluralName}
+                onChange={(event) => setField('pluralName', event.target.value)}
+              />
+            </Field>
+            <TranslationFields
+              label={t('units.pluralTranslations')}
+              value={form.pluralTranslations}
+              onChange={(translations) => setField('pluralTranslations', translations)}
+              placeholder={form.pluralName}
             />
-          </Field>
-          <TranslationFields
-            label={t('units.abbreviationTranslations')}
-            value={form.abbreviationTranslations}
-            onChange={(translations) => setField('abbreviationTranslations', translations)}
-            placeholder={form.abbreviation}
-          />
-          <Field label={t('units.menuDisplay')} hint={t('units.menuDisplayHint')}>
-            <Select
-              value={form.menuDisplay}
-              onChange={(event) =>
-                setField('menuDisplay', event.target.value as UnitForm['menuDisplay'])
-              }
-            >
-              {!editing && <option value="">{t('units.menuDisplayAutomatic')}</option>}
-              {UNIT_MENU_DISPLAYS.map((display) => (
-                <option key={display} value={display}>
-                  {t(`units.menuDisplays.${display}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('units.conversionFactor')} hint={t('units.conversionFactorHint')}>
-            <Input
-              type="number"
-              step="any"
-              value={form.conversionFactorToMl}
-              onChange={(event) => setField('conversionFactorToMl', event.target.value)}
-              placeholder={t('units.notConvertible')}
+            <Field label={t('units.abbreviation')} required>
+              <Input
+                value={form.abbreviation}
+                onChange={(event) => setField('abbreviation', event.target.value)}
+              />
+            </Field>
+            <TranslationFields
+              label={t('units.abbreviationTranslations')}
+              value={form.abbreviationTranslations}
+              onChange={(translations) => setField('abbreviationTranslations', translations)}
+              placeholder={form.abbreviation}
             />
-          </Field>
+            <Field label={t('units.menuDisplay')} hint={t('units.menuDisplayHint')}>
+              <Select
+                value={form.menuDisplay}
+                onChange={(event) =>
+                  setField('menuDisplay', event.target.value as UnitForm['menuDisplay'])
+                }
+              >
+                {!editing && <option value="">{t('units.menuDisplayAutomatic')}</option>}
+                {UNIT_MENU_DISPLAYS.map((display) => (
+                  <option key={display} value={display}>
+                    {t(`units.menuDisplays.${display}`)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={t('units.conversionFactor')} hint={t('units.conversionFactorHint')}>
+              <Input
+                type="number"
+                step="any"
+                value={form.conversionFactorToMl}
+                onInput={unitForm.onNumberInput}
+                onChange={(event) => setField('conversionFactorToMl', event.target.value)}
+                placeholder={t('units.notConvertible')}
+              />
+            </Field>
+          </fieldset>
           <FormError mutation={save} />
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={unitForm.close}>
+            <Button variant="ghost" onClick={unitForm.requestClose}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" loading={save.isSubmitting}>

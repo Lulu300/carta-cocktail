@@ -1,40 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lazy } from 'react';
-import { Link } from 'react-router-dom';
 import { act, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import { clearToasts } from '../test/feedback';
-import { button, change, link, openPage, recipe, warned } from '../test/unsavedChanges';
+import {
+  button,
+  change,
+  link,
+  openPage,
+  openWithDelayedPage,
+  recipe,
+  warned,
+} from '../test/unsavedChanges';
 import { captureRequest, holdApiResponse, mockApiResponse } from '../test/msw/utils';
 import { getFileInput } from '../test/fileInput';
 import { createQueryClient } from '../queries/queryClient';
 import { qk } from '../queries/keys';
 import { buildMenu } from '../test/factories';
-
-function openWithDelayedPage(path: string, target: 'units' | 'list' = 'units') {
-  let release!: () => void;
-  const loading = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const Destination = lazy(async () => {
-    await loading;
-    return {
-      default: () =>
-        target === 'units' ? (
-          <p>Unit list</p>
-        ) : (
-          <Link to="/admin/cocktails/new">Create another</Link>
-        ),
-    };
-  });
-  return {
-    user: openPage(path, { [target]: <Destination /> }),
-    finish: () =>
-      act(async () => {
-        release();
-        await loading;
-      }),
-  };
-}
 
 afterEach(() => {
   vi.restoreAllMocks();

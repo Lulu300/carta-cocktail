@@ -1,4 +1,5 @@
 import { use, createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { UNSAFE_NavigationContext as NavigationContext, useLocation } from 'react-router-dom';
 import { createPageTransition } from './pageTransition';
 import { pageHistory } from './pageHistory';
@@ -10,9 +11,12 @@ interface DeferredPage {
   ready: Promise<void>;
 }
 
-function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage) => void) {
+function createGuard(
+  show: (open: boolean, local?: boolean) => void,
+  defer: (page?: DeferredPage) => void,
+) {
   let drafts = 0;
-  let pending: Action | undefined;
+  let pending: { action: Action; owner?: symbol; onStay?: Action } | undefined;
   let currentKey: string;
   let replacementKey: string | undefined;
   let preserving = false;
@@ -55,7 +59,8 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
         // effects register newer drafts and refresh session callbacks first.
         if (pending)
           queueMicrotask(() => {
-            if (!drafts && pending && pageHistory.onPop === transition.pop) answer(true);
+            if (!drafts && pending && !pending.owner && pageHistory.onPop === transition.pop)
+              answer(true);
           });
       }
     };
@@ -64,7 +69,7 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
   function block(action: Action) {
     if (pending || transition.busy()) return true;
     if (!drafts || ended) return false;
-    pending = action;
+    pending = { action };
     show(true);
     return true;
   }
@@ -75,11 +80,18 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
   }
 
   function answer(leave: boolean) {
-    const action = pending;
+    const request = pending;
     pending = undefined;
+    if (leave && request?.owner) {
+      // Pop the confirmation first. Native dialogs restore focus one level
+      // at a time, including when the next action unmounts the parent.
+      flushSync(() => show(false));
+      request.action();
+      return;
+    }
     show(false);
-    if (!leave || !action) return;
-    transition.leave(action);
+    if (!leave && !ended && request?.onStay) queueMicrotask(request.onStay);
+    if (leave && request) transition.leave(request.action);
   }
 
   function watchHistory() {
@@ -92,6 +104,7 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
 
   return {
     hasDrafts: () => drafts > 0 || !!pending || transition.busy(),
+    isPreserving: () => preserving,
     edit(key = currentKey) {
       // Cached fields can mount before the layout commits the new key.
       // Only the outgoing page can cancel its own departure.
@@ -103,6 +116,30 @@ function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage)
       replacementKey = undefined;
     },
     register,
+    // Another draft can keep this page question open after a form saves.
+    // Only declining that same departure can return focus to its trigger.
+    deferFocus(restore: Action) {
+      if (ended || transition.busy()) return true;
+      if (!pending || pending.owner) return false;
+      pending.onStay = restore;
+      return true;
+    },
+    discard(owner: symbol, action: Action) {
+      if (pending || transition.busy() || ended) return;
+      const request = { owner, action };
+      pending = request;
+      show(true, true);
+      // The original file can turn out to be unreadable. Complete only
+      // this still unanswered replacement if there is nothing left to lose.
+      return () => {
+        if (pending !== request) return false;
+        answer(true);
+        return true;
+      };
+    },
+    cancelDiscard(owner: symbol) {
+      if (pending?.owner === owner) answer(false);
+    },
     request,
     answer,
     watchHistory,
@@ -141,8 +178,12 @@ export const UnsavedChangesContext = createContext<ReturnType<typeof createGuard
  * from controls without a native change event, even on an already dirty form.
  */
 export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
-  const guard = useContext(UnsavedChangesContext);
   const { key } = useLocation();
+  return useDraft(dirty, revision, key);
+}
+
+function useDraft(dirty: boolean, revision: unknown, key?: string) {
+  const guard = useContext(UnsavedChangesContext);
   useLayoutEffect(() => {
     if (dirty) return guard?.register();
   }, [dirty, guard]);
@@ -152,14 +193,26 @@ export function useUnsavedChanges(dirty: boolean, revision?: unknown) {
   return guard;
 }
 
+/** A page exit loses the whole draft. A local action may preserve some or all of it. */
+export function useDiscardChanges(dirty: boolean, revision: unknown, item?: number) {
+  const guard = useDraft(dirty, revision);
+  const [owner] = useState(() => Symbol());
+  // A save, a new recipe in the batch or unmounting invalidates an old question.
+  useLayoutEffect(() => () => guard?.cancelDiscard(owner), [guard, owner, dirty, revision, item]);
+  return (action: Action, destructive = dirty) => {
+    if (guard && destructive) return guard.discard(owner, action);
+    action();
+  };
+}
+
 /** Scope the navigation adapter to the authenticated layout, leaving BrowserRouter intact. */
 export function useAdminNavigation() {
   // A native close event from a dismissed dialog can arrive after reopening.
-  const [question, setQuestion] = useState({ open: false, id: 0 });
+  const [question, setQuestion] = useState({ open: false, local: false, id: 0 });
   const [deferred, defer] = useState<DeferredPage>();
   const [guard] = useState(() =>
-    createGuard((open) => {
-      setQuestion(({ id }) => ({ open, id: open ? id + 1 : id }));
+    createGuard((open, local = false) => {
+      setQuestion(({ id }) => ({ open, local, id: open ? id + 1 : id }));
     }, defer),
   );
   const location = useLocation();
@@ -167,6 +220,12 @@ export function useAdminNavigation() {
   const context = useContext(NavigationContext);
   useLayoutEffect(() => guard.watchHistory(), [guard]);
   useLayoutEffect(() => guard.commit(location.key), [guard, location.key]);
+  // The submit button can be disabled while the question is open. If
+  // native focus restoration failed, return to the remaining dialog.
+  useLayoutEffect(() => {
+    if (!question.open && question.id && document.activeElement === document.body)
+      document.querySelector<HTMLButtonElement>('dialog[open] button:enabled')?.focus();
+  }, [question]);
   const navigation = useMemo(() => {
     const { navigator } = context;
     return {
@@ -178,7 +237,9 @@ export function useAdminNavigation() {
         replace: (...args: Parameters<typeof navigator.replace>) => {
           // Preserve an active draft, but allow a clean same-address link to
           // change the key and retry a failed page in RouteErrorBoundary.
+          // A filter reset may restore the rendered URL before a commit.
           if (
+            !guard.isPreserving() &&
             guard.hasDrafts() &&
             args[1] == null &&
             navigator.createHref(args[0]) === navigator.createHref(location)
