@@ -1,7 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { menus as menusApi } from '../../../services/api';
 import type { MenuDetail } from '../../../types';
 import { useMenu } from '../../../queries/menus';
 import PageContainer from '../PageContainer';
@@ -11,10 +10,9 @@ import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
 import { isSystemMenu } from './isSystemMenu';
 import MenuConflictAlert from './MenuConflictAlert';
-import MenuInfoForm, { type MenuInfoValues } from './MenuInfoForm';
+import MenuInfoForm from './MenuInfoForm';
 import MenuSectionsManager from './MenuSectionsManager';
 import { sectionContents } from './sectionContents';
-import { updateMenu, useMenuMutation } from './useMenuMutation';
 import PageTitle from '../PageTitle';
 
 interface MenuEditorLayoutProps {
@@ -51,25 +49,6 @@ export default function MenuEditorLayout({
   const { t } = useTranslation();
   const menuQuery = useMenu(menuId);
   const titleRef = useRef<HTMLDivElement>(null);
-  // Queued with the composition changes of the menu, so its refetch never hides one of them.
-  const saveInfo = useMenuMutation<Partial<MenuInfoValues>>({
-    menuId,
-    mutationFn: (values) => menusApi.update(menuId, values),
-    applyConfirmed: (state, values) => updateMenu(state, (menu) => ({ ...menu, ...values })),
-    successMessage: 'menus.updated',
-  });
-
-  // The button is only disabled once React re-renders: a fast double click would queue the same save twice.
-  const isSavingInfo = useRef(false);
-  const submitInfo = (values: Partial<MenuInfoValues>) => {
-    if (isSavingInfo.current) return;
-    isSavingInfo.current = true;
-    saveInfo.mutate(values, {
-      onSettled: () => {
-        isSavingInfo.current = false;
-      },
-    });
-  };
 
   if (menuQuery.isPending) {
     return (
@@ -113,12 +92,7 @@ export default function MenuEditorLayout({
         </Alert>
       )}
       {header?.(menu)}
-      <MenuInfoForm
-        menu={menu}
-        lockedFields={isSystemMenu(menu) ? ['slug'] : []}
-        onSave={submitInfo}
-        isSaving={saveInfo.isPending}
-      />
+      <MenuInfoForm menu={menu} lockedFields={isSystemMenu(menu) ? ['slug'] : []} />
       <MenuSectionsManager
         menuId={menu.id}
         sections={menu.sections}

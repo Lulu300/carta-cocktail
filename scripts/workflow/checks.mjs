@@ -53,6 +53,13 @@ export function planChecks({ files, base, mergeBase }, full, frontendWorkers) {
   add('.', 'node', 'docs/plan/build.mjs', '--check');
   for (const suite of nodeSuites) add('.', 'node', '--test', suite);
 
+  if (full) {
+    add('.', 'npm', '--prefix', 'scripts/quality', 'ci', '--ignore-scripts');
+    add('.', 'npm', '--prefix', 'scripts/quality', 'test');
+  } else {
+    skip('scripts/quality', 'locked install and tests run only in full mode');
+  }
+
   for (const pkg of ['backend', 'frontend']) {
     if (!full && !files.some((file) => file.startsWith(`${pkg}/`) && !file.endsWith('.md'))) {
       skip(pkg, 'no package change');

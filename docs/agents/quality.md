@@ -5,6 +5,16 @@ job summary for PRs that touch an application, E2E or this check. It has read ac
 and makes no edits. Confirm the consumer of a symbol before removing anything.
 A repeated block may represent different behavior that needs to evolve separately.
 
+## Script checks
+
+Application formatting, ESLint and TypeScript checks stop at their package
+boundaries. E2E checks formatting and types. These commands do not cover the
+repository's `scripts/` or `.github/scripts/` trees. After installing the quality
+tools, `npm --prefix scripts/quality run format` formats that package's top-level
+`.mjs` files and manifest. There is no repository-wide format, lint or type check
+for Node scripts. The separate [workflow lint job](../../.github/workflows/workflow-lint.yml)
+checks workflows and shell scripts.
+
 ## Reproduce a report
 
 Run at the repository root with Node 26, Git history for both refs and `tar`.
@@ -20,6 +30,10 @@ with its merge base, ignoring local edits. Setting the argument to `HEAD` checks
 diff. Tool versions and native binaries come from the [isolated lockfile](../../scripts/quality/package-lock.json).
 No application install, generators or database are needed. Findings exit successfully.
 A tool error exits nonzero and the optional job can fail without blocking the PR.
+
+[Full local verification](../../scripts/workflow/README.md#workflow-parity) requires
+the locked install and tool tests above. It leaves out the exclusions summary and
+complexity report. Neither finding counts nor complexity scores gate a change.
 
 The [comparison](../../scripts/quality/report.mjs) scans temporary Git archives and
 reuses results for identical package trees. It counts occurrences by category, path and

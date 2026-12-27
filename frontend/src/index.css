@@ -573,6 +573,11 @@
     padding-block-end: 0;
   }
 
+  /* Keep the black notes readable when the browser prints the dark theme's backgrounds. */
+  #recipe-card article > .bg-surface {
+    background-color: white;
+  }
+
   /* The only line height that follows --spacing (the notes): it grows with its text */
   #recipe-card .leading-6 {
     line-height: 1.5rem;

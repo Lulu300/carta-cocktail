@@ -142,6 +142,29 @@ export type CocktailFormValues = z.input<typeof cocktailFormSchema>;
 export type ValidCocktailForm = z.output<typeof cocktailFormSchema>;
 export type IngredientRowValues = CocktailFormValues['ingredients'][number];
 
+function sameOrder<T>(a: T[], b: T[], matches: (left: T, right: T) => boolean): boolean {
+  return (
+    a.length === b.length &&
+    a.every((value, index) => {
+      const other = b[index];
+      return other !== undefined && matches(value, other);
+    })
+  );
+}
+
+/** Only preferred bottles are unordered. Ingredient rows and instructions keep their positions. */
+export function sameRecipe(a: CocktailFormValues, b: CocktailFormValues): boolean {
+  return (
+    a.name === b.name &&
+    a.description === b.description &&
+    a.notes === b.notes &&
+    a.tags === b.tags &&
+    a.isAvailable === b.isAvailable &&
+    sameOrder(a.ingredients, b.ingredients, sameLine) &&
+    sameOrder(a.instructions, b.instructions, (left, right) => left.text === right.text)
+  );
+}
+
 export const EMPTY_COCKTAIL_FORM: CocktailFormValues = {
   name: '',
   description: '',

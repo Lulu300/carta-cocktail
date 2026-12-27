@@ -1,4 +1,7 @@
 import type { Bottle, Category } from '../types';
+import { bottleGroupKey } from './bottleGroupKey';
+
+export { bottleGroupKey };
 
 /** Identical bottles (same product) shown as one row with a count. */
 export interface BottleGroup<B extends Bottle = Bottle> {
@@ -9,16 +12,6 @@ export interface BottleGroup<B extends Bottle = Bottle> {
   alcoholPercentage: number | null;
   category?: Category;
   bottles: B[];
-}
-
-type GroupableBottle = Pick<Bottle, 'name' | 'capacityMl' | 'categoryId' | 'alcoholPercentage'>;
-
-/**
- * Two bottles are the same product when they share name (whatever the case),
- * capacity, category and strength: only their stock level and location differ.
- */
-export function bottleGroupKey(bottle: GroupableBottle): string {
-  return `${bottle.name.toLowerCase()}|${bottle.capacityMl}|${bottle.categoryId}|${bottle.alcoholPercentage ?? ''}`;
 }
 
 /**

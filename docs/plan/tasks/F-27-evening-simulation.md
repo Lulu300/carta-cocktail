@@ -5,10 +5,10 @@ phase: F
 lane: frontend
 criticite: basse
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [F-23, F-24, C-77]
-touches: [backend/src/services/availabilityService.ts, backend/src/routes/availability.ts, backend/src/validation/availability.ts, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/services/api.ts, frontend/src/queries/availability.ts, frontend/src/components/admin/cocktails/, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/i18n/locales/admin/]
+touches: [backend/src/services/availabilityService.ts, backend/src/routes/availability.ts, backend/src/validation/availability.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/services/api.ts, frontend/src/queries/availability.ts, frontend/src/components/admin/cocktails/, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/i18n/locales/admin/]
 sources: ["13-produit.md §6 · Vérifier"]
 branch:
 pr:
@@ -22,23 +22,33 @@ Un organisateur doit préparer plusieurs recettes utilisant des bouteilles commu
 
 Chaque recette peut sembler réalisable séparément alors que leur cumul dépasse la réserve.
 
+## Décision du propriétaire du 27 décembre 2026
+
+Simuler plusieurs recettes avec un nombre de verres par recette. Appliquer [C-77](C-77-stock-overlap.md) à l’ensemble de la soirée sans compter deux fois une réserve. Signaler les ingrédients impossibles à quantifier. Ne pas garantir la faisabilité tant qu’un besoin reste à vérifier. Aucun débit de stock.
+
 ## Ce qu'il faut faire
 
-Après validation du périmètre, additionner les volumes demandés sur les bouteilles nommées pour les quantités saisies. Présenter les besoins restant à vérifier et les écarts. Réutiliser les règles approuvées pour les catégories ou les signaler explicitement comme non calculées.
+1. Permettre à l’administrateur de choisir plusieurs recettes et de saisir le nombre de verres de chacune. Multiplier les besoins par ces nombres avant de les regrouper.
+2. Réutiliser le calcul de disponibilité. Comparer les demandes directes cumulées de chaque bouteille à son volume restant. Pour chaque catégorie demandée, comparer les besoins génériques et les demandes directes sur ses bouteilles à leur réserve totale.
+3. Afficher les volumes nécessaires, les manques et les lignes non quantifiables ou non résolues, en indiquant à quelle recette elles appartiennent.
 
 ## Critères d'acceptation
 
-- [ ] Avec 300 ml au total, quatre verres à 50 ml et trois à 40 ml font apparaître un manque de 20 ml.
-- [ ] Aucun stock n’est écrit. Aucune ligne non résolue ne peut conduire à annoncer la soirée réalisable.
+- [ ] Avec 300 ml au total, quatre verres à 50 ml et trois à 40 ml passent séparément. Ensemble ils demandent 320 ml et il manque 20 ml.
+- [ ] Pour 30 ml nommés dans une recette et 30 ml de la même catégorie dans une autre, une seule bouteille de 50 ml laisse un manque de 10 ml. Avec 60 ml, les deux besoins sont couverts.
+- [ ] Une autre bouteille de la catégorie ne compense que la demande générique. Les préférences ne limitent pas la réserve de la catégorie.
+- [ ] Tout besoin non résolu reste visible et empêche d’annoncer la soirée réalisable, même si les besoins mesurés sont couverts.
+- [ ] Le stock reste inchangé après chaque simulation.
 
 ## Tests à ajouter ou adapter
 
-Tester le chevauchement de deux recettes, les catégories, les préférences et les ingrédients non mesurés. Comparer les stocks avant et après la simulation.
+Vérifier ces exemples dans le service et par les routes. Pour les deux besoins de 30 ml, tester aussi 30 ml dans chacune de deux bouteilles (besoins couverts), puis 20 ml dans la bouteille nommée et 700 ml dans l’autre (il manque 10 ml de la première). Couvrir les lignes répétées, les préférences, une unité sans conversion et un ingrédient non quantifiable. Dans l’interface en français et en anglais, varier les nombres de verres et vérifier les écarts et l’avertissement sur les besoins à vérifier. Comparer les stocks avant et après plusieurs simulations.
 
 ## Points d'attention
 
-Attendre la décision sur C-77 et la validation de la demande réelle. Définir les recettes et lignes prises en charge avant de commencer.
+Conserver le calcul partagé des disponibilités. L’accord porte sur la simulation seule. [F-28](F-28-stock-precision-study.md), [F-29](F-29-precise-stock-model.md) et [F-30](F-30-record-servings.md) restent en attente.
 
 ## Journal
 
 - 2026-12-13 — En attente de la décision indiquée dans les points d’attention.
+- 2026-12-27 — Le propriétaire valide la simulation de plusieurs recettes selon C-77, avec signalement des besoins non quantifiables, sans garantie en présence d’un besoin non résolu ni débit de stock. F-23, F-24 et C-77 terminées, reprise autonome. Ajout des traductions serveur à `touches` pour les erreurs de saisie. Aucun accord pour F-28 à F-30.

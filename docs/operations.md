@@ -366,7 +366,173 @@ Par exemple, une recette peut avoir pour nom de fichier `COVER.JPG#photo.jpg`. L
 
 À la racine, la graphie exacte prime. À défaut, le contrôle exige une correspondance unique en tenant compte de la casse ASCII et de la normalisation Unicode du volume de préparation. Un chemin imbriqué demandé doit figurer sous sa graphie exacte. La restauration refuse aussi une cible absente, un fichier caché que le serveur ne sert pas ou une adresse principale impossible à décoder. Une miniature disponible ou une autre image qui prendrait le nom attendu après aplatissement ne suffit pas.
 
-**En cas de refus lié au transfert, gardez le ZIP d’origine et toutes les photos intacts.** Arrêtez-vous et conservez l’instance active. Les deux procédures ci-dessous concernent d’autres collisions. Ne retirez et ne réattribuez aucune image pour tenter de faire passer ce transfert.
+**En cas de refus, gardez le ZIP d’origine et toutes les photos intacts.** N’intervenez pas sur l’instance active. Le [retrait d’une entrée inutilisée](#fichier-de-casse-différente-à-la-place-dune-copie-réduite) et la [réattribution d’une image qui bloque une miniature](#réattribuer-une-photo-encore-servie-sur-une-copie-isolée) ne conviennent pas ici.
+
+### Récupérer sur copie un transfert refusé pour la casse
+
+Cette procédure se limite à l’exemple ci-dessus. Une seule recette porte la référence `COVER.JPG#photo.jpg`. Le JPEG sous ce nom littéral et le JPEG servi depuis `cover.jpg` sont différents. Le script conserve les deux et **ajoute** les octets du second sous `transfert-<id>.jpg` dans un nouveau ZIP. Seule la référence de la recette confirmée change sur la copie. Ne créez jamais un fichier à partir de l’adresse décodée.
+
+1. **Isolez les essais.** Gardez l’export Carta de confiance en lecture seule à part. Relevez son SHA-256 avec `shasum -a 256` suivi du chemin exact. Dans un dossier vide et privé, placez une copie nommée `sauvegarde.zip` et comparez son empreinte. Respectez les [plafonds](#limites-et-récupération), y compris pour le nouveau ZIP. Utilisez des [installations jetables séparées](#tester-une-restauration). Sur la source et la cible, choisissez la même version intégrant le refus de C-117 avant remplacement, avec ou sans sous-dossier. La version d’exemple du script d’essai ne garantit pas cette protection. Vérifiez le comportement réel du volume des photos de chaque essai. Un volume Docker peut différer de celui de l’hôte. Ne partagez aucun chemin avec l’instance active.
+2. **Prouvez l’association sur la source insensible à la casse.** Il faut un relevé indépendant et fiable de la recette (identifiant, nom exact, référence et photo attendue) au moment de l’export. Restaurez le duplicata sur l’essai source. Exigez zéro fichier ignoré, ou exactement un pour la note facultative `sub/notes.txt`. Après régénération, comparez le relevé aux recettes restaurées. Enregistrez hors cache le corps du GET principal dans le dossier privé. Adaptez le port à l’essai.
+
+   ```sh
+   curl --noproxy '*' -sS -o reponse.jpg -w '%{http_code}' http://127.0.0.1:8081/uploads/COVER.JPG
+   ```
+
+   Exigez 200 et le JPEG attendu. [Contrôlez les fichiers sur la source](#contrôler-les-fichiers-sur-la-source) en lecture seule. Relevez séparément les SHA-256 de `reponse.jpg`, de `cover.jpg` et du fichier littéral `COVER.JPG#photo.jpg`. Les deux premiers doivent coïncider et différer du troisième. Conservez ces preuves et relevez pour chaque autre recette sa référence et les empreintes des fichiers et des GET.
+3. **Vérifiez le diagnostic sur l’essai cible sensible à la casse.** Le même ZIP doit être refusé avant remplacement. Un message de collision, une ressemblance de noms ou une image ressemblante ne prouvent rien à eux seuls. Au moindre doute sur l’identité, les octets ou la cause du refus, arrêtez-vous.
+4. **Préparez un nouveau ZIP hors ligne.** Revenez dans le dossier privé. Enregistrez le [script de transfert](#script-de-transfert) sous `transfert.py` et lancez `python3 -I transfert.py`. Saisissez les valeurs relevées précédemment. Avant de répondre `oui`, ouvrez `litteral.jpg` et `servie.jpg` et vérifiez intégralement les deux JPEG. Le script n’admet que des noms simples ASCII pour les autres photos et, éventuellement, `sub/notes.txt` sans usage pour le site. Vérifiez que cette note peut rester hors du site. Une photo partagée, plusieurs graphies, une autre référence ambiguë, une collision de casse ou Unicode, un nom occupé ou réservé, même pour une miniature absente, imposent l’arrêt. Ne modifiez pas les contrôles.
+5. **Testez la copie sur la cible.** Sans le message « Transfert à tester en isolation », ou après toute erreur, abandonnez le résultat. Revérifiez les empreintes de l’original et du duplicata. Sur un nouvel essai du côté cible, restaurez `transfert.zip` par l’import habituel. Exigez zéro fichier ignoré, ou exactement un pour la note, conservée dans les ZIP de départ et de transfert. Après rattrapage, contrôlez les points suivants.
+
+   - Vérifiez les noms et empreintes de **tous** les fichiers attendus, dont les deux JPEG initiaux.
+   - Vérifiez chaque identifiant, nom, référence et GET principal. Le GET de `/uploads/transfert-<id>.jpg` doit rendre exactement les octets de `reponse.jpg`.
+   - Pour chaque recette, vérifiez aussi les GET et empreintes des deux WebP (`-480.webp`, `-960.webp`) et de l’aperçu JPEG (`-og.jpg`) contre les copies fournies ou régénérées depuis son propre original sur un essai témoin de même version. Une miniature omise à l’export puis recréée depuis le WebP stocké peut différer de celle du premier envoi. Les anciennes copies du fichier littéral ne servent pas de modèle pour la nouvelle photo.
+
+6. **Vérifiez un deuxième transfert.** Exportez cet essai et restaurez le nouvel export sur un autre essai vierge du côté cible. Exigez zéro fichier ignoré (la note ne revient pas). Après régénération, répétez tous les contrôles, y compris les GET et la comparaison octet par octet. Revérifiez le SHA-256 du ZIP initial. À tout écart, arrêtez-vous. Gardez les originaux, les preuves et les photos à l’abri. Cette procédure ne remplace jamais l’instance active.
+
+#### Contrôler les fichiers sur la source
+
+Pour l’étape 2, enregistrez ce script sous `identite.py` dans le dossier privé, hors du volume des photos. Les deux scripts utilisent Python 3.9 ou ultérieur. Dans ce dossier, exécutez `CONTROLE="$PWD/identite.py"`. Dans le même terminal, placez-vous à la racine du dossier des photos de **l’essai source**, sans écriture en cours, puis lancez `python3 -I "$CONTROLE"`. Ne travaillez pas sur une extraction du ZIP ni sur le volume actif.
+
+Le script lit les noms réellement inscrits dans le répertoire, puis examine les trois chemins fixes sans suivre les liens symboliques. Il affiche pour chacun l’appareil, l’inœud et le nombre de liens. Seule l’entrée `cover.jpg` doit correspondre aux deux graphies de casse. Les deux chemins doivent désigner le même fichier ordinaire, distinct du fichier littéral, avec un seul lien par fichier. À la moindre erreur ou sans « Identité vérifiée », arrêtez-vous.
+
+```python
+import os, stat
+
+def identity(name):
+    info = os.lstat(name)
+    print(name, info.st_dev, info.st_ino, info.st_nlink)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SystemExit("Arrêt. Fichier non ordinaire ou plusieurs liens.")
+    return info.st_dev, info.st_ino
+
+try:
+    entries = os.listdir(".")
+    literal = "COVER.JPG#photo.jpg"
+    for name in ("cover.jpg", literal):
+        if [n for n in entries if n.casefold() == name.casefold()] != [name]:
+            raise SystemExit("Arrêt. Graphie absente, différente ou multiple.")
+    served = identity("cover.jpg")
+    if identity("COVER.JPG") != served or identity(literal) == served:
+        raise SystemExit("Arrêt. Identité incohérente.")
+except OSError as error:
+    raise SystemExit(f"Arrêt. {error}")
+print("Identité vérifiée")
+```
+
+#### Script de transfert
+
+```python
+from copy import copy
+from hashlib import sha256
+from pathlib import Path
+import re, sqlite3, stat, zipfile
+
+def check(ok):
+    if not ok:
+        raise SystemExit("Arrêt. Gardez le ZIP initial et les photos, abandonnez la copie.")
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+def inventory(z):
+    items = z.infolist()
+    check(len(items) <= 5000 and sum(i.file_size for i in items) <= 500 * 1024**2)
+    check(len(items) == len({i.filename.lower() for i in items}))
+    for i in items:
+        check(i.filename.isascii() and i.filename == i.orig_filename)
+        check(not i.is_dir() or i.file_size == 0)
+        kind = stat.S_IFMT(i.external_attr >> 16)
+        check(kind in (0, stat.S_IFDIR if i.is_dir() else stat.S_IFREG))
+    return {i.filename: digest(z.read(i)) for i in items}
+
+def save(name, data):
+    with open(name, "xb") as f:
+        f.write(data)
+    check(Path(name).read_bytes() == data)
+
+def rows(db):
+    return db.execute("SELECT id, name, imagePath FROM Cocktail ORDER BY id").fetchall()
+
+def family(photo):
+    stem = photo.rsplit(".", 1)[0]
+    return {photo, stem + "-480.webp", stem + "-960.webp", stem + "-og.jpg"}
+
+original = Path("sauvegarde.zip")
+check(original.stat().st_size <= 200 * 1024**2)
+initial = digest(original.read_bytes())
+check(input("SHA-256 du ZIP original ? ") == initial)
+literal, served = "COVER.JPG#photo.jpg", "cover.jpg"
+simple = re.compile(r"[a-z0-9_-][a-z0-9._-]*\.(jpg|jpeg|png|webp)", re.I | re.ASCII)
+with zipfile.ZipFile(original) as z:
+    expected = inventory(z)
+    check({"database.db", "metadata.json"} <= expected.keys())
+    note = {"uploads/sub/", "uploads/sub/notes.txt"}
+    check("uploads/sub/" not in expected or "uploads/sub/notes.txt" in expected)
+    files = expected.keys() - note - {"database.db", "metadata.json"}
+    names = {n.removeprefix("uploads/") for n in files if n.startswith("uploads/")}
+    check(len(names) == len(files) and {literal, served} <= names)
+    check(all(simple.fullmatch(n) or n in family(literal) for n in names))
+    save("travail.db", z.read("database.db"))
+    db = sqlite3.connect("travail.db")
+    db.execute("PRAGMA trusted_schema=OFF")
+    check(db.execute("PRAGMA encoding").fetchone()[0] == "UTF-8")
+    check(db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete")
+    check(not db.execute("SELECT 1 FROM sqlite_master WHERE type='trigger'").fetchall())
+    before = rows(db)
+    targets = [(i, name) for i, name, photo in before if photo == literal]
+    check(len(targets) == 1)
+    target, title = targets[0]
+    check(type(target) is int and target > 0 and title.strip() and title.isprintable())
+    check(input("Identifiant relevé ? ") == str(target))
+    check(input("Nom exact relevé ? ") == title)
+    new = "transfert-" + str(target) + ".jpg"
+    refs = [p for _, _, p in before if p is not None and p != literal]
+    check(all(p in names and simple.fullmatch(p) for p in refs))
+    present = {n.lower(): n for n in names}
+    reserved = set()
+    for photo in [literal, served, *refs, new]:
+        for name in family(photo):
+            key = name.lower()
+            check(key not in reserved and present.get(key, name) == name)
+            check(photo != new or key not in present)
+            reserved.add(key)
+    stored = z.read("uploads/" + literal)
+    photo_bytes = z.read("uploads/" + served)
+    check(stored != photo_bytes)
+    check(all(data.startswith(b"\xff\xd8\xff") for data in (stored, photo_bytes)))
+    check(input("SHA-256 du fichier littéral ? ") == digest(stored))
+    check(input("SHA-256 du GET source ? ") == digest(photo_bytes))
+    check(Path("reponse.jpg").read_bytes() == photo_bytes)
+    save("litteral.jpg", stored)
+    save("servie.jpg", photo_bytes)
+    print("Recette", target, ascii(title), "Nouveau nom", new)
+    check(input("Deux JPEG vérifiés et association certaine ? ") == "oui")
+    check(Path("litteral.jpg").read_bytes() == stored)
+    check(Path("servie.jpg").read_bytes() == photo_bytes)
+    check(Path("reponse.jpg").read_bytes() == photo_bytes)
+    db.execute("UPDATE Cocktail SET imagePath=? WHERE id=? AND imagePath=?",
+               (new, target, literal))
+    check(db.total_changes == 1)
+    db.commit()
+    check(rows(db) == [(i, n, new if i == target else p) for i, n, p in before])
+    check(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)])
+    check(not db.execute("PRAGMA foreign_key_check").fetchall())
+    db.close()
+    data = Path("travail.db").read_bytes()
+    expected["database.db"] = digest(data)
+    expected["uploads/" + new] = digest(photo_bytes)
+    with zipfile.ZipFile("transfert.zip", "x", zipfile.ZIP_DEFLATED) as out:
+        for i in z.infolist():
+            out.writestr(copy(i), data if i.filename == "database.db" else z.read(i))
+        out.writestr("uploads/" + new, photo_bytes)
+
+check(Path("transfert.zip").stat().st_size <= 200 * 1024**2)
+with zipfile.ZipFile("transfert.zip") as z:
+    check(inventory(z) == expected)
+check(digest(original.read_bytes()) == initial)
+print("Transfert à tester en isolation")
+```
 
 ### Fichiers des sous-dossiers de `uploads/`
 
