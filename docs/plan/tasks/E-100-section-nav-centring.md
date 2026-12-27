@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx, frontend/src/index.css, frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/test/cssBlock.ts, frontend/vite.config.ts, docs/plan/tasks/E-125-section-nav-focus-offscreen-after-enter-tab.md]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
-pr:
+branch: fix/E-100-section-nav-centring
+pr: 452
 ---
 
 ## Contexte
@@ -82,9 +82,9 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
 
 ## Critères d'acceptation
 
-- [ ] Avec une police qui arrive après le montage, le lien actif finit centré selon ses tailles finales.
-- [ ] Une bande déplacée à la main n'est pas recentrée par un changement de taille.
-- [ ] Le suivi de la section active pendant le défilement ne change pas.
+- [x] Avec une police qui arrive après le montage, le lien actif finit centré selon ses tailles finales.
+- [x] Une bande déplacée à la main n'est pas recentrée par un changement de taille.
+- [x] Le suivi de la section active pendant le défilement ne change pas.
 
 ## Tests à ajouter ou adapter
 
@@ -198,3 +198,7 @@ Recentrer le lien actif quand sa taille ou celle de la bande change après le mo
     - Nouvelles séquences P2 : élargissement progressif (`320 → 573 px` en 12 pas réels sur arrêt à `214`) préservé `3/3` (`214`, `0` écriture) et contrôle sans mouvement durable recentré `3/3` (`104 / 103,5 / 103`) ; recherche réelle (« Mojito ») qui retire un prédécesseur sur dépassement `270` préservée `3/3` (`91 / 90,67 / 91`, `0` écriture) et contrôle recentré `3/3` (`0`).
     - Élargissements `NoWheel`/molette pure (`18/18`), interactions `1A/1B/2A/2B` (`12/12`), parité CSS directe contre `c088d0b8` (`27` configurations, seule différence `navList.position: static → relative`), matrice `60` cellules (`0 px` retardée vs préchargée, `0` événement résiduel à `250 ms`, `stripResize` `0 px`, molette manuelle `246`, suivi vertical `176 / 488`), bouteilles `375 px` (`100 %`/`200 %`) et cocktails `768 px`, `Tab` en vol (`1026 / 847,18 / 1026`), toucher DOM synthétique muté (`201/190/190` horizontal, `322` vertical), molette + Inter en vol (`162→322` Cr, `79,68→746` FF, `612→322` WK), déterministe `297→305→322` (`3/3`), `edge-probe` (WebKit change temporairement de section au filtrage puis revient, `<= 0,5 px`), `9/9` A-B-A scriptés avec B attestée (`8/16/25 ms` à `322`), `30/30` clics souris réels Playwright WebKit `27.2` A-B-A purs à `781` (`0` échec), traductions FR/EN, rechargement hors ligne PWA, `/login` (`10` chunks) et `/admin` authentifié (« Tableau de bord », `11` liens, `4` cartes, `22` chunks, `Toaster` vide, `0` erreur) tous verts.
   - **Limites maintenues et brouillon de PR.** Mêmes limites réelles conservées : collision ambiguë en vol dans `[start, target]` ou pic transitoire WebKit simultané, tolérance `1 px` à la butée, défilement anonyme ou vertical dominant pendant `inFlight`, toucher DOM synthétique, sélecteur de vue préexistant `40 × 40 px`, échec historique WebKit `16 ms` inexpliqué, aucune revendication Safari 16 ou téléphone physique, phase 1 locale macOS sur données synthétiques sans Docker ni `verify --full`. Brouillon anglais de PR avec justifications de taille et de complexité préparé hors dépôt. Critères laissés ouverts jusqu’à la phase 2 (`verify --full --json`, Smoke, E2E et CI).
+- 2026-12-27 — **Phase 2, intégration de `develop` `b673846d`, validation ciblée et ouverture de la PR `#452` (statut `done`).**
+  - Fusion sans réécriture d’`origin/develop` `b673846d` (`8a30cec6`) : aucun changement `frontend/` ni `e2e/` depuis `c088d0b8`. Équivalence du build vérifiée contre `73530aef` (`422/423` fichiers `dist` identiques octet pour octet, `sw.js.map` identique sur ses six champs après normalisation du segment temporaire Workbox, JS initial gzip `139 966` o / marge `+34` o, CSS `13 665` o, précache `20` fichiers, `0` code admin initial).
+  - Parité Compose (`15/15`) et `verify.mjs E-100 --targeted --json --frontend-workers 3` passés sur `8a30cec6` (`23/23` commandes, Smoke et quatre profils E2E tous verts avec au moins `240` requêtes libres sur `600` et zéro `429`).
+  - Branche `fix/E-100-section-nav-centring` poussée, PR `#452` ouverte en anglais vers `develop` avec le label `fix`. Critères cochés et fiche clôturée à `done` dans ce dernier commit avant la validation complète `verify.mjs E-100 --full --json --frontend-workers 4` et le contrôle final de la CI.
