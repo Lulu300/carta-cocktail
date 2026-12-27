@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-91, E-108]
-touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx, e2e/tests/public-layout.spec.ts]
+touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx, frontend/src/index.css, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
+branch: fix/E-97-unit-list-200-percent
 pr:
 ---
 
@@ -55,3 +55,6 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
 - 2026-12-23 — **Mesuré pendant E-91** (Chromium, 375 px, texte à 200 % par la racine, recette complète en français, 999 verres, souris) : liste fermée, la page fait 375 px ; liste ouverte, 416 px, avant comme avec les règles finales d’E-91, alors ajoutées à la page. La liste ouverte est donc la cause restante dans ce cas. E-91 ne modifie ni `UnitConverter.tsx` ni la liste. Le bouton de la quantité reçoit son style de `quantity-list` (`index.css`) par `dt > div > button` : garder cette structure, ou changer les deux ensemble.
 - 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.
+- 2026-12-27 — **Témoin après E-105** (`12cafe4d`, 139 987 octets gzip sur 140 000). À 375 px et 200 % sur la racine, la page passe de 375 à 416 px dans Chromium et WebKit de Playwright au clavier. Aucun des sept boutons ne tient en largeur au focus. Les contrôles de largeur du parcours, essayés isolément avec une API simulée, échouent à 375 et 320 px en anglais et en français.
+- 2026-12-27 — **Extension autorisée de `touches`** à `frontend/src/index.css` pour ancrer le panneau au `dl.quantity-list`. Sa largeur tient compte de la place réelle de la recette, y compris à côté de la photo. L’enveloppe du bouton seule serait trop étroite. Les règles d’impression et les gestes d’E-106 restent hors du changement.
+- 2026-12-27 — **Correction locale**. Le panneau garde ses 12 rem dans la limite de la largeur de la liste des ingrédients. Le haut suit le bouton dans le flux, même sur plusieurs lignes. Dans le premier essai Chromium à 375 px et 200 % en français, 999 verres, la liste va de 32 à 375 px et la page reste à 375 px. Le retour à la ligne ajoute 40 px de hauteur. La dernière conversion se choisit au clavier, à la souris et au toucher émulé. Les contrôles isolés passent aussi à 320 px. Aucun téléphone réel essayé. La relecture et la validation sur pile restent à faire.
