@@ -74,6 +74,7 @@ function pickableOptions(
   type: ImportEntityType,
   options: ExistingOption[],
   stockOnly: boolean,
+  substitute?: ExistingOption,
 ): ExistingOption[] {
   const sameCategory = optionsInCategory(entity, type, options);
   if (stockOnly) return sameCategory;
@@ -81,7 +82,16 @@ function pickableOptions(
   const unlisted = matches.filter(
     (match) => !sameCategory.some((option) => option.id === match.id),
   );
-  return [...unlisted, ...sameCategory];
+  if (type !== 'bottles' || isConflictingPreference(entity.ref))
+    return [...unlisted, ...sameCategory];
+  // A candidate in this preview may have moved or been renamed since the old GET.
+  // An earlier substitute is only a fallback for this occurrence, never for another.
+  const offered = [
+    ...unlisted,
+    ...sameCategory.map((row) => matches.find((match) => match.id === row.id) ?? row),
+  ];
+  if (substitute && !offered.some((row) => row.id === substitute.id)) offered.push(substitute);
+  return offered;
 }
 
 /** Of several matches, or several substitutes for a missing bottle, none is picked for the admin. */
@@ -122,10 +132,11 @@ export function entitySelection(
   existingOptions: ExistingOption[],
   resolution: EntityResolutionAction | undefined,
   hasReadStockSincePreview = false,
+  substitute?: ExistingOption,
 ): EntitySelection {
   const manual = type === 'bottles' && manualPick(resolution);
   const stockOnly = hasReadStockSincePreview && stockReplacesMatches(entity, type, Boolean(manual));
-  const options = pickableOptions(entity, type, existingOptions, stockOnly);
+  const options = pickableOptions(entity, type, existingOptions, stockOnly, substitute);
   const suggestedId =
     stockOnly && manual ? manual.existingId : suggestedOption(entity, type, options);
   // A native select falls back to its first option when its value is absent.

@@ -1,4 +1,5 @@
 import type {
+  Bottle,
   CocktailExportFormat,
   EntityResolutionAction,
   ImportPreviewResponse,
@@ -29,7 +30,7 @@ export interface CocktailImportState {
   readsBeforePreview: number;
   resolutions: ImportResolutions;
   /** Occurrences for which a missing bottle was replaced, even if it now has matches. */
-  substitutes: ReadonlySet<string>;
+  substitutes: ReadonlyMap<string, Bottle | undefined>;
   quantityCorrections: QuantityCorrections;
   /** By recipe index: retrying a recipe replaces its result instead of adding one. */
   results: Record<number, ImportResult>;
@@ -73,7 +74,7 @@ export const initialCocktailImportState: CocktailImportState = {
   preview: null,
   readsBeforePreview: 0,
   resolutions: emptyResolutions(),
-  substitutes: new Set(),
+  substitutes: new Map(),
   quantityCorrections: {},
   results: {},
   ...NO_ERROR,
@@ -139,7 +140,7 @@ function advance(
     preview: null,
     readsBeforePreview: 0,
     resolutions: emptyResolutions(),
-    substitutes: new Set(),
+    substitutes: new Map(),
     quantityCorrections: {},
     ...NO_ERROR,
   };
@@ -156,15 +157,20 @@ function withChoices(
   resolutions: ImportResolutions,
   preview: ImportPreviewResponse,
 ) {
-  const substitutes = new Set<string>();
-  for (const { ref, status } of preview.bottles) {
+  const substitutes = new Map<string, Bottle | undefined>();
+  for (const entry of preview.bottles) {
+    const { ref, status } = entry;
     const choice = resolutions.bottles[ref.key];
-    if (
-      choice?.explicit &&
-      choice.action === 'use_existing' &&
-      (status === 'missing' || state.substitutes.has(ref.key))
-    )
-      substitutes.add(ref.key);
+    if (!choice?.explicit || choice.action !== 'use_existing') continue;
+    if (status !== 'missing' && !state.substitutes.has(ref.key)) continue;
+    // A replacement picked from a preview may be absent from both the old cache
+    // and the next preview. Retain its label only for this occurrence and id.
+    const options = [
+      entry.existingMatch,
+      ...(entry.ambiguousMatches ?? []),
+      state.substitutes.get(ref.key),
+    ];
+    substitutes.set(ref.key, options.find((row) => row?.id === choice.existingId) ?? undefined);
   }
   return { ...state, resolutions, substitutes };
 }
@@ -174,7 +180,7 @@ function withChoices(
 function isBottleChoiceCurrent(
   key: string,
   choice: EntityResolutionAction,
-  substitutes: ReadonlySet<string>,
+  substitutes: ReadonlyMap<string, Bottle | undefined>,
   previous: ImportPreviewResponse,
   preview: ImportPreviewResponse,
 ): boolean {

@@ -1,8 +1,9 @@
-import { useEffect, useReducer, type ComponentProps } from 'react';
+import { useEffect, useEffectEvent, useReducer, useRef, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cocktails as api } from '../../services/api';
-import type { CocktailExportFormat } from '../../types';
+import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
+import { qk } from '../../queries/keys';
 import { useInvalidateQueries } from '../../queries/invalidate';
 import { refusalDetails } from '../../utils/refusalDetails';
 import Spinner from '../ui/Spinner';
@@ -29,7 +30,7 @@ import { createsEntities } from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
 import { applyCorrections } from './quantityCorrections';
 import {
-  bottleReadCount,
+  useBottleReads,
   IMPORT_REFERENCE_KEYS,
   useImportReferenceLists,
 } from './useImportReferenceLists';
@@ -62,9 +63,16 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
 export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
+  const { current, completed } = useBottleReads();
+  const refreshStart = useRef<number | null>(null);
+  const lists = useImportReferenceLists(completed > state.readsBeforePreview, state.substitutes);
   const client = useQueryClient();
-  const lists = useImportReferenceLists(state.readsBeforePreview);
   const invalidateQueries = useInvalidateQueries();
+  const checkStock = (keys: typeof IMPORT_REFERENCE_KEYS) => {
+    // Invalidating a pending first load alone would reuse its old response.
+    void client.cancelQueries({ queryKey: qk.bottles, exact: true });
+    invalidateQueries(keys);
+  };
   const confirmMutation = useMutation({
     mutationFn: ({ recipe, summary: { resolutions } }: ConfirmVariables) => {
       // Keep occurrence keys separate from legacy bottle names, even a name like "0".
@@ -96,16 +104,34 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     ? confirmMutation.variables.summary
     : active && { preview: active.preview, resolutions: active.resolutions, lists };
 
+  const checkSubstitutes = useEffectEvent((preview: ImportPreviewResponse) => {
+    // Returning to the file can lose the only sighting of a substitute. Its
+    // absence from a name match alone cannot distinguish a rename from deletion.
+    const needsStock = preview.bottles.some(({ ref, existingMatch, ambiguousMatches }) => {
+      const picked = state.substitutes.get(ref.key);
+      return (
+        picked &&
+        existingMatch?.id !== picked.id &&
+        !ambiguousMatches?.some((row) => row.id === picked.id)
+      );
+    });
+    if (needsStock) checkStock([qk.bottles]);
+  });
+
   // The reducer asks for the preview of the current recipe; the request is sent here
   useEffect(() => {
     if (state.step !== 'previewing' || !recipe) return;
     // Take the baseline before asking for the preview. Concurrent stock and preview
     // refreshes must give the same result whichever response finishes first.
-    const readsBeforePreview = bottleReadCount(client);
+    const refresh = refreshStart.current;
+    refreshStart.current = null;
+    const readsBeforePreview = refresh ?? current();
     let cancelled = false;
     api.importPreview(recipe).then(
       (preview) => {
-        if (!cancelled) dispatch({ type: 'PREVIEW_OK', preview, readsBeforePreview });
+        if (cancelled) return;
+        if (refresh === null) checkSubstitutes(preview);
+        dispatch({ type: 'PREVIEW_OK', preview, readsBeforePreview });
       },
       (error: unknown) => {
         if (!cancelled) dispatch({ type: 'PREVIEW_FAILED', ...refusalOf(error, fallbackError) });
@@ -114,7 +140,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     return () => {
       cancelled = true;
     };
-  }, [state.step, recipe, fallbackError, client]);
+  }, [state.step, recipe, fallbackError, current]);
 
   const handleConfirm = () => {
     if (!recipe || !summary || confirmMutation.isPending) return;
@@ -189,7 +215,8 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
             onSkip={() => dispatch({ type: 'SKIP' })}
             onRetry={() => dispatch({ type: 'RETRY' })}
             onRefresh={() => {
-              invalidateQueries(IMPORT_REFERENCE_KEYS);
+              refreshStart.current = current();
+              checkStock(IMPORT_REFERENCE_KEYS);
               dispatch({ type: 'PREVIEW_REQUESTED' });
             }}
             onClose={onClose}

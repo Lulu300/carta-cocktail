@@ -1,6 +1,10 @@
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { ImportEntityResolution, ImportPreviewResponse } from '../../types';
+import type {
+  EntityResolutionAction,
+  ImportEntityResolution,
+  ImportPreviewResponse,
+} from '../../types';
 import Button from '../ui/Button';
 import {
   IMPORT_ENTITY_TYPES,
@@ -10,6 +14,7 @@ import {
   type ImportEntityType,
   type ImportResolutions,
 } from './importResolutions';
+import { entitySelection } from './entitySelection';
 import { existingOptionLabel, type ImportReferenceLists } from './useImportReferenceLists';
 
 interface ImportStepConfirmProps {
@@ -38,16 +43,27 @@ interface Summary {
 function mappedName(
   type: ImportEntityType,
   entity: ImportEntityResolution,
-  existingId: number | undefined,
+  resolution: EntityResolutionAction,
   lists: ImportReferenceLists,
 ): string {
-  const picked = lists[type].find((option) => option.id === existingId);
+  const { existingId } = resolution;
+  const options =
+    type === 'bottles'
+      ? entitySelection(
+          entity,
+          type,
+          lists.bottles,
+          resolution,
+          lists.hasReadStockSincePreview,
+          lists.substitutes?.get(resolutionKey(type, entity.ref)),
+        ).options
+      : lists[type];
+  const picked = options.find((option) => option.id === existingId);
   if (picked) return existingOptionLabel(type, picked);
   // The lists may still be loading when the admin chooses one of the preview matches.
   const match =
     entity.existingMatch ?? entity.ambiguousMatches?.find((row) => row.id === existingId);
-  if (match && match.id === existingId)
-    return type === 'bottles' ? existingOptionLabel(type, match) : match.name;
+  if (match && match.id === existingId) return match.name;
   return '?';
 }
 
@@ -96,7 +112,7 @@ function buildSummary(
       } else if (resolution?.action === 'use_existing') {
         summary.mapped.push({
           ...line,
-          mappedTo: mappedName(type, entity, resolution.existingId, lists),
+          mappedTo: mappedName(type, entity, resolution, lists),
         });
       }
     }

@@ -96,6 +96,7 @@ export default function ImportStepResolve({
                 entity={entity}
                 type={type}
                 existingOptions={lists[type]}
+                substitute={type === 'bottles' ? lists.substitutes?.get(key) : undefined}
                 areOptionsKnown={type === 'bottles' && lists.areBottlesKnown}
                 hasReadStockSincePreview={lists.hasReadStockSincePreview}
                 resolution={resolutions[type][key]}

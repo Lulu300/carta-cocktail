@@ -32,6 +32,7 @@ interface ImportEntityRowProps {
   /** Whether an empty list of bottles means that there is none (`areBottlesKnown`). */
   areOptionsKnown?: boolean;
   hasReadStockSincePreview?: boolean;
+  substitute?: ExistingOption;
   resolution: EntityResolutionAction | undefined;
   onChange: (resolution: EntityResolutionAction) => void;
   allowSkip?: boolean;
@@ -48,6 +49,7 @@ export default function ImportEntityRow({
   existingOptions,
   areOptionsKnown = false,
   hasReadStockSincePreview = false,
+  substitute,
   resolution,
   onChange,
   allowSkip = false,
@@ -67,6 +69,7 @@ export default function ImportEntityRow({
     existingOptions,
     resolution,
     hasReadStockSincePreview,
+    substitute,
   );
   const { choice, options, suggestedId, selectedId } = selection;
   // The backend uses a stock row that holds the name asked for: no value of the file is imported.
