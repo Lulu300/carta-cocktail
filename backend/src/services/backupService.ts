@@ -564,40 +564,75 @@ async function putNamesakesBack(
   await requireRoomForCopies(targetDir, originals);
 }
 
+/**
+ * uploads.ts interpolates the original into src and srcset and the two WebP
+ * widths into srcset. public.ts encodes the whole JPEG preview name instead.
+ */
+function* ambiguousUploads(originals: ReadonlySet<string>) {
+  for (const original of originals) {
+    if (!ambiguousReference(original)) continue;
+    const [large, small, preview] = derivedVariantNames(original);
+    yield { original, candidates: [small, large, original], preview };
+  }
+}
+
 /** For comparisons in memory only. Never pass these strings to the filesystem. */
 function requestedUploadNames(originals: ReadonlySet<string>) {
   const requested = new Set<string>();
-  for (const original of originals) {
-    if (!ambiguousReference(original)) continue;
-    for (const name of [original, ...derivedVariantNames(original)]) {
-      // src strips tabs and newlines, while a srcset URL can end at whitespace.
-      for (const url of [name.replace(/[\t\r\n]/g, ''), name.split(/\s/, 1)[0]]) {
-        const [pathname] = url.split(/[?#]/, 1);
-        try {
-          const decoded = decodeURIComponent(pathname);
-          requested.add('uploads/' + decoded);
-          requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
-        } catch {
-          // A malformed escape cannot request a file through express.static.
-        }
+  for (const { original, candidates } of ambiguousUploads(originals)) {
+    // src strips tabs and line breaks. A srcset URL ends at ASCII whitespace
+    // and excludes trailing separator commas, but can include internal commas.
+    const src = original.replace(/[\t\r\n]/g, '');
+    const urls = candidates.map((name) => name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, ''));
+    for (const url of [src, ...urls]) {
+      const [pathname] = url.split(/[?#]/, 1);
+      try {
+        const decoded = decodeURIComponent(pathname);
+        requested.add('uploads/' + decoded);
+        requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
+      } catch {
+        // A malformed escape cannot request a file through express.static.
       }
     }
   }
   return requested;
 }
 
-function requireExactNestedSpellings(names: ReadonlySet<string>, requested: ReadonlySet<string>) {
+/** Probe only fixed names, never a path from a decoded recipe URL. */
+function volumeSpelling(dir: string) {
+  const probe = createNameLookup(dir, ['A.jpg', 'é.jpg']);
+  try {
+    const foldsCase = probe.find('a.jpg') !== undefined;
+    const foldsNormalization = probe.find('e\u0301.jpg') !== undefined;
+    return (name: string) => {
+      const normalized = foldsNormalization ? name.normalize('NFC') : name;
+      return foldsCase ? normalized.replace(/[A-Z]/g, (c) => c.toLowerCase()) : normalized;
+    };
+  } finally {
+    probe.remove();
+  }
+}
+
+/** Exact spelling wins. For a close root alias require one matching entry on
+ * this volume. Nested paths still require an exact match for every segment. */
+function matchRequestedNames(entries: AdmZip.IZipEntry[], requested: Set<string>, dir: string) {
   const folded = (name: string) => name.normalize('NFC').toLowerCase();
+  const names = new Set(entries.map((entry) => entry.entryName));
   const spellings = new Set([...names].map(folded));
-  for (const name of requested) {
-    // A close spelling alone does not establish which file the URL served.
-    if (
-      !names.has(name) &&
-      name.slice('uploads/'.length).includes('/') &&
-      spellings.has(folded(name))
-    ) {
-      throw pathConflict();
-    }
+  const uncertain = [...requested].filter(
+    (name) => !names.has(name) && spellings.has(folded(name)),
+  );
+  if (!uncertain.length) return;
+  const key = volumeSpelling(dir);
+  const roots = new Map<string, string | null>();
+  for (const entry of entries.filter(isRootUpload)) {
+    const spelling = key(entry.entryName);
+    roots.set(spelling, roots.has(spelling) ? null : entry.entryName);
+  }
+  for (const name of uncertain) {
+    const match = roots.get(key(name));
+    if (!match) throw pathConflict();
+    requested.add(match);
   }
 }
 
@@ -605,25 +640,20 @@ function requireExactNestedSpellings(names: ReadonlySet<string>, requested: Read
 function requestedNamesakes(
   entries: AdmZip.IZipEntry[],
   originals: ReadonlySet<string>,
-  rootPhotos: ReadonlySet<string>,
+  dir: string,
 ) {
   const nested = new Set<AdmZip.IZipEntry>();
   const roots = new Set<string>();
   if (!entries.some((entry) => !isRootUpload(entry))) return { nested, roots };
   const requested = requestedUploadNames(originals);
-  const names = new Set(entries.map((entry) => entry.entryName));
-  requireExactNestedSpellings(names, requested);
+  if (!requested.size) return { nested, roots };
+  matchRequestedNames(entries, requested, dir);
+  // Determine root priority independently of the spelling of any nested file.
   for (const entry of entries) {
-    if (isRootUpload(entry) || !requested.has(entry.entryName)) continue;
+    if (!requested.has(entry.entryName)) continue;
     if (!isRestorableEntry(entry)) throw pathConflict();
-    nested.add(entry);
-    // A third, unrelated namesake may otherwise flatten over the requested root.
-    const file = path.basename(entry.entryName);
-    const root = 'uploads/' + file;
-    if (requested.has(root) && names.has(root)) {
-      if (!rootPhotos.has(file)) throw pathConflict();
-      roots.add(file);
-    }
+    if (isRootUpload(entry)) roots.add(path.basename(entry.entryName));
+    else nested.add(entry);
   }
   return { nested, roots };
 }
@@ -632,7 +662,7 @@ function requestedNamesakes(
  * Extracts the image files of uploads/ to a flat folder; returns how many were
  * skipped. Two entries with the same name in different sub-folders would
  * overwrite each other once flattened: one is kept, the others skipped. That is
- * the root entry for the names of rootOnlyNames, the first one for the others.
+ * the root entry for a protected name or requested alias, the first one for the others.
  * A nested photo requested by a recipe keeps its own path even when a root
  * namesake is present. When a copy is missing from the root and its
  * photo can make it again, the nested files this volume takes for that copy go
@@ -658,7 +688,7 @@ async function extractUploads(
   const hasNested = entries.some((entry) => !isRootUpload(entry) && isRestorableEntry(entry));
   const copies = createNameLookup(targetDir, hasNested ? [...missing.keys()] : []);
   const regenerable = await copiesToProtect(entries, missing, copies);
-  const requested = requestedNamesakes(entries, originals, rootPhotos);
+  const requested = requestedNamesakes(entries, originals, targetDir);
   // Give requested roots priority without changing C-110's ownership check.
   const preferredRoots = new Set([...rootOnly, ...requested.roots]);
   const writtenNames = new Set<string>();
@@ -728,9 +758,10 @@ function inspectChunks(inspect: (chunk: Buffer) => void): Transform {
  */
 function possibleCopyAliases(originals: ReadonlySet<string>) {
   const aliases = new Set<string>();
-  for (const original of originals) {
-    if (!ambiguousReference(original)) continue;
-    for (const name of [original, ...derivedVariantNames(original)]) {
+  for (const { candidates, preview } of ambiguousUploads(originals)) {
+    // Retain the existing conservative export check for preview-like tokens.
+    // They alone cannot establish that restore needs a decoded nested path.
+    for (const name of [...candidates, preview]) {
       // URL parsing strips tabs and newlines, srcset can also split on them.
       for (const spelling of [name, name.replace(/[\t\r\n]/g, '')]) {
         for (const token of possibleRootNames(spelling)) aliases.add(token);
@@ -748,8 +779,8 @@ function possibleRootNames(spelling: string): string[] {
   const decoded = request.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
     String.fromCharCode(parseInt(hex, 16)),
   );
-  // Keeping a root copy makes restore skip its nested namesake. Exclude
-  // unambiguous subpaths only, leaving dot segments and empty parts alone.
+  // A nested path alone does not request the root copy. Exclude only clear
+  // subpaths, leaving dot segments and empty parts alone.
   const parts = decoded.split('/');
   if (single && parts.length > 1 && parts.every((part) => part && part !== '.' && part !== '..')) {
     return [];
