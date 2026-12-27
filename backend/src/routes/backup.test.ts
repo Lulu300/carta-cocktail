@@ -1458,6 +1458,76 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       expect(readUpload('sub/' + name)).toEqual(expected);
     });
 
+    async function photosWithDistinctWidthSpellings() {
+      const refs = ['cover%2Dmain.jpg', 'COVER-MAIN.png'];
+      await addReference(refs[0]);
+      await writeStoredPhoto(refs[1], await testImage({ width: 82, format: 'png' }));
+      await seedCocktail({ imagePath: refs[1] });
+      await writeStoredPhoto('cover-main.jpg', await testImage({ width: 103 }));
+      await backfillImageVariants(prisma);
+      return refs;
+    }
+
+    it.each(['none', 'notes.txt', 'other.jpg'])(
+      'keeps the original and supplied widths with an unrelated nested entry (%s)',
+      async (extra) => {
+        const refs = await photosWithDistinctWidthSpellings();
+        const expected = [...refs, ...refs.flatMap(derivedVariantNames), 'cover-main.jpg'];
+        if (extra === 'notes.txt') {
+          fs.mkdirSync(uploadedFile('sub'));
+          fs.writeFileSync(uploadedFile('sub/notes.txt'), 'notes');
+        } else if (extra === 'other.jpg') {
+          await writeNamesakes(['sub/other.jpg']);
+        }
+        const bytes = expected.map(readUpload);
+        const served = ['cover-main.jpg', 'COVER-MAIN.png'].map(readUpload);
+        const result = await restoreInto(await exportBackup());
+        expect(result.status).toBe(200);
+        expect(result.body.skippedFiles).toBe(extra === 'notes.txt' ? 1 : 0);
+        expect(await referencedNames()).toEqual(refs);
+        expect(expected.map(readUpload)).toEqual(bytes);
+        for (const [index, ref] of refs.entries()) {
+          expect((await request.get('/uploads/' + ref).expect(200)).body).toEqual(served[index]);
+        }
+        if (extra === 'other.jpg') expected.push(extra);
+        expect(uploadTree()).toEqual(expected.sort());
+      },
+    );
+
+    it('refuses a real namesake flattened onto a width candidate with a close root spelling', async () => {
+      await photosWithDistinctWidthSpellings();
+      await writeNamesakes(['sub/cover-main-480.webp']);
+      await expectRefused(await exportBackup(), /Two photo names|put back in its folder/);
+    });
+
+    it('checks the folder of a requested path against uncertain root candidates', async () => {
+      await photosWithDistinctWidthSpellings();
+      await addReference('cover-main-480.webp%2Fother.jpg');
+      await expectRefused(
+        await withPhotos(await exportBackup(), ['cover-main-480.webp/other.jpg']),
+      );
+    });
+
+    it('keeps a requested width namesake in its own folder without flattening it', async () => {
+      await photosWithDistinctWidthSpellings();
+      await addReference('sub%2Fcover-main-480.webp');
+      await writeNamesakes(['sub/cover-main-480.webp']);
+      const paths = ['sub/cover-main-480.webp', 'COVER-MAIN-480.webp'];
+      const bytes = paths.map(readUpload);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(0);
+      expect(paths.map(readUpload)).toEqual(bytes);
+    });
+
+    it('refuses a link at a requested root even beside an ignored note', async () => {
+      await addReference('cover%2Dmain.jpg');
+      const zip = new AdmZip(await exportBackup());
+      zip.addFile('uploads/sub/notes.txt', Buffer.from('notes'));
+      zip.addFile('uploads/cover-main.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
+      await expectRefused(zip.toBuffer());
+    });
+
     it('refuses a link in place of a requested nested image', async () => {
       await addReference('cover.jpg');
       await addReference('sub%2Fcover.jpg');

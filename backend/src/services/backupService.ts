@@ -613,16 +613,22 @@ function volumeSpelling(dir: string) {
   }
 }
 
-/** Exact spelling wins. For a close root alias require one matching entry on
- * this volume. Nested paths still require an exact match for every segment. */
+function foldedSpelling(name: string) {
+  return name.normalize('NFC').toLowerCase();
+}
+
+/** Match close root aliases on this volume. A missing width candidate can
+ * coexist with another spelling unless a nested entry could take its place.
+ * Nested paths still require an exact match for every segment. */
 function matchRequestedNames(entries: AdmZip.IZipEntry[], requested: Set<string>, dir: string) {
-  const folded = (name: string) => name.normalize('NFC').toLowerCase();
+  const unresolved = new Set<string>();
+  if (!requested.size) return unresolved;
   const names = new Set(entries.map((entry) => entry.entryName));
-  const spellings = new Set([...names].map(folded));
+  const spellings = new Set([...names].map(foldedSpelling));
   const uncertain = [...requested].filter(
-    (name) => !names.has(name) && spellings.has(folded(name)),
+    (name) => !names.has(name) && spellings.has(foldedSpelling(name)),
   );
-  if (!uncertain.length) return;
+  if (!uncertain.length) return unresolved;
   const key = volumeSpelling(dir);
   const roots = new Map<string, string | null>();
   for (const entry of entries.filter(isRootUpload)) {
@@ -630,10 +636,14 @@ function matchRequestedNames(entries: AdmZip.IZipEntry[], requested: Set<string>
     roots.set(spelling, roots.has(spelling) ? null : entry.entryName);
   }
   for (const name of uncertain) {
+    const file = name.slice('uploads/'.length);
+    if (file.includes('/')) throw pathConflict();
     const match = roots.get(key(name));
-    if (!match) throw pathConflict();
-    requested.add(match);
+    if (match === null) throw pathConflict();
+    if (match === undefined) unresolved.add(foldedSpelling(file));
+    else requested.add(match);
   }
+  return unresolved;
 }
 
 /** Route only matching ZIP entries through the existing checked folder writer. */
@@ -644,10 +654,11 @@ function requestedNamesakes(
 ) {
   const nested = new Set<AdmZip.IZipEntry>();
   const roots = new Set<string>();
-  if (!entries.some((entry) => !isRootUpload(entry))) return { nested, roots };
-  const requested = requestedUploadNames(originals);
-  if (!requested.size) return { nested, roots };
-  matchRequestedNames(entries, requested, dir);
+  const requested = entries.some((entry) => !isRootUpload(entry))
+    ? requestedUploadNames(originals)
+    : new Set<string>();
+  const unresolved = matchRequestedNames(entries, requested, dir);
+  if (!requested.size) return { nested, roots, unresolved };
   // Determine root priority independently of the spelling of any nested file.
   for (const entry of entries) {
     if (!requested.has(entry.entryName)) continue;
@@ -655,7 +666,7 @@ function requestedNamesakes(
     if (isRootUpload(entry)) roots.add(path.basename(entry.entryName));
     else nested.add(entry);
   }
-  return { nested, roots };
+  return { nested, roots, unresolved };
 }
 
 /**
@@ -695,9 +706,18 @@ async function extractUploads(
   const kept: AdmZip.IZipEntry[] = [];
   let skippedFiles = 0;
 
+  // Only a flattened file or the first folder of a retained path reaches
+  // the root. Ignored entries and unrelated destinations cannot shadow it.
+  function checkNestedDestination(name: string) {
+    if (requested.unresolved.size && requested.unresolved.has(foldedSpelling(name))) {
+      throw pathConflict();
+    }
+  }
+
   function writeFlat(entry: AdmZip.IZipEntry): void {
     // basename: an entry named uploads/../../x cannot leave the target folder
     const fileName = path.basename(entry.entryName);
+    if (!isRootUpload(entry)) checkNestedDestination(fileName);
     if (writtenNames.has(fileName)) {
       skippedFiles++;
       return;
@@ -731,6 +751,7 @@ async function extractUploads(
     else writeFlat(entry);
   }
   await requireFreeCopyNames(targetDir, rootPhotos, rootOnly, originals);
+  kept.forEach((entry) => checkNestedDestination(entry.entryName.split('/', 2)[1]));
   await putNamesakesBack(kept, targetDir, entries, originals);
   copies.remove();
   return skippedFiles;
