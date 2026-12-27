@@ -8,7 +8,7 @@ effort: M
 status: in-progress
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
+touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, backend/src/i18n/en.json, backend/src/i18n/fr.json, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
 sources: []
 branch: feature/C-117-keep-referenced-photos
 pr:
@@ -345,3 +345,5 @@ La relecture de `0c45b6d3` confirme que les deux GET principaux à 404 après im
 « Dès C‑117, refuser avant remplacement si l’accès à une photo principale n’est pas garanti, avec ou sans sous-dossier. Réserver la procédure de récupération à C‑120. »
 
 L’attente est levée. C-117 reprend sous la responsabilité de l’agent. La garantie vaut pour toute restauration réussie. La présence d’une note ne détermine pas le contrôle. Seule la future récupération de ce transfert sur copie isolée relève de C-120. Les deux procédures déjà décidées pour C-117 et la conservation des deux chemins indispensables quand elle est sûre restent en vigueur. Aucune migration ni réattribution automatique.
+
+**Extension des touches.** Le refus `backupPhotoPathConflict` évoquait systématiquement un sous-dossier. La même erreur doit désormais pouvoir expliquer l’absence de chemin sûr à la racine. Les deux traductions de `backend/src/i18n/` sont ajustées ensemble, sans nouvelle clé ni changement du format de réponse.

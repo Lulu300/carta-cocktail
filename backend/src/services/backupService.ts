@@ -572,35 +572,50 @@ function* ambiguousUploads(originals: ReadonlySet<string>) {
   for (const original of originals) {
     if (!ambiguousReference(original)) continue;
     const [large, small, preview] = derivedVariantNames(original);
-    yield { original, candidates: [small, large, original], preview };
+    yield { candidates: [small, large, original], preview };
   }
 }
 
 /** For comparisons in memory only. Never pass these strings to the filesystem. */
-function addUploadNames(names: Set<string>, url: string) {
-  const [pathname] = url.split(/[?#]/, 1);
+function uploadPathname(url: string) {
   try {
-    const decoded = decodeURIComponent(pathname);
-    names.add('uploads/' + decoded);
-    names.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
+    return decodeURIComponent(url.split(/[?#]/, 1)[0]);
   } catch {
     // A malformed escape cannot request a file through express.static.
+    return undefined;
   }
 }
 
+/** src is the fallback even when a srcset width exists. Require its own
+ * unambiguous archive entry before flattening or backfill can supply a namesake. */
+function mainUploadName(original: string) {
+  const name = uploadPathname(original.replace(/[\t\r\n]/g, ''));
+  // Static serving ignores hidden files. Reject ambiguous path segments too.
+  if (
+    !name ||
+    name.split('/').some((part) => !part || part.startsWith('.')) ||
+    /[\\\0]/.test(name)
+  ) {
+    throw pathConflict();
+  }
+  return 'uploads/' + name;
+}
+
 function requestedUploadNames(originals: ReadonlySet<string>) {
-  const photos = new Set<string>();
-  const widths = new Set<string>();
-  for (const { original, candidates } of ambiguousUploads(originals)) {
-    // src strips tabs and line breaks. A srcset URL ends at ASCII whitespace
-    // and excludes trailing separator commas, but can include internal commas.
-    addUploadNames(photos, original.replace(/[\t\r\n]/g, ''));
+  const photos = new Set([...originals].map(mainUploadName));
+  const requested = new Set(photos);
+  for (const { candidates } of ambiguousUploads(originals)) {
+    // Protect existing srcset candidates without requiring a hypothetical
+    // token (e.g. the first word of a filename with spaces) to exist.
     for (const name of candidates) {
       const url = name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, '');
-      addUploadNames(name === original ? photos : widths, url);
+      const decoded = uploadPathname(url);
+      if (!decoded) continue;
+      requested.add('uploads/' + decoded);
+      requested.add('uploads/' + path.posix.normalize(decoded).replace(/^\//, ''));
     }
   }
-  return { photos, requested: new Set([...photos, ...widths]) };
+  return { photos, requested };
 }
 
 /** Probe only fixed names, never a path from a decoded recipe URL. */
@@ -622,7 +637,7 @@ function foldedSpelling(name: string) {
   return name.normalize('NFC').toLowerCase();
 }
 
-/** Match close root aliases on this volume. A missing width candidate can
+/** Require a root match for every missing main URL. A missing width candidate can
  * coexist with another spelling unless a nested entry could take its place.
  * Nested paths still require an exact match for every segment. */
 function matchRequestedNames(
@@ -634,7 +649,7 @@ function matchRequestedNames(
   const names = new Set(entries.map((entry) => entry.entryName));
   const spellings = new Set([...names].map(foldedSpelling));
   const uncertain = [...requested].filter(
-    (name) => !names.has(name) && spellings.has(foldedSpelling(name)),
+    (name) => !names.has(name) && (photos.has(name) || spellings.has(foldedSpelling(name))),
   );
   if (!uncertain.length) return unresolved;
   const key = volumeSpelling(dir);
@@ -647,8 +662,7 @@ function matchRequestedNames(
     const file = name.slice('uploads/'.length);
     if (file.includes('/')) throw pathConflict();
     const match = roots.get(key(name));
-    // A main photo can lose its URL when moving between volumes. Only a
-    // missing srcset width has the original photo as a fallback.
+    // The literal name alone cannot guarantee access on the destination volume.
     if (match) requested.add(match);
     else {
       if (match === null || photos.has(name)) throw pathConflict();
@@ -666,10 +680,7 @@ function requestedNamesakes(
 ) {
   const nested = new Set<AdmZip.IZipEntry>();
   const roots = new Set<string>();
-  const empty = { nested, roots, unresolved: new Set<string>() };
-  if (!entries.some((entry) => !isRootUpload(entry))) return empty;
   const uploads = requestedUploadNames(originals);
-  if (!uploads.requested.size) return empty;
   const unresolved = matchRequestedNames(entries, uploads, dir);
   const { requested } = uploads;
   // Determine root priority independently of the spelling of any nested file.
