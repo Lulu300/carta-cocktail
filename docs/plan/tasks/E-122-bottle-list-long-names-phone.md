@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/admin/bottles/BottleGroupRow.tsx, frontend/src/components/admin/bottles/BottleRow.tsx, frontend/src/components/admin/bottles/BottleHistoryTable.tsx, frontend/src/components/admin/DataTable.tsx, frontend/src/pages/admin/BottlesPage.test.tsx]
 sources: []
 branch: fix/E-122-bottle-list-long-names-phone
-pr:
+pr: "#449"
 ---
 
 ## Contexte
@@ -36,9 +36,9 @@ La capture ne dit donc pas si la fin du nom est perdue ou s’il suffit de faire
 
 ## Critères d'acceptation
 
-- [ ] Le constat est confirmé ou écarté par des mesures à 375 px, en français et en anglais, pour un nom de 80 caractères sans espace et un nom long avec espaces, sur un groupe, une bouteille isolée, une bouteille d’un groupe ouvert et l’historique.
-- [ ] En cas de correction, chaque nom se lit en entier sans faire défiler le tableau pour lui seul, et la page ne défile pas horizontalement.
-- [ ] Les noms courts gardent leur mise en page à 375 et 1280 px.
+- [x] Le constat est confirmé ou écarté par des mesures à 375 px, en français et en anglais, pour un nom de 80 caractères sans espace et un nom long avec espaces, sur un groupe, une bouteille isolée, une bouteille d’un groupe ouvert et l’historique.
+- [x] En cas de correction, chaque nom se lit en entier sans faire défiler le tableau pour lui seul, et la page ne défile pas horizontalement.
+- [x] Les noms courts gardent leur mise en page à 375 et 1280 px.
 
 ## Tests à ajouter ou adapter
 
@@ -69,4 +69,7 @@ Mesures avant et après dans un navigateur, jsdom ne calculant pas la mise en pa
   - **Tests et contrôles locaux (Node `26.15.0`, sans Docker).** Cas EN/FR ajouté dans `BottlesPage.test.tsx` (nom de 80 caractères sans espace sur groupe, enfant ouvert, bouteille isolée et historique). Suite frontend complète : `173/173` fichiers, `2 634/2 634` tests ; couverture `99,58 %` lignes, `95,51 %` branches, `98,67 %` fonctions, `99,00 %` instructions ; couverture delta `N/A` (aucune instruction exécutable ne commence sur une ligne modifiée). `prettier --check`, `tsc -b`, `eslint --max-warnings=0`, `vite build --sourcemap hidden`, `css-media-ranges.mjs` (`0` media query en syntaxe d’intervalle sur 2 feuilles, CSS principal `66 342 → 66 478 o`, `13,56 ko` gzip), `bundle-budget.mjs` (`139,87 / 140,00 ko` gzip, `22` fichiers en précache, aucun code admin), `node docs/plan/build.mjs --check`, `git diff --check` et aperçu `node scripts/workflow/verify.mjs E-122 --targeted --dry-run` verts.
   - **Limites phase 1.** Mesures en mode headless sur macOS avec données synthétiques et API simulée, sans Docker, sans Smoke ni pile réelle ; Playwright WebKit `27.2` ne remplace ni Safari `16.0` ni le WebKit système macOS ; aucun essai sur téléphone réel, clavier/Tab en navigateur ni lecteur d’écran ; aucune garantie sur d’autres polices ou un texte agrandi. Preuves, captures et journaux conservés hors dépôt ; fiche passée à `review` en attente du signal pour intégration, validation complète et PR.
 - 2026-12-27 — **Précisions documentaires après avis intermédiaire sur `6ff751cab887fa8c21165901e13c51985f0b21e9`** (aucune modification de production ni de tests, diff `45777a73..HEAD -- frontend/` vide ; rapports et preuves d’origine conservés intacts hors dépôt avec un addendum daté). Correction des fourchettes réelles de dépassement des quatre types de ligne sur la base à `375 px`, distinction explicite entre accessibilité par défilement continu (aucune perte de texte) et lisibilité d’un seul tenant dans `325 px`, rattachement des largeurs de table `1 576`/`1 537` vs `1 544–1 545`/`1 505` et `1 177–1 178`/`1 173–1 174`, et délimitation précise des observations (comparaison fermé puis ouvert sans refermeture avec `scrollLeft = 0`, chevron à l’état fermé stable `2,42–2,67 → 16 px` et valeurs ponctuelles d’ouverture Firefox, contrepartie `8 → 9` lignes en EN à `1280 px`, plafonds internes vs cellule `482,52 px` de l’historique EN à `1280 px`, portée des 216 contrôles courts/moyens, du contrôle géométrique des actions et de `isClipped`). Vérifications documentaires locales (`docs/plan/build.mjs --check`, `git diff --check`, `verify.mjs E-122 --targeted --dry-run`) renouvelées en `review` sans fusion de base, en attente du signal pour le créneau moteur.
-- 2026-12-27 — **Renommage en `fix/E-122-bottle-list-long-names-phone` et intégration de `origin/develop` (`ee51473625e002742adbf420be0ba31ddfa7ba25`)** par fusion sans réécriture (`708db3164e95e2abc8e3d4ff2688738de92040a0`), après vérification que la branche n’était pas publiée et que le nom cible était libre. `git diff 45777a73..HEAD -- frontend/` est vide : le code, les tests et le CSS généré des lignes de bouteilles restent identiques à la version mesurée sur trois moteurs, sans changement lié à E-118 ni altération des précisions de `9a1b6e34`.
+- 2026-12-27 — **Renommage en `fix/E-122-bottle-list-long-names-phone` et intégration de `origin/develop` (`ee51473625e002742adbf420be0ba31ddfa7ba25`)** par fusion sans réécriture (`708db3164e95e2abc8e3d4ff2688738de92040a0`), après vérification que la branche n’était pas publiée et que le nom cible était libre. `git diff 45777a73..HEAD -- frontend/` est vide et l’empreinte SHA-256 de la feuille CSS produite (`3525e3319d0a7b43ec95a4beff8e1f0d88b4eb3b3a7b10a47759808dacb4e1f2`) reste identique à `45777a73` : les preuves sur trois moteurs demeurent valides sur la version intégrée, sans changement lié à E-118 ni altération des précisions de `9a1b6e34`.
+- 2026-12-27 — **Phase 2 ciblée et clôture** sur [PR #449](https://github.com/Lulu300/carta-cocktail/pull/449) (label `fix`).
+  - `node scripts/workflow/verify.mjs E-122 --targeted --json --frontend-workers 3` réussi sous garde sur `5d5716f98ac827ad7cf0cae2b34337c081677cdf` (base `ee51473625e002742adbf420be0ba31ddfa7ba25`, `status: passed`, `complete: false`, `dirty: false`, `outside: []`, `23/23` commandes, `173/173` fichiers et `2 634/2 634` tests frontend, Smoke et 4 profils Playwright isolés, 0 HTTP 429, 0 requête sans réponse) : `chromium-main` 28 parcours (`360 / 600`, `240` libres), `chromium-menus` 10 parcours (`188 / 600`, `412` libres), `chromium-public` 22 parcours (`345 / 600`, `255` libres), `mobile` 22 parcours (`344 / 600`, `256` libres).
+  - Ce dernier commit clôture la fiche `E-122` (`status: done`, `pr: "#449"`) sans modifier le code ; `verify.mjs E-122 --full --json --frontend-workers 4` et la CI de la PR #449 portent sur ce commit propre final et leurs résultats complets sont consignés dans la PR.
