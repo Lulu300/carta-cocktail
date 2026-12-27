@@ -330,7 +330,7 @@ describe('Independent baselines', () => {
     expect(name).toHaveValue('Draft');
     expect(warned()).toBe(true);
   });
-  it('does not block a revoked session even when the profile is dirty', async () => {
+  it('does not block a revoked session even when the site name is dirty', async () => {
     const assign = vi.fn(() => expect(warned()).toBe(false));
     mockApiResponse('post', '/api/auth/logout-all', { message: 'ok' });
     const user = openPage('settings');

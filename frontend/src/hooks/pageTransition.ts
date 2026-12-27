@@ -98,6 +98,12 @@ export function createPageTransition(block: (action: Action) => boolean, hold: (
       else if (departing && window.history.state?.idx === origin) returned();
     },
     edit() {
+      if (restoring) {
+        // Consent predates this edit. Still return to the original entry
+        // and apply any pending replacement of a newly created recipe.
+        delete restoring.resume;
+        return;
+      }
       if (!departing || window.history.state?.idx === origin) return;
       departing = false;
       restoring = { release: hold() };

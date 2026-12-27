@@ -124,7 +124,7 @@ describe('Admin page transitions', () => {
     expect(request.count()).toBe(1);
   });
 
-  it.each(['Stay', 'Leave'])(
+  it.each(['Stay', 'Leave', 'Leave then edit'])(
     'only replaces the creation entry after a blocked Back and %s',
     async (choice) => {
       history.pushState({ idx: 0 }, '', '/admin/units');
@@ -145,9 +145,25 @@ describe('Admin page transitions', () => {
       await screen.findByText('Cocktail created');
       await act(async () => {});
       expect(location.pathname).toBe('/admin/units');
-      await user.click(button(choice));
+      await user.click(button(choice === 'Stay' ? 'Stay' : 'Leave'));
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      if (choice === 'Leave then edit') change(name, 'After leave');
       history.go(1);
+      if (choice === 'Leave then edit') {
+        await screen.findByText('Edit Cocktail');
+        expect(location.pathname).toBe('/admin/cocktails/42');
+        expect(history.state.usr).toEqual({ formKey: 'new-default' });
+        expect(name).toHaveValue('After leave');
+        mockApiResponse('put', '/api/cocktails/42', { ...recipe, name: 'After leave' });
+        const updated = captureRequest('put', '/api/cocktails/42');
+        await user.click(button('Save'));
+        await screen.findByText('Recipe list');
+        expect(await updated.body).toMatchObject({ name: 'After leave' });
+        expect(request.count()).toBe(1);
+        expect(updated.count()).toBe(1);
+        expect(warned()).toBe(false);
+        return;
+      }
       if (choice === 'Stay') {
         await screen.findByText('Edit Cocktail');
         expect(name).toHaveValue('Later');
@@ -162,6 +178,58 @@ describe('Admin page transitions', () => {
       expect(location.pathname).toBe('/admin/cocktails/42');
       expect(history.state.idx).toBe(1);
       expect(request.count()).toBe(1);
+      expect(warned()).toBe(false);
+    },
+  );
+
+  it.each(['icon', 'name', 'same icon'])(
+    'checks a change of %s after Leave but before the inverse traversal',
+    async (mode) => {
+      history.pushState({ idx: 0 }, '', '/admin/units');
+      const user = openPage('cocktails');
+      await user.click(link('Settings'));
+      const name = await screen.findByDisplayValue('Bar');
+      const { key } = history.state;
+      expect(key).toBeTruthy();
+      change(name, 'Draft');
+      const travel = history.go.bind(history);
+      const go = vi.spyOn(history, 'go').mockImplementationOnce(() => {});
+      travel(-2);
+      await waitFor(() => expect(go).toHaveBeenCalledWith(2));
+      await user.click(button('Leave'));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(history.state.idx).toBe(0);
+      const icon = button(mode === 'icon' ? '🍸' : 'No icon');
+      if (mode === 'name') change(name, 'After leave');
+      else await user.click(icon);
+      const verifyDraft = () => {
+        expect(name).toHaveValue(mode === 'name' ? 'After leave' : 'Draft');
+        expect(icon).toHaveAttribute('aria-pressed', 'true');
+      };
+      verifyDraft();
+      travel(2);
+      if (mode === 'same icon') {
+        await screen.findByText('Unit list');
+        expect(go.mock.calls).toEqual([[2], [-2]]);
+        return;
+      }
+      const verifyOrigin = () => {
+        expect(history.state).toMatchObject({ idx: 2, key });
+        expect(location.pathname).toBe('/admin/settings');
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(warned()).toBe(true);
+        verifyDraft();
+      };
+      await waitFor(verifyOrigin);
+      expect(go.mock.calls).toEqual([[2]]);
+      travel(-1);
+      await user.click(await screen.findByRole('button', { name: 'Stay' }));
+      await waitFor(verifyOrigin);
+      travel(-1);
+      await user.click(await screen.findByRole('button', { name: 'Leave' }));
+      await screen.findByText('Recipe list');
+      expect(history.state.idx).toBe(1);
+      expect(go.mock.calls).toEqual([[2], [1], [1], [-1]]);
       expect(warned()).toBe(false);
     },
   );
