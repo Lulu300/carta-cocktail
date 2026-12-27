@@ -7,6 +7,7 @@ import { cx } from './classNames';
 interface IconPickerProps {
   value: string;
   onChange: (icon: string) => void;
+  onPending?: (text: string) => void;
 }
 
 const commonEmojis = [
@@ -74,14 +75,18 @@ const commonEmojis = [
   '☕',
 ];
 
-export default function IconPicker({ value, onChange }: IconPickerProps) {
+export default function IconPicker({ value, onChange, onPending }: IconPickerProps) {
   const { t } = useTranslation();
   const [customInput, setCustomInput] = useState('');
+  const updateText = (text: string) => {
+    setCustomInput(text);
+    onPending?.(text);
+  };
 
   const handleCustomSubmit = () => {
     if (customInput.trim()) {
       onChange(customInput.trim());
-      setCustomInput('');
+      updateText('');
     }
   };
 
@@ -130,7 +135,7 @@ export default function IconPicker({ value, onChange }: IconPickerProps) {
         <Input
           type="text"
           value={customInput}
-          onChange={(e) => setCustomInput(e.target.value)}
+          onChange={(e) => updateText(e.target.value)}
           onKeyDown={handleCustomKeyDown}
           aria-label={t('iconPicker.customLabel')}
           placeholder={t('iconPicker.customPlaceholder')}

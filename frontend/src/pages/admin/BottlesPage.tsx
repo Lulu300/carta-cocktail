@@ -145,7 +145,9 @@ export default function BottlesPage() {
       return;
     }
     // "Save and duplicate" keeps the values for the next bottle, one at a time.
-    const onSuccess = duplicate ? () => bottleForm.setField('quantity', 1) : bottleForm.close;
+    const onSuccess = duplicate
+      ? () => bottleForm.open(undefined, { ...bottleForm.form, quantity: 1 })
+      : bottleForm.close;
     create.mutate(data, { onSuccess });
   };
 

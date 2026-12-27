@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -115,15 +114,14 @@ export default function Modal({
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open) dialog.showModal();
     setIsShown(dialog.open);
-  }, [open]);
-
-  useEffect(() => {
     if (!open) return;
     lockPageScroll();
-    return unlockPageScroll;
+    return () => {
+      dialog.close();
+      unlockPageScroll();
+    };
   }, [open]);
 
   // Escape: keep the dialog open and let the parent decide through onClose.
@@ -133,9 +131,13 @@ export default function Modal({
   };
 
   // The browser may still close the dialog by itself (e.g. Chrome ignores a
-  // repeated preventDefault on cancel): report it so the parent state follows.
-  const handleNativeClose = () => {
-    if (open) onClose();
+  // repeated preventDefault on cancel). Restore it before asking the parent
+  // for permission. Ignore delayed close events from a previous opening.
+  const handleNativeClose = ({ currentTarget }: SyntheticEvent<HTMLDialogElement>) => {
+    if (open && !currentTarget.open) {
+      currentTarget.showModal();
+      onClose();
+    }
   };
 
   // A drag that starts in the content and ends on the backdrop fires a click on

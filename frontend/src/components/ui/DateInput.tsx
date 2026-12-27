@@ -10,6 +10,7 @@ interface DateInputProps {
   value: string;
   /** Called with an ISO date, or an empty string when the field is cleared; never with an invalid date. */
   onChange: (value: string) => void;
+  onIncomplete?: (text: string) => void;
   required?: boolean;
   className?: string;
 }
@@ -24,7 +25,14 @@ function readText(text: string, language: string): string | null {
  * (`<input type="date">` follows the browser). The value stays ISO: only the text changes.
  * An invalid date blocks the form submission and shows a translated error.
  */
-export default function DateInput({ label, value, onChange, required, className }: DateInputProps) {
+export default function DateInput({
+  label,
+  value,
+  onChange,
+  onIncomplete,
+  required,
+  className,
+}: DateInputProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.language;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -51,6 +59,7 @@ export default function DateInput({ label, value, onChange, required, className 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     setText(event.target.value);
     const date = readText(event.target.value, language);
+    onIncomplete?.(date === null ? event.target.value : '');
     if (date !== null) onChange(date);
   };
 

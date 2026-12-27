@@ -10,6 +10,8 @@ interface Refusal {
 }
 
 export interface FormMutation extends Refusal {
+  /** Only this draft's request, unlike isSubmitting which includes other drafts on this row. */
+  isPending?: boolean;
   isSubmitting: boolean;
 }
 

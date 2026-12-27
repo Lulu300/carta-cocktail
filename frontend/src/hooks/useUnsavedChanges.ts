@@ -1,4 +1,5 @@
 import { use, createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { UNSAFE_NavigationContext as NavigationContext, useLocation } from 'react-router-dom';
 import { createPageTransition } from './pageTransition';
 import { pageHistory } from './pageHistory';
@@ -81,11 +82,15 @@ function createGuard(
   function answer(leave: boolean) {
     const request = pending;
     pending = undefined;
+    if (leave && request?.owner) {
+      // Pop the confirmation first. Native dialogs restore focus one level
+      // at a time, including when the next action unmounts the parent.
+      flushSync(() => show(false));
+      request.action();
+      return;
+    }
     show(false);
-    if (!leave || !request) return;
-    // Closing a dialog does not commit a new history entry.
-    if (request.owner) request.action();
-    else transition.leave(request.action);
+    if (leave && request) transition.leave(request.action);
   }
 
   function watchHistory() {

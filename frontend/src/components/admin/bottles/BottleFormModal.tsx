@@ -87,116 +87,119 @@ export default function BottleFormModal({
   return (
     <Modal
       open={entityForm.isOpen}
-      onClose={entityForm.close}
+      onClose={entityForm.requestClose}
       title={editing ? t('bottles.edit') : t('bottles.add')}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Field label={t('bottles.name')} required>
-          <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
-        </Field>
-        <Field label={t('bottles.category')}>
-          <Select
-            value={form.categoryId}
-            onChange={(event) => setField('categoryId', parseInt(event.target.value))}
-          >
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {categoryLabel(category)}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label={t('bottles.capacityMl')}>
-            <Input
-              type="number"
-              min="1"
-              value={form.capacityMl}
-              onChange={(event) => setField('capacityMl', parseInt(event.target.value) || 0)}
-            />
+        <fieldset disabled={mutation.isPending} className="space-y-4">
+          <Field label={t('bottles.name')} required>
+            <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
           </Field>
-          <Field label={t('bottles.purchasePriceInEuros')}>
-            <Input
-              type="number"
-              step="0.01"
+          <Field label={t('bottles.category')}>
+            <Select
+              value={form.categoryId}
+              onChange={(event) => setField('categoryId', parseInt(event.target.value))}
+            >
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {categoryLabel(category)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label={t('bottles.capacityMl')}>
+              <Input
+                type="number"
+                min="1"
+                value={form.capacityMl}
+                onChange={(event) => setField('capacityMl', parseInt(event.target.value) || 0)}
+              />
+            </Field>
+            <Field label={t('bottles.purchasePriceInEuros')}>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.purchasePrice}
+                onChange={(event) => setField('purchasePrice', event.target.value)}
+                placeholder="0.00"
+              />
+            </Field>
+          </div>
+          <div>
+            <label htmlFor={remainingId} className="block text-sm text-fg-muted mb-1">
+              {t('bottles.remainingPercent')}: {form.remainingPercent}%
+            </label>
+            <input
+              id={remainingId}
+              type="range"
               min="0"
-              value={form.purchasePrice}
-              onChange={(event) => setField('purchasePrice', event.target.value)}
-              placeholder="0.00"
+              max="100"
+              value={form.remainingPercent}
+              onChange={(event) => setField('remainingPercent', parseInt(event.target.value))}
+              className="w-full accent-accent"
             />
-          </Field>
-        </div>
-        <div>
-          <label htmlFor={remainingId} className="block text-sm text-fg-muted mb-1">
-            {t('bottles.remainingPercent')}: {form.remainingPercent}%
-          </label>
-          <input
-            id={remainingId}
-            type="range"
-            min="0"
-            max="100"
-            value={form.remainingPercent}
-            onChange={(event) => setField('remainingPercent', parseInt(event.target.value))}
-            className="w-full accent-accent"
+          </div>
+          <DateInput
+            label={t('bottles.openedAt')}
+            value={form.openedAt}
+            onIncomplete={entityForm.setPendingText}
+            onChange={(value) => setField('openedAt', value)}
           />
-        </div>
-        <DateInput
-          label={t('bottles.openedAt')}
-          value={form.openedAt}
-          onChange={(value) => setField('openedAt', value)}
-        />
-        <Field label={t('bottles.alcoholPercentage')}>
-          <Input
-            type="number"
-            step="0.1"
-            min="0"
-            max="100"
-            value={form.alcoholPercentage}
-            onChange={(event) => setField('alcoholPercentage', event.target.value)}
-            placeholder="40"
-          />
-        </Field>
-        <Field label={t('bottles.location')}>
-          <Input
-            value={form.location}
-            onChange={(event) => setField('location', event.target.value)}
-            placeholder={t('bottles.locationPlaceholder')}
-          />
-        </Field>
-        <fieldset className="space-y-2">
-          <legend className="block text-sm text-fg-muted mb-2">{t('bottles.usage')}</legend>
-          <UsageCheckbox
-            label={t('bottles.usableAsApero')}
-            hint={t('bottles.aperoHint')}
-            checked={form.isApero}
-            onChange={(checked) => setField('isApero', checked)}
-          />
-          <UsageCheckbox
-            label={t('bottles.usableAsDigestif')}
-            hint={t('bottles.digestifHint')}
-            checked={form.isDigestif}
-            onChange={(checked) => setField('isDigestif', checked)}
-          />
-        </fieldset>
-        {!editing && (
-          <Field
-            label={t('bottles.quantity')}
-            hint={
-              form.quantity > 1 ? t('bottles.quantityHint', { count: form.quantity }) : undefined
-            }
-          >
+          <Field label={t('bottles.alcoholPercentage')}>
             <Input
               type="number"
-              min="1"
-              max="50"
-              value={form.quantity}
-              onChange={(event) => setField('quantity', clampQuantity(event.target.value))}
+              step="0.1"
+              min="0"
+              max="100"
+              value={form.alcoholPercentage}
+              onChange={(event) => setField('alcoholPercentage', event.target.value)}
+              placeholder="40"
             />
           </Field>
-        )}
+          <Field label={t('bottles.location')}>
+            <Input
+              value={form.location}
+              onChange={(event) => setField('location', event.target.value)}
+              placeholder={t('bottles.locationPlaceholder')}
+            />
+          </Field>
+          <fieldset className="space-y-2">
+            <legend className="block text-sm text-fg-muted mb-2">{t('bottles.usage')}</legend>
+            <UsageCheckbox
+              label={t('bottles.usableAsApero')}
+              hint={t('bottles.aperoHint')}
+              checked={form.isApero}
+              onChange={(checked) => setField('isApero', checked)}
+            />
+            <UsageCheckbox
+              label={t('bottles.usableAsDigestif')}
+              hint={t('bottles.digestifHint')}
+              checked={form.isDigestif}
+              onChange={(checked) => setField('isDigestif', checked)}
+            />
+          </fieldset>
+          {!editing && (
+            <Field
+              label={t('bottles.quantity')}
+              hint={
+                form.quantity > 1 ? t('bottles.quantityHint', { count: form.quantity }) : undefined
+              }
+            >
+              <Input
+                type="number"
+                min="1"
+                max="50"
+                value={form.quantity}
+                onChange={(event) => setField('quantity', clampQuantity(event.target.value))}
+              />
+            </Field>
+          )}
+        </fieldset>
         <FormError mutation={mutation} />
         <div className="flex flex-wrap justify-end gap-3 pt-2">
-          <Button variant="ghost" onClick={entityForm.close}>
+          <Button variant="ghost" onClick={entityForm.requestClose}>
             {t('common.cancel')}
           </Button>
           {!editing && (

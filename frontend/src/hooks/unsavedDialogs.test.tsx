@@ -1,0 +1,278 @@
+import { afterEach, it, expect } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '../test/test-utils';
+import { button, link, openPage, warned, change } from '../test/unsavedChanges';
+import { clearToasts } from '../test/feedback';
+import { captureRequest, mockApiError, mockApiResponse, holdApiResponse } from '../test/msw/utils';
+import { buildMenu, buildMenuSection, buildApiToken } from '../test/factories';
+import BottlesPage from '../pages/admin/BottlesPage';
+import CategoriesPage from '../pages/admin/CategoriesPage';
+import IngredientsPage from '../pages/admin/IngredientsPage';
+import UnitsPage from '../pages/admin/UnitsPage';
+import MenusPage from '../pages/admin/MenusPage';
+import i18n from '../i18n';
+
+afterEach(clearToasts);
+const modal = () => screen.getByRole('dialog');
+const field = (name: string) => within(modal()).getByRole('textbox', { name });
+const action = (name: string) => within(modal()).getByRole('button', { name });
+const escape = () => fireEvent(modal(), new Event('cancel', { cancelable: true }));
+
+it.each([
+  ['en', 'Add Unit', 'Plural', 'Stay', 'Discard', 'Cancel'],
+  ['fr', 'Ajouter une unité', 'Pluriel', 'Rester', 'Abandonner', 'Annuler'],
+] as const)(
+  'keeps the active unit on declined local exits in %s',
+  async (lang, add, plural, stay, discard, cancel) => {
+    await i18n.changeLanguage(lang);
+    const user = openPage('units', { units: <UnitsPage /> });
+    await user.click(button(add));
+    const input = field(plural);
+    change(input, 'cups');
+    escape();
+    expect(button(stay)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(input).toHaveValue('cups');
+    const dialog = modal();
+    fireEvent.pointerDown(dialog, { clientX: -10, clientY: -10 });
+    fireEvent.click(dialog, { clientX: -10, clientY: -10 });
+    await user.click(button(stay));
+    await user.click(action(cancel));
+    await user.click(button(discard));
+    expect(warned()).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
+
+it('compares nested translations by value in edit mode', async () => {
+  const user = openPage('units', { units: <UnitsPage /> });
+  await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+  const toggle = action('Translations of the abbreviation');
+  await user.click(toggle);
+  expect(warned()).toBe(false);
+  const translated = field('Français') as HTMLInputElement;
+  const original = translated.value;
+  change(translated, 'cuill.');
+  await user.click(toggle);
+  escape();
+  await user.click(button('Stay'));
+  await user.click(toggle);
+  change(field('Français'), original);
+  expect(warned()).toBe(false);
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('protects invalid date text, then uses the successful duplicate as the next baseline', async () => {
+  const user = openPage('', { dashboard: <BottlesPage /> });
+  await waitFor(() => expect(button('Add Bottle')).toBeEnabled());
+  await user.click(button('Add Bottle'));
+  change(field('Opened On'), '12/');
+  escape();
+  await user.click(button('Stay'));
+  expect(field('Opened On')).toHaveValue('12/');
+  change(field('Opened On'), '');
+  expect(warned()).toBe(false);
+  change(field('Name (brand)'), 'Reserve');
+  const quantity = within(modal()).getByRole('spinbutton', { name: 'Quantity' });
+  change(quantity, '4');
+  await user.click(action('Save and duplicate'));
+  await screen.findByText('Bottle created');
+  expect(quantity).toHaveValue(1);
+  expect(warned()).toBe(false);
+  change(field('Location'), 'Shelf');
+  await user.click(action('Close'));
+  await user.click(button('Stay'));
+  expect(field('Location')).toHaveValue('Shelf');
+  change(field('Location'), '');
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('treats a category supplied by the bottle link as initial', async () => {
+  openPage('?newInCategory=2', { dashboard: <BottlesPage /> });
+  await screen.findByRole('dialog');
+  expect(within(modal()).getByRole('combobox')).toHaveValue('2');
+  expect(warned()).toBe(false);
+});
+
+it('keeps the missing type error on cancelled discard', async () => {
+  const user = openPage('', { dashboard: <CategoriesPage /> });
+  await user.click(button('Add Category'));
+  change(field('Name'), 'House');
+  await user.selectOptions(within(modal()).getByRole('combobox'), 'Other...');
+  change(field('Custom type'), '  ');
+  await user.click(action('Save'));
+  await user.click(action('Cancel'));
+  await user.click(button('Stay'));
+  expect(screen.getByText('Choose or enter a type with a name.')).toBeVisible();
+  expect(field('Custom type')).toHaveValue('  ');
+});
+
+it('guards the initial type, a switch to editing, reset and the manager close separately', async () => {
+  const user = openPage('', { dashboard: <CategoriesPage /> });
+  await user.click(button('Manage Types'));
+  change(field('Type Name'), 'HOUSE');
+  const edit = (await within(modal()).findAllByRole('button', { name: 'Edit' }))[0]!;
+  await user.click(edit);
+  await user.click(button('Stay'));
+  expect(field('Type Name')).toHaveValue('HOUSE');
+  await user.click(edit);
+  await user.click(button('Discard'));
+  expect(warned()).toBe(false);
+  await user.click(
+    within(modal())
+      .getAllByRole('button')
+      .find((b) => b.getAttribute('aria-pressed') === 'false')!,
+  );
+  await user.click(action('Cancel'));
+  await user.click(button('Stay'));
+  await user.click(action('Close'));
+  await user.click(button('Discard'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(warned()).toBe(false);
+});
+
+it('protects custom emoji before and after applying it, then clears on save', async () => {
+  const user = openPage('', { dashboard: <IngredientsPage /> });
+  await user.click(button('Add Ingredient'));
+  await user.type(field('Custom emoji'), '🥝');
+  expect(warned()).toBe(true);
+  await user.keyboard('{Enter}');
+  escape();
+  await user.click(button('Stay'));
+  change(field('Name'), 'Kiwi');
+  await user.click(action('Save'));
+  await screen.findByText('Ingredient created');
+  expect(warned()).toBe(false);
+});
+
+it('does not ask on a successful menu redirect after a 409', async () => {
+  const user = openPage('', { dashboard: <MenusPage /> });
+  mockApiError('post', '/api/menus', 409, 'Conflict');
+  await user.click(button('Add Menu'));
+  change(field('Name'), 'Autumn');
+  change(field('Menu address'), 'fall');
+  await user.click(action('Save'));
+  await screen.findByText('Conflict');
+  escape();
+  await user.click(button('Stay'));
+  expect(action('Dismiss error')).toBeVisible();
+  mockApiResponse('post', '/api/menus', buildMenu({ id: 9 }), 201);
+  change(field('Menu address'), 'autumn');
+  await user.click(action('Save'));
+  await waitFor(() => expect(window.location.pathname).toBe('/admin/menus/9'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(warned()).toBe(false);
+});
+
+it('keeps a failed inline rename until explicitly discarded', async () => {
+  mockApiResponse(
+    'get',
+    '/api/menus/3',
+    buildMenu({ id: 3, sections: [buildMenuSection({ name: 'Classics' })] }),
+  );
+  mockApiError('put', '/api/menu-sections/sections/:id', 409, 'Conflict');
+  const user = openPage('menus/3');
+  await user.click(await screen.findByRole('button', { name: 'Rename Classics' }));
+  const name = screen.getByRole('textbox', { name: 'Section name' });
+  change(name, 'Drinks');
+  fireEvent.submit(name.closest('form')!);
+  await screen.findByText('Conflict');
+  expect(name).toBeInTheDocument();
+  expect(name).toHaveValue('Drinks');
+  expect(warned()).toBe(true);
+});
+
+it('guards local section changes independently of menu information and inline renaming', async () => {
+  mockApiResponse(
+    'get',
+    '/api/menus/3',
+    buildMenu({ id: 3, sections: [buildMenuSection({ name: 'Classics' })] }),
+  );
+  const user = openPage('menus/3');
+  const description = await screen.findByRole('textbox', { name: 'Description' });
+  const original = (description as HTMLTextAreaElement).value;
+  change(description, 'Special menu');
+  await user.click(button('Rename Classics'));
+  const name = screen.getByRole('textbox', { name: 'Section name' });
+  change(name, 'Drinks');
+  expect(warned()).toBe(true);
+  await user.click(button('Add a section'));
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await user.click(button('Add a section'));
+  change(field('Section name'), 'Others');
+  await user.click(action('Cancel'));
+  await user.click(button('Discard'));
+  expect(name).toHaveValue('Drinks');
+  expect(warned()).toBe(true);
+  await user.click(button('Cancel'));
+  await user.click(button('Discard'));
+  expect(warned()).toBe(true);
+  change(description, original);
+  expect(warned()).toBe(false);
+});
+
+it('invalidates an old close request when another field changes under an incomplete date', async () => {
+  const user = openPage('', { dashboard: <BottlesPage /> });
+  await waitFor(() => expect(button('Add Bottle')).toBeEnabled());
+  await user.click(button('Add Bottle'));
+  change(field('Opened On'), '12/');
+  escape();
+  expect(button('Stay')).toHaveFocus();
+  change(field('Location'), 'Shelf');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(field('Location')).toHaveValue('Shelf');
+  escape();
+  await user.click(button('Discard'));
+  expect(warned()).toBe(false);
+});
+
+it('detaches an abandoned save without closing the next draft', async () => {
+  const user = openPage('', { dashboard: <IngredientsPage /> });
+  const release = holdApiResponse('post', '/api/ingredients', { id: 4, name: 'Kiwi' }, 201);
+  const request = captureRequest('post', '/api/ingredients');
+  await user.click(button('Add Ingredient'));
+  change(field('Name'), 'Kiwi');
+  await user.click(action('Save'));
+  await request.body;
+  expect(field('Name')).toBeDisabled();
+  escape();
+  await user.click(button('Discard'));
+  await user.click(button('Add Ingredient'));
+  change(field('Name'), 'Peach');
+  expect(within(modal()).getByRole('button', { busy: true })).toBeDisabled();
+  release();
+  await waitFor(() => expect(action('Save')).toBeEnabled());
+  expect(field('Name')).toHaveValue('Peach');
+  expect(warned()).toBe(true);
+  expect(request.count()).toBe(1);
+});
+
+it('preserves new token edits while saving and keeps the selected defaults clean', async () => {
+  const user = openPage('settings');
+  const name = await screen.findByRole('textbox', { name: 'Token name' });
+  const scope = screen.getByRole('combobox', { name: 'Access' });
+  await user.selectOptions(scope, 'READ_WRITE');
+  await user.click(link('Units'));
+  await user.click(button('Stay'));
+  const release = holdApiResponse(
+    'post',
+    '/api/api-tokens',
+    { ...buildApiToken(), token: 'test-secret' },
+    201,
+  );
+  const request = captureRequest('post', '/api/api-tokens');
+  change(name, 'First');
+  await user.click(button('Create token'));
+  await request.body;
+  change(name, 'Second');
+  release();
+  await screen.findByLabelText('New token');
+  expect(name).toHaveValue('Second');
+  expect(warned()).toBe(true);
+  change(name, '');
+  expect(warned()).toBe(false);
+  expect(JSON.stringify(window.history.state)).not.toContain('test-secret');
+  expect(JSON.stringify(localStorage)).not.toContain('test-secret');
+});

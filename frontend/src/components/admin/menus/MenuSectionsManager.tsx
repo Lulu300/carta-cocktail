@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardChanges } from '../../../hooks/useUnsavedChanges';
 import type { MenuSection } from '../../../types';
 import Button from '../../ui/Button';
 import Card from '../../ui/Card';
@@ -35,7 +36,10 @@ export default function MenuSectionsManager({
   const confirmDelete = useConfirmDelete();
   const mutations = useMenuSections(menuId);
   const { save } = useCompositionGesture(menuId);
-  const [isCreating, setIsCreating] = useState(false);
+  const [newName, setNewName] = useState<string | null>(null);
+  const discard = useDiscardChanges(!!newName, newName);
+  const close = () => setNewName(null);
+  const cancel = () => discard(close);
 
   const move = (
     section: MenuSection,
@@ -58,7 +62,7 @@ export default function MenuSectionsManager({
     <Card as="section" className="mb-6">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-semibold">{t('menus.sections.title')}</h2>
-        <Button variant="secondary" size="sm" onClick={() => setIsCreating(true)}>
+        <Button variant="secondary" size="sm" onClick={() => setNewName('')}>
           {t('menus.sections.add')}
         </Button>
       </div>
@@ -92,17 +96,13 @@ export default function MenuSectionsManager({
           ))}
         </ul>
       )}
-      <Modal
-        open={isCreating}
-        onClose={() => setIsCreating(false)}
-        title={t('menus.sections.create')}
-      >
+      <Modal open={newName !== null} onClose={cancel} title={t('menus.sections.create')}>
         <SectionForm
           mutation={mutations.create}
-          onCancel={() => setIsCreating(false)}
-          onSubmit={(name) =>
-            mutations.create.mutate(name, { onSuccess: () => setIsCreating(false) })
-          }
+          name={newName ?? ''}
+          setName={setNewName}
+          onCancel={cancel}
+          onSubmit={(name) => mutations.create.mutate(name, { onSuccess: close })}
         />
       </Modal>
     </Card>
@@ -124,14 +124,23 @@ interface SectionNameProps {
 /** The name of a section, with its edit and delete buttons, or the rename field. */
 function SectionName({ section, content, mutations, onDelete }: SectionNameProps) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<string | null>(null);
+  // The optimistic rename updates section.name before the server replies.
+  const [draft, setDraft] = useState<{ initial: string; name: string; saving: boolean } | null>(
+    null,
+  );
+  const discard = useDiscardChanges(!!draft && draft.name !== draft.initial, draft);
   const hiddenHint = content && HIDDEN_SECTION_HINTS[content];
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    const name = draft?.trim();
-    if (name) mutations.rename.mutate({ id: section.id, name });
-    setDraft(null);
+    if (!draft || draft.saving || !draft.name.trim()) return;
+    const pending = { ...draft, saving: true };
+    setDraft(pending);
+    // Independent edits share the mutation. Settle only this submission.
+    void mutations.rename.mutateAsync({ id: section.id, name: draft.name.trim() }).then(
+      () => setDraft((current) => (current === pending ? null : current)),
+      () => setDraft((current) => (current === pending ? draft : current)),
+    );
   };
 
   if (draft === null) {
@@ -146,7 +155,7 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
           <IconButton
             icon="edit"
             label={t('menus.sections.rename', { name: section.name })}
-            onClick={() => setDraft(section.name)}
+            onClick={() => setDraft({ initial: section.name, name: section.name, saving: false })}
           />
           <IconButton
             icon="delete"
@@ -162,16 +171,17 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
   return (
     <form onSubmit={save} className="flex flex-1 items-center gap-2">
       <Input
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        value={draft.name}
+        disabled={draft.saving}
+        onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         aria-label={t('menus.sections.name')}
         className="flex-1"
         autoFocus
       />
-      <Button type="submit" size="sm">
+      <Button type="submit" size="sm" loading={draft.saving}>
         {t('common.save')}
       </Button>
-      <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
+      <Button variant="ghost" size="sm" onClick={() => discard(() => setDraft(null))}>
         {t('common.cancel')}
       </Button>
     </form>
@@ -179,15 +189,15 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
 }
 
 interface SectionFormProps {
+  name: string;
+  setName: (name: string) => void;
   mutation: MenuSectionsMutations['create'];
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }
 
-/** Mounted with the modal content: the field starts empty on every opening. */
-function SectionForm({ mutation, onCancel, onSubmit }: SectionFormProps) {
+function SectionForm({ mutation, onCancel, onSubmit, name, setName }: SectionFormProps) {
   const { t } = useTranslation();
-  const [name, setName] = useState('');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -197,7 +207,12 @@ function SectionForm({ mutation, onCancel, onSubmit }: SectionFormProps) {
   return (
     <form onSubmit={submit} className="space-y-4">
       <Field label={t('menus.sections.name')} required>
-        <Input value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+        <Input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          disabled={mutation.isPending}
+          autoFocus
+        />
       </Field>
       <FormError mutation={mutation} />
       <div className="flex justify-end gap-3">

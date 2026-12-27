@@ -6,6 +6,56 @@ import { expectFitsScreen } from '../support/layout';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 667 } });
 
+test('a selected recipe survives declined Escape and browser Back @matrix', async ({
+  page,
+  labels,
+}) => {
+  await page.goto('/admin/units');
+  await page.getByRole('button', { name: labels.navigationMenu }).click();
+  await page.locator('aside a[href="/admin/cocktails"]').click();
+  const open = page.getByRole('button', { name: labels.importFile, exact: true });
+  await open.press('Enter');
+  const wizard = page.getByRole('dialog');
+  const choose = () =>
+    wizard.locator('input[type="file"]').setInputFiles({
+      name: 'recipe.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          cocktail: { name: 'Fizz', ingredients: [], instructions: [] },
+        }),
+      ),
+    });
+  await choose();
+  const selected = wizard.getByText('recipe.json');
+  await expect(selected).toBeVisible();
+  const question = page.getByRole('alertdialog');
+  const stay = question.getByRole('button', { name: labels.stay });
+  await page.keyboard.press('Escape');
+  await expect(stay).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(selected).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stay).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(question.getByRole('button', { name: labels.discard })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await choose();
+  await expect(selected).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(stay).toBeFocused();
+  await expect(page).toHaveURL(/\/admin\/cocktails$/);
+  await page.keyboard.press('Escape');
+  await expect(selected).toBeVisible();
+  await page.evaluate(() => history.back());
+  await question.getByRole('button', { name: labels.leave }).click();
+  await expect(page).toHaveURL(/\/admin\/units$/);
+  await expect(wizard).toBeHidden();
+});
+
 test('staying keeps the draft across links, history and reload, leaving replays one traversal', async ({
   page,
 }) => {

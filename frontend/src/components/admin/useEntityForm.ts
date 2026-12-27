@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 
 export interface EntityForm<T, F> {
   isOpen: boolean;
@@ -12,7 +13,12 @@ export interface EntityForm<T, F> {
   formKey: number;
   setField: <K extends keyof F>(key: K, value: F[K]) => void;
   /** Opens the form on an entity to edit, or empty to create one. */
-  open: (item?: T) => void;
+  open: (item?: T, defaults?: Partial<F>) => void;
+  /** Text an input cannot yet submit, such as a partial date. */
+  setPendingText: (text: string) => void;
+  discard: (action: () => void) => void;
+  requestClose: () => void;
+  /** Only after success or confirmed abandonment. */
   close: () => void;
 }
 
@@ -23,24 +29,48 @@ export interface EntityForm<T, F> {
  * reset too: a `Modal` remounts its content on each opening, and a form that
  * stays mounted uses `formKey`.
  */
-export function useEntityForm<T, F>(toForm: (item?: T) => F): EntityForm<T, F> {
-  const [isOpen, setIsOpen] = useState(false);
+export function useEntityForm<T, F>(
+  toForm: (item?: T) => F,
+  initiallyOpen = false,
+): EntityForm<T, F> {
+  const [isOpen, setIsOpen] = useState(initiallyOpen);
   const [editing, setEditing] = useState<T | null>(null);
   const [form, setForm] = useState<F>(() => toForm());
   const [formKey, setFormKey] = useState(0);
+  const [baseline, setBaseline] = useState(form);
+  const [pendingText, setPendingText] = useState('');
+  // These forms contain primitives and fixed-key translation pairs. Compare
+  // the displayed values before trimming and converting them for the API.
+  const dirty = isOpen && (!!pendingText || JSON.stringify(form) !== JSON.stringify(baseline));
+  const revision = useMemo(() => ({ form, pendingText }), [form, pendingText]);
+  const discard = useDiscardChanges(dirty, revision);
 
   const setField = <K extends keyof F>(key: K, value: F[K]) => {
-    setForm((current) => ({ ...current, [key]: value }));
+    setForm((current) => (current[key] === value ? current : { ...current, [key]: value }));
   };
 
-  const open = (item?: T) => {
+  const open = (item?: T, defaults?: Partial<F>) => {
+    const initial = { ...toForm(item), ...defaults };
     setEditing(item ?? null);
-    setForm(toForm(item));
+    setForm(initial);
+    setBaseline(initial);
+    setPendingText('');
     setFormKey((key) => key + 1);
     setIsOpen(true);
   };
 
   const close = () => setIsOpen(false);
 
-  return { isOpen, editing, form, formKey, setField, open, close };
+  return {
+    isOpen,
+    editing,
+    form,
+    formKey,
+    setField,
+    open,
+    close,
+    setPendingText,
+    discard,
+    requestClose: () => discard(close),
+  };
 }

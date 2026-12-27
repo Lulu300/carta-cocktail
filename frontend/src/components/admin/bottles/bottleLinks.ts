@@ -64,7 +64,7 @@ export function useOpenBottleFromLink({ bottles, categories, bottleForm }: Bottl
   const navigate = useNavigate();
   // The functions of the form change at each render: a request is handled once per navigation.
   const handledLocation = useRef<string | null>(null);
-  const { open, setField } = bottleForm;
+  const { open } = bottleForm;
 
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -80,11 +80,10 @@ export function useOpenBottleFromLink({ bottles, categories, bottleForm }: Bottl
     if (bottle) {
       open(bottle);
     } else if (category) {
-      open();
-      setField('categoryId', category.id);
+      open(undefined, { categoryId: category.id });
     }
     params.delete(EDIT_PARAM);
     params.delete(NEW_IN_CATEGORY_PARAM);
     void navigate({ pathname, search: params.toString() }, { replace: true });
-  }, [search, pathname, locationKey, bottles, categories, open, setField, navigate]);
+  }, [search, pathname, locationKey, bottles, categories, open, navigate]);
 }
