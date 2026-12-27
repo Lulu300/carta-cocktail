@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-91]
 touches: [frontend/src/index.css, frontend/src/pages/public/CocktailPublicPage.test.tsx]
 sources: []
-branch:
+branch: fix/E-105-printed-notes-dark-box
 pr:
 ---
 
@@ -44,10 +44,10 @@ Donner à l’encadré des notes un fond clair à l’impression, en gardant son
 
 ## Critères d’acceptation
 
-- [ ] Fiche imprimée avec les fonds : chaque mot des notes se lit, à 100 et 200 %, avec et sans photo.
-- [ ] Fiche imprimée sans les fonds : rien ne change.
-- [ ] Les mots restent aux mêmes places et le nombre de pages ne change pas.
-- [ ] L’écran ne change pas.
+- [x] Fiche imprimée avec les fonds : chaque mot des notes se lit, à 100 et 200 %, avec et sans photo.
+- [x] Fiche imprimée sans les fonds : rien ne change.
+- [x] Les mots restent aux mêmes places et le nombre de pages ne change pas.
+- [x] L’écran ne change pas.
 
 ## Tests à ajouter ou adapter
 
@@ -61,3 +61,9 @@ Donner à l’encadré des notes un fond clair à l’impression, en gardant son
 ## Journal
 
 - 2026-12-23 — Constat pendant les essais d’impression d’E-91. Fiche demandée par le coordinateur. Rien n’est corrigé.
+- 2026-12-27 — **Reproduction et correction locales.** Sur `2e79fb27`, le PDF français avec photo montre les notes noires sur fond sombre en page 2. Le test du fond blanc échoue, celui du sélecteur atteint le seul encadré des notes. Sur `316fe40c`, seule sa couleur de fond change à l’impression. Les 69 tests de la page passent. Le PDF relu montre le même cadre et les mêmes lignes, désormais sur blanc.
+- 2026-12-27 — **Comparaison des deux builds Vite.** Chromium 159.0.8154.6 sur macOS, API simulée, recette fictive indisponible avec section, 4 verres, bouteilles préférées, 12 étapes et 35 mots de notes. Par build, 480 PDF en croisant administrateur et invité, français et anglais, thème sombre et clair, avec et sans photo, avec et sans fonds, trois tailles de texte et cinq réglages de papier.
+  - Texte à 100 % (16 px), puis 200 % sur `<html>` ou par `Page.setFontSizes` (32 px dans les deux cas). Impression à l’échelle 1 sur carte 15 × 10 cm, A4 et A3 demandés dans les deux sens. La règle `@page` reste en place. Chromium produit des PDF en paysage de 425,04 × 282,96, 842,88 × 595,92 et 1 191,12 × 842,88 pt. L’orientation demandée joue sur la disposition, notamment sur A4 avec photo.
+  - **Avec les fonds**, les 60 PDF administrateur en thème sombre passent de 1,22 à 21 pour le contraste des mots (noir sur `#201a15`, puis sur blanc) et de 1,36 à 12,63 pour le titre. En thème clair, le fond crème devient blanc. Mesure par couleur du texte et couleur dominante dans chaque boîte de mot rendue à 108 ppp. Aucun autre bloc de texte sous 4,5. Le cadre calculé reste de 1 px dans les deux thèmes. Les 240 PDF invités ne contiennent ni titre des notes ni texte privé, même avec les notes dans la réponse simulée.
+  - **Avant et après**, mêmes 2 264 pages et mêmes 44 640 mots aux mêmes coordonnées. Rendus identiques à 108 ppp pour les 240 PDF sans fonds et tous ceux des invités. À l’écran, textes, boîtes et 96 captures de page entière identiques à 375 × 812 et 1 440 × 900 px. Aucun autre moteur, téléphone ou tirage physique essayé.
+  - **Budget local.** JavaScript initial en gzip niveau 9 de 139 976 à 139 993 octets, identique après neutralisation des noms de fichiers générés. Il reste 7 octets sur 140 000, à remesurer avec E-104. CSS de 13 670 à 13 679 octets gzip, précache de 20 fichiers de 664 831 à 664 886 octets bruts. Intégration, validation complète et publication sur signal du coordinateur.
