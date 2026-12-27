@@ -84,11 +84,13 @@ function useRecipeDraft() {
   };
   const upload = {
     recipes: state.recipes,
-    onReading: setReading,
-    replaceSelection: unfinished ? discard : undefined,
+    onReading: (pending: boolean) => {
+      if (pending) edited();
+      if (!unfinished) setReading(pending);
+    },
+    replaceSelection: (apply: () => void) => discard(apply, true),
     onLoaded: (recipes: CocktailExportFormat[]) => {
       // Finishing the first read does not supersede a question about that file.
-      if (unfinished) edited();
       dispatch({ type: 'LOADED', recipes });
     },
     onNext: () => dispatch({ type: 'PREVIEW_REQUESTED' }),

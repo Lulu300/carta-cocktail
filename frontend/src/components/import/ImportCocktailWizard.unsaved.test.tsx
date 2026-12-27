@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, within, waitFor } from '../../test/test-utils';
 import { button, link, openPage, warned, change } from '../../test/unsavedChanges';
 import { getFileInput } from '../../test/fileInput';
@@ -39,6 +39,103 @@ const rows = {
 };
 const completed = { created: { bottles: 1 }, skippedNoCategory: 0, duplicatesCreated: 0 };
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function holdReads() {
+  const read = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(() => {});
+  return (index: number, text: string) =>
+    act(async () => {
+      const reader = read.mock.contexts[index];
+      if (!(reader instanceof FileReader)) throw new Error('Missing read ' + index);
+      Object.defineProperty(reader, 'result', { value: text });
+      reader.dispatchEvent(new ProgressEvent('load'));
+    });
+}
+
+function drop(candidate: File) {
+  fireEvent.drop(screen.getByRole('button', { name: /Drop a JSON/ }), {
+    dataTransfer: { files: [candidate] },
+  });
+}
+
+function trackRecipes() {
+  mockApiResponse('post', preview, emptyPreview);
+  const previews = captureRequest('post', preview);
+  const writes = captureRequest('post', confirm);
+  return async (user: ReturnType<typeof openPage>, name: string) => {
+    await user.click(button('Next'));
+    await screen.findByText('No dependencies to resolve');
+    expect(await previews.body).toEqual(JSON.parse(recipe(name)));
+    expect(previews.count()).toBe(1);
+    expect(writes.count()).toBe(0);
+  };
+}
+
+it.each(['A first', 'A during question', 'A last'])(
+  'requires one decision before a second read replaces a pending first file (%s)',
+  async (order) => {
+    const release = holdReads();
+    const check = trackRecipes();
+    const user = openPage('', { dashboard: <CocktailsPage /> });
+    await user.click(button('Import'));
+    await user.upload(getFileInput(), drink);
+    drop(new File([recipe('Fizz')], drink.name));
+    if (order === 'A first') await release(0, recipe('Mai Tai'));
+    await release(1, recipe('Fizz'));
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    if (order === 'A during question') await release(0, recipe('Mai Tai'));
+    expect(button('Stay')).toHaveFocus();
+    await user.click(button('Discard'));
+    if (order === 'A last') await release(0, recipe('Mai Tai'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Fizz')).toBeVisible();
+    await check(user, 'Fizz');
+  },
+);
+
+it.each(['valid', 'invalid JSON', 'wrong extension'])(
+  'keeps the first pending recipe after a rejected second file (%s)',
+  async (kind) => {
+    const release = holdReads();
+    const check = trackRecipes();
+    const user = openPage('', { dashboard: <CocktailsPage /> });
+    await user.click(button('Import'));
+    drop(drink);
+    if (kind === 'wrong extension') drop(new File(['x'], 'bad.txt'));
+    else {
+      await user.upload(getFileInput(), new File([recipe('Fizz')], 'fizz.json'));
+      await release(1, kind === 'valid' ? recipe('Fizz') : '{}');
+    }
+    if (kind === 'valid') await user.click(button('Stay'));
+    else expect(screen.getByText('Invalid JSON file')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(warned()).toBe(true);
+    await release(0, recipe('Mai Tai'));
+    expect(screen.getByText(drink.name)).toBeVisible();
+    await check(user, 'Mai Tai');
+  },
+);
+
+it('treats a new upload during a slow departure as a new choice even while reading', async () => {
+  const release = holdReads();
+  const { units, finish } = delayedUnits();
+  const user = openPage('', { dashboard: <CocktailsPage />, units });
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), drink);
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  expect(location.pathname).toBe('/admin/units');
+  await act(async () => drop(new File([recipe('Fizz')], 'fizz.json')));
+  await waitFor(() => expect(location.pathname).toBe('/admin'));
+  await finish();
+  await release(1, recipe('Fizz'));
+  await user.click(button('Stay'));
+  await release(0, recipe('Mai Tai'));
+  expect(screen.getByText('Mai Tai')).toBeVisible();
+});
+
 function escape() {
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
 }
@@ -53,6 +150,17 @@ async function start(kind: 'bottles' | 'cocktails') {
   await screen.findByText(kind === 'bottles' ? 'stock.csv' : 'drink.json');
   return user;
 }
+
+it('retains the parsed recipe after returning from preview and declining a replacement ZIP', async () => {
+  const user = await start('cocktails');
+  const check = trackRecipes();
+  await check(user, 'Mai Tai');
+  await user.click(button('Back'));
+  drop(new File(['batch'], 'recipes.zip'));
+  await user.click(await screen.findByRole('button', { name: 'Stay' }));
+  expect(screen.getByText('Mai Tai')).toBeVisible();
+  expect(warned()).toBe(true);
+});
 
 it('guards the selection while the first recipe is being read, including the same question after parsing', async () => {
   const user = openPage('cocktails', { list: <CocktailsPage /> });

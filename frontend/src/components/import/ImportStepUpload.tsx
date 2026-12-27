@@ -43,6 +43,32 @@ function readAsText(file: File): Promise<string> {
   });
 }
 
+/** Validate a candidate without mutating the active selection or its error. */
+async function readRecipes(file: File) {
+  if (!file.name.toLowerCase().endsWith('.zip')) {
+    try {
+      const parsed = parseRecipe(await readAsText(file));
+      return parsed ? [parsed] : ('invalidFile' as const);
+    } catch {
+      return 'fileReadError' as const;
+    }
+  }
+  try {
+    // Loaded on demand: only ZIP imports need it.
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(file);
+    const entries = Object.entries(zip.files).filter(
+      ([name, entry]) => name.endsWith('.json') && !entry.dir,
+    );
+    if (!entries.length) return 'zipNoRecipes' as const;
+    const texts = await Promise.all(entries.map(([, entry]) => entry.async('text')));
+    const valid = texts.map(parseRecipe).filter((recipe) => recipe !== null);
+    return valid.length ? valid : ('zipNoValidRecipes' as const);
+  } catch {
+    return 'zipReadError' as const;
+  }
+}
+
 export default function ImportStepUpload({
   recipes,
   onLoaded,
@@ -53,80 +79,49 @@ export default function ImportStepUpload({
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>();
-  const reading = useRef<File | null>(null);
+  // Keep the first read alive while validating a proposed replacement. A
+  // token identifies an attempt even when two drops contain the same File.
+  const selected = useRef<symbol | undefined>(undefined);
+  const candidate = useRef<symbol | undefined>(undefined);
   useLayoutEffect(
     () => () => {
-      reading.current = null;
+      selected.current = undefined;
+      candidate.current = undefined;
     },
     [],
   );
 
-  const failed = (file: File, message: string) => {
-    if (reading.current !== file) return;
-    reading.current = null;
-    onReading?.(false);
-    setError(message);
-  };
-
-  const loadJson = async (file: File) => {
-    let text: string;
-    try {
-      text = await readAsText(file);
-    } catch {
-      failed(file, t('cocktails.importWizard.fileReadError'));
+  const handleFile = async (file: File) => {
+    const id = Symbol();
+    if (selected.current || recipes.length) candidate.current = id;
+    else selected.current = id;
+    onReading?.(true);
+    setError(null);
+    const result = await readRecipes(file);
+    const replacing = candidate.current === id;
+    if (!replacing && selected.current !== id) return;
+    if (replacing) candidate.current = undefined;
+    if (typeof result === 'string') {
+      if (!replacing) {
+        selected.current = candidate.current;
+        candidate.current = undefined;
+        if (!selected.current) onReading?.(false);
+      }
+      setError(t(`cocktails.importWizard.${result}`));
       return;
     }
-    const recipe = parseRecipe(text);
-    if (recipe) loaded(file, [recipe]);
-    else failed(file, t('cocktails.importWizard.invalidFile'));
-  };
-
-  const loadZip = async (file: File) => {
-    try {
-      // Loaded on demand: only ZIP imports need it
-      const { default: JSZip } = await import('jszip');
-      const zip = await JSZip.loadAsync(file);
-      const jsonFiles = Object.entries(zip.files).filter(
-        ([name, entry]) => name.endsWith('.json') && !entry.dir,
-      );
-      if (jsonFiles.length === 0) {
-        failed(file, t('cocktails.importWizard.zipNoRecipes'));
-        return;
-      }
-      const texts = await Promise.all(jsonFiles.map(([, entry]) => entry.async('text')));
-      // Invalid files of the archive are left out; the others are imported
-      const validRecipes = texts.map(parseRecipe).filter((recipe) => recipe !== null);
-      if (validRecipes.length === 0) failed(file, t('cocktails.importWizard.zipNoValidRecipes'));
-      else loaded(file, validRecipes);
-    } catch {
-      failed(file, t('cocktails.importWizard.zipReadError'));
-    }
-  };
-
-  // The name shown is the one of the recipes listed below, not of a refused file
-  const loaded = (file: File, recipes: CocktailExportFormat[]) => {
-    if (reading.current !== file) return;
-    reading.current = null;
-    onReading?.(false);
     const apply = () => {
+      selected.current = id;
       setFileName(file.name);
-      onLoaded(recipes);
+      onReading?.(false);
+      onLoaded(result);
     };
-    if (replaceSelection) replaceSelection(apply);
+    if (replacing && replaceSelection) replaceSelection(apply);
     else apply();
   };
 
-  const handleFile = (file: File) => {
-    reading.current = file;
-    if (!recipes.length) onReading?.(true);
-    setError(null);
-    if (file.name.toLowerCase().endsWith('.zip')) void loadZip(file);
-    else void loadJson(file);
-  };
-
   const handleReject = () => {
-    reading.current = null;
-    onReading?.(false);
+    candidate.current = undefined;
     setError(t('cocktails.importWizard.invalidFile'));
   };
 
