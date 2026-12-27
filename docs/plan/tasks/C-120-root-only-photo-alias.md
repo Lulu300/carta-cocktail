@@ -16,15 +16,15 @@ pr:
 
 ## Contexte
 
-Pendant [C-117](C-117-keep-referenced-photos.md), un transfert entre deux volumes APFS réels a révélé une limite antérieure. Les fichiers de `uploads/` sont tous à sa racine. Le nom littéral en base et le chemin demandé en HTTP peuvent désigner deux fichiers différents. Le [guide de restauration](../../operations.md#fichiers-des-sous-dossiers-de-uploads) recommande déjà un essai sur une installation séparée.
+Le 27 décembre 2026, avant la correction de [C-117](C-117-keep-referenced-photos.md), un transfert entre deux volumes APFS réels a révélé une limite antérieure. Les fichiers de `uploads/` sont tous à sa racine. Le nom littéral en base et le chemin demandé en HTTP peuvent désigner deux fichiers différents. Le [guide de restauration](../../operations.md#fichiers-des-sous-dossiers-de-uploads) recommande un essai sur une installation séparée. Le refus actuel est décrit dans [Adresse principale inaccessible sur le volume cible](../../operations.md#adresse-principale-inaccessible-sur-le-volume-cible).
 
 ## Problème constaté
 
 Sur APFS insensible à la casse, une recette référence `COVER.JPG#photo.jpg`. Le fichier portant ce nom littéral et `cover.jpg` ont des octets distincts. Le fragment ne part pas dans la requête. Le GET de `/uploads/COVER.JPG` répond 200 avec les octets de `cover.jpg`, avant et après suppression d’une troisième recette ou remplacement de sa photo. L’export réussit.
 
-Sur APFS sensible, les deux ZIP sont restaurés avec HTTP 200 et `skippedFiles: 0`. La référence et les deux fichiers sont intacts, mais le GET principal répond 404 après rattrapage. La recette perd l’accès à l’image à cette adresse. Aucune suppression de ces octets par les deux routes n’a été observée.
+Le 27 décembre 2026, à `0c45b6d3`, les deux restaurations sur APFS sensible ont répondu HTTP 200 avec `skippedFiles: 0`. La référence et les deux fichiers étaient intacts, mais le GET principal a répondu 404 après rattrapage. La recette avait perdu l’accès à l’image à cette adresse. Aucune suppression de ces octets par les deux routes n’a été observée.
 
-Sur le volume d’origine, les mêmes ZIP rendent les bons octets. Avec un fichier imbriqué, même une note normalement ignorée, C-117 refuse déjà sur le sensible quand la graphie proche ne permet pas de retrouver la photo principale. Une largeur WebP facultative déjà absente est un cas différent.
+Lors du même essai, les deux ZIP rendaient les bons octets sur le volume d’origine. Avec un fichier imbriqué, même une note normalement ignorée, la restauration était déjà refusée sur le volume sensible. Depuis `c3d69365`, elle est aussi refusée sans sous-dossier quand la graphie proche ne permet pas de retrouver la photo principale. Une largeur WebP facultative déjà absente est un cas différent.
 
 ## Ce qu'il faut faire
 
