@@ -5,12 +5,12 @@ phase: D
 lane: docs
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [docs/plan/build.mjs, docs/plan/build.test.mjs]
 sources: []
-branch:
+branch: docs/D-84-plan-relative-links
 pr:
 ---
 
@@ -53,3 +53,7 @@ Suivi indépendant ouvert pour le tableau. La fiche de diagnostic photo conserve
 Sur `7cb974a6`, le test de la vue de détail et les deux liens de C-115 dans les données du tableau reproduisent le décalage vers `operations.md` à la racine. Le rendu des fiches ajoute désormais `tasks/` aux seuls chemins relatifs admis par le filtre. Depuis `docs/plan/index.html`, l’URL calculée rejoint celle de la fiche, `docs/operations.md#deux-photos-pour-une-même-copie-réduite`.
 
 Les tests comparent les URL résolues et contrôlent les liens HTTPS, la navigation interne, l’échappement et les cibles refusées. Aucune navigation dans un navigateur. La sortie temporaire sert uniquement à lire le HTML. La validation complète et la publication attendent le signal du coordinateur.
+
+### 2026-12-27 · Relecture locale indépendante
+
+Sur `d3dc1654d442682fc15d09da50379ebbae81e0aa`, la relecture confirme la correction des liens et ne relève aucune modification indispensable du code ou des tests. La PR reste à ouvrir et à relire sur sa tête définitive.
