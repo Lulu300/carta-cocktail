@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-89, C-103]
-touches: [backend/src/utils/bottlesImport.ts, backend/src/routes/bottles.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/bottleImport.ts]
+touches: [backend/src/utils/bottlesImport.ts, backend/src/routes/bottles.ts, backend/src/validation/bottleImport.ts, backend/src/i18n/, backend/src/contracts/frontendTypes.ts, frontend/src/types/generated.ts, frontend/src/services/api.ts, frontend/src/components/import/, frontend/src/i18n/locales/admin/, docs/agents/backend.md, backend/src/services/bottleImport.ts]
 sources: ["14-audit.md §BE-06", "14-audit.md §BE-14"]
 branch:
 pr:
@@ -51,52 +51,38 @@ Même sonde temporaire, non versionnée, sur deux sources propres :
 
 La réunion, la catégorie gardée et la destination des bouteilles sont les mêmes. C-89 ne crée donc pas cette perte. La seule différence est que la catégorie gardée conserve ses autres langues, au lieu de perdre toutes ses traductions.
 
-## Décision à soumettre au propriétaire
+## Décision du propriétaire du 27 décembre 2026
 
-Quand un fichier de bouteilles contient deux catégories qui ne diffèrent que par la casse, que doit faire l’import ?
-
-1. **Préserver.** Garder les deux catégories et envoyer chaque bouteille dans la sienne. Cela contredit la règle de C-07, qui interdit d’en créer une seconde. Il faudrait une exception, ou un autre nom choisi par l’administrateur.
-2. **Avertir.** Les réunir, mais nommer avant la confirmation les catégories réunies, les valeurs perdues et la catégorie gardée.
-3. **Refuser.** Bloquer l’import tant que le fichier contient les deux noms, en donnant les lignes.
-
-Préciser aussi si la règle est la même quand la base contient déjà les deux catégories.
-
-Pour comparaison, C-88 réunit et avertit pour les catégories d’une recette, mais refuse le fichier si les deux sont déjà en stock.
-
-Avis de l’auteur, à confirmer : avertir comme C-88, mais garder les bouteilles séparées, sans refus, si la base contient déjà les deux catégories.
-
-Deux questions restent ouvertes, sans avis de l’auteur :
-
-- **Formes Unicode.** Si une sonde confirme la fusion décrite plus haut, `Crème` composé et `Crème` décomposé doivent-ils suivre la même règle que `Rum` et `RUM`, ou une règle propre ? À l’écran, rien ne distingue les deux noms.
-- **Confirmation directe par l’API, sans aperçu.** Ce client ne voit aucun avertissement. Faut-il accepter cette limite, le dire dans la réponse de la confirmation, ou refuser la demande ?
-
-Reprise après les quatre réponses, avec `status: todo` et `owner: agent`.
+En JSON comme en ZIP, avertir avant de réunir des catégories qui ne diffèrent que par la casse. Montrer les catégories, celle qui sera retenue et les informations perdues. Si les deux existent en stock, conserver chacune et la destination de ses bouteilles. Étendre la règle aux formes Unicode équivalentes si la sonde confirme la fusion.
 
 ## Ce qu'il faut faire
 
-Appliquer la réponse au JSON et au ZIP, dans l’aperçu, la confirmation et l’assistant. Le ZIP réunit les lignes dès la lecture : l’aperçu doit d’abord les connaître toutes. Reprendre si possible les textes et la présentation de C-88.
+1. Commencer par tester `Crème` composé et décomposé avant toute correction. Consigner ce que la lecture, l’aperçu et la confirmation font des deux formes.
+2. Garder les lignes sources jusqu’à l’analyse des collisions, notamment à la lecture du ZIP. Dans l’aperçu et l’assistant, indiquer les graphies, la catégorie retenue et les différences de traductions, de stock désiré ou de seuil avant la fusion. Réutiliser la présentation de C-88 si possible.
+3. Dans le service de confirmation de [C-103](C-103-bottle-import-service.md), vérifier les destinations effectives. Refuser sans écriture toute fusion avec perte non acceptée explicitement, même pour un client de l’API qui confirme sans aperçu. Laisser passer les confirmations sans perte.
+4. Vérifier les contrats et les clients existants. Définir la forme de l’acceptation dans la PR d’implémentation.
 
 ## Critères d'acceptation
 
-- [ ] Dans le parcours avec aperçu, aucune valeur d’une catégorie du fichier n’est perdue sans que l’administrateur le sache avant la confirmation.
-- [ ] La fusion de deux formes Unicode est confirmée ou infirmée par une sonde. Si elle existe, elle suit la réponse du propriétaire.
-- [ ] La confirmation directe, sans aperçu, suit la réponse du propriétaire ou sa limite est documentée.
-- [ ] La destination de chaque bouteille suit la réponse du propriétaire, consignée au Journal.
-- [ ] Le résultat ne dépend pas de l’ordre du fichier sans le dire.
-- [ ] Le JSON et le ZIP suivent la même règle.
+- [ ] Pour `Rum` et `RUM`, l’avertissement précède la fusion et correspond au résultat enregistré, quel que soit l’ordre des lignes, en JSON et en ZIP.
+- [ ] Si les deux catégories existent en stock, elles restent distinctes et chaque bouteille rejoint sa propre destination.
+- [ ] Une fusion avec perte exige une acceptation explicite. Une confirmation directe sans perte reste possible sans cette acceptation.
+- [ ] Le résultat de la sonde Unicode est consigné. Si la fusion est reproduite, les mêmes garanties s’appliquent aux deux formes.
+- [ ] La priorité de `categories.csv` est préservée et l’effet sur les clients existants est documenté.
 
 ## Tests à ajouter ou adapter
 
-Reprendre les cas du tableau dans les deux ordres, avec contrôle des valeurs, des langues et de la destination des bouteilles. Ajouter une base qui contient déjà les deux catégories. Reprendre ces cas avec `Crème` composé et décomposé : commencer par la sonde, puis corriger la fiche selon son résultat. Tests de l’assistant en français et en anglais.
+Rejouer le tableau dans les deux ordres, en base vide puis avec les deux catégories en stock. Contrôler les valeurs, les langues et les destinations, y compris après renommage. Comparer les messages français et anglais de l’assistant au résultat de la confirmation. Tester par API directe une perte refusée sans écriture, la même perte acceptée et une demande sans perte d’un ancien client. Couvrir les formes Unicode selon le résultat de la sonde et une archive mêlant `bottles.json` et `categories.csv`.
 
 ## Points d'attention
 
-- Une archive peut contenir `bottles.json` avec ses catégories et `categories.csv`. Aujourd’hui, `categories.csv` l’emporte. Décider si cette priorité change avant d’y toucher.
-- Les clients de l’API qui confirment sans aperçu ne reçoivent aucun avertissement. Le premier critère ne promet donc rien pour eux : seule la confirmation pourrait refuser ou le dire dans sa réponse.
-- Le CSV des bouteilles seul ne porte ni traduction, ni stock désiré, ni seuil.
+- Conserver la priorité actuelle de `categories.csv` sur les catégories de `bottles.json`. Le CSV des bouteilles seul ne porte ni traduction, ni stock désiré, ni seuil.
+- Respecter C-07 à la création. La présence de deux catégories historiques ne justifie pas de créer un nouveau doublon.
+- Un ancien client peut aujourd’hui confirmer une fusion avec perte sans l’accepter explicitement. Évaluer la rupture dans la PR d’implémentation. En cas d’action ou de rupture, renseigner « Required actions » en anglais, les étapes avant et après mise à niveau, l’épinglage recommandé et « Notes de version » au Journal, avec `breaking: true` si nécessaire.
 
 ## Journal
 
 - 2026-12-23 — Créée pendant C-89, identifiant réservé par le coordinateur. Questions au propriétaire : préserver, avertir ou refuser, et règle quand la base contient déjà les deux catégories. Condition de reprise : les deux réponses consignées ici.
 - 2026-12-23 — Compléments demandés par la relecture de C-89. Deux questions de plus au propriétaire : règle pour deux noms qui ne diffèrent que par la forme Unicode, et confirmation directe par l’API sans aperçu. La fusion des formes Unicode est déduite du code de `2e5c3626e323170b8d9ec8e45132a071a0bc3656`, aucune sonde ne l’a reproduite. Aucune règle n’est choisie. Condition de reprise : les quatre réponses consignées ici.
 - 2026-12-25 — Utiliser le service de confirmation extrait par C-103, ajouté au périmètre. La détection des doublons de bouteilles ne répond à aucune des quatre questions sur les catégories. Reprise après C-103 et les quatre réponses du propriétaire.
+- 2026-12-27 — Le propriétaire retient l’avertissement préalable en JSON et ZIP, le maintien des destinations déjà distinctes en stock et l’acceptation explicite de toute perte, même sans aperçu. Même règle pour Unicode si la sonde confirme la fusion. C-89 et C-103 terminées, reprise autonome. Ajout des contrats et du client à `touches` pour traiter la compatibilité des confirmations existantes.
