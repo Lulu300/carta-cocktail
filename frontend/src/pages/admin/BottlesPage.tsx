@@ -16,6 +16,7 @@ import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
 import LocationAutocomplete from '../../components/ui/LocationAutocomplete';
 import SearchInput from '../../components/ui/SearchInput';
 import {
+  hasBottleEdits,
   importBottlesReducer,
   selectedBottleFile,
 } from '../../components/import/importBottlesReducer';
@@ -87,7 +88,12 @@ function BottleImportButton() {
             session[0],
             (action) => {
               // Only manual changes to the same file supersede consent to leave.
-              if (action.type === 'edit') guard?.edit();
+              if (
+                action.type === 'edit' &&
+                session[0].step === 'resolve' &&
+                hasBottleEdits(session[0].draft, action.resolutions)
+              )
+                guard?.edit();
               session[1](action);
             },
           ]}

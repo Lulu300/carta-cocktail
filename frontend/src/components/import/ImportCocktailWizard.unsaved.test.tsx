@@ -1,7 +1,13 @@
-import { lazy } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, within, waitFor } from '../../test/test-utils';
-import { button, link, openPage, warned, change } from '../../test/unsavedChanges';
+import {
+  button,
+  link,
+  openPage,
+  openWithDelayedPage,
+  warned,
+  change,
+} from '../../test/unsavedChanges';
 import { getFileInput } from '../../test/fileInput';
 import {
   captureRequest,
@@ -10,7 +16,7 @@ import {
   mockApiResponse,
   mockNetworkError,
 } from '../../test/msw/utils';
-import { buildCategory, buildCocktail } from '../../test/factories';
+import { buildCategory, buildCocktail, buildIngredientRef } from '../../test/factories';
 import CocktailsPage from '../../pages/admin/CocktailsPage';
 import BottlesPage from '../../pages/admin/BottlesPage';
 
@@ -120,8 +126,7 @@ it.each(['valid', 'invalid JSON', 'wrong extension'])(
 
 it('treats a new upload during a slow departure as a new choice even while reading', async () => {
   const release = holdReads();
-  const { units, finish } = delayedUnits();
-  const user = openPage('', { dashboard: <CocktailsPage />, units });
+  const { user, finish } = openWithDelayedPage('', 'units', <CocktailsPage />);
   await user.click(button('Import'));
   await user.upload(getFileInput(), drink);
   await user.click(link('Units'));
@@ -280,25 +285,6 @@ it('guards only destructive Back steps and keeps the chosen category on refusal'
   expect(warned()).toBe(true);
 });
 
-function delayedUnits() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  const Units = lazy(async () => {
-    await promise;
-    return { default: () => <p>Unit list</p> };
-  });
-  return {
-    units: <Units />,
-    finish: () =>
-      act(async () => {
-        resolve();
-        await promise;
-      }),
-  };
-}
-
 it('cancels a slow departure on a later manual stock choice and allows leaving again', async () => {
   const ref = buildCategory({ name: 'Rhum' });
   mockApiResponse('post', stockPreview, {
@@ -306,8 +292,7 @@ it('cancels a slow departure on a later manual stock choice and allows leaving a
     payload: { ...rows.payload, categories: [ref] },
     categories: [{ ref, status: 'missing', existingMatch: null }],
   });
-  const { units, finish } = delayedUnits();
-  const user = openPage('', { dashboard: <BottlesPage />, units });
+  const { user, finish } = openWithDelayedPage('', 'units', <BottlesPage />);
   await user.click(button('Import'));
   await user.upload(getFileInput(), file);
   await user.click(button('Next'));
@@ -328,8 +313,7 @@ it('cancels a slow departure on a later manual stock choice and allows leaving a
 
 it('does not mistake an incoming recipe preview for a new edit after leaving', async () => {
   const release = holdApiResponse('post', preview, emptyPreview);
-  const { units, finish } = delayedUnits();
-  const user = openPage('', { dashboard: <CocktailsPage />, units });
+  const { user, finish } = openWithDelayedPage('', 'units', <CocktailsPage />);
   await user.click(button('Import'));
   await user.upload(getFileInput(), drink);
   await user.click(await screen.findByRole('button', { name: 'Next' }));
@@ -341,6 +325,254 @@ it('does not mistake an incoming recipe preview for a new edit after leaving', a
   await screen.findByText('Unit list');
   expect(warned()).toBe(false);
 });
+
+const rum = buildCategory({ id: 1, name: 'Rhum' });
+const gold = buildCategory({ id: 2, name: 'Gold' });
+const product = {
+  name: 'Reserva',
+  categoryName: rum.name,
+  capacityMl: 700,
+  remainingPercent: 100,
+  quantity: 1,
+  alcoholPercentage: null,
+  purchasePrice: null,
+  location: null,
+  openedAt: null,
+  isApero: false,
+  isDigestif: false,
+};
+const stockRows = {
+  ...rows,
+  payload: { version: 1, categories: [rum], bottles: [product] },
+  categories: [{ ref: rum, status: 'matched', existingMatch: rum }],
+  bottles: [{ ref: product, needsCategory: false, potentialDuplicates: [] }],
+};
+const destination = () => screen.getByRole('combobox', { name: 'Category' });
+
+async function openStockRows(recover = false) {
+  mockApiResponse('get', '/api/categories', [rum, gold]);
+  mockApiResponse('post', stockPreview, stockRows);
+  mockNetworkError('post', stockConfirm);
+  const writes = captureRequest('post', stockConfirm);
+  const user = await start('bottles');
+  await user.click(button('Next'));
+  await screen.findByRole('region', { name: 'Check the rows' });
+  if (recover) {
+    await user.click(button('Next'));
+    await user.click(button('Confirm import'));
+    await user.click(await screen.findByRole('button', { name: 'Preview again' }));
+    await screen.findByRole('region', { name: 'Check the rows' });
+  }
+  return { user, writes };
+}
+
+it.each([false, true])(
+  'treats the restored file category as unchanged during recovery=%s',
+  async (recover) => {
+    const { user, writes } = await openStockRows(recover);
+    await user.selectOptions(destination(), 'Gold');
+    await user.selectOptions(destination(), '');
+    expect(destination()).toHaveDisplayValue('Rhum');
+    if (recover) escape();
+    else await user.click(button('Back'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    if (!recover) expect(screen.getByText('stock.csv')).toBeVisible();
+    expect(warned()).toBe(true);
+    await user.click(link('Units'));
+    await user.click(button('Stay'));
+    if (recover) {
+      await user.click(button('Import'));
+      expect(button('Preview again')).toBeEnabled();
+    }
+    expect(writes.count()).toBe(Number(recover));
+  },
+);
+
+it('distinguishes an explicit stock id from the original category name until a row is restored', async () => {
+  const { user } = await openStockRows();
+  await user.selectOptions(destination(), 'Gold');
+  await user.selectOptions(destination(), 'Rhum');
+  await user.click(button('Back'));
+  await user.click(button('Stay'));
+  await user.click(button('Skip Reserva'));
+  await user.click(button('Back'));
+  await user.click(button('Stay'));
+  await user.click(button('Restore Reserva'));
+  await user.click(button('Back'));
+  expect(screen.getByText('stock.csv')).toBeVisible();
+});
+
+it('restores the initial unassigned category for ambiguous matches', async () => {
+  const ref = { ...rum, name: 'rhum' };
+  const matches = [rum, { ...gold, name: 'RHUM' }];
+  mockApiResponse('get', '/api/categories', matches);
+  mockApiResponse('post', stockPreview, {
+    ...rows,
+    payload: { ...rows.payload, categories: [ref] },
+    categories: [{ ref, status: 'ambiguous', existingMatch: null, ambiguousMatches: matches }],
+  });
+  const user = await start('bottles');
+  await user.click(button('Next'));
+  await user.click(await screen.findByRole('button', { name: 'Create' }));
+  await user.click(button('Use existing'));
+  expect(button('Next')).toBeDisabled();
+  await user.click(button('Back'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByText('stock.csv')).toBeVisible();
+});
+
+it('does not cancel departure on a repeated Create choice', async () => {
+  mockApiResponse('post', stockPreview, {
+    ...rows,
+    payload: { ...rows.payload, categories: [rum] },
+    categories: [{ ref: rum, status: 'missing', existingMatch: null }],
+  });
+  const { user, finish } = openWithDelayedPage('', 'units', <BottlesPage />);
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), file);
+  await user.click(button('Next'));
+  const name = await screen.findByLabelText('Name');
+  change(name, 'Rum Gold');
+  change(name, 'Rhum');
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  await user.click(button('Create'));
+  await finish();
+  await screen.findByText('Unit list');
+});
+
+it.each(['release', 'stay', 'discard'])(
+  'does not revive an old stock check after %s',
+  async (order) => {
+    const { user, writes } = await openStockRows(true);
+    await user.selectOptions(destination(), 'Gold');
+    const release = holdApiResponse('get', '/api/bottles', []);
+    const reads = captureRequest('get', '/api/bottles');
+    await user.click(button('Next'));
+    await screen.findByRole('region', { name: /Checking stock in/ });
+    escape();
+    expect(button('Stay')).toHaveFocus();
+    if (order !== 'release') await user.click(button(order === 'stay' ? 'Stay' : 'Discard'));
+    release();
+    if (order === 'discard') {
+      await user.click(button('Import'));
+      await screen.findByRole('region', { name: 'Import outcome unknown' });
+      expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull();
+    } else {
+      await screen.findByRole('region', { name: 'Import summary' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await user.click(button('Back'));
+      expect(destination()).toHaveDisplayValue('Gold');
+    }
+    expect([writes.count(), reads.count()]).toEqual([1, 1]);
+  },
+);
+
+const ingredientPreview = {
+  ...emptyPreview,
+  ingredients: [
+    {
+      ref: buildIngredientRef({ name: 'Lime', key: 'Lime', icon: '🍋' }),
+      status: 'missing',
+      existingMatch: null,
+    },
+  ],
+};
+const emoji = () => screen.getByRole('textbox', { name: 'Custom emoji' });
+
+it('holds the page on an unapplied ingredient emoji typed after approving a slow departure', async () => {
+  mockApiResponse('post', preview, ingredientPreview);
+  const { user, finish } = openWithDelayedPage('', 'units', <CocktailsPage />);
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), drink);
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await screen.findByLabelText('Custom emoji');
+  await user.click(link('Units'));
+  await user.click(button('Leave'));
+  await act(async () => {
+    change(emoji(), '🥝');
+  });
+  await waitFor(() => expect(location.pathname).toBe('/admin'));
+  await finish();
+  expect(emoji()).toHaveValue('🥝');
+});
+
+it('keeps an unapplied emoji across collapse and summary without sending it', async () => {
+  mockApiResponse('post', preview, ingredientPreview);
+  mockApiResponse('post', confirm, buildCocktail(), 201);
+  const sent = captureRequest('post', confirm);
+  const user = await start('cocktails');
+  await user.click(button('Next'));
+  change(await screen.findByLabelText('Custom emoji'), '🥝');
+  const toggle = screen.getByRole('button', { name: /^Lime/ });
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(emoji()).toHaveValue('🥝');
+  await user.click(button('Next'));
+  await user.click(button('Back'));
+  expect(emoji()).toHaveValue('🥝');
+  await user.click(button('Next'));
+  await user.click(button('Confirm import'));
+  expect(await sent.body).toMatchObject({
+    resolutions: { ingredients: { Lime: { data: { icon: '🍋' } } } },
+  });
+  expect(sent.count()).toBe(1);
+});
+
+it.each([201, 409])(
+  'keeps pending icons local to each ingredient and recipe when a batch answers %i',
+  async (status) => {
+    const mint = {
+      ref: buildIngredientRef({ name: 'Mint', key: 'Mint', icon: '🌿' }),
+      status: 'missing',
+      existingMatch: null,
+    };
+    mockApiResponse('post', preview, {
+      ...ingredientPreview,
+      ingredients: [...ingredientPreview.ingredients, mint],
+    });
+    const release = holdApiResponse(
+      'post',
+      confirm,
+      status === 201 ? buildCocktail() : { error: 'Conflict' },
+      status,
+    );
+    const writes = captureRequest('post', confirm);
+    const user = openPage('', { dashboard: <CocktailsPage /> });
+    await user.click(button('Import'));
+    drop(new File(['batch'], 'recipes.zip'));
+    await screen.findByText('2 cocktails found in ZIP');
+    await user.click(button('Next'));
+    const inputs = () => screen.getAllByLabelText('Custom emoji');
+    await screen.findAllByLabelText('Custom emoji');
+    change(inputs()[0]!, '🥝');
+    change(inputs()[1]!, '🌱');
+    await user.click(screen.getAllByRole('button', { name: 'OK' })[1]!);
+    await user.click(button('Next'));
+    await user.click(button('Confirm import'));
+    expect(await writes.body).toMatchObject({
+      resolutions: {
+        ingredients: { Lime: { data: { icon: '🍋' } }, Mint: { data: { icon: '🌱' } } },
+      },
+    });
+    escape();
+    expect(button('Stay')).toHaveFocus();
+    release();
+    if (status === 201) {
+      await screen.findByText(/Importing 2 of 2/);
+      await screen.findAllByLabelText('Custom emoji');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(inputs()[0]).toHaveValue('');
+    } else {
+      await screen.findByText('Conflict');
+      await user.click(button('Stay'));
+      await user.click(button('Try again'));
+      expect(inputs()[0]).toHaveValue('🥝');
+    }
+    expect(inputs()[1]).toHaveValue('');
+    expect(writes.count()).toBe(1);
+  },
+);
 
 it('keeps a closed bottle session protected on page exit and never resends a lost confirmation', async () => {
   mockApiResponse('post', stockPreview, rows);

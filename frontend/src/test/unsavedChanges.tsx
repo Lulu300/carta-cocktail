@@ -1,5 +1,5 @@
-import { Suspense, type ReactNode } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
 import type { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import AdminLayout from '../components/layout/AdminLayout';
@@ -7,7 +7,7 @@ import CocktailFormPage from '../pages/admin/CocktailFormPage';
 import MenuEditPage from '../pages/admin/MenuEditPage';
 import SettingsPage from '../pages/admin/SettingsPage';
 import { AppProviders } from './appProviders';
-import { fireEvent, screen } from './test-utils';
+import { act, fireEvent, screen } from './test-utils';
 import { renderWithFeedback } from './feedback';
 import { buildAdminSiteSettings, buildCocktailDetail } from './factories';
 import { mockApiResponse } from './msw/utils';
@@ -19,6 +19,36 @@ export const link = (name: string) => screen.getByRole('link', { name });
 export const change = (field: HTMLElement, value: string) =>
   fireEvent.change(field, { target: { value } });
 export const warned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+export function openWithDelayedPage(
+  path: string,
+  target: 'units' | 'list' = 'units',
+  dashboard?: ReactNode,
+) {
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const Destination = lazy(async () => {
+    await loading;
+    return {
+      default: () =>
+        target === 'units' ? (
+          <p>Unit list</p>
+        ) : (
+          <Link to="/admin/cocktails/new">Create another</Link>
+        ),
+    };
+  });
+  return {
+    user: openPage(path, { dashboard, [target]: <Destination /> }),
+    finish: () =>
+      act(async () => {
+        release();
+        await loading;
+      }),
+  };
+}
 
 /** Exercise the real authenticated layout with control over which routes are ready. */
 export function openPage(

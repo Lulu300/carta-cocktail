@@ -8,6 +8,7 @@ interface IconPickerProps {
   value: string;
   onChange: (icon: string) => void;
   onPending?: (text: string) => void;
+  initialInput?: string;
 }
 
 const commonEmojis = [
@@ -75,9 +76,14 @@ const commonEmojis = [
   '☕',
 ];
 
-export default function IconPicker({ value, onChange, onPending }: IconPickerProps) {
+export default function IconPicker({
+  value,
+  onChange,
+  onPending,
+  initialInput = '',
+}: IconPickerProps) {
   const { t } = useTranslation();
-  const [customInput, setCustomInput] = useState('');
+  const [customInput, setCustomInput] = useState(initialInput);
   const updateText = (text: string) => {
     setCustomInput(text);
     onPending?.(text);

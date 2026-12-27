@@ -3,7 +3,11 @@ import type {
   BottleImportPreviewResponse,
   BottleImportResolutions,
 } from '../../types';
-import { buildAutoBottleImportResolutions, type StockMatch } from './bottleImportResolutions';
+import {
+  buildAutoBottleImportResolutions,
+  choicesDiffer,
+  type StockMatch,
+} from './bottleImportResolutions';
 
 export interface StockCheck {
   fileName: string;
@@ -71,13 +75,11 @@ export function selectedBottleFile(state: BottleImportState) {
 }
 
 /** Back to the file, or dismissing a recovery preview, only loses manual choices. */
-export function hasBottleEdits({ preview, resolutions }: BottleImportDraft) {
-  const initial = buildAutoBottleImportResolutions(preview);
-  return (['categories', 'bottles'] as const).some((kind) =>
-    Object.entries(resolutions[kind]).some(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(initial[kind][key]),
-    ),
-  );
+export function hasBottleEdits(
+  { preview, resolutions }: BottleImportDraft,
+  compared = buildAutoBottleImportResolutions(preview),
+) {
+  return choicesDiffer(preview, resolutions, compared);
 }
 
 export function losesBottleDraft(state: BottleImportState) {

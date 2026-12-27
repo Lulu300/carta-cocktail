@@ -69,6 +69,18 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
   };
 }
 
+function usePendingIcons(recipe: CocktailExportFormat | undefined, edited: () => void) {
+  const [draft, setDraft] = useState({ recipe, icons: new Map<string, string>() });
+  if (draft.recipe !== recipe) setDraft({ recipe, icons: new Map() });
+  return (key: string) => ({
+    initialInput: draft.icons.get(key) ?? '',
+    onPending: (text: string) => {
+      edited();
+      setDraft((current) => ({ recipe, icons: new Map(current.icons).set(key, text) }));
+    },
+  });
+}
+
 function useRecipeDraft() {
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
   const unfinished =
@@ -78,6 +90,7 @@ function useRecipeDraft() {
   // response for another recipe in the batch can also arrive while leaving.
   const [revision, edited] = useReducer((version: number) => version + 1, 0);
   const discard = useDiscardChanges(reading || unfinished, revision, state.currentIndex);
+  const iconFor = usePendingIcons(currentRecipe(state), edited);
   const edit = (action: CocktailImportAction) => {
     edited();
     dispatch(action);
@@ -95,12 +108,12 @@ function useRecipeDraft() {
     },
     onNext: () => dispatch({ type: 'PREVIEW_REQUESTED' }),
   };
-  return { state, dispatch, edit, discard, upload };
+  return { state, dispatch, edit, discard, upload, iconFor };
 }
 
 export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
   const { t } = useTranslation();
-  const { state, dispatch, edit, discard, upload } = useRecipeDraft();
+  const { state, dispatch, edit, discard, upload, iconFor } = useRecipeDraft();
   const close = () => discard(onClose);
   const { current, completed } = useBottleReads();
   const refreshStart = useRef<number | null>(null);
@@ -212,6 +225,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         return (
           active && (
             <ImportStepResolve
+              iconFor={iconFor}
               preview={active.preview}
               resolutions={active.resolutions}
               reusable={active.reusable}
