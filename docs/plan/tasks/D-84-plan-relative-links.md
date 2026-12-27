@@ -47,3 +47,9 @@ Le lecteur Markdown sert aussi aux contrôles des guides. Limiter le changement 
 ### 2026-12-27 · Relecture de C-115
 
 Suivi indépendant ouvert pour le tableau. La fiche de diagnostic photo conserve le lien Markdown valide et précise le chemin et le titre de la section.
+
+### 2026-12-27 · Correction locale en relecture (`review`)
+
+Sur `7cb974a6`, le test de la vue de détail et les deux liens de C-115 dans les données du tableau reproduisent le décalage vers `operations.md` à la racine. Le rendu des fiches ajoute désormais `tasks/` aux seuls chemins relatifs admis par le filtre. Depuis `docs/plan/index.html`, l’URL calculée rejoint celle de la fiche, `docs/operations.md#deux-photos-pour-une-même-copie-réduite`.
+
+Les tests comparent les URL résolues et contrôlent les liens HTTPS, la navigation interne, l’échappement et les cibles refusées. Aucune navigation dans un navigateur. La sortie temporaire sert uniquement à lire le HTML. La validation complète et la publication attendent le signal du coordinateur.
