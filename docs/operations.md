@@ -341,9 +341,9 @@ Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par 
 
 ### Photos principales manquantes
 
-L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au ZIP. La restauration fait le même contrôle sur la base et les fichiers extraits, avant tout remplacement. Chaque nom doit correspondre à un fichier JPG, JPEG, PNG ou WebP directement dans `uploads/`. Une miniature, un lien symbolique ou un homonyme dans un sous-dossier ne suffit pas. Le contrôle vérifie la présence des fichiers, sans garantir la qualité de chaque image.
+L'export compare les noms des photos du cliché SQLite aux fichiers ajoutés au ZIP. La restauration fait le même contrôle sur la base et les fichiers extraits, avant tout remplacement. Chaque nom doit correspondre à un fichier JPG, JPEG, PNG ou WebP directement dans `uploads/`. Une miniature, un lien symbolique ou un homonyme dans un sous-dossier ne suffit pas. Ce contrôle vérifie la présence des fichiers, sans garantir la qualité de chaque image. À la restauration, le site vérifie aussi [l’adresse de chaque photo principale](#adresse-principale-inaccessible-sur-le-volume-cible).
 
-En cas de photo manquante, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
+En cas de nom littéral manquant, l'opération s'arrête avec le nombre de fichiers manquants (HTTP 400, `details.missingPhotos`). Aucun ZIP n'est livré. Un import refusé conserve la base, les photos et les sessions en place. Si une photo a changé pendant l'export, relancez-le une fois les modifications terminées. Un fichier qui disparaît au moment de sa lecture peut aussi provoquer un refus HTTP 409.
 
 Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, la restauration s'arrête aussi avant le remplacement (HTTP 400). Par exemple, certains volumes ne distinguent pas `A.jpg` de `a.jpg`. Conservez le ZIP intact. Pour l'extraction hors ligne et le test sur une installation isolée, utilisez un volume qui distingue les deux noms.
 
@@ -357,26 +357,47 @@ Si deux noms distincts du ZIP désignent le même fichier sur le volume cible, l
 3. Si vous retrouvez les originaux, ajoutez-les sous leur nom exact dans le dossier `uploads/` **de la copie uniquement**. Créez un nouveau ZIP avec `metadata.json`, `database.db` et `uploads/` à la racine. [Testez sa restauration](#tester-une-restauration) sur une installation séparée, puis vérifiez les recettes et les images.
 4. Si des originaux restent introuvables, vous pouvez toujours consulter la copie de la base en lecture seule et récupérer séparément les photos ou miniatures disponibles. Gardez cette copie hors ligne. Ne remplacez aucun volume actif par son contenu.
 
+### Adresse principale inaccessible sur le volume cible
+
+**À la restauration, chaque photo principale doit rester accessible à son adresse.** Le contrôle porte à la fois sur le nom enregistré dans la base et sur le fichier demandé par le site. Il s’applique même si le ZIP contient uniquement des fichiers à la racine de `uploads/`. Ajouter ou retirer une note comme `sub/notes.txt` ne change pas cette exigence.
+
+Par exemple, une recette peut avoir pour nom de fichier `COVER.JPG#photo.jpg`. Le site demande `/uploads/COVER.JPG` car le fragment après `#` ne part pas au serveur. Un volume insensible à la casse peut alors servir `cover.jpg`. Sur un volume sensible, la présence du fichier littéral et de `cover.jpg` ne suffit pas. Si `COVER.JPG` manque, la restauration est refusée **avant tout remplacement (HTTP 400)**. La base, les photos, les sessions et les jetons en place restent intacts.
+
+À la racine, la graphie exacte prime. À défaut, le contrôle exige une correspondance unique en tenant compte de la casse ASCII et de la normalisation Unicode du volume de préparation. Un chemin imbriqué demandé doit figurer sous sa graphie exacte. La restauration refuse aussi une cible absente, un fichier caché que le serveur ne sert pas ou une adresse principale impossible à décoder. Une miniature disponible ou une autre image qui prendrait le nom attendu après aplatissement ne suffit pas.
+
+**En cas de refus lié au transfert, gardez le ZIP d’origine et toutes les photos intacts.** Arrêtez-vous et conservez l’instance active. Les deux procédures ci-dessous concernent d’autres collisions. Ne retirez et ne réattribuez aucune image pour tenter de faire passer ce transfert.
+
 ### Fichiers des sous-dossiers de `uploads/`
 
-L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint la racine de `uploads/`, avec une exception. Une copie réduite (`-960.webp`, `-480.webp` ou `-og.jpg`) peut manquer à la racine du ZIP alors que la photo principale permet de la recréer. Les fichiers de sous-dossiers que le volume cible prend pour cette copie restent alors dans leur dossier, sous leur nom, et le backend recrée la copie depuis la photo. Sur un volume insensible à la casse, cela vaut aussi pour un nom qui ne diffère que par la casse. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
+L’application n’écrit aucune photo dans un sous-dossier. À la restauration, un fichier placé là à la main rejoint généralement la racine de `uploads/`. Deux cas justifient de le remettre dans son dossier.
 
-La restauration est refusée avant tout remplacement (HTTP 400) quand un de ces fichiers ne peut pas retrouver sa place sans ambiguïté ni collision :
+- **Une recette demande ce chemin.** Par exemple, `sub%2Fphoto-480.webp` demande `sub/photo-480.webp`. Une autre recette peut demander `photo-480.webp` à la racine. Si le ZIP contient les deux images et les références littérales, la restauration protège séparément ces chemins, même si un troisième homonyme apparaît plus tôt dans le ZIP. Seule une entrée du ZIP peut fournir un chemin d’écriture.
+- **Une copie réduite manque à la racine.** Quand une photo principale permet de recréer sa copie (`-960.webp`, `-480.webp` ou `-og.jpg`), les fichiers de sous-dossiers que le volume cible prend pour cette copie restent dans leur dossier, sous leur nom. La photo principale doit être une photo `.webp` envoyée par l’application, seule propriétaire de cette copie, se lire et ne pas dépasser 5 Mio.
 
-- son chemin contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
+Le site construit les adresses de la photo et des deux tailles WebP de 480 et 960 pixels. Pour l’aperçu de partage JPEG, il encode le nom entier. Ainsi, `sub%2Fphoto.jpg` peut demander `sub/photo.jpg`, mais son aperçu JPEG, une fois créé, demande le fichier littéral `sub%2Fphoto-og.jpg` à la racine. Une référence directe à `sub%2Fphoto-og.jpg` demande bien `sub/photo-og.jpg`. Les noms contenant des séparateurs de `srcset` exigent une vérification des adresses effectivement utilisées.
+
+Une miniature WebP manquante peut avoir un nom proche de celui d’une autre recette. Sur un volume sensible à la casse, `cover-main-480.webp` peut manquer alors que `COVER-MAIN-480.webp` existe. Si la photo principale reste accessible, une simple note ignorée ou une autre image sans rapport dans un sous-dossier n’empêche pas la restauration pour cette raison. En cas d’échec de chargement d’une miniature, le site peut revenir à la photo principale.
+
+Un ancien ZIP peut déjà manquer d’une image. Recréer une copie ne garantit pas les mêmes octets. Les autres homonymes peuvent toujours être aplatis ou ignorés. Sur une installation d’essai, vérifiez les chemins et les octets réellement servis après régénération, même si la réponse vaut 200 ou si le compteur de fichiers ignorés vaut zéro. Si les deux images sont nécessaires, gardez le ZIP et toutes les photos intacts. Ne retirez aucun fichier et ne remplacez pas l’instance active par un essai incomplet.
+
+La restauration peut aussi être refusée avant tout remplacement (HTTP 400) dans les situations suivantes :
+
+- seule une graphie voisine du chemin imbriqué demandé figure dans le ZIP, ou un lien prend la place d’une image nécessaire ;
+- une image aplatie ou le premier dossier d’un chemin conservé risque de prendre la place d’une miniature WebP dont seule une graphie voisine figure à la racine ;
+- le chemin d’un fichier à remettre dans son sous-dossier contient un segment vide, `.`, `..`, une barre oblique inverse ou un octet nul, ou commence par un dossier de travail `.restore-` ou `.pre-restore-` ;
 - un de ses dossiers porte le nom d’un fichier ou d’un lien du ZIP ;
 - le volume ne peut pas créer son chemin : nom trop long ou refusé, fichier à la place d’un dossier, deux dossiers ou deux fichiers qu’il confond ;
 - un autre fichier du ZIP occupe la place de la copie à recréer, sous une autre casse ou une autre forme Unicode ;
 - un de ses dossiers occupe la place d’une copie que le backend doit pouvoir écrire après la restauration, ou, tant que cette copie manque, celle de son fichier temporaire (`.<nom de la copie>.partial`). Cela comprend les copies des anciennes photos et celles que deux photos partagent.
 
-La base et les photos en place sont conservées, et le ZIP reste utilisable. Si l’instance d’origine est disponible, renommez le fichier ou le dossier en cause, puis exportez de nouveau. Sinon, listez les entrées d’une copie du ZIP avec `unzip -Z1 copie.zip | grep '^uploads/'`, retirez celle qui pose problème avec `zip -d`, puis [testez la restauration](#tester-une-restauration). Le ZIP d’origine garde ce fichier.
+La base et les photos en place sont conservées. Gardez le ZIP d’origine intact. Si le conflit concerne un sous-dossier ajouté à la main, mettez-le à l’abri et vérifiez les noms et les références avant tout changement. Si vous avez identifié avec certitude un fichier ou un dossier inutilisé sur l’instance d’origine, renommez-le, exportez de nouveau puis [testez la restauration](#tester-une-restauration). Ne retirez aucune entrée sur la seule foi du message de collision ou d’une liste affichée par `unzip`. Les caractères de motif peuvent désigner plusieurs entrées, même entre guillemets. La procédure ci-dessous se limite aux collisions à la racine.
 
 ### Fichier de casse différente à la place d’une copie réduite
 
 La restauration est aussi refusée avant tout remplacement (HTTP 400), même sans sous-dossier, quand trois conditions sont réunies :
 
 - une copie réduite manque à la racine du ZIP sous son nom exact ;
-- le volume cible prend un autre fichier de la racine du ZIP pour cette copie. C’est le cas d’une copie `….webp` renommée à la main en `….WEBP`, sur un volume insensible à la casse ;
+- le volume cible prend un autre fichier de la racine du ZIP pour cette copie. Un volume insensible à la casse confond par exemple `OLD-480.WEBP` et `old-480.webp`. Même sensible à la casse, un volume APFS peut confondre deux écritures Unicode du même accent ;
 - le backend peut recréer la copie depuis au moins une photo principale. L’âge et le poids de la photo ne comptent pas. Une seule photo utilisable suffit quand plusieurs partagent la copie, comme `photo.jpg` et `photo.webp`.
 
 La restauration réussit et garde le fichier dans les autres cas :
@@ -385,34 +406,232 @@ La restauration réussit et garde le fichier dans les autres cas :
 - aucune photo principale ne permet de recréer la copie : photo illisible, ou si étroite et haute qu’une de ses copies WebP manquantes dépasserait encore 16 383 pixels de haut après réduction. La hauteur de la photo elle-même ne compte pas : une photo de 1 200 × 17 000 pixels donne une copie de 960 × 13 600, que le backend peut faire. Le fichier est peut-être la seule image utilisable ;
 - le fichier est lui-même une photo principale, ou la copie d’une autre photo sous son nom exact. Une recette peut alors afficher la miniature de l’autre : voir [Deux photos pour une même copie réduite](#deux-photos-pour-une-même-copie-réduite).
 
-En cas de refus, la base, les photos et les accès en place sont conservés. Gardez le ZIP d’origine intact. Si l’instance d’origine est disponible, regardez ce que contient le fichier avant de le renommer, puis exportez de nouveau :
+En cas de refus, la base, les photos et les accès en place sont conservés. **Gardez le ZIP d’origine intact.** Après une suppression ou un remplacement, le fichier en cause peut être une ancienne photo principale. Ne forcez pas son nettoyage et ne lui donnez pas le nom de la miniature.
 
-- **C’est bien la copie réduite de la photo.** Rendez-lui son nom exact. Selon la photo, l’export l’omet et la restauration la recrée, ou bien le ZIP la garde et la restauration la remet en place. Les deux cas sont décrits dans [Limites et récupération](#limites-et-récupération).
-- **C’est une autre image, à garder.** Aucune recette ne la référence, sinon la restauration l’aurait acceptée. Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export pourrait l’omettre sans avertissement, ou la carte l’afficherait à la place de la copie.
+**Le message de collision ne suffit pas pour décider du retrait.** Deux entrées présentes peuvent aussi se heurter à l’extraction. Dans ce cas, ou si plusieurs candidats existent, arrêtez-vous. Ne modifiez rien tant que le diagnostic reste incertain.
 
-Sinon, travaillez sur une copie du ZIP. Mettez d’abord le fichier de côté, puis retirez-le de cette copie sous son nom exact :
+**La procédure ne vaut que pour une seule entrée simple et réellement inutilisée.** Par exemple, une recette garde `old.jpg` et une autre référence `OLD-480.WEBP#ancienne.jpg`. Même après le retrait de la référence exacte à `OLD-480.WEBP`, cette dernière image reste demandée. Sur un volume insensible à la casse, elle peut bloquer la restauration. Le fichier littéral et le fichier servi peuvent montrer deux photos différentes. En présence d’un alias possible, conservez le ZIP et toutes les photos intacts et arrêtez la procédure.
 
-```sh
-unzip -p copie.zip 'uploads/PHOTO-480.WEBP' > fichier-mis-de-cote.webp
-zip -d copie.zip 'uploads/PHOTO-480.WEBP'
+Pour ce cas précis d’image encore servie, passez à la [réattribution sur copie isolée](#réattribuer-une-photo-encore-servie-sur-une-copie-isolée). N’exécutez pas le retrait ci-dessous.
+
+1. Sur une machine isolée, placez **une copie** du ZIP de provenance sûre sous le nom `sauvegarde.zip` dans un dossier privé vide. Conservez l’original à part. Le script ci-dessous (Python 3.9 ou plus récent) lit la base du ZIP en lecture seule. Il se limite aux photos à la racine, aux noms simples et à une seule collision possible. Il refuse notamment les doublons, les motifs et les noms ambigus dans une URL ou un `srcset`. Par exemple, `OLD-480.WEBP#ancienne.jpg` peut encore utiliser `OLD-480.WEBP`. **Au moindre doute, arrêtez-vous sans retirer de fichier.**
+2. Enregistrez le script sous `recuperer.py` puis lancez `python3 recuperer.py`. Comparez les noms du ZIP et les références en base, affichés avec les caractères échappés et les octets UTF-8 en hexadécimal. Les trois derniers noms comparés sont la source, la copie absente et l’ancienne photo. Le rapprochement Unicode et sans distinction de casse ne fait que proposer un candidat. Vérifiez sur le volume d’essai que les deux derniers noms désignent bien le même fichier, que la source extraite sous le nom affiché est lisible et permet de refaire la copie, et qu’aucune recette n’utilise l’ancienne photo, même par une autre orthographe. Confirmez uniquement dans ce cas.
+3. **Ouvrez et vérifiez la photo mise à l’abri** sous le nom affiché par le script. Après la deuxième confirmation, il crée `copie.zip` en excluant une seule entrée par égalité exacte, sans motif. Il compare tous les noms et toutes les empreintes SHA-256 des contenus avec ceux du ZIP de départ moins cette seule entrée, puis revérifie la photo à l’abri et le ZIP de départ.
+4. Si le script échoue ou n’affiche pas « Copie vérifiée pour un essai isolé », abandonnez la copie corrigée. Sinon, [testez sa restauration](#tester-une-restauration) sur une installation séparée. Vérifiez les recettes, les photos réellement affichées et la copie recréée. Gardez le ZIP d’origine et la photo mise à l’abri.
+
+```python
+from copy import copy
+from hashlib import sha256
+from pathlib import Path
+import sqlite3, stat, unicodedata, zipfile
+
+def check(ok):
+    if not ok:
+        raise SystemExit("Arrêt. Gardez l'original, ne restaurez pas la copie.")
+
+def key(name):
+    return unicodedata.normalize("NFC", name).casefold()
+
+def simple(name):
+    return (Path(name).suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")
+            and all(c.isalnum() or c in ".-_" or unicodedata.category(c) == "Mn"
+                    for c in name))
+
+def inventory(z):
+    entries = z.infolist()
+    check(len(entries) == len({i.filename for i in entries}))
+    for i in entries:
+        check(i.filename == i.orig_filename and not stat.S_ISLNK(i.external_attr >> 16))
+        check(i.filename.isascii() or i.flag_bits & 0x800)
+    return {i.filename: sha256(z.read(i)).hexdigest() for i in entries}
+
+def save(z, entry, label):
+    path = Path(label + Path(entry).suffix)
+    with path.open("xb") as f:
+        f.write(z.read(entry))
+    check(sha256(path.read_bytes()).hexdigest() == before[entry])
+    print(path, before[entry])
+    return path
+
+original = Path("sauvegarde.zip")
+digest = sha256(original.read_bytes()).digest()
+with zipfile.ZipFile(original) as z:
+    before = inventory(z)
+    check({"database.db", "metadata.json"} <= before.keys())
+    names = [n.removeprefix("uploads/") for n in before if n.startswith("uploads/")]
+    check(len(names) + 2 == len(before) and all(map(simple, names)))
+    present = {key(n): n for n in names}
+    check(len(present) == len(names))
+    for n in names:
+        print("ZIP", ascii(n), n.encode().hex())
+    with open("references.db", "xb") as f:
+        f.write(z.read("database.db"))
+    db = sqlite3.connect("file:references.db?mode=ro&immutable=1", uri=True)
+    check(db.execute("PRAGMA encoding").fetchone()[0] == "UTF-8")
+    refs = {r[0] for r in db.execute("SELECT imagePath FROM Cocktail WHERE imagePath IS NOT NULL")}
+    db.close()
+    for r in refs:
+        print("Référence", ascii(r), r.encode().hex())
+    check(all(map(simple, refs)) and refs <= set(names))
+    copies = [(r, r.rsplit(".", 1)[0] + suffix) for r in refs
+              for suffix in ("-480.webp", "-960.webp", "-og.jpg")]
+    used = refs | {n for _, n in copies}
+    candidates = [(r, c, present[key(c)]) for r, c in copies
+                  if key(c) in present and present[key(c)] not in used]
+    check(len(candidates) == 1)
+    source, missing, old = candidates[0]
+    check(source in names and missing not in names and names.count(old) == 1)
+    for n in (source, missing, old):
+        print(ascii(n), n.encode().hex())
+    entry = "uploads/" + old
+    save(z, "uploads/" + source, "source")
+    check(input("Source lisible, collision confirmée et entrée inutilisée ? ") == "oui")
+    saved = save(z, entry, "photo-sauvee")
+    check(input("Photo ouverte et vérifiée ? ") == "oui")
+    with zipfile.ZipFile("copie.zip", "x") as out:
+        for i in z.infolist():
+            if i.filename != entry:
+                out.writestr(copy(i), z.read(i))
+
+with zipfile.ZipFile("copie.zip") as z:
+    check(inventory(z) == {n: h for n, h in before.items() if n != entry})
+check(sha256(saved.read_bytes()).hexdigest() == before[entry])
+check(sha256(original.read_bytes()).digest() == digest)
+print("Copie vérifiée pour un essai isolé.")
 ```
 
-[Testez ensuite la restauration](#tester-une-restauration). Si aucun autre contrôle ne la refuse, le backend recrée la copie réduite depuis la photo.
+### Réattribuer une photo encore servie sur une copie isolée
+
+**Cas précis, après un refus de restauration pour collision de noms.** Une recette garde `old.jpg`. Une seule autre recette porte la référence `OLD-480.WEBP#ancienne.jpg`, dont l’URL demande en réalité `OLD-480.WEBP`. Aucun autre nom ambigu n’est admissible. Le fichier `OLD-480.WEBP` est une vraie image WebP distincte que cette recette doit garder. Retirer cette entrée lui ferait afficher une autre image. Le script ci-dessous la renomme uniquement dans un nouveau ZIP, rattache la recette identifiée à ce nouveau nom et garde l’image littérale et les autres fichiers.
+
+1. **N’intervenez pas sur l’instance active.** Conservez le ZIP original intact et à part. Sur une machine isolée, placez une copie d’un export Carta de confiance sous le nom `sauvegarde.zip` dans un dossier privé vide. Comparez les empreintes SHA-256 de l’original et de la copie, par exemple avec `shasum -a 256` suivi de chaque chemin exact. Gardez cette valeur. Les bases et les images extraites sont confidentielles.
+2. Retrouvez indépendamment l’identifiant et le nom de la recette, ainsi que l’image réellement servie avant le refus, par exemple avec un relevé vérifié de la recette et une copie de la réponse GET de `/uploads/OLD-480.WEBP`. Calculez l’empreinte SHA-256 de cette réponse. **Si une identification manque ou reste incertaine, arrêtez-vous.** Une ressemblance visuelle ou le nom du fichier ne suffit pas.
+3. Enregistrez le script ci-dessous sous `reattribuer.py`. Lancez `python3 reattribuer.py` (Python 3.9 ou plus récent) dans ce dossier. Le script exige les noms indiqués, des photos à la racine et des noms simples pour les autres recettes. Il réserve aussi les noms des copies absentes. Par exemple, si une autre recette a pour photo `reassigned.jpg`, les identifiants 480 et 960 imposent l’arrêt car `reassigned-480.webp` et `reassigned-960.webp` lui sont réservés. Ne modifiez pas ses contrôles pour faire passer une autre archive.
+4. Avant de confirmer, ouvrez `source.jpg`, `litteral.jpg` et `servie.webp`. Vérifiez la recette et les trois images. Saisissez l’identifiant et l’empreinte de la photo servie **relevés à l’étape 2**. En cas de doute, interrompez le script et gardez toutes les pièces. Il ne faut jamais donner à la miniature les octets de l’autre recette.
+5. Le script ne modifie que `travail.db` et crée `reattribue.zip` à part. Il compare les empreintes de toutes les entrées, en tenant compte du changement de base et du renommage, puis revérifie la photo à l’abri et la copie de départ. Après toute erreur ou sans le message « Copie réattribuée à tester en isolation », abandonnez le résultat. Sinon, vérifiez de nouveau l’empreinte du ZIP original.
+6. [Testez la restauration](#tester-une-restauration) de `reattribue.zip` sur une installation jetable avec les contrôles habituels. Exigez zéro fichier ignoré. Après régénération, contrôlez les identifiants, les références et les octets des photos de toutes les recettes. Le GET de la nouvelle adresse `/uploads/reassigned-<id>.webp` doit avoir l’empreinte de `servie.webp`. Vérifiez aussi `old.jpg`, le fichier littéral conservé et les deux miniatures WebP et l’aperçu JPEG de chaque recette. Comparez les copies régénérées avec celles obtenues à partir de leur propre original sur une installation isolée de même version. Exportez cette installation et répétez ces contrôles après restauration du nouvel export sur une installation jetable. Au moindre écart, ne poursuivez pas. Gardez le ZIP original et les images à l’abri.
+
+```python
+from copy import copy
+from hashlib import sha256
+from pathlib import Path
+import re, sqlite3, stat, zipfile
+
+def check(ok):
+    if not ok:
+        raise SystemExit("Arrêt. Gardez toutes les photos et le ZIP initial intacts.")
+
+def inventory(z):
+    items = z.infolist()
+    check(len(items) == len({i.filename.lower() for i in items}))
+    check(all(i.filename == i.orig_filename and not stat.S_ISLNK(i.external_attr >> 16)
+              for i in items))
+    return {i.filename: sha256(z.read(i)).hexdigest() for i in items}
+
+def save(name, data):
+    with open(name, "xb") as f:
+        f.write(data)
+    check(Path(name).read_bytes() == data)
+
+def rows(db):
+    return db.execute("SELECT id, name, imagePath FROM Cocktail ORDER BY id").fetchall()
+
+def reserved(photo):
+    name = photo.lower()
+    stem = name.rsplit(".", 1)[0]
+    return {name, stem + "-480.webp", stem + "-960.webp", stem + "-og.jpg"}
+
+original = Path("sauvegarde.zip")
+digest = sha256(original.read_bytes()).hexdigest()
+served = "OLD-480.WEBP"
+alias = served + "#ancienne.jpg"
+entry = "uploads/" + served
+simple = re.compile(r"[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.(?:jpg|jpeg|png|webp)", re.I | re.ASCII)
+with zipfile.ZipFile(original) as z:
+    expected = inventory(z)
+    check({"database.db", "metadata.json"} <= expected.keys())
+    names = {n.removeprefix("uploads/") for n in expected if n.startswith("uploads/")}
+    check(len(names) + 2 == len(expected) and {"old.jpg", served, alias} <= names)
+    related = {alias, *(alias[:-4] + s for s in ("-480.webp", "-960.webp", "-og.jpg"))}
+    check(all(simple.fullmatch(n) or n in related for n in names))
+    save("travail.db", z.read("database.db"))
+    db = sqlite3.connect("travail.db")
+    db.execute("PRAGMA trusted_schema=OFF")
+    check(db.execute("PRAGMA encoding").fetchone()[0] == "UTF-8")
+    check(db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete")
+    check(not db.execute("SELECT 1 FROM sqlite_schema WHERE type='trigger'").fetchall())
+    before = rows(db)
+    targets = [(i, name) for i, name, photo in before if photo == alias]
+    check(len(targets) == 1)
+    target, title = targets[0]
+    refs = [photo for _, _, photo in before if photo is not None and photo != alias]
+    check("old.jpg" in refs and all(n in names and simple.fullmatch(n) for n in refs))
+    check(all(n.lower() != served.lower() for n in refs))
+    check({n for n in refs if n.rsplit(".", 1)[0].lower() == "old"} == {"old.jpg"})
+    stem = "reassigned-" + str(target)
+    check(not any(n.lower().startswith(stem) for n in names))
+    new = stem + ".webp"
+    check(all(reserved(new).isdisjoint(reserved(ref)) for ref in refs))
+    photo = z.read(entry)
+    check(photo[:4] == b"RIFF" and photo[8:12] == b"WEBP")
+    for label, name in [("source.jpg", "old.jpg"), ("litteral.jpg", alias),
+                        ("servie.webp", served)]:
+        save(label, z.read("uploads/" + name))
+        print(label, ascii(name), expected["uploads/" + name])
+    print("ZIP", digest, "Recette", target, ascii(title), "Nouveau nom", new)
+    check(input("Identifiant confirmé de la recette ? ") == str(target))
+    check(input("SHA-256 confirmé de la photo réellement servie ? ") == expected[entry])
+    check(sha256(Path("servie.webp").read_bytes()).hexdigest() == expected[entry])
+    db.execute("UPDATE Cocktail SET imagePath=? WHERE id=? AND imagePath=?",
+               (new, target, alias))
+    check(db.total_changes == 1)
+    db.commit()
+    check(rows(db) == [(i, name, new if i == target else photo) for i, name, photo in before])
+    check(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)])
+    check(not db.execute("PRAGMA foreign_key_check").fetchall())
+    db.close()
+    data = Path("travail.db").read_bytes()
+    expected["database.db"] = sha256(data).hexdigest()
+    expected["uploads/" + new] = expected.pop(entry)
+    with zipfile.ZipFile("reattribue.zip", "x") as out:
+        for i in z.infolist():
+            if i.filename == entry:
+                out.writestr("uploads/" + new, z.read(i))
+            else:
+                out.writestr(copy(i), data if i.filename == "database.db" else z.read(i))
+
+with zipfile.ZipFile("reattribue.zip") as z:
+    check(inventory(z) == expected)
+check(sha256(Path("servie.webp").read_bytes()).hexdigest() == expected["uploads/" + new])
+check(sha256(original.read_bytes()).hexdigest() == digest)
+print("Copie réattribuée à tester en isolation.")
+```
 
 ### Deux photos pour une même copie réduite
 
-> **Attention : risque de perte.** Quand une recette est supprimée ou que sa photo est remplacée, l’application supprime aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Dans les cas ci-dessous, cela peut effacer **la photo principale d’une autre recette**. Ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
+> **Attention : risque de perte jusqu’à la version 1.24.0 incluse.** Supprimer une recette ou remplacer sa photo peut effacer **la photo principale d’une autre recette** si les deux utilisent le même fichier. De la version 1.19.0 à la version 1.24.0 incluse, l’application supprime aussi les fichiers qui portent le nom des copies de cette photo, même si une autre recette s’en sert. Sur les versions concernées, ne supprimez aucune de ces recettes et ne remplacez aucune de leurs photos avant d’avoir enregistré et ouvert toutes les photos principales concernées, hors de l’instance.
+
+Les versions suivantes gardent les photos principales encore utilisées. Si plusieurs recettes utilisent la même photo, elles gardent aussi ses copies jusqu’au retrait de la dernière référence. Cherchez une photo déjà perdue dans une sauvegarde précédente.
+
+**Si le journal affiche `[uploads] Kept … and its copies`**, la recette a bien été supprimée ou modifiée, mais le backend a gardé tous les anciens fichiers. Il n’a pas pu vérifier la base ou le volume, plusieurs liens physiques désignent un même fichier utilisé, ou un nom en base prête à confusion dans une URL. Par exemple, avec `old-480.webp#ancienne.jpg`, la carte demande `old-480.webp` alors que l’export exige aussi le nom complet. Mettez les deux fichiers à l’abri et vérifiez leur contenu. Si le fichier au nom complet manque et reste référencé, l’export reste impossible. La commande des [photos orphelines](#examiner-et-retirer-des-photos-orphelines) refuse les références ambiguës et ne propose pas les noms anciens comme `old.jpg`. Des copies peuvent aussi apparaître après le nettoyage si leur régénération était déjà en cours.
+
+**Si le journal affiche `[uploads] Could not delete …`**, le backend n’a pas pu retirer le fichier indiqué. Après une suppression ou un remplacement réussi, il a vérifié les références et a pu retirer d’autres copies inutilisées. Le même message peut aussi concerner un nouvel envoi qui a échoué. Le backend tente alors de retirer directement les nouveaux fichiers que la recette n’a jamais reçus.
+
+**Un export réussi peut alors être refusé à la restauration.** Par exemple, une recette garde `old.jpg` et une autre vient de perdre sa référence à `OLD-480.WEBP`. Si ce dernier fichier reste sur le disque, que `old-480.webp` manque sous son nom exact et que le backend peut le recréer, un volume qui confond les deux noms provoque un refus HTTP 400 avant tout remplacement. Deux écritures Unicode peuvent aussi se confondre. Gardez le ZIP d’origine intact et mettez l’ancienne photo de côté. Ne la supprimez pas et ne lui donnez pas le nom de la copie sans avoir identifié son contenu. Suivez la [procédure de récupération](#fichier-de-casse-différente-à-la-place-dune-copie-réduite), puis [testez la restauration](#tester-une-restauration).
+
+Cette protection vaut pour les suppressions faites par l’application. Elle ne couvre ni un fichier retiré à la main, ni une base modifiée pendant que le backend tourne. Elle ne choisit pas non plus la bonne miniature : les précautions ci-dessous restent utiles.
 
 Des photos principales peuvent se partager un fichier :
 
 - `photo.jpg` et `photo.webp` ont les mêmes copies réduites, sur tous les volumes ;
 - `A.jpg` et `a.png` ont les mêmes copies, sur un volume insensible à la casse ;
-- `old-480.webp` est à la fois la photo principale d’une recette et la copie de `old.jpg`. Il en va de même avec `-960.webp` et `-og.jpg`, et avec une autre casse sur un volume qui l’ignore ;
-- deux recettes utilisent exactement la même photo principale.
+- `old-480.webp` est à la fois la photo principale d’une recette et la copie de `old.jpg`. Il en va de même avec `-960.webp` et `-og.jpg`, et avec une autre casse sur un volume qui l’ignore.
 
-L’application donne un nom unique à chaque photo envoyée. Ces cas supposent donc une base ou des fichiers modifiés à la main.
+L’application donne un nom unique à chaque photo envoyée : les photos ajoutées depuis l’admin ne sont pas concernées. Ces cas supposent une base ou des fichiers modifiés à la main, ou une ancienne sauvegarde qui en contient.
 
 La restauration accepte le fichier commun, légitime sous son propre nom. **Une recette peut alors afficher la miniature ou l’aperçu de lien de l’autre**, même si les photos principales sont intactes. Restaurer de nouveau, même sur un volume qui distingue la casse, ne suffit pas toujours : une copie présente dans le ZIP est remise en place telle quelle, même si elle montre l’autre photo.
+
+Quand deux photos différentes ont le même radical, retirer la dernière référence à l’une retire aussi leurs copies communes, sauf si une recette les utilise comme photo principale. En revanche, retirer `old-480.webp` seul laisse `old.jpg` et ses deux autres copies en place. Au prochain démarrage ou après restauration, le backend tente de recréer les copies manquantes. Il faut que la photo restante soit lisible et que les dimensions réduites soient acceptées par le format de la copie.
 
 Ne renommez pas une photo principale à la main : la recette garderait l’ancien nom et sa photo serait manquante. Procédez dans cet ordre :
 
@@ -423,7 +642,7 @@ Ne renommez pas une photo principale à la main : la recette garderait l’ancie
    sqlite3 -readonly database.db 'SELECT id, name, imagePath FROM Cocktail WHERE length(imagePath) > 0 ORDER BY imagePath'
    ```
 
-2. **Enregistrez chaque photo principale hors de l’instance**, sous un nom qui ne prête pas à confusion. Prenez le nom exact relevé à l’étape 1, pas celui d’une copie réduite :
+2. **Enregistrez chaque photo principale hors de l’instance**, sous un nom qui ne prête pas à confusion. Les commandes ci-dessous supposent une seule occurrence exacte de chaque nom simple. N’y insérez aucun motif, même entre guillemets. En cas d’ambiguïté sur une référence, une URL ou un accent, arrêtez-vous. Voir les [précautions de lecture des noms et des références](#fichier-de-casse-différente-à-la-place-dune-copie-réduite).
 
    ```sh
    unzip -p sauvegarde.zip 'uploads/old.jpg' > recette-a.jpg
@@ -436,7 +655,7 @@ Ne renommez pas une photo principale à la main : la recette garderait l’ancie
 
 ### Examiner et retirer des photos orphelines
 
-Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens, puis ignorés à la restauration.
+Au démarrage, le journal `[uploads]` signale séparément les originaux manquants et les fichiers potentiellement orphelins (nombre et octets, sans noms). Ce premier inventaire ne décode pas les images. Il ne supprime rien. Le ZIP conserve les orphelins et les fichiers manuels, qui comptent dans ses limites. Il exclut les dossiers de travail de restauration à la racine et les copies régénérables décrites ci-dessous. Un fichier spécial, par exemple un tube nommé, bloque l’export (HTTP 409). Les liens sont archivés comme liens. La restauration les ignore en général, mais un lien à la place d’une image nécessaire peut bloquer la restauration.
 
 Si le dossier est illisible, le journal signale l’échec du contrôle des photos. Vérifiez aussi l’avertissement de volume non monté, indépendant de cette lecture. La commande refuse l’aperçu et la suppression si un nom enregistré en base peut désigner un autre fichier dans une URL ou dans la liste des tailles d’image (`#`, `?`, `%`, virgule, espace, caractère de contrôle ou séparateur de chemin). Par exemple, avec `photo.webp#ancienne.jpg`, le navigateur peut demander `photo.webp`. Conservez les fichiers en cas de doute. Cette précaution ne change pas les noms acceptés à la restauration.
 
@@ -468,6 +687,8 @@ Les mêmes plafonds s'appliquent à l'export et à la restauration. Les valeurs 
 | Taille totale après extraction | 500 Mio (524 288 000 octets), base et métadonnées comprises |
 
 Un dossier contenant 5 000 JPEG donne donc 5 002 entrées, même si les photos sont petites. L'export garde les photos principales, y compris les anciennes. Pour une photo récente référencée en base (`<uuid>.webp`), il omet les copies régénérables seulement après avoir décodé les pixels de la photo principale telle qu’elle est archivée. Si le décodage échoue ou si la photo dépasse 5 Mio, le ZIP garde aussi ses copies. Toute copie elle-même référencée ou partagée entre plusieurs originaux reste dans le ZIP et compte dans les trois limites. Par exemple, `photo.jpg` et `photo.webp` partagent `photo-480.webp`.
+
+En présence d’un nom ambigu dans une URL ou un `srcset`, l’export garde aussi les copies qui pourraient être demandées à la racine. Pour une URL simple, une mention dans un paramètre ou un fragment ne suffit pas. Le nom final d’un chemin clairement imbriqué ne désigne pas non plus à lui seul un fichier à la racine. Les entrées supplémentaires comptent dans les mêmes plafonds. Vérifiez aussi les [homonymes imbriqués à la restauration](#fichiers-des-sous-dossiers-de-uploads).
 
 Le backend prépare le ZIP dans son répertoire temporaire avant de répondre. Prévoyez la place pour le cliché SQLite, ses fichiers de travail et jusqu'à 200 Mio de ZIP **par export simultané**. Le ZIP et le cliché sont supprimés après utilisation, y compris si le client se déconnecte. nginx accepte 210 Mio à l'import pour laisser passer l'enveloppe multipart. L'export et la restauration partagent une limite de 10 requêtes en 15 minutes.
 
