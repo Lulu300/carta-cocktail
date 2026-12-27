@@ -130,8 +130,12 @@ export default function ImportStepUpload({
       setFileName(file.name);
       onReading?.(false);
       onLoaded(result);
+      return true;
     };
-    if (replacing && replaceSelection) promote.current = replaceSelection(apply);
+    // An exit question can prevent the replacement from being offered.
+    // Only if the original fails, keep this sole usable result without
+    // answering that exit. An offered replacement owns its own decision.
+    if (replacing && replaceSelection) promote.current = replaceSelection(apply) ?? apply;
     else apply();
   };
 

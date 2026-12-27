@@ -148,26 +148,120 @@ it.each(['pending', 'stay', 'discard', 'third'] as const)(
   },
 );
 
-it('keeps the usable recipe when an older ZIP fails during replacement', async () => {
-  const zip = (await import('jszip')).default;
-  let reject!: () => void;
-  const broken = new Promise<never>((_, fail) => {
-    reject = () => fail(new Error('Invalid ZIP'));
-  });
-  const load = vi.spyOn(zip, 'loadAsync').mockReturnValueOnce(broken);
-  const check = trackRecipes();
-  const user = openPage('', { dashboard: <CocktailsPage /> });
+async function pendingPair() {
+  const release = holdReads();
+  const user = openPage('cocktails', { list: <CocktailsPage /> });
   await user.click(button('Import'));
-  drop(new File(['broken'], 'first.zip'));
-  await waitFor(() => expect(load).toHaveBeenCalledOnce());
   drop(drink);
-  await screen.findByRole('button', { name: 'Stay' });
-  await act(async () => reject());
+  drop(new File([recipe('Fizz')], 'second.json'));
+  return { user, release };
+}
+
+it.each(['Stay', 'Leave'])(
+  'holds Back until the user chooses %s when only B is valid',
+  async (answer) => {
+    history.pushState({ idx: 0 }, '', '/admin/units?source=initial');
+    const { user, release } = await pendingPair();
+    const check = trackRecipes();
+    history.back();
+    const stay = await screen.findByRole('button', { name: 'Stay' });
+    await waitFor(() => expect(history.state.idx).toBe(1));
+    const question = screen.getByRole('alertdialog');
+    await release(1, recipe('Fizz'));
+    await release(0, '{}');
+    expect(screen.getAllByRole('alertdialog')).toEqual([question]);
+    expect(stay).toHaveFocus();
+    expect(location.pathname).toBe('/admin/cocktails');
+    expect(history.state.idx).toBe(1);
+    expect(warned()).toBe(true);
+    await user.click(button(answer));
+    if (answer === 'Leave') {
+      await screen.findByText('Unit list');
+      expect(location.search).toBe('?source=initial');
+      expect(history.state.idx).toBe(0);
+      expect(warned()).toBe(false);
+    } else {
+      expect(screen.getByText('second.json')).toBeVisible();
+      expect(screen.queryByText('Invalid JSON file')).toBeNull();
+      escape();
+      await user.click(button('Stay'));
+      await check(user, 'Fizz');
+    }
+  },
+);
+
+it.each([
+  ['B first', 'Fizz'],
+  ['A first', 'Fizz'],
+  ['A valid', 'Mai Tai'],
+  ['third', 'Sour'],
+])('keeps the exit question separate from the pending recipe (%s)', async (order, expected) => {
+  const { user, release } = await pendingPair();
+  const check = trackRecipes();
+  if (order === 'third') drop(new File([recipe('Sour')], 'third.json'));
+  escape();
+  const stay = button('Stay');
+  if (order === 'A first') await release(0, '{}');
+  if (order === 'third') await release(2, recipe('Sour'));
+  await release(1, recipe('Fizz'));
+  expect(stay).toHaveFocus();
+  await user.click(stay);
+  if (order !== 'A first') await release(0, order === 'A valid' ? recipe('Mai Tai') : '{}');
   expect(warned()).toBe(true);
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(screen.queryByText('Unable to read ZIP file')).toBeNull();
-  await check(user, 'Mai Tai');
+  expect(screen.queryByText('Invalid JSON file')).toBeNull();
+  expect(screen.getByText(expected)).toBeVisible();
+  if (expected === 'Fizz') expect(screen.getByText('second.json')).toBeVisible();
+  escape();
+  await user.click(button('Stay'));
+  await check(user, expected);
 });
+
+it('drops an unoffered candidate on unmount and ignores the earlier read after reopening', async () => {
+  const { user, release } = await pendingPair();
+  const check = trackRecipes();
+  escape();
+  await release(1, recipe('Fizz'));
+  await user.click(button('Discard'));
+  await user.click(button('Import'));
+  drop(new File([recipe('Sour')], 'third.json'));
+  await release(2, recipe('Sour'));
+  await release(0, '{}');
+  expect(screen.queryByText('Invalid JSON file')).toBeNull();
+  expect(screen.queryByText('Fizz')).toBeNull();
+  await check(user, 'Sour');
+});
+
+it.each(['replacement', 'exit'])(
+  'keeps the usable recipe when an older ZIP fails during %s',
+  async (mode) => {
+    const release = holdReads();
+    const zip = (await import('jszip')).default;
+    let reject!: () => void;
+    const broken = new Promise<never>((_, fail) => {
+      reject = () => fail(new Error('Invalid ZIP'));
+    });
+    const load = vi.spyOn(zip, 'loadAsync').mockReturnValueOnce(broken);
+    const check = trackRecipes();
+    const user = openPage('', { dashboard: <CocktailsPage /> });
+    await user.click(button('Import'));
+    drop(new File(['broken'], 'first.zip'));
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    drop(drink);
+    if (mode === 'exit') escape();
+    await release(0, recipe('Mai Tai'));
+    const stay = await screen.findByRole('button', { name: 'Stay' });
+    await act(async () => reject());
+    expect(warned()).toBe(true);
+    if (mode === 'exit') {
+      expect(stay).toHaveFocus();
+      await user.click(stay);
+    }
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByText('Unable to read ZIP file')).toBeNull();
+    await check(user, 'Mai Tai');
+  },
+);
 
 it('cannot promote a candidate past an existing recipe when a different read fails', async () => {
   const release = holdReads();
