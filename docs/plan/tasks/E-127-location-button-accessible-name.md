@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-118]
 touches: [frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/i18n/locales/public/fr.json, frontend/src/i18n/locales/public/en.json]
 sources: []
-branch:
+branch: fix/E-127-location-button-accessible-name
 pr:
 ---
 
@@ -54,3 +54,6 @@ Coordonner avec [E-96](E-96-menu-names-cut.md), qui modifie aussi `BottleGroupRo
 ## Journal
 
 - 2026-12-27 — Suivi distinct ouvert pendant E-118 pour l’alerte déjà présente sur sa base. Le composant commun impose de traiter E-127 après E-118.
+- 2026-12-27 — Sur `d4230b29`, Chrome 159.0.8154.113 calcule « Voir les 4 emplacements » ou « Show all 4 locations » pour « +1 ». Sur `214fc9f9`, le nom commence par le compteur visible, par exemple « +1 – Voir les 4 emplacements » et « +2 – Show all 5 locations ». La traduction reçoit le libellé et le total des emplacements, toujours supérieur à trois. Les huit tests qui recherchent le bouton par rôle et par nom ont échoué avant correction. Les 101 tests ciblés passent avec les traductions, les fournisseurs de session et de paramètres et MSW.
+- 2026-12-27 — Sur chaque build, 32 cas avec API simulée et données synthétiques croisent quatre et cinq emplacements, invité et aperçu, français et anglais, 375 et 1 440 px, clair et sombre. Axe 4.14.1 passe de 32 alertes sérieuses à 32 réussites pour `label-content-name-mismatch` sur le bouton `.underline`. Contraste, largeur, ordre, quantités, ouverture au clavier et au clic, fermeture et retour du focus vérifiés. La capacité et le total du groupe restent absents pour l’invité et jusqu’à confirmation de la session. Ces contrôles ne couvrent ni un lecteur d’écran ni les autorisations du serveur.
+- 2026-12-27 — Avec les cartes de sources cachées, le JS initial passe de 139 980 à 139 982 octets gzip niveau 9, soit 18 octets de marge. La feuille publique reste identique. Les contrôles CSS, précache (20 fichiers) et modules interdits passent sur les deux builds. Relecture locale demandée avant intégration et contrôles sur pile.
