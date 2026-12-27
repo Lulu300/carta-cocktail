@@ -7,6 +7,7 @@ import {
   fireEvent,
   within,
 } from '../../test/test-utils';
+import { getFileInput as fileInput } from '../../test/fileInput';
 import { mockDownload } from '../../test/download';
 import { qk } from '../../queries/keys';
 import userEvent from '@testing-library/user-event';
@@ -109,12 +110,6 @@ const importDone: BottleImportConfirmResponse = {
 
 function mockPreview(preview: BottleImportPreviewResponse) {
   mockApiResponse('post', '/api/bottles/import/preview', preview);
-}
-
-function fileInput(): HTMLInputElement {
-  const input = document.querySelector('input[type="file"]');
-  if (!(input instanceof HTMLInputElement)) throw new Error('No file input');
-  return input;
 }
 
 beforeEach(() => {
@@ -1474,7 +1469,7 @@ describe('bottle import recovery', () => {
       next: 'Next',
       confirm: 'Confirm import',
       warning: 'Import outcome unknown',
-      stock: 'Stock checked for “stock.csv”',
+      stock: 'First stock check for “stock.csv”',
       counts: 'Total recorded 2 · Available 2 · Empty in history 0',
       again: 'Preview again',
       duplicates: '2 existing duplicates',
@@ -1487,7 +1482,7 @@ describe('bottle import recovery', () => {
       next: 'Suivant',
       confirm: "Confirmer l'import",
       warning: 'Résultat de l’import incertain',
-      stock: 'Stock vérifié pour « stock.csv »',
+      stock: 'Premier relevé du stock pour « stock.csv »',
       counts: 'Total enregistré 2 · Disponibles 2 · Vides dans l’historique 0',
       again: 'Nouvel aperçu',
       duplicates: '2 doublons existants',
@@ -1629,7 +1624,7 @@ describe('bottle import recovery', () => {
       expect(screen.queryByText('Confirm import')).not.toBeInTheDocument();
       expect(reads).toBe(1);
       await user.click(button('Check stock again'));
-      await screen.findByText('Stock checked for “bottles.json”');
+      await screen.findByText('First stock check for “bottles.json”');
       expect(reads).toBe(2);
       expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rum');
       expect(screen.getByRole('list')).not.toHaveTextContent('500 ml');

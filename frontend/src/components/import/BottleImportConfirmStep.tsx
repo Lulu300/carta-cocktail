@@ -5,6 +5,7 @@ import Button from '../ui/Button';
 import { useTranslation } from 'react-i18next';
 import type { BottleImportPreviewResponse, BottleImportResolutions, Category } from '../../types';
 import {
+  type StockMatch,
   countBottlesToCreate,
   countCategoriesToCreate,
   countDuplicateRows,
@@ -16,6 +17,7 @@ interface BottleImportConfirmStepProps {
   preview: BottleImportPreviewResponse;
   resolutions: BottleImportResolutions;
   existingCategories: Category[];
+  current?: StockMatch[];
 }
 
 /** What the confirmation creates, with the duplicates and the rows it would leave out. */
@@ -23,6 +25,7 @@ export default function BottleImportConfirmStep({
   preview,
   resolutions,
   existingCategories,
+  current,
 }: BottleImportConfirmStepProps) {
   const { t } = useTranslation();
   const categoriesToCreate = countCategoriesToCreate(resolutions, existingCategories);
@@ -61,6 +64,22 @@ export default function BottleImportConfirmStep({
           ))}
         </ul>
       </div>
+
+      {current && (
+        <Alert
+          tone={current.length ? 'warning' : 'info'}
+          title={t('bottles.importWizard.currentDestinations')}
+        >
+          {current.length ? (
+            <>
+              <p>{t('bottles.importWizard.addAgain')}</p>
+              <RecordedStock matches={current} />
+            </>
+          ) : (
+            <p>{t('bottles.importWizard.noDestinationMatches')}</p>
+          )}
+        </Alert>
+      )}
 
       {duplicateRows > 0 && (
         <Alert tone="warning" size="xs" title={t('bottles.importWizard.duplicatesWarningTitle')}>
@@ -126,6 +145,28 @@ export function BottleImportResult({
   );
 }
 
+function RecordedStock({ matches }: { matches: StockMatch[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="max-h-[30vh] overflow-y-auto space-y-3">
+      {matches.map((match) => (
+        <li key={match.id}>
+          <p className="font-semibold">
+            {match.name} · {t('units.ml', { value: match.capacityMl })} · {match.category}
+          </p>
+          <p className="tabular-nums">
+            {t('bottles.importWizard.recorded', {
+              total: match.total,
+              available: match.total - match.empty,
+              empty: match.empty,
+            })}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function UncertainNotice() {
   const { t } = useTranslation();
   return (
@@ -139,9 +180,9 @@ function UncertainNotice() {
 // the duplicate flags the server computes for the file's category on each preview.
 export function StockNotice({ state }: { state: BottleImportState }) {
   const { t } = useTranslation();
-  const checked =
-    'draft' in state ? state.draft.checked : 'checked' in state ? state.checked : undefined;
-  if (!checked) return null;
+  const source = 'draft' in state ? state.draft : state;
+  if (!('checked' in source) || !source.checked) return null;
+  const { checked, file } = source;
   return (
     <>
       <UncertainNotice />
@@ -152,27 +193,17 @@ export function StockNotice({ state }: { state: BottleImportState }) {
         {checked.matches.length ? (
           <>
             <p className="text-fg-muted">{t('bottles.importWizard.matches')}</p>
-            <ul className="max-h-[30vh] overflow-y-auto space-y-3">
-              {checked.matches.map((match) => (
-                <li key={match.id}>
-                  <p className="font-semibold">
-                    {match.name} · {t('units.ml', { value: match.capacityMl })} · {match.category}
-                  </p>
-                  <p className="tabular-nums">
-                    {t('bottles.importWizard.recorded', {
-                      total: match.total,
-                      available: match.total - match.empty,
-                      empty: match.empty,
-                    })}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <RecordedStock matches={checked.matches} />
           </>
         ) : (
           <p>{t('bottles.importWizard.noMatches')}</p>
         )}
       </details>
+      {checked.reselected && file && (
+        <p className="font-semibold wrap-anywhere">
+          {t('bottles.importWizard.newSelection', { file: file.name })}
+        </p>
+      )}
     </>
   );
 }

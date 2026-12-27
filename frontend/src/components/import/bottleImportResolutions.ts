@@ -309,11 +309,43 @@ export interface StockMatch {
   empty: number;
 }
 
+function product({ name, capacityMl }: Pick<Bottle, 'name' | 'capacityMl'>) {
+  return JSON.stringify([caseInsensitiveKey(name), capacityMl]);
+}
+
+// Preview compares category names from the file. Confirmation uses the chosen
+// destination, including renames and rows with no category in the file.
+export function destinationsOutsidePreview(
+  preview: BottleImportPreviewResponse,
+  resolutions: BottleImportResolutions,
+  categories: Category[],
+) {
+  const { categoryOf } = rowCategories(categories, resolutions.categories);
+  const keys = new Set<string>();
+  const key = (item: Pick<Bottle, 'name' | 'capacityMl'>, category: number | string) =>
+    JSON.stringify([product(item), category]);
+  preview.bottles.forEach(({ ref }, index) => {
+    const choice = resolutions.bottles[index];
+    if (choice?.action === 'skip') return;
+    const target = categoryOf(ref.categoryName, choice);
+    if (!target || caseInsensitiveKey(target.name) === caseInsensitiveKey(ref.categoryName)) return;
+    // A proposed new category could now exist under its chosen name.
+    keys.add(
+      key(
+        ref,
+        'categoryId' in target.choice ? target.choice.categoryId : caseInsensitiveKey(target.name),
+      ),
+    );
+  });
+  if (!keys.size) return null;
+  return (bottle: Bottle) =>
+    keys.has(key(bottle, bottle.categoryId)) ||
+    keys.has(key(bottle, caseInsensitiveKey(bottle.category.name)));
+}
+
 // The server previews the category in the file. The lost request may have put a row
 // elsewhere, so show the stock of the same name and capacity across all categories.
 export function matchingStock(rows: BottleImportPreviewResponse['bottles'], stock: Bottle[]) {
-  const product = ({ name, capacityMl }: Pick<Bottle, 'name' | 'capacityMl'>) =>
-    JSON.stringify([caseInsensitiveKey(name), capacityMl]);
   const products = new Set(rows.map(({ ref }) => product(ref)));
   const matches = new Map<string, StockMatch>();
   for (const bottle of stock) {

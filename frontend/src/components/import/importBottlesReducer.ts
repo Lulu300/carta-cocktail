@@ -7,6 +7,7 @@ import { buildAutoBottleImportResolutions, type StockMatch } from './bottleImpor
 
 export interface StockCheck {
   fileName: string;
+  reselected?: boolean;
   matches: StockMatch[];
 }
 
@@ -23,7 +24,8 @@ export interface BottleImportDraft extends ImportFile {
 export type BottleImportState =
   | ({ step: 'upload'; error?: string } & Partial<ImportFile>)
   | ({ step: 'previewing' } & ImportFile)
-  | { step: 'resolve' | 'confirm' | 'submitting'; draft: BottleImportDraft }
+  | { step: 'resolve' | 'submitting' | 'checking' | 'checkFailed'; draft: BottleImportDraft }
+  | { step: 'confirm'; draft: BottleImportDraft; current?: StockMatch[] }
   | { step: 'refused'; draft: BottleImportDraft; error: string }
   | {
       step: 'refreshing' | 'refreshFailed';
@@ -39,7 +41,8 @@ export type BottleImportAction =
   | { type: 'previewed'; preview: BottleImportPreviewResponse }
   | { type: 'previewFailed'; error: string }
   | { type: 'edit'; resolutions: BottleImportResolutions }
-  | { type: 'next' | 'back' | 'submit' }
+  | { type: 'next' | 'back' | 'submit' | 'check' }
+  | { type: 'checked'; draft: BottleImportDraft; matches?: StockMatch[] }
   | { type: 'refused'; error: string }
   | { type: 'uncertain' | 'refreshFailed' | 'retryRefresh' }
   | { type: 'refreshed'; matches: StockMatch[] }
@@ -72,17 +75,38 @@ function submissionTransition(state: DraftState, action: BottleImportAction): Bo
   return state;
 }
 
+function checkTransition(state: DraftState, action: BottleImportAction): BottleImportState {
+  const { draft } = state;
+  if (state.step === 'checkFailed') {
+    if (action.type === 'back' || action.type === 'next') return { step: 'resolve', draft };
+    if (action.type === 'check') return { step: 'checking', draft };
+    return state;
+  }
+  // Closing discards this review. A delayed response cannot settle a later draft.
+  if (action.type !== 'checked' || action.draft !== draft) return state;
+  return action.matches
+    ? { step: 'confirm', draft, current: action.matches }
+    : { step: 'checkFailed', draft };
+}
+
 function draftTransition(state: DraftState, action: BottleImportAction): BottleImportState {
   const { draft, step } = state;
   if (step === 'submitting') return submissionTransition(state, action);
+  if (step === 'checking' || step === 'checkFailed') return checkTransition(state, action);
   if (action.type === 'back')
     return step === 'resolve'
       ? { step: 'upload', file: draft.file, checked: draft.checked }
       : { step: 'resolve', draft };
   if (step === 'confirm' && action.type === 'submit') return { step: 'submitting', draft };
-  if (step !== 'resolve') return state;
+  return step === 'resolve' ? resolveTransition(state, action) : state;
+}
+
+function resolveTransition(state: DraftState, action: BottleImportAction): BottleImportState {
+  const { draft } = state;
+  if (action.type === 'check') return { step: 'checking', draft };
   if (action.type === 'next') return { step: 'confirm', draft };
-  if (action.type === 'edit') return { step, draft: { ...draft, resolutions: action.resolutions } };
+  if (action.type === 'edit')
+    return { step: 'resolve', draft: { ...draft, resolutions: action.resolutions } };
   return state;
 }
 
@@ -109,20 +133,12 @@ function recoveryTransition(
 // The page outlives the dialog. Let pending requests finish there, even when
 // the result or a failed stock read won't be seen until the next opening.
 function dismiss(state: BottleImportState): BottleImportState {
-  switch (state.step) {
-    case 'success':
-      return { step: 'upload' };
-    case 'upload':
-      return state.checked ? state : { step: 'upload' };
-    case 'refused':
-    case 'resolve':
-    case 'confirm': {
-      const { file, checked } = state.draft;
-      return checked ? { step: 'refreshed', file, checked } : { step: 'upload' };
-    }
-    default:
-      return state;
-  }
+  if (state.step === 'success') return { step: 'upload' };
+  if (state.step === 'upload') return state.checked ? state : { step: 'upload' };
+  if (!('draft' in state) || state.step === 'submitting') return state;
+  const { file, checked } = state.draft;
+  if (!checked) return { step: 'upload' };
+  return { step: checked.reselected ? 'upload' : 'refreshed', file, checked };
 }
 
 export function importBottlesReducer(
@@ -134,7 +150,13 @@ export function importBottlesReducer(
   switch (state.step) {
     case 'upload':
       if (action.type === 'select')
-        return { step: 'upload', file: action.file, error: action.error, checked: state.checked };
+        return {
+          step: 'upload',
+          file: action.file,
+          error: action.error,
+          // A new selection can have the same filename but different contents.
+          checked: state.checked && { ...state.checked, reselected: true },
+        };
       if (action.type === 'preview' && state.file)
         return { step: 'previewing', file: state.file, checked: state.checked };
       return state;

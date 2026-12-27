@@ -18,7 +18,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   const second = uniqueName('Amber');
 
   const attempts: unknown[] = [];
-  let previews = 0;
+  const uploads: string[] = [];
   let stockReads = 0;
   let releaseReply!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -26,7 +26,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   });
   page.on('request', (req) => {
     const path = new URL(req.url()).pathname;
-    if (path === '/api/bottles/import/preview') previews++;
+    if (path === '/api/bottles/import/preview') uploads.push(req.postDataBuffer()!.toString());
     if (path === '/api/bottles' && req.method() === 'GET') stockReads++;
   });
   await page.route('**/api/bottles/import/confirm', async (route) => {
@@ -62,17 +62,19 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   const confirm = action('Confirm import');
   const categories = dialog.getByRole('combobox', { name: 'Category', exact: true });
   await focused('Choose a file');
-  await dialog.locator('input[type="file"]').setInputFiles({
-    name: 'stock.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from(
-      [
-        'name,capacityMl,categoryName,quantity',
-        `${first},700,${original},2`,
-        `${second},700,${original},3`,
-      ].join('\n'),
-    ),
-  });
+  const choose = (category: string) =>
+    dialog.locator('input[type="file"]').setInputFiles({
+      name: 'stock.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        [
+          'name,capacityMl,categoryName,quantity',
+          `${first},700,${category},2`,
+          `${second},700,${original},3`,
+        ].join('\n'),
+      ),
+    });
+  await choose(original);
   await next.click();
   await focused('Check the rows');
   await categories.first().selectOption({ label: other });
@@ -87,7 +89,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await focused('Check the rows');
   await expect(categories.first().locator('option:checked')).toHaveText(other);
   await expect(action(`Restore ${second}`)).toHaveAttribute('aria-pressed', 'true');
-  expect(previews).toBe(1);
+  expect(uploads).toHaveLength(1);
   expect(attempts).toEqual([
     { 0: { action: 'import', categoryId: gold.id }, 1: { action: 'skip' } },
   ]);
@@ -123,7 +125,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
     0: { action: 'import', categoryId: rum.id },
     1: { action: 'skip' },
   });
-  expect(previews).toBe(1);
+  expect(uploads).toHaveLength(1);
   await expectFitsScreen(page);
   await expectAccessible(page);
 
@@ -135,13 +137,41 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
   await dialog.locator('summary').click();
   await expect(match).toBeVisible();
-  expect(previews).toBe(2);
+  expect(uploads).toHaveLength(2);
+  expect(attempts).toHaveLength(2);
+  await action('Back').click();
+  // A second file with the same name puts the first row in a different category.
+  // Its preview cannot see the earlier write in the original destination.
+  await action('Back').click();
+  await choose(other);
+  await next.click();
+  await focused('Check the rows');
+  await page.keyboard.press('Escape');
+  await open.click();
+  await focused('Choose a file');
+  await expect(dialog.getByText('New file selection for this import — “stock.csv”')).toBeVisible();
+  await next.click();
+  await focused('Check the rows');
+  expect(uploads).toHaveLength(4);
+  expect(uploads[3]).toContain('filename="stock.csv"');
+  expect(uploads[3]).toContain(`${first},700,${other},2`);
+  await expect(dialog.getByText('2 existing duplicates')).toHaveCount(0);
+  await categories.first().selectOption({ label: original });
+  await next.click();
+  await focused('Import summary');
+  const current = dialog.getByRole('status').filter({ hasText: first });
+  await expect(current).toContainText(original);
+  await expect(current).toContainText('Total recorded 2 · Available 2 · Empty in history 0');
+  expect(stockReads).toBe(3);
   expect(attempts).toHaveLength(2);
   await action('Back').click();
   await action(`Skip ${first}`).click();
   await categories.last().selectOption({ label: other });
   await next.click();
+  await focused('Import summary');
   await expect(dialog.getByText('Potential duplicates detected')).toHaveCount(0);
+  await expect(dialog.getByText('No matching bottles found in those categories.')).toBeVisible();
+  expect(stockReads).toBe(4);
   const updated = page.waitForResponse('**/api/bottles');
   await confirm.click();
   await focused('3 bottles imported');
@@ -151,7 +181,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
     1: { action: 'import', categoryId: gold.id },
   });
   const stock: { name: string; categoryId: number }[] = await (await updated).json();
-  expect(stockReads).toBe(3);
+  expect(stockReads).toBe(5);
   const destinations = (name: string) =>
     stock.filter((row) => row.name === name).map((row) => row.categoryId);
   expect(destinations(first)).toEqual([rum.id, rum.id]);

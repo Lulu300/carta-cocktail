@@ -33,6 +33,7 @@ import BottleImportConfirmStep, {
 } from './BottleImportConfirmStep';
 import {
   matchingStock,
+  destinationsOutsidePreview,
   missingDestination,
   countCategoriesToResolve,
   countCategoriesWithoutType,
@@ -121,7 +122,25 @@ function useImportRequests(
     dispatch({ type: 'success', result });
     onImported?.();
   }
-  return { preview, confirm, refresh };
+
+  async function review(draft: BottleImportDraft, categories: Category[]) {
+    const { preview, resolutions } = draft;
+    const include = draft.checked && destinationsOutsidePreview(preview, resolutions, categories);
+    if (!include) {
+      dispatch({ type: 'next' });
+      return;
+    }
+    dispatch({ type: 'check' });
+    try {
+      const { bottles } = await refreshBottleStock(client);
+      const matches = matchingStock(preview.bottles, bottles.filter(include));
+      dispatch({ type: 'checked', draft, matches });
+    } catch {
+      dispatch({ type: 'checked', draft });
+    }
+  }
+
+  return { preview, confirm, refresh, review };
 }
 
 interface RowsProps {
@@ -242,9 +261,9 @@ function StepContent({ label, children }: { label: string; children: ReactNode }
     const dialog = node.closest('dialog');
     if (!dialog) return;
     dialog.scrollTop = 0;
-    // The second press can land on the bare dialog after the footer moves.
+    // Keep the focused step when a second press lands where the old footer was.
     const keepStepFocus = (event: MouseEvent) => {
-      if (event.detail > 1 && event.target === dialog) event.preventDefault();
+      if (event.detail > 1 && document.activeElement === node) event.preventDefault();
     };
     dialog.addEventListener('mousedown', keepStepFocus);
     return () => dialog.removeEventListener('mousedown', keepStepFocus);
@@ -298,6 +317,8 @@ function useStepLabel(state: BottleImportState) {
   const keys = {
     previewing: 'common.loading',
     resolve: 'bottles.importWizard.steps.resolve',
+    checking: 'bottles.importWizard.checkingDestinations',
+    checkFailed: 'bottles.importWizard.destinationError',
     confirm: 'bottles.importWizard.confirmTitle',
     submitting: 'bottles.importWizard.importing',
     refused: 'bottles.importWizard.error',
@@ -338,13 +359,16 @@ function useCategoryWarning(
 export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
   const { t } = useTranslation();
   const [state, dispatch] = props.session;
-  const { preview, confirm, refresh } = useImportRequests(dispatch, props);
+  const { preview, confirm, refresh, review } = useImportRequests(dispatch, props);
   const categories = useCategories();
   const existingCategories = categories.data ?? [];
   const { data: categoryTypes = [] } = useCategoryTypes();
   const { step } = state;
   const label = useStepLabel(state);
-  const draft = 'draft' in state ? state.draft : undefined;
+  const draft =
+    state.step === 'resolve' || state.step === 'confirm' || state.step === 'checkFailed'
+      ? state.draft
+      : undefined;
   const { disabled: incomplete, blockingWarning } = useBlockingReasons(
     draft,
     existingCategories,
@@ -359,22 +383,30 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
     </Button>
   );
   function footer() {
-    if (state.step !== 'resolve' && state.step !== 'confirm') return;
+    if (!draft) return;
     return (
       <>
         <Button variant="ghost" className="mr-auto" onClick={back}>
           {t('bottles.importWizard.back')}
         </Button>
-        {state.step === 'resolve' ? (
-          <Button key="next" onClick={() => dispatch({ type: 'next' })} disabled={disabled}>
-            {t('bottles.importWizard.next')}
+        {state.step !== 'confirm' ? (
+          <Button
+            key={state.step}
+            onClick={(event) => {
+              if (event.detail < 2) void review(draft, existingCategories);
+            }}
+            disabled={disabled}
+          >
+            {state.step === 'checkFailed'
+              ? t('bottles.importWizard.retryRefresh')
+              : t('bottles.importWizard.next')}
           </Button>
         ) : (
           <Button
             key="confirm"
             onClick={(event) => {
               // A double click on Next is not consent to import.
-              if (event.detail < 2) void confirm(state.draft);
+              if (event.detail < 2) void confirm(draft);
             }}
             disabled={disabled}
           >
@@ -389,30 +421,29 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
     switch (state.step) {
       case 'upload':
         return <Upload state={state} dispatch={dispatch} preview={preview} />;
+      case 'checking':
       case 'previewing':
       case 'submitting':
         return <p role="status">{label}</p>;
+      case 'checkFailed':
+        return <Alert tone="danger">{label}</Alert>;
       case 'resolve':
+        return (
+          <Rows
+            draft={state.draft}
+            dispatch={dispatch}
+            existingCategories={existingCategories}
+            categoryTypes={categoryTypes}
+          />
+        );
       case 'confirm':
         return (
-          <>
-            {waitingForCategories}
-            {blockingWarning}
-            {state.step === 'resolve' ? (
-              <Rows
-                draft={state.draft}
-                dispatch={dispatch}
-                existingCategories={existingCategories}
-                categoryTypes={categoryTypes}
-              />
-            ) : (
-              <BottleImportConfirmStep
-                preview={state.draft.preview}
-                resolutions={state.draft.resolutions}
-                existingCategories={existingCategories}
-              />
-            )}
-          </>
+          <BottleImportConfirmStep
+            current={state.current}
+            preview={state.draft.preview}
+            resolutions={state.draft.resolutions}
+            existingCategories={existingCategories}
+          />
         );
       case 'refused':
       case 'success':
@@ -423,9 +454,10 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
             state={state}
             preview={preview}
             retry={() => {
-              if (state.step !== 'refreshFailed') return;
-              dispatch({ type: 'retryRefresh' });
-              void refresh(state.rows);
+              if (state.step === 'refreshFailed') {
+                dispatch({ type: 'retryRefresh' });
+                void refresh(state.rows);
+              }
             }}
             closeButton={closeButton}
           />
@@ -446,6 +478,8 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
     >
       <StepContent label={label}>
         <StockNotice state={state} />
+        {waitingForCategories}
+        {blockingWarning}
         {screen()}
       </StepContent>
     </WizardModal>

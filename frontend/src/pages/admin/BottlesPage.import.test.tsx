@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -6,6 +6,7 @@ import { createQueryClient } from '../../queries/queryClient';
 import { qk } from '../../queries/keys';
 import { buildBottle, buildCategory } from '../../test/factories';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import { getFileInput } from '../../test/fileInput';
 import { server } from '../../test/msw/server';
 import {
   captureRequest,
@@ -59,6 +60,7 @@ function rows(quantities = [2], existing = rum, duplicates = 0): BottleImportPre
 
 afterEach(() => {
   onlineManager.setOnline(true);
+  vi.restoreAllMocks();
   clearToasts();
 });
 
@@ -87,10 +89,8 @@ async function start(initial = rows()) {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   }
-  async function choose() {
-    const input = screen.getByRole('dialog').querySelector('input[type="file"]');
-    if (!(input instanceof HTMLInputElement)) throw new Error('Missing file input');
-    await user.upload(input, file);
+  async function choose(selection = file) {
+    await user.upload(getFileInput(), selection);
     await user.click(button('Next'));
     await focused('Check the rows');
   }
@@ -248,19 +248,19 @@ it('keeps the cross-category snapshot through reselection, fresh choices and a l
   await user.click(button('Next'));
   await focused('Import summary');
   expect(dialog().getByRole('alert')).toHaveTextContent('Import outcome unknown');
-  await user.click(dialog().getByText('Stock checked for “stock.csv”'));
-  expect(dialog().getByText(/Total recorded 3/)).toBeVisible();
+  await user.click(dialog().getByText('First stock check for “stock.csv”'));
+  expect(dialog().getAllByText(/Total recorded 3/)).toHaveLength(2);
   mockApiError('post', confirm, 409, 'Conflict');
   const refused = captureRequest('post', confirm);
   await user.click(button('Confirm import'));
   await focused('Import error');
   expect(dialog().getByText(/The last attempt was rejected/)).toBeVisible();
   expect(dialog().getByText('Import outcome unknown')).toBeVisible();
-  expect(dialog().getByText('Stock checked for “stock.csv”')).toBeVisible();
+  expect(dialog().getByText('First stock check for “stock.csv”')).toBeVisible();
   expect([lost.count(), refused.count()]).toEqual([1, 1]);
 });
 
-it.each(['204', 'incomplete', 'invalid row'])(
+it.each(['204', 'incomplete', 'invalid row', 'mismatched lengths'])(
   'retains the file and warning on a %s preview after a partial confirmation',
   async (failure) => {
     const { user, submit } = await start();
@@ -268,7 +268,10 @@ it.each(['204', 'incomplete', 'invalid row'])(
     const attempts = captureRequest('post', confirm);
     await submit();
     await focused('Import outcome unknown');
-    const invalid = failure === 'incomplete' ? { payload: {} } : { ...rows(), bottles: [{}] };
+    const invalid =
+      failure === 'incomplete'
+        ? { payload: {} }
+        : { ...rows(), bottles: failure === 'invalid row' ? [{}] : [] };
     server.use(
       http.post(preview, () =>
         failure === '204' ? new HttpResponse(null, { status: 204 }) : HttpResponse.json(invalid),
@@ -334,7 +337,7 @@ it('keeps the snapshot distinct from an update received after the preview', asyn
     await client.refetchQueries({ queryKey: qk.bottles });
   });
   expect(client.getQueryData(qk.bottles)).toMatchObject({ bottles: imported });
-  await user.click(dialog().getByText('Stock checked for “stock.csv”'));
+  await user.click(dialog().getByText('First stock check for “stock.csv”'));
   expect(dialog().getByText(/No bottles with the same name/)).toBeVisible();
   expect(dialog().getByText('Import outcome unknown')).toBeVisible();
   expect([previews.count(), attempts.count()]).toEqual([2, 1]);
@@ -359,7 +362,7 @@ it('keeps the 50 + 10 batches distinct when a late write appears only on the nex
   await user.click(button('Next'));
   await focused('Import summary');
   expect(dialog().getByText('10')).toBeVisible();
-  await user.click(dialog().getByText('Stock checked for “stock.csv”'));
+  await user.click(dialog().getByText('First stock check for “stock.csv”'));
   expect(dialog().getByText(/No bottles with the same name/)).toBeVisible();
   expect([first.count(), initialRead.count()]).toEqual([1, 2]);
   mockApiResponse('post', confirm, { ...done, created: { bottles: 10 } }, 201);
@@ -371,3 +374,137 @@ it('keeps the 50 + 10 batches distinct when a late write appears only on the nex
   });
   expect(next.count()).toBe(1);
 });
+
+async function recoverInGold(initial = rows()) {
+  const page = await start(initial);
+  const { user, submit, initialRead } = page;
+  await user.selectOptions(destination(), 'Gold');
+  mockNetworkError('post', confirm);
+  const attempts = captureRequest('post', confirm);
+  await submit();
+  await focused('Import outcome unknown');
+  expect(dialog().getByText(/No bottles with the same name/)).toBeVisible();
+  expect(await attempts.body).toMatchObject({
+    resolutions: { bottles: { 0: { action: 'import', categoryId: gold.id } } },
+  });
+  expect(initialRead.count()).toBe(2);
+  return { ...page, attempts };
+}
+
+it.each(['Rum', ''])(
+  'finds a late write in Gold outside the preview for file category "%s"',
+  async (categoryName) => {
+    const initial = rows();
+    if (!categoryName) {
+      initial.payload.categories = [];
+      initial.categories = [];
+      initial.bottles[0]!.needsCategory = true;
+      initial.bottles[0]!.ref.categoryName = '';
+    }
+    const { user, previews, attempts } = await recoverInGold(initial);
+    // The two records appear before preview. It only compares the category in the file.
+    mockApiResponse('get', stock, imported);
+    const reads = captureRequest('get', stock);
+    await user.click(button('Preview again'));
+    await focused('Check the rows');
+    expect(dialog().queryByText(/existing duplicates/)).toBeNull();
+    await user.selectOptions(destination(), 'Gold');
+    await user.dblClick(button('Next'));
+    await focused('Import summary');
+    const current = dialog().getByText(/Total recorded 2/);
+    expect(current).toBeVisible();
+    expect(current.closest('li')).toHaveTextContent('Reserve · 700 ml · Gold');
+    expect(dialog().queryByText('Potential duplicates detected')).toBeNull();
+    expect(button('Confirm import')).toBeEnabled();
+    expect([reads.count(), previews.count(), attempts.count()]).toEqual([1, 2, 1]);
+    await user.click(button('Back'));
+    await user.selectOptions(destination(), 'Rum');
+    await user.click(button('Next'));
+    await focused('Import summary');
+    expect(dialog().queryByText(/Total recorded 2/)).toBeNull();
+    expect(reads.count()).toBe(categoryName ? 1 : 2);
+  },
+);
+
+it('blocks review on a failed destination check and reads once per retry, not per repeated row', async () => {
+  const { user, attempts } = await recoverInGold();
+  mockApiResponse('post', preview, rows([2, 1], rum, 1));
+  await user.click(button('Preview again'));
+  await focused('Check the rows');
+  for (const choice of dialog().getAllByRole('combobox', { name: 'Category' }))
+    await user.selectOptions(choice, 'Gold');
+  mockApiError('get', stock, 503, 'Offline');
+  const failed = captureRequest('get', stock);
+  await user.click(button('Next'));
+  await focused(/Could not check the selected categories/);
+  expect(dialog().queryByText('Confirm import')).toBeNull();
+  const release = holdApiResponse('get', stock, [
+    ...imported,
+    buildBottle({ ...record, id: 3, category: rum }),
+  ]);
+  const reads = captureRequest('get', stock);
+  await user.dblClick(button('Check stock again'));
+  await focused(/Checking stock in/);
+  expect(dialog().queryByText('Confirm import')).toBeNull();
+  release();
+  await focused('Import summary');
+  expect(dialog().getByText('Potential duplicates detected')).toBeVisible();
+  expect(dialog().getByText('Total recorded 2 · Available 2 · Empty in history 0')).toBeVisible();
+  expect(dialog().queryByText(/Total recorded 1/)).toBeNull();
+  expect([failed.count(), reads.count(), attempts.count()]).toEqual([1, 1, 1]);
+});
+
+it('cannot confirm a delayed destination check after closing and reopening the dialog', async () => {
+  const { user, close, open, client, attempts, previews } = await recoverInGold();
+  await user.click(button('Preview again'));
+  await focused('Check the rows');
+  await user.selectOptions(destination(), 'Gold');
+  const release = holdApiResponse('get', stock, imported);
+  const reads = captureRequest('get', stock);
+  await user.click(button('Next'));
+  await focused(/Checking stock in/);
+  await close('escape');
+  await open();
+  await focused('Import outcome unknown');
+  release();
+  await waitFor(() => expect(client.getQueryData(qk.bottles)).toMatchObject({ bottles: imported }));
+  await focused('Import outcome unknown');
+  expect(dialog().queryByText('Confirm import')).toBeNull();
+  expect(button('Preview again')).toBeEnabled();
+  expect([reads.count(), previews.count(), attempts.count()]).toEqual([1, 2, 1]);
+});
+
+it.each(['other.csv', 'stock.csv'])(
+  'identifies and sends the replacement %s after reopening',
+  async (name) => {
+    const { user, choose, close, open, attempts } = await recoverInGold();
+    await user.click(button('Preview again'));
+    await focused('Check the rows');
+    await user.click(button('Back'));
+    const selection = new File(['replacement-content'], name);
+    await choose(selection);
+    const label = 'New file selection for this import — “' + name + '”';
+    expect(dialog().getByText(label)).toBeVisible();
+    await user.click(button('Next'));
+    await focused('Import summary');
+    expect(dialog().getByText(label)).toBeVisible();
+    await close('cross');
+    await open();
+    await focused('Choose a file');
+    expect(dialog().getByText('Import outcome unknown')).toBeVisible();
+    expect(dialog().getByText('First stock check for “stock.csv”')).toBeVisible();
+    expect(dialog().getByText(label)).toBeVisible();
+    expect(dialog().queryByText('Preview again')).toBeNull();
+    // Inspect the FormData before jsdom files cross into Node's fetch.
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const sent = captureRequest('post', preview);
+    await user.click(button('Next'));
+    await focused('Check the rows');
+    const body = fetch.mock.calls[0]?.[1]?.body;
+    if (!(body instanceof FormData)) throw new Error('Expected multipart body');
+    const uploaded = body.get('file');
+    expect(uploaded).toBe(selection);
+    expect(await selection.text()).toBe('replacement-content');
+    expect([sent.count(), attempts.count()]).toEqual([1, 1]);
+  },
+);

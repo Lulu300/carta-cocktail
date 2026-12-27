@@ -96,6 +96,30 @@ describe('bottle import transitions', () => {
     expect(reduce({ step: 'upload', file }, dismiss)).toEqual({ step: 'upload' });
   });
 
+  it('requires a current check for each review and ignores a late result after dismissal', () => {
+    const refreshing = reduce(submission().sending, { type: 'uncertain' });
+    const first = reduce(refreshing, { type: 'refreshed', matches: [] });
+    const rows = () => reduce(reduce(first, { type: 'preview' }), { type: 'previewed', preview });
+    const start = () => reduce(rows(), { type: 'check' });
+    const pending = start();
+    if (pending.step !== 'checking') throw new Error('Missing check');
+    cannotSubmit(pending);
+    const late = { type: 'checked' as const, draft: pending.draft, matches: [] };
+    const dismissed = reduce(pending, { type: 'dismiss' });
+    expect(dismissed).toEqual(first);
+    expect(reduce(dismissed, late)).toBe(dismissed);
+    const next = start();
+    expect(reduce(next, late)).toBe(next);
+    const failed = reduce(pending, { type: 'checked', draft: pending.draft });
+    expect(failed.step).toBe('checkFailed');
+    expect(reduce(failed, { type: 'submit' })).toBe(failed);
+    expect(reduce(failed, { type: 'back' })).toEqual(rows());
+    const retry = reduce(failed, { type: 'check' });
+    const summary = reduce(retry, late);
+    expect(summary).toMatchObject({ step: 'confirm', current: [] });
+    expect(reduce(summary, { type: 'back' })).toEqual(rows());
+  });
+
   it('cannot leave success or confirm without a file', () => {
     const initial: BottleImportState = { step: 'upload' };
     expect(reduce(initial, { type: 'preview' })).toBe(initial);
