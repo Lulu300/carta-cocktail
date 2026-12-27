@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source not './test';
+@source not './**/*.test.*';
 
 /*
  * Design tokens of the "Comptoir" art direction (E-64): walnut, brass and cream. Plain
