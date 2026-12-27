@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
@@ -58,8 +58,10 @@ Le contrat des deux routes ne change pas : la recette est déjà supprimée ou m
 - [ ] Une photo référencée par deux recettes reste en place tant que l’une d’elles l’utilise, et disparaît avec la dernière.
 - [ ] Si la vérification des références échoue, aucun fichier n’est supprimé, la réponse de la route ne change pas et l’échec est journalisé.
 - [ ] Quand la vérification et le nettoyage réussissent, les fichiers que plus aucune recette n’utilise sont supprimés. En cas d’échec du nettoyage, le fichier concerné reste en place et l’erreur est journalisée.
-- [ ] Pour une sauvegarde initialement complète, l’export puis la restauration après chaque opération restituent les octets des photos restantes. Seule exception acceptée le 27 décembre 2026, un échec de vérification ou de nettoyage laisse une ancienne photo sans référence qui occupe, sous une autre casse ou forme Unicode, la place d’une copie recréable absente sous son nom exact. Si le volume confond ces noms, l’export réussit et C-110 refuse la restauration (400) avant toute bascule. Après vérification des références et mise à l’abri du fichier, la restauration d’une copie corrigée réussit, ZIP d’origine intact.
-- [ ] Aucune nouvelle règle de refus à la restauration, aucune migration.
+- [ ] Pour une sauvegarde initialement complète, toute restauration réussie restitue les octets des photos restantes aux chemins demandés. Si un échec de vérification ou de nettoyage laisse une ancienne photo sans référence à la place d’une copie recréable sous une autre graphie, C-110 refuse avant toute bascule (400). Le retrait sur copie exige une entrée simple, unique, réellement inutilisée et mise à l’abri.
+- [ ] Quand les deux images sont nécessaires, conserver les chemins à la racine et en sous-dossier et leurs contenus, ou refuser avant bascule (400) si leur coexistence sûre est impossible. Aucune image nécessaire ignorée, aplatie ou remplacée. Vérifier l’instance, la session, le jeton et le ZIP après refus.
+- [ ] Pour l’alias encore servi qui déclenche C-110, documenter et tester séparément la réattribution à la bonne recette sous un nom distinct sur copie isolée. Vérifier les associations, les GET, les octets et le nouvel aller-retour, l’intégrité du ZIP source et les arrêts au moindre doute.
+- [ ] Maintenir C-107 à C-110, les plafonds, les contrats des deux routes, le format et le traitement des autres archives. Aucune migration ni réattribution automatique en production.
 
 ## Tests à ajouter ou adapter
 
@@ -87,6 +89,8 @@ Le volume insensible peut être simulé comme dans [backup.test.ts](../../../bac
 - **Concurrence.** Lire les références après la modification de la recette ne suffit pas si une autre requête modifie une recette entre la lecture et la suppression du fichier. L’étudier et consigner la garantie obtenue.
 - **Comparaison des noms.** `photoReferences` ([photoInventory.ts](../../../backend/src/services/photoInventory.ts)) compare en minuscules, ce qui conserve par prudence sur un volume sensible mais ne couvre pas les formes Unicode. Ne pas créer de fichier à partir d’un nom lu en base : `safeUploadPath` reste le seul passage.
 - **Copie commune.** La supprimer est sans perte si la photo restante permet de la refaire. La garder peut montrer l’image de la photo supprimée. Le sort de la miniature relève de [C-115](C-115-photos-sharing-reduced-copies.md), jamais au prix d’une photo principale.
+- **Restauration.** Ne jamais écrire à partir d’une référence décodée. Sélectionner uniquement des entrées du ZIP et contrôler leurs chemins, fichiers et dossiers sur le volume de préparation avant la bascule. Distinguer une mention dans une URL d’une image réellement demandée.
+- **Réattribution.** Conserver le ZIP source et toutes les images. Aucune intervention sur l’instance active. Confirmer l’identité de la recette et de la photo servie sur une copie de confiance, arrêter en cas d’ambiguïté. Ne jamais confondre cette intervention avec le retrait d’une entrée inutilisée.
 - `setImage` retire aussi les fichiers d’un envoi qui échoue. Leur nom est un UUID neuf : ce nettoyage doit continuer.
 - Données synthétiques seulement, aucun détail d’installation réelle dans la fiche ou la PR.
 
@@ -250,3 +254,10 @@ Accord consigné au commit `5c84e3d8`, puis fusion locale de `origin/develop` à
 **Questions au propriétaire et reprise.** Quand le ZIP contient deux images indispensables sous le même nom à la racine et en sous-dossier, faut-il étendre la restauration pour conserver les deux chemins avec contrôle préalable des collisions, ou refuser avant bascule si les deux ne peuvent être garantis ? La première option modifie le traitement des sous-dossiers. La seconde préserve l’instance mais le ZIP n’est plus automatiquement restaurable. Pour le cas mixte C-110, faut-il prévoir une procédure distincte de réattribution sur copie isolée après identification des images, ou s’en tenir à l’arrêt et à une intervention manuelle spécialisée ? Aucune extension d’accord ni décision appliquée. Reprendre après réponse consignée et signal du coordinateur.
 
 **Contrôles locaux.** Quatre suites ciblées sous Node 26.15.0, 515 réussites et six cas de coexistence ignorés sur APFS insensible, 523 réussites sur le sensible, dont deux simulations supplémentaires. Aucune simulation du volume dans les sondes. Format, types et lint réussis. Guide à `80044e08`. Aucun changement de base, de restauration ou de frontend, aucune validation réelle ni publication.
+
+### 2026-12-27 · Décisions du propriétaire sur les deux cas et reprise
+
+1. « Conserver les deux chemins si les contrôles le permettent, sinon refuser avant tout remplacement (recommandé) ». La restauration doit restituer les deux images nécessaires à leur chemin, ou refuser en HTTP 400 avant la bascule si elles ne peuvent coexister en sécurité. L’autorisation concerne ces chemins indispensables uniquement.
+2. « Prévoir et tester une procédure séparée sur une copie isolée, en gardant le ZIP original intact (recommandé) ». Pour le refus C-110 avec alias encore servi, rattacher la photo sous un nom distinct à la bonne recette uniquement sur une copie isolée et vérifiée. Aucune réattribution automatique en production.
+
+Ces décisions remplacent la restriction antérieure sur la restauration dans ces cas. Elles ne dispensent d’aucun contrôle de confinement, de collision ou de taille. Le retrait d’une entrée inutilisée reste une procédure distincte. Reprise locale autorisée à `882f264c8254beed8c531680154a5fb14f5d1f6c`, sur la même branche et sans changement de base.
