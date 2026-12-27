@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/components/admin/bottles/BottleRow.tsx, frontend/src/components/admin/bottles/BottleGroupRow.tsx, frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/useMenuFilter.ts, frontend/src/utils/bottleGrouping.ts, frontend/src/utils/bottleGroupKey.ts, frontend/src/pages/public/MenuPublicPage.bottles.test.tsx, docs/plan/tasks/E-127-location-button-accessible-name.md]
 sources: ["14-audit.md §V9", "14-audit.md §S8"]
 branch: fix/E-118-bottle-strength-groups
-pr:
+pr: 463
 ---
 
 ## Contexte
@@ -47,3 +47,7 @@ Ne pas changer l’identité métier ni divulguer davantage d’informations aux
 - 2026-12-27 — Ajout de la fiche [E-127](E-127-location-button-accessible-name.md) au périmètre documentaire pour suivre séparément l’alerte axe préexistante sur le nom accessible du bouton des emplacements. Sa correction et ses tests restent à E-127.
 - 2026-12-27 — Après relecture, branche locale renommée en `fix/E-118-bottle-strength-groups`. Le test associé `MenuPublicPage.bottles.test.tsx` isole les nouveaux scénarios de session avec `AppProviders`, les traductions et MSW. La suite principale simule `useAuth` et la suite de navigation traite de l’historique. Le nouveau test vérifie aussi que la capacité et le badge de quantité restent absents pendant la validation du jeton enregistré. Ces contrôles portent sur l’affichage, sans évaluer les autorisations du serveur.
 - 2026-12-27 — Sur `8ff984eb`, cinq passages ciblés ont chacun reproduit deux avertissements React de `SiteSettingsProvider` hors `act`. Le test attend désormais le zéro visible puis vérifie avec `waitFor` que MSW a reçu la requête de session. La réponse reste retenue jusqu’au contrôle de l’absence de la capacité, du badge et de la puce. Après libération dans `finally`, les trois sont visibles. Cinq nouveaux passages et les 181 tests ciblés réussissent sans ces avertissements.
+- 2026-12-27 — Les 181 tests ciblés précèdent le commit `8a41316a`. Sur cette tête propre, les 2 841 tests frontend réussissent. La fusion locale de `12cafe4d` après E-105 donne `c5a2dd33`, sans chemin commun et avec des diffs identiques dans les deux sens.
+  - Sur cette fusion, les six scripts initiaux totalisent 139 980 octets gzip niveau 9, soit 20 octets de marge. La feuille publique pèse 13 679 octets gzip. Les cartes cachées confirment que le regroupement du stock reste différé et absent des 20 fichiers du précache.
+  - Les 20 scénarios Chromium avec API simulée retrouvent les observations de `4a018ad0` en français et en anglais, à 375 et 1 440 px. Quatre essais supplémentaires sur carte publiée vérifient que le zéro apparaît pendant l’attente de la session et que le badge, la puce et la capacité ne sont visibles qu’après confirmation. L’alerte axe déjà suivie par E-127 revient dans les 16 cas de carte et d’aperçu et dans les quatre essais après confirmation. Le contrôle de contraste passe dans les états mesurés.
+  - Les 23 commandes ciblées réussissent, dont 2 875 tests frontend sans avertissement hors `act`, deux passages Smoke et les quatre profils Playwright. Sur 600 requêtes par lancement, les profils principal, menus, public et mobile en utilisent 417, 188, 343 et 346, sans requête restée sans réponse ni HTTP 429. Le bilan complet de la tête finale est à consigner dans la [PR nº 463](https://github.com/Lulu300/carta-cocktail/pull/463).
