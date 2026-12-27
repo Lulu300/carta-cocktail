@@ -760,6 +760,7 @@
     "newPasswordPlaceholder": "Laisser vide pour ne pas changer",
     "confirmPassword": "Confirmer le mot de passe",
     "confirmPasswordPlaceholder": "Retaper le nouveau mot de passe",
+    "sessionChanged": "Votre session a changé. Rechargez la page avant de modifier le profil.",
     "profileUpdated": "Profil mis à jour",
     "logoutEverywhere": "Se déconnecter partout",
     "confirmLogoutEverywhere": "Tous les appareils, celui-ci compris, seront déconnectés et devront saisir à nouveau le mot de passe. À utiliser si un appareil a été perdu ou partagé.",

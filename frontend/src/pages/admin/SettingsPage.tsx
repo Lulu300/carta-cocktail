@@ -87,7 +87,13 @@ function needsAdminAttention(result: BackupRestoreResult): boolean {
   return result.restartRecommended || result.skippedFiles > 0;
 }
 
-function RestoreReport({ result }: { result: BackupRestoreResult }) {
+function RestoreReport({
+  result,
+  onSignIn,
+}: {
+  result: BackupRestoreResult;
+  onSignIn: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className="mt-4 space-y-3">
@@ -103,7 +109,7 @@ function RestoreReport({ result }: { result: BackupRestoreResult }) {
           {t('settings.backup.skippedFiles', { count: result.skippedFiles })}
         </p>
       )}
-      <Button variant="secondary" size="sm" onClick={openSignInAfterRestore}>
+      <Button variant="secondary" size="sm" onClick={onSignIn}>
         {result.restartRecommended
           ? t('settings.backup.signInAfterRestart')
           : t('auth.signInAgain')}
@@ -194,6 +200,16 @@ function SiteSettingsForm({ initial }: { initial: AdminSiteSettings }) {
   );
 }
 
+function profileValidationError(
+  sessionToken: string | null,
+  password: string,
+  confirmation: string,
+) {
+  // HTTP reads storage at dispatch. Never send these credentials with a different session.
+  if (!sessionToken || readSessionToken() !== sessionToken) return 'settings.sessionChanged';
+  if (password && password !== confirmation) return 'settings.passwordMismatch';
+}
+
 export default function SettingsPage() {
   const { t } = useTranslation();
   const { user, updateSession, logout, token: sessionToken } = useAuth();
@@ -244,8 +260,9 @@ export default function SettingsPage() {
     setProfileMessage('');
     setProfileError('');
 
-    if (newPassword && newPassword !== confirmPassword) {
-      setProfileError(t('settings.passwordMismatch'));
+    const validationError = profileValidationError(sessionToken, newPassword, confirmPassword);
+    if (validationError) {
+      setProfileError(t(validationError));
       return;
     }
 
@@ -348,6 +365,11 @@ export default function SettingsPage() {
     }
   };
 
+  const signInAfterRestore = () => {
+    guard?.endSession();
+    openSignInAfterRestore();
+  };
+
   const handleBackupImport = async () => {
     if (!backupFile) return;
     const confirmed = await confirm({
@@ -372,7 +394,6 @@ export default function SettingsPage() {
         setBackupError(restoreMayStillRun('settings.backup.restoreNoAnswer'));
         return;
       }
-      guard?.endSession();
       setBackupFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       // Every restore signs the admin out (the session is revoked, at once or when the backend
@@ -386,7 +407,7 @@ export default function SettingsPage() {
         setRestoreResult(result);
       } else {
         // Nothing to read here: the sign-in page says that the backup was restored.
-        openSignInAfterRestore();
+        signInAfterRestore();
       }
     } catch (err: unknown) {
       showBackupError(err, restoreMayStillRun('settings.backup.restoreTimeout'));
@@ -561,7 +582,7 @@ export default function SettingsPage() {
         </div>
 
         {backupMessage && <p className="mt-4 text-sm text-success">{backupMessage}</p>}
-        {restoreResult && <RestoreReport result={restoreResult} />}
+        {restoreResult && <RestoreReport result={restoreResult} onSignIn={signInAfterRestore} />}
         {backupError && (
           <p role="alert" className="mt-4 text-sm text-danger">
             {backupError}

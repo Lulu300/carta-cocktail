@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import {
   UNSAFE_NavigationContext as NavigationContext,
   Link,
@@ -43,15 +43,20 @@ export default function AdminLayout() {
   const { guard, navigation, question } = useAdminNavigation();
   const { logout } = useAuth();
   const navigate = useNavigate();
+  // A password change can rotate this tab's session while the dialog is open.
+  const currentLogout = useRef(logout);
+  useLayoutEffect(() => {
+    currentLogout.current = logout;
+  }, [logout]);
   const handleLogout = () =>
     guard.request(() => {
-      logout();
+      currentLogout.current();
       void navigate('/login');
     });
   return (
     <NavigationContext.Provider value={navigation}>
       <UnsavedChangesContext.Provider value={guard}>
-        <AdminShell onLogout={handleLogout} onReload={guard.reload} />
+        <AdminShell onLogout={handleLogout} onReload={guard.reload} onEdit={guard.edit} />
         <ConfirmDialog
           key={question.id}
           open={question.open}
@@ -68,7 +73,15 @@ export default function AdminLayout() {
   );
 }
 
-function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: () => void }) {
+function AdminShell({
+  onLogout,
+  onReload,
+  onEdit,
+}: {
+  onLogout: () => void;
+  onReload: () => void;
+  onEdit: () => void;
+}) {
   const { t } = useTranslation();
   const { siteSettings } = useSiteSettings();
   const location = useLocation();
@@ -225,7 +238,7 @@ function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: ()
           <UpgradeNoticeBanner />
           <UpdateAvailableBanner onReload={onReload} className="mx-6 mt-4" />
 
-          <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 p-6">
+          <main onChangeCapture={onEdit} id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 p-6">
             {/* The sidebar and header stay when a page fails: the way out is the dashboard */}
             <RouteErrorBoundary
               fullScreen={false}

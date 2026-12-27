@@ -1,18 +1,37 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { use, createContext, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import { UNSAFE_NavigationContext as NavigationContext, useLocation } from 'react-router-dom';
+import { createPageTransition } from './pageTransition';
 import { pageHistory } from './pageHistory';
 
 type Action = () => void;
 
-function createGuard(show: (open: boolean) => void) {
+interface DeferredPage {
+  key: string;
+  ready: Promise<void>;
+}
+
+function createGuard(show: (open: boolean) => void, defer: (page?: DeferredPage) => void) {
   let drafts = 0;
   let pending: Action | undefined;
-  let leaving = false;
-  let restoreEntry: Action | undefined;
-  let afterRestore: Action | undefined;
-  let replay: number | undefined;
+  let currentKey: string;
+  let replacementKey: string | undefined;
   let preserving = false;
   let ended = false;
+  const transition = createPageTransition(block, holdPage);
+
+  // The pending lazy module may resolve before history.go returns. Suspend
+  // only the incoming route until the router can process the cancellation.
+  function holdPage() {
+    let release!: Action;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    defer({ key: currentKey, ready });
+    return () => {
+      release();
+      defer();
+    };
+  }
 
   function warnOnExit(event: BeforeUnloadEvent) {
     event.preventDefault();
@@ -20,11 +39,14 @@ function createGuard(show: (open: boolean) => void) {
     event.returnValue = true;
     // Back twice can interrupt a pending inverse traversal with a native
     // prompt. Retry if the browser keeps this document.
-    restoreEntry?.();
+    transition.retry();
   }
 
-  function register() {
+  function register(key: string) {
     drafts++;
+    // A cached destination can mount its fields before the layout commits
+    // the new key. Only the outgoing page can cancel its own departure.
+    if (key === currentKey) transition.edit();
     if (!ended) window.addEventListener('beforeunload', warnOnExit);
     pageHistory.dirty = true;
     return () => {
@@ -32,17 +54,27 @@ function createGuard(show: (open: boolean) => void) {
       if (!drafts) {
         window.removeEventListener('beforeunload', warnOnExit);
         pageHistory.dirty = false;
+        // A save may finish while the question is open. Let all layout
+        // effects register newer drafts and refresh session callbacks first.
+        if (pending)
+          queueMicrotask(() => {
+            if (!drafts && pending && pageHistory.onPop === transition.pop) answer(true);
+          });
       }
     };
   }
 
-  function request(action: Action) {
-    if (leaving) return;
-    if (preserving || ended) return action();
-    if (pending) return;
-    if (!drafts) return action();
+  function block(action: Action) {
+    if (pending || transition.busy()) return true;
+    if (!drafts || ended) return false;
     pending = action;
     show(true);
+    return true;
+  }
+
+  function request(action: Action) {
+    if (preserving || ended) return action();
+    if (!block(action)) transition.leave(action);
   }
 
   function answer(leave: boolean) {
@@ -50,75 +82,42 @@ function createGuard(show: (open: boolean) => void) {
     pending = undefined;
     show(false);
     if (!leave || !action) return;
-    leaving = true;
-    if (restoreEntry) afterRestore = action;
-    else action();
+    transition.leave(action);
   }
 
-  // BrowserRouter has no useBlocker. Its entries carry idx, and popstate arrives
-  // *after* traversal. Hide the attempted traversal and its inverse from the
-  // router, then replay only the first requested delta if the admin accepts.
   function watchHistory() {
-    leaving = false;
-    const origin = window.history.state?.idx;
-    let timer: number | undefined;
-
-    function restore() {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const index = window.history.state?.idx;
-        if (Number.isInteger(index) && index !== origin) window.history.go(origin - index);
-      }, 0);
-    }
-
-    function pop(event: PopStateEvent) {
-      const index = event.state?.idx;
-      if (ended || !Number.isInteger(index) || !Number.isInteger(origin)) return;
-      if (replay === index) {
-        replay = undefined;
-        return;
-      }
-      if (!drafts && !pending && !restoreEntry) return;
-      event.stopImmediatePropagation();
-      window.clearTimeout(timer);
-      if (index === origin) {
-        restoreEntry = undefined;
-        const resume = afterRestore;
-        afterRestore = undefined;
-        resume?.();
-        return;
-      }
-      restoreEntry = restore;
-      // Coalesce rapid traversals. Another Back may already be queued and
-      // cancel a history.go issued synchronously inside popstate.
-      restore();
-      request(() => {
-        replay = index;
-        window.history.go(index - origin);
-      });
-    }
-    pageHistory.onPop = pop;
+    pageHistory.onPop = transition.pop;
     return () => {
-      window.clearTimeout(timer);
-      restoreEntry = undefined;
+      transition.reset();
       delete pageHistory.onPop;
     };
   }
 
   return {
-    hasDrafts: () => drafts > 0 || !!pending || leaving,
+    hasDrafts: () => drafts > 0 || !!pending || transition.busy(),
+    edit() {
+      if (drafts) transition.edit();
+    },
+    commit(key: string) {
+      currentKey = key;
+      if (key !== replacementKey) transition.commit();
+      replacementKey = undefined;
+    },
     register,
     request,
     answer,
     watchHistory,
     // Creation can become editing without leaving the same keyed recipe form.
     preserveDraft(action: Action) {
-      preserving = true;
-      try {
-        action();
-      } finally {
-        preserving = false;
-      }
+      transition.preserve(() => {
+        preserving = true;
+        try {
+          action();
+          replacementKey = window.history.state?.key;
+        } finally {
+          preserving = false;
+        }
+      });
     },
     reload() {
       request(() => {
@@ -128,6 +127,8 @@ function createGuard(show: (open: boolean) => void) {
     },
     endSession() {
       ended = true;
+      transition.reset();
+      delete pageHistory.onPop;
       if (pending) answer(false);
       window.removeEventListener('beforeunload', warnOnExit);
     },
@@ -139,9 +140,10 @@ export const UnsavedChangesContext = createContext<ReturnType<typeof createGuard
 /** Register only a dirty flag. Field values, especially passwords, stay with their form. */
 export function useUnsavedChanges(dirty: boolean) {
   const guard = useContext(UnsavedChangesContext);
+  const { key } = useLocation();
   useLayoutEffect(() => {
-    if (dirty) return guard?.register();
-  }, [dirty, guard]);
+    if (dirty) return guard?.register(key);
+  }, [dirty, guard, key]);
   return guard;
 }
 
@@ -149,14 +151,17 @@ export function useUnsavedChanges(dirty: boolean) {
 export function useAdminNavigation() {
   // A native close event from a dismissed dialog can arrive after reopening.
   const [question, setQuestion] = useState({ open: false, id: 0 });
+  const [deferred, defer] = useState<DeferredPage>();
   const [guard] = useState(() =>
     createGuard((open) => {
       setQuestion(({ id }) => ({ open, id: open ? id + 1 : id }));
-    }),
+    }, defer),
   );
-  const { key } = useLocation();
+  const location = useLocation();
+  if (deferred && location.key !== deferred.key) use(deferred.ready);
   const context = useContext(NavigationContext);
-  useLayoutEffect(() => guard.watchHistory(), [guard, key]);
+  useLayoutEffect(() => guard.watchHistory(), [guard]);
+  useLayoutEffect(() => guard.commit(location.key), [guard, location.key]);
   const navigation = useMemo(() => {
     const { navigator } = context;
     return {
@@ -165,10 +170,14 @@ export function useAdminNavigation() {
         ...navigator,
         push: (...args: Parameters<typeof navigator.push>) =>
           guard.request(() => navigator.push(...args)),
-        replace: (...args: Parameters<typeof navigator.replace>) =>
-          guard.request(() => navigator.replace(...args)),
+        replace: (...args: Parameters<typeof navigator.replace>) => {
+          // A link to the current address neither leaves nor needs a fresh key.
+          if (args[1] == null && navigator.createHref(args[0]) === navigator.createHref(location))
+            return;
+          guard.request(() => navigator.replace(...args));
+        },
       },
     };
-  }, [context, guard]);
+  }, [context, guard, location]);
   return { guard, navigation, question };
 }

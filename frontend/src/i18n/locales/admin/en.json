@@ -760,6 +760,7 @@
     "newPasswordPlaceholder": "Leave blank to keep current",
     "confirmPassword": "Confirm Password",
     "confirmPasswordPlaceholder": "Retype new password",
+    "sessionChanged": "Your session has changed. Reload the page before editing your profile.",
     "profileUpdated": "Profile updated",
     "logoutEverywhere": "Sign out everywhere",
     "confirmLogoutEverywhere": "Every device, this one included, will be signed out and will need the password again. Use it when a device was lost or shared.",

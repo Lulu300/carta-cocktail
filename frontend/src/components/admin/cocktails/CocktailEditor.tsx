@@ -27,6 +27,7 @@ import {
   EMPTY_COCKTAIL_FORM,
   cocktailFormSchema,
   fromCocktail,
+  sameRecipe,
   toCocktailInput,
   type CocktailFormValues,
   type ValidCocktailForm,
@@ -78,9 +79,9 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     handleSubmit,
     formState: { errors, isSubmitting },
   } = form;
-  const draft = useWatch({ control });
+  const draft = useWatch({ control, compute: (values) => ({ ...values }) });
   const baseline = savedValues ?? values ?? EMPTY_COCKTAIL_FORM;
-  const dirty = imageFile !== null || JSON.stringify(draft) !== JSON.stringify(baseline);
+  const dirty = imageFile !== null || !sameRecipe(draft, baseline);
   const guard = useUnsavedChanges(dirty);
 
   // Run after dirty flags have committed, and never from a departed editor's
@@ -102,7 +103,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
   const saveRecipe = async (data: CocktailInput) => {
-    const sent = JSON.stringify(form.getValues());
+    const sent = structuredClone(form.getValues());
     let saved: Cocktail;
     try {
       saved = cocktail
@@ -115,7 +116,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     setSavedValues(confirmed);
     form.reset(confirmed, {
       keepDirtyValues: false,
-      keepValues: sent !== JSON.stringify(form.getValues()),
+      keepValues: !sameRecipe(sent, form.getValues()),
     });
     if (imageFile) {
       try {
