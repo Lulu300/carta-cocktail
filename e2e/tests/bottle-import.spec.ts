@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Request } from '@playwright/test';
 import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { expectAccessible } from '../support/a11y';
@@ -21,15 +21,25 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
 
   const attempts: unknown[] = [];
   const uploads: string[] = [];
-  let stockReads = 0;
+  let confirmationsSent = 0;
+  let stockReadsStarted = 0;
+  const completedStockStatuses: (number | undefined)[] = [];
+  const isStockRead = (req: Request) =>
+    req.method() === 'GET' && new URL(req.url()).pathname === '/api/bottles';
   let releaseReply!: () => void;
   const held = new Promise<void>((resolve) => {
     releaseReply = resolve;
   });
   page.on('request', (req) => {
+    if (isStockRead(req)) stockReadsStarted++;
+    if (req.method() !== 'POST') return;
     const path = new URL(req.url()).pathname;
     if (path === '/api/bottles/import/preview') uploads.push(req.postDataBuffer()!.toString());
-    if (path === '/api/bottles' && req.method() === 'GET') stockReads++;
+    if (path === '/api/bottles/import/confirm') confirmationsSent++;
+  });
+  // A read can be cancelled even after the browser receives HTTP 200 headers.
+  page.on('requestfinished', (req) => {
+    if (isStockRead(req)) completedStockStatuses.push(req.existingResponse()?.status());
   });
   await page.route('**/api/bottles/import/confirm', async (route) => {
     const body = route.request().postDataJSON();
@@ -110,11 +120,11 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
     await expect(next).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
-    expect(stockReads).toBe(1);
+    expect(stockReadsStarted).toBe(1);
   } finally {
     releaseReply();
   }
-  await expect.poll(() => stockReads).toBe(2);
+  await expect.poll(() => stockReadsStarted).toBe(2);
   await open.click();
   await focused('Import outcome unknown');
   await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
@@ -173,7 +183,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await focused('Import summary');
   const current = dialog.getByRole('status').filter({ hasText: first });
   await expectRecordedStock(current.getByRole('list'));
-  expect(stockReads).toBe(3);
+  expect(stockReadsStarted).toBe(3);
   expect(attempts).toHaveLength(2);
   await action('Back').click();
   await action(`Skip ${first}`).click();
@@ -182,8 +192,8 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await focused('Import summary');
   await expect(dialog.getByText('Potential duplicates detected')).toHaveCount(0);
   await expect(dialog.getByText('No matching bottles found in those categories.')).toBeVisible();
-  expect(stockReads).toBe(4);
-  const updated = page.waitForResponse('**/api/bottles');
+  expect(stockReadsStarted).toBe(4);
+  const updated = page.waitForResponse((response) => isStockRead(response.request()));
   await confirm.click();
   await focused('3 bottles imported');
   expect(attempts).toHaveLength(3);
@@ -192,7 +202,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
     1: { action: 'import', categoryId: gold.id },
   });
   const stock: { name: string; categoryId: number }[] = await (await updated).json();
-  expect(stockReads).toBe(5);
+  expect(stockReadsStarted).toBe(5);
   const destinations = (name: string) =>
     stock.filter((row) => row.name === name).map((row) => row.categoryId);
   expect(destinations(first)).toEqual([rum.id, rum.id]);
@@ -200,4 +210,9 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await dialog.getByText('Close', { exact: true }).click();
   await page.getByRole('searchbox').fill(second);
   await expect(page.getByRole('button', { name: new RegExp(second) })).toContainText('×3');
+  expect(uploads).toHaveLength(4);
+  expect(confirmationsSent).toBe(3);
+  expect(attempts).toHaveLength(3);
+  expect(stockReadsStarted).toBe(5);
+  expect(completedStockStatuses).toEqual([200, 200, 200, 200, 200]);
 });
