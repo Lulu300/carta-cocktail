@@ -381,6 +381,28 @@ describe('SectionNav', () => {
     expect(list.scrollLeft).toBe(167.5);
   });
 
+  it('recenters a Tab destination that is also active when a sibling widens', async () => {
+    const { user, list, first, second } = renderOverflowingStrip();
+    await user.click(first);
+    act(() =>
+      IntersectionObserverMock.latest().trigger([
+        { target: section('section-2'), isIntersecting: true },
+      ]),
+    );
+    await user.tab();
+    expectFullyVisible(list, second);
+    expect(list.scrollLeft).toBe(847.5);
+
+    setLayout(first, { offsetWidth: 911 });
+    setLayout(second, { offsetLeft: 967 });
+    setLayout(list, { scrollWidth: 1608 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(second).toHaveAttribute('aria-current', 'true');
+    expectFullyVisible(list, second);
+    expect(list.scrollLeft).toBe(855.5);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
   it('recenters when the list width changes after mount', () => {
     installResizeObserverMock();
     renderWithSections();
@@ -1179,14 +1201,14 @@ describe('SectionNav', () => {
     viewC.unmount();
   });
 
-  it('preserves an in-flight manual overshoot when filtering clamps scrollLeft before effect cleanup, while recentering normal arrival and cleaning up on section change or unmount', async () => {
+  it('preserves an in-flight manual overshoot when filtering clamps scrollLeft before refresh, while recentering normal arrival and cleaning up on section change or unmount', async () => {
     installResizeObserverMock();
     const frames = installFrameStub();
     const user = userEvent.setup();
 
     // Case A: active section is #2 (Signatures, offsetLeft 300, width 100, scrollWidth 700, clientWidth 320, target 190).
     // Manual overshoot to 240, then search removes preceding Classics (-284 px -> scrollWidth 416, maxScroll 96, clamped 240 -> 96)
-    // BEFORE effect cleanup reads the DOM!
+    // before the observer refresh reads the DOM.
     const viewA = renderWithSections();
     await user.click(link('Signatures'));
     const listA = screen.getByRole('list');
@@ -1200,7 +1222,7 @@ describe('SectionNav', () => {
     smoothA.step(240);
     frames.flush(1);
 
-    // Mutate layout to post-filter clamped geometry BEFORE rerender so cleanup sees already-clamped dimensions (96 === clamp(190)).
+    // Apply the clamped geometry before rerender so the refresh sees 96 === clamp(190).
     setLayout(listA, { clientWidth: 320, scrollWidth: 416 });
     setLayout(link('Signatures'), { offsetLeft: 16, offsetWidth: 100 });
     smoothA.step(96);
@@ -1218,7 +1240,7 @@ describe('SectionNav', () => {
     expect(smoothA.targets).toEqual([190, 96]);
     viewA.unmount();
 
-    // Case B (control): non-durable impulse without overshoot (scrollLeft at 190), predecessor removed clamping 190 -> 96 before cleanup -> must recenter to 0.
+    // Case B (control): impulse without overshoot, predecessor removed clamping 190 -> 96 before refresh -> must recenter to 0.
     const viewB = renderWithSections();
     await user.click(link('Signatures'));
     const listB = screen.getByRole('list');
@@ -1238,7 +1260,7 @@ describe('SectionNav', () => {
     expect(smoothB.targets).toEqual([190, 0]);
     viewB.unmount();
 
-    // Case C: activeId changes during deferred handoff -> new section centers immediately without stale lock.
+    // Case C: activeId changes during settling -> new section centers immediately without stale lock.
     const viewC = renderWithSections();
     await user.click(link('Signatures'));
     const listC = screen.getByRole('list');
@@ -1253,7 +1275,7 @@ describe('SectionNav', () => {
     expect(smoothC.targets).toEqual([190, 310]);
     viewC.unmount();
 
-    // Case D: unmount during deferred handoff leaves zero pending rAF callbacks.
+    // Case D: unmount during settling leaves zero pending rAF callbacks.
     const viewD = renderWithSections();
     await user.click(link('Signatures'));
     const listD = screen.getByRole('list');
@@ -1268,7 +1290,7 @@ describe('SectionNav', () => {
     expect(frames.pendingCount).toBe(0);
   });
 
-  it('defers lock across itemKey filtering during an in-flight impulse: recenters if it reaches target, locks if durable', () => {
+  it('defers lock across filtering during an in-flight impulse: recenters if it reaches target, locks if durable', () => {
     installResizeObserverMock();
     const frames = installFrameStub();
 
@@ -1486,6 +1508,36 @@ describe('SectionNav', () => {
       resizeObserver.trigger();
     });
     expect(setter).toHaveBeenCalledTimes(1);
+  });
+
+  it('recomputes the active center on filtering without ResizeObserver and ignores identical items', async () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const user = userEvent.setup();
+    const { rerender } = renderWithSections();
+    const list = screen.getByRole('list');
+    const active = link('Signatures');
+    setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(active, { offsetLeft: 260, offsetWidth: 100 });
+    await user.click(active);
+    expect(list.scrollLeft).toBe(150);
+
+    setLayout(list, { scrollWidth: 540 });
+    setLayout(active, { offsetLeft: 100 });
+    rerender(<SectionNav items={items.slice(1)} />);
+    expect(active).toHaveAttribute('aria-current', 'true');
+    expect(list.scrollLeft).toBe(0);
+
+    setLayout(list, { scrollWidth: 700 });
+    setLayout(active, { offsetLeft: 260 });
+    rerender(<SectionNav items={items} />);
+    expect(active).toHaveAttribute('aria-current', 'true');
+    expect(list.scrollLeft).toBe(150);
+
+    list.scrollLeft = 80;
+    fireEvent.scroll(list);
+    rerender(<SectionNav items={[...items]} />);
+    expect(list.scrollLeft).toBe(80);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
   it('still centers on mount and section change when ResizeObserver is unavailable', async () => {

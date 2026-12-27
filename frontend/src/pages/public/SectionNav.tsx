@@ -46,15 +46,12 @@ function useCenterActiveLink(
       const link = focused === document.activeElement ? focused : active;
       const gap = list.clientWidth - link.offsetWidth;
       const left = link.offsetLeft - list.scrollLeft;
-      // Keep native reveals intact unless a competing animation can still hide the button.
-      if (link === focused && !inFlightRef.current && left >= 0 && left <= gap)
+      // The active button still tracks its center. For another button, preserve a
+      // native reveal unless a competing animation can still hide it.
+      if (link !== active && !inFlightRef.current && left >= 0 && left <= gap)
         return list.scrollLeft;
       return clamp(link.offsetLeft - gap / 2);
     };
-    if (!window.ResizeObserver) {
-      list.scrollLeft = desired();
-      return;
-    }
 
     // Allow 1 px for browser scrollLeft rounding when comparing against the programmed target.
     const isNear = (value: number) => Math.abs(list.scrollLeft - value) <= 1;
@@ -181,18 +178,21 @@ function useCenterActiveLink(
       }
     };
 
-    let observer: ResizeObserver;
+    let observer: ResizeObserver | undefined;
     const observe = () => {
-      observer?.disconnect();
-      observer = new ResizeObserver(resize);
-      for (const element of [list, ...list.children]) observer.observe(element);
+      if (window.ResizeObserver) {
+        observer?.disconnect();
+        observer = new ResizeObserver(resize);
+        for (const element of [list, ...list.children]) observer.observe(element);
+      }
+      // Filtering can shift the active link even without ResizeObserver.
       resize();
     };
 
     const stop = () => {
       refreshRef.current = undefined;
       cancelAnimationFrame(frameId);
-      observer.disconnect();
+      observer?.disconnect();
       for (const [type, fn] of listeners) list.removeEventListener(type, fn);
     };
 
