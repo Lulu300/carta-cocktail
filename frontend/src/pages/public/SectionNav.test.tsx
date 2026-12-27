@@ -1,31 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import {
   IntersectionObserverMock,
   installIntersectionObserverMock,
 } from '../../test/intersectionObserverMock';
 import SectionNav from './SectionNav';
 
-// Read from the disk: Vitest hands an imported stylesheet over empty (same pattern as theme.test.ts).
-const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
-
-function readBraceBlock(source: string, marker: string): string {
-  const start = source.indexOf(marker);
-  if (start === -1) throw new Error(`No ${marker} block in index.css`);
-  let depth = 0;
-  for (let index = start; index < source.length; index += 1) {
-    if (source[index] === '{') depth += 1;
-    else if (source[index] === '}') {
-      depth -= 1;
-      if (depth === 0) return source.slice(start, index + 1);
-    }
-  }
-  throw new Error(`Unclosed ${marker} block in index.css`);
-}
-
+const stylesheet = readIndexStylesheet();
 const sectionNavCss = readBraceBlock(stylesheet, '@utility section-nav {');
 
 class ResizeObserverMock {
@@ -651,7 +634,7 @@ describe('SectionNav', () => {
     expect(smooth.targets).toEqual([92, 94]);
   });
 
-  it('ignores fleeting 1 px passes and inertia (297->298 and 297->305), while locking real post-settle manual moves', async () => {
+  it('ignores fleeting 1 px passes and inertia (296->297->298 and 301->302->310), while locking real post-settle manual moves', async () => {
     installResizeObserverMock();
     const frames = installFrameStub();
     const user = userEvent.setup();
@@ -680,7 +663,7 @@ describe('SectionNav', () => {
     act(() => ResizeObserverMock.latest().trigger());
     expect(smooth.targets.at(-1)).toBe(301);
 
-    // Second A -> B -> A: fleeting 297 then 305 + immediate resize must still recenter to 322.
+    // Second A -> B -> A: fleeting 302 (within 1 px of 301) then 310 + immediate resize must still recenter to 322.
     smooth.step(301);
     frames.flush(4);
     await user.click(link('Signatures'));
@@ -785,29 +768,156 @@ describe('SectionNav', () => {
     },
   );
 
-  it('still recenters on widening when only browser clamping occurs (with or without wheel intent that did not move)', async () => {
-    installResizeObserverMock();
-    const user = userEvent.setup();
-    renderWithSections();
-    await user.click(link('Signatures'));
+  it.each([
+    ['without wheel intent', false],
+    ['with wheel intent that did not move', true],
+  ])(
+    'still recenters on widening when only browser clamping occurs (%s)',
+    async (_label, sendWheel) => {
+      installResizeObserverMock();
+      const user = userEvent.setup();
+      renderWithSections();
+      await user.click(link('Signatures'));
 
-    const list = screen.getByRole('list');
-    setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+      const list = screen.getByRole('list');
+      setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+      setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(190);
+
+      if (sendWheel) fireEvent.wheel(list, { deltaX: 40, deltaY: 0 });
+
+      // Viewport widens to 520 px: browser clamps 190 -> 180 and fires scroll, then ResizeObserver runs.
+      setLayout(list, { clientWidth: 520, scrollWidth: 700 });
+      list.scrollLeft = 180;
+      fireEvent.scroll(list);
+      expect(ResizeObserverMock.latest().disconnect).not.toHaveBeenCalled();
+
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(90);
+    },
+  );
+
+  it('preserves a durable manual overshoot clamped by widening during confirmation frames, while recentering a non-durable impulse', async () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+
+    // Case 1A: in-flight 0 -> 190, durable wheel moves to 240, then widening 320 -> 520 clamps both 240 and 190 to 180.
+    const viewA = renderWithSections();
+    await user.click(link('Signatures'));
+    const listA = screen.getByRole('list');
+    const smoothA = installSmoothScrollStub(listA, 0);
+    setLayout(listA, { clientWidth: 320, scrollWidth: 700 });
     setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
     act(() => ResizeObserverMock.latest().trigger());
-    expect(list.scrollLeft).toBe(190);
+    expect(smoothA.targets).toEqual([190]);
 
-    // Wheel intent alone without moving scrollLeft must not lock.
-    fireEvent.wheel(list, { deltaX: 40, deltaY: 0 });
-
-    // Viewport widens to 520 px: browser clamps 190 -> 180 and fires scroll, then ResizeObserver runs.
-    setLayout(list, { clientWidth: 520, scrollWidth: 700 });
-    list.scrollLeft = 180;
-    fireEvent.scroll(list);
-    expect(ResizeObserverMock.latest().disconnect).not.toHaveBeenCalled();
-
+    fireEvent.wheel(listA, { deltaX: 120, deltaY: 0 });
+    smoothA.step(240);
+    frames.flush(1);
+    setLayout(listA, { clientWidth: 520, scrollWidth: 700 });
+    smoothA.step(180);
     act(() => ResizeObserverMock.latest().trigger());
-    expect(list.scrollLeft).toBe(90);
+    frames.flush(4);
+
+    // Must lock at clamped 180 without overwriting to 90.
+    expect(smoothA.targets).toEqual([190]);
+    expect(smoothA.current).toBe(180);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+    viewA.unmount();
+
+    // Case 1B: in-flight 0 -> 190, non-durable wheel impulse, strip reaches 190, then widens 320 -> 520 during confirmation.
+    const viewB = renderWithSections();
+    await user.click(link('Signatures'));
+    const listB = screen.getByRole('list');
+    const smoothB = installSmoothScrollStub(listB, 0);
+    setLayout(listB, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+
+    fireEvent.wheel(listB, { deltaX: 40, deltaY: 0 });
+    smoothB.step(190);
+    frames.flush(1);
+    setLayout(listB, { clientWidth: 520, scrollWidth: 700 });
+    smoothB.step(180);
+    act(() => ResizeObserverMock.latest().trigger());
+    frames.flush(4);
+
+    // Must recenter to 90.
+    expect(smoothB.targets).toEqual([190, 90]);
+    viewB.unmount();
+
+    // Case 1D: backward animation 350 -> 190 passes 240 with ignored wheel, then widens 320 -> 520 clamping 240 -> 180.
+    renderWithSections();
+    const listD = screen.getByRole('list');
+    const smoothD = installSmoothScrollStub(listD, 350);
+    setLayout(listD, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    await user.click(link('Signatures'));
+    expect(smoothD.targets).toEqual([190]);
+
+    fireEvent.wheel(listD, { deltaX: 40, deltaY: 0 });
+    smoothD.step(240);
+    frames.flush(1);
+    setLayout(listD, { clientWidth: 520, scrollWidth: 700 });
+    smoothD.step(180);
+    act(() => ResizeObserverMock.latest().trigger());
+    frames.flush(4);
+
+    // 240 stayed within [190, 350] so widening must still recenter to 90.
+    expect(smoothD.targets).toEqual([190, 90]);
+  });
+
+  it('defers lock across itemKey filtering during an in-flight impulse: recenters if it reaches target, locks if durable', () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+
+    // Case 2A: non-durable wheel impulse at 202 during 0 -> 296, search removes another section (same activeId),
+    // strip finishes at 296, then late Inter widens the active link -> must recenter to 322.
+    const viewA = renderWithSections();
+    const listA = screen.getByRole('list');
+    const smoothA = installSmoothScrollStub(listA, 0);
+    setLayout(listA, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 903 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothA.targets).toEqual([296]);
+
+    smoothA.step(202);
+    fireEvent.wheel(listA, { deltaX: 450, deltaY: 0 });
+    viewA.rerender(<SectionNav items={[items[0]!, items[2]!]} />);
+    expect(smoothA.targets).toEqual([296]);
+
+    // Animation completes at 296, then Inter arrives.
+    smoothA.step(296);
+    frames.flush(4);
+    setLayout(listA, { clientWidth: 375, scrollWidth: 1213 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 955 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothA.targets).toEqual([296, 322]);
+    viewA.unmount();
+
+    // Case 2B: durable manual move to 190 during 0 -> 296, search removes another section (same activeId),
+    // strip stays at 190 -> must lock with zero extra writes even after Inter arrives.
+    const viewB = renderWithSections();
+    const listB = screen.getByRole('list');
+    const smoothB = installSmoothScrollStub(listB, 0);
+    setLayout(listB, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 903 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothB.targets).toEqual([296]);
+
+    fireEvent.wheel(listB, { deltaX: -120, deltaY: 0 });
+    smoothB.step(190);
+    viewB.rerender(<SectionNav items={[items[0]!, items[2]!]} />);
+    frames.flush(4);
+
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+    setLayout(listB, { clientWidth: 375, scrollWidth: 1213 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 955 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smoothB.targets).toEqual([296]);
+    expect(smoothB.current).toBe(190);
   });
 
   it('does not schedule animation frames when scrollLeft jumps synchronously (reduced motion)', () => {

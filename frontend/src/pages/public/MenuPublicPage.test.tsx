@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import { createTestQueryClient } from '../../test/test-utils';
 import { installIntersectionObserverMock } from '../../test/intersectionObserverMock';
 import {
@@ -386,20 +385,7 @@ describe('MenuPublicPage', () => {
       const grid = await screen.findByRole('button', { name: 'Vue grille' });
       expect(grid).toHaveAttribute('aria-pressed', 'true');
       expect(grid.closest('.menu-toolbar')).toBeInTheDocument();
-      const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
-      const readBraceBlock = (source: string, marker: string) => {
-        const start = source.indexOf(marker);
-        if (start === -1) throw new Error(`Missing ${marker} block`);
-        let depth = 0;
-        for (let index = start; index < source.length; index += 1) {
-          if (source[index] === '{') depth += 1;
-          else if (source[index] === '}') {
-            depth -= 1;
-            if (depth === 0) return source.slice(start, index + 1);
-          }
-        }
-        throw new Error(`Unclosed ${marker} block`);
-      };
+      const stylesheet = readIndexStylesheet();
       const block = readBraceBlock(stylesheet, '@utility menu-toolbar {');
       const printBlock = readBraceBlock(block, '@media print {');
       const pressedBlock = readBraceBlock(block, "&[aria-pressed='true'] {");

@@ -14,6 +14,8 @@ interface SectionNavProps {
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
 
+type DeferredSettle = [id: string, target: number, start: number, pastTarget: boolean];
+
 /**
  * Keeps the active link visible and centered on an overflowing strip, including when a late
  * font load, resize, or search update changes link or list geometry. Scrolling the list
@@ -27,9 +29,12 @@ function useCenterActiveLink(
 ) {
   const lockedIdRef = useRef<string | undefined>(undefined);
   const inFlightRef = useRef(false);
+  const deferredRef = useRef<DeferredSettle | undefined>(undefined);
 
   useEffect(() => {
     if (lockedIdRef.current !== activeId) lockedIdRef.current = undefined;
+    const deferred = deferredRef.current;
+    deferredRef.current = undefined;
     const list = listRef.current;
     const link = list?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!list || !link || lockedIdRef.current === activeId) return;
@@ -46,6 +51,8 @@ function useCenterActiveLink(
     const isNear = (value: number) => Math.abs(list.scrollLeft - value) <= 1;
 
     let target = -1;
+    let start = 0;
+    let pastTarget = false;
     let manualGesture = false;
     let pendingResize = false;
     let frameId = 0;
@@ -54,18 +61,26 @@ function useCenterActiveLink(
     let touchX = NaN;
     let touchY = 0;
 
+    // Track overshooting beyond the programmed range while unclamped so widening during
+    // confirmation frames does not confuse a clamped manual scroll with target arrival.
+    const notePosition = () => {
+      if (clamp(target) === target) pastTarget = list.scrollLeft > Math.max(start, target) + 1;
+    };
+
     // Wait for 3 consecutive animation frames with unchanged scrollLeft (above observed
     // 1-frame deceleration repeats, no arbitrary timer, Safari 16 compatible).
     const tick = () => {
+      notePosition();
       if (list.scrollLeft !== lastScroll) {
         lastScroll = list.scrollLeft;
         stableFrames = 0;
       } else if (++stableFrames >= 3) {
         frameId = 0;
         const end = clamp(target);
-        if (isNear(end)) {
+        if (isNear(end) && !(manualGesture && pastTarget && end < target - 1)) {
           inFlightRef.current = false;
           manualGesture = false;
+          pastTarget = false;
           target = end;
           if (pendingResize) center();
         } else if (manualGesture) {
@@ -86,6 +101,8 @@ function useCenterActiveLink(
       const next = desired();
       pendingResize = false;
       if (next === target) return;
+      start = list.scrollLeft;
+      pastTarget = false;
       target = next;
       manualGesture = false;
       list.scrollLeft = next;
@@ -99,9 +116,14 @@ function useCenterActiveLink(
       [
         'scroll',
         () => {
-          if (inFlightRef.current) watchSettle();
-          else if (isNear(clamp(target))) target = clamp(target);
-          else lock();
+          if (inFlightRef.current) {
+            notePosition();
+            watchSettle();
+          } else if (isNear(clamp(target))) {
+            target = clamp(target);
+          } else {
+            lock();
+          }
         },
       ],
       [
@@ -168,12 +190,22 @@ function useCenterActiveLink(
       stop();
     };
 
-    center();
+    if (deferred && deferred[0] === activeId) {
+      [, target, start, pastTarget] = deferred;
+      manualGesture = true;
+      pendingResize = true;
+      watchSettle();
+    } else {
+      center();
+    }
     for (const [type, fn] of listeners) list.addEventListener(type, fn, { passive: true });
     [list, ...list.children].forEach((element) => observer.observe(element));
     return () => {
-      if ((!inFlightRef.current || manualGesture) && !isNear(clamp(target))) {
-        lockedIdRef.current = activeId;
+      if (!isNear(clamp(target))) {
+        if (!inFlightRef.current) lockedIdRef.current = activeId;
+        else if (manualGesture && activeId) {
+          deferredRef.current = [activeId, target, start, pastTarget];
+        }
       }
       stop();
     };
