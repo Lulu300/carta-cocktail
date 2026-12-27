@@ -14,8 +14,10 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { skipWithout } from '../../.github/scripts/repository-fixture.mjs';
 import { root } from './changes.mjs';
 import { planChecks } from './checks.mjs';
+import { deltaArgs } from './delta.mjs';
 import { coverageCheck } from './verify.mjs';
 // Runs with this suite, which CI and verify already select.
 import './labeler.test.mjs';
@@ -100,15 +102,9 @@ function fixture(t) {
     write(file);
     copyFileSync(join(root, file), join(cwd, file));
   }
-  write('.github/scripts/fixture.test.mjs');
-  write('docs/plan/build.test.mjs');
-  write('scripts/upgrade-test/test/fixture.test.mjs');
-  write('scripts/performance/test/fixture.test.mjs');
-  write('scripts/workflow/workflow.test.mjs');
-  write('scripts/workflow/guides.test.mjs');
-  write('scripts/workflow/issues.test.mjs');
-  write('scripts/workflow/dependency-watch.test.mjs');
-  write('scripts/test-stack/test/fixture.test.mjs');
+  for (const { argv } of planChecks({ files: [] }, true).commands) {
+    if (argv[1] === '--test') write(argv[2].replace('*', 'fixture'));
+  }
   write(task, ticket);
   write('docs/review/2026-12-13/10-workflow.md', '# Review\n## Contexte\n');
   write('docs/guide.md', 'original\n');
@@ -218,10 +214,6 @@ test('full checks run the complete PR matrix and each package coverage exactly o
   const { commands, exclusions } = planChecks({ files: ['docs/guide.md'], base: 'base' }, true);
   const lines = commands.map(({ cwd, argv }) => `${cwd} ${argv.join(' ')}`);
   assert.deepEqual(exclusions, []);
-  assert.ok(lines.includes('. node --test scripts/workflow/guides.test.mjs'));
-  assert.ok(lines.includes('. node --test scripts/workflow/issues.test.mjs'));
-  assert.ok(lines.includes('. node --test scripts/workflow/dependency-watch.test.mjs'));
-  assert.ok(lines.includes('. node --test scripts/performance/test/*.test.mjs'));
   assert.ok(lines.includes('backend npm run typecheck'));
   assert.ok(lines.includes('frontend npx tsc -b'));
   assert.deepEqual(
@@ -239,6 +231,218 @@ test('full checks run the complete PR matrix and each package coverage exactly o
   }
 });
 
+function workflow(name) {
+  const path = join(root, '.github/workflows', name + '.yml');
+  const { jobs, defaults } = JSON.parse(
+    execFileSync('yq', ['-o=json', '.', path], { encoding: 'utf8' }),
+  );
+  assert.equal(defaults?.run?.['working-directory'], undefined, name);
+  return jobs;
+}
+
+// The root suites run in Backend except for the stack and Playwright helpers.
+function localJob({ cwd, argv }) {
+  if (cwd !== '.') return cwd;
+  if (argv[1] === 'scripts/test-stack/run.mjs') return argv[2];
+  if (argv[2]?.startsWith('scripts/test-stack/')) return 'smoke';
+  if (argv[2]?.startsWith('e2e/')) return 'e2e';
+  if (argv[2] === 'scripts/quality') return 'quality';
+  return 'backend';
+}
+
+// Only Actions validates changed release notes and publishes these summaries.
+const actionsOnly = new Set([
+  'node .github/scripts/release-notes.mjs changed "$BASE_REF"',
+  'node scripts/quality/exclusions.mjs >> "$GITHUB_STEP_SUMMARY"',
+  'node scripts/quality/report.mjs "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"',
+]);
+
+// Compare the literal commands used here without executing shell code from a PR.
+function workflowArgs(line, cwd) {
+  if (line === `node ../scripts/workflow/delta.mjs ${cwd} "$BASE_REF"`) {
+    return ['node', ...deltaArgs(cwd, 'base')];
+  }
+  if (line === 'npx playwright install --with-deps chromium') {
+    return ['npx', 'playwright', 'install', 'chromium'];
+  }
+  const suite = /^node --test '([^']+)'$/.exec(line);
+  if (suite) return ['node', '--test', suite[1]];
+  assert.ok(!line.includes('*'), `Expected a quoted glob in ${line}`);
+  return line.split(/\s+/);
+}
+
+function checkedLines(run) {
+  const lines = run
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  // exec replaces the step's shell, even when the command only runs in Actions.
+  const prefix = /^exec\s+/;
+  const index = lines.findIndex((line) => prefix.test(line));
+  if (index !== -1 && index + 1 < lines.length) {
+    assert.fail(`Unreachable command after exec: ${lines[index + 1]}`);
+  }
+  return lines.map((line) => line.replace(prefix, '')).filter((line) => !actionsOnly.has(line));
+}
+
+function workflowCommands(job) {
+  const commands = [];
+  for (const step of job.steps) {
+    if (!step.run) continue;
+    const cwd = step['working-directory'] ?? job.defaults?.run?.['working-directory'] ?? '.';
+    for (const line of checkedLines(step.run)) {
+      assert.ok(!step['continue-on-error'], line);
+      assert.ok(step.if === undefined || step.if === "github.event_name == 'pull_request'", line);
+      commands.push({ cwd, argv: workflowArgs(line, cwd) });
+    }
+  }
+  return commands;
+}
+
+function checkParity(jobs, commands) {
+  const local = commands.filter(({ argv }) => !['git', 'docker'].includes(argv[0]));
+  const grouped = Object.groupBy(local, localJob);
+  assert.deepEqual(Object.keys(grouped).sort(), Object.keys(jobs).sort());
+  const conditions = {
+    quality: "github.event_name == 'pull_request'",
+    e2e: "github.event_name != 'schedule'",
+  };
+  for (const [name, job] of Object.entries(jobs)) {
+    assert.equal(job.if, conditions[name], name);
+    assert.equal(job['continue-on-error'] ?? false, name === 'quality', name);
+    const planned = grouped[name].map(({ cwd, argv }) => ({ cwd, argv }));
+    assert.deepEqual(workflowCommands(job), planned, name);
+  }
+}
+
+const skip = skipWithout('yq', process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true');
+test('full checks match the PR workflow commands in each job', { skip }, async (t) => {
+  const { backend, frontend } = workflow('ci');
+  const jobs = {
+    backend,
+    frontend,
+    smoke: workflow('smoke').smoke,
+    e2e: workflow('e2e').e2e,
+    quality: workflow('quality').quality,
+  };
+  const { commands } = planChecks({ files: [], base: 'base' }, true);
+  checkParity(jobs, commands);
+
+  await t.test('exec must be the last command in a grouped run step', () => {
+    const changed = structuredClone(jobs);
+    const { steps } = changed.backend;
+    const index = steps.findIndex(({ run }) => run === 'node --test docs/plan/build.test.mjs');
+    assert.notEqual(index, -1);
+    const plan = steps[index];
+    const [upgrade] = steps.splice(index + 1, 1);
+    const first = plan.run;
+    plan.run = `${first}\n\n  # Next suite\n${upgrade.run}`;
+    checkParity(changed, commands);
+    plan.run = `exec ${plan.run}`;
+    assert.throws(() => checkParity(changed, commands), {
+      message: `Unreachable command after exec: ${upgrade.run}`,
+    });
+    plan.run = `${first}\nexec ${upgrade.run}\n  # Done\n\n`;
+    checkParity(changed, commands);
+  });
+
+  await t.test('exec cannot hide an Actions-only command or make another check unreachable', () => {
+    const summary = jobs.quality.steps.find(({ run }) => actionsOnly.has(run)).run;
+    const check = 'npm --prefix scripts/quality test';
+    for (const [first, next] of [
+      [check, summary],
+      [summary, check],
+    ]) {
+      assert.throws(() => checkedLines(`exec ${first}\n${next}`), {
+        message: `Unreachable command after exec: ${next}`,
+      });
+    }
+  });
+
+  await t.test('rejects a budget change on either side', () => {
+    const changed = structuredClone(jobs);
+    const budget = changed.frontend.steps.find(({ run }) => run?.includes('bundle-budget.mjs'));
+    budget.run = budget.run.replace(/\d+$/, (limit) => String(Number(limit) + 1));
+    assert.throws(() => checkParity(changed, commands), /frontend/);
+    const local = structuredClone(commands);
+    const { argv } = local.find(({ argv }) => argv[1]?.endsWith('bundle-budget.mjs'));
+    argv[3] = String(Number(argv[3]) - 1);
+    assert.throws(() => checkParity(jobs, local), /frontend/);
+  });
+
+  await t.test('rejects a missing suite even when moved to another job', () => {
+    const changed = structuredClone(jobs);
+    const steps = changed.backend.steps;
+    const index = steps.findIndex(({ run }) => run?.startsWith('node --test'));
+    assert.notEqual(index, -1);
+    const [suite] = steps.splice(index, 1);
+    assert.throws(() => checkParity(changed, commands), /backend/);
+    changed.smoke.steps.unshift(suite);
+    assert.throws(() => checkParity(changed, commands), /backend/);
+    const local = commands.filter(({ argv }) => !argv[2]?.startsWith('e2e/support/'));
+    assert.throws(() => checkParity(jobs, local), /e2e/);
+  });
+
+  await t.test('rejects a disabled or misplaced quality command', () => {
+    const changed = structuredClone(jobs);
+    const step = changed.quality.steps.find(({ run }) => run?.endsWith(' test'));
+    step.if = false;
+    assert.throws(() => checkParity(changed, commands), /scripts\/quality/);
+    delete step.if;
+    step['working-directory'] = 'backend';
+    assert.throws(() => checkParity(changed, commands), /quality/);
+  });
+});
+
+test('the quality package runs its Node tests', () => {
+  const cwd = join(root, 'scripts/quality');
+  const { scripts } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+  const argv = workflowArgs(scripts.test, cwd);
+  assert.deepEqual(argv, ['node', '--test', '*.test.mjs']);
+  assert.ok(globSync(argv[2], { cwd }).length, scripts.test);
+});
+
+test('dry runs expose the locked quality checks or their targeted omission', (t) => {
+  const { verify, cwd, write } = fixture(t);
+  write('scripts/quality/example.test.mjs');
+  const quality = (report) =>
+    report.commands.filter(({ argv }) => argv.includes('scripts/quality'));
+  const full = verify(0, '--full', '--dry-run');
+  assert.deepEqual(
+    quality(full).map(({ argv }) => argv.slice(3)),
+    [['ci', '--ignore-scripts'], ['test']],
+  );
+  assert.ok(quality(full).every(({ status }) => status === 'pending'));
+  const targeted = verify(0, '--targeted', '--dry-run');
+  assert.deepEqual(quality(targeted), []);
+  assert.ok(targeted.exclusions.some(({ suite }) => suite === 'scripts/quality'));
+  assert.equal(targeted.complete, false);
+  assert.equal(existsSync(join(cwd, 'calls')), false);
+});
+
+test('a failing quality test stops full verification and appears in JSON', (t) => {
+  const repo = fixture(t);
+  passingChecks(repo, '');
+  repo.write('scripts/quality/failure.test.mjs', 'throw new Error("failed quality test");');
+  const npm = join(repo.bin, 'npm');
+  writeFileSync(
+    npm,
+    readFileSync(npm, 'utf8') +
+      `
+if [ "$*" = "--prefix scripts/quality test" ]; then
+  exec node --test scripts/quality/failure.test.mjs
+fi
+`,
+  );
+  repo.commit();
+  const report = repo.verify(1, '--full');
+  assert.equal(report.status, 'failed');
+  assert.equal(report.complete, false);
+  const failed = report.commands.find(({ status }) => status === 'failed');
+  assert.deepEqual(failed.argv, ['npm', '--prefix', 'scripts/quality', 'test']);
+  assert.equal(failed.code, 1);
+});
+
 test('missing suites, failing tests and targeted success never grant full validation', (t) => {
   const { cwd, write, verify } = fixture(t);
   const suite = '.github/scripts/fixture.test.mjs';
@@ -254,7 +458,7 @@ test('missing suites, failing tests and targeted success never grant full valida
   const targeted = verify(0, '--targeted');
   assert.equal(targeted.status, 'passed');
   assert.equal(targeted.complete, false);
-  assert.ok(targeted.exclusions.length > 0);
+  assert.ok(targeted.exclusions.some(({ suite }) => suite === 'scripts/quality'));
 });
 
 test('a successful npm process with no coverage report fails full verification', (t) => {
@@ -359,7 +563,6 @@ function passingChecks({ cwd, bin, write }, launcher) {
   write('.github/scripts/bundle-budget.mjs');
   write('.github/scripts/css-media-ranges.mjs');
   write('e2e/tests/example.public.spec.ts');
-  write('e2e/support/stack.test.mjs');
   write('scripts/test-stack/run.mjs', launcher);
   for (const pkg of ['frontend', 'backend']) {
     write(`${pkg}/package.json`, '{}');
