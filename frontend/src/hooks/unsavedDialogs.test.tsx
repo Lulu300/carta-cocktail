@@ -1,6 +1,13 @@
 import { afterEach, it, expect } from 'vitest';
-import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
-import { button, link, openPage, warned, change } from '../test/unsavedChanges';
+import { act, createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
+import {
+  button,
+  link,
+  openPage,
+  openWithDelayedPage,
+  warned,
+  change,
+} from '../test/unsavedChanges';
 import { clearToasts } from '../test/feedback';
 import { captureRequest, mockApiError, mockApiResponse, holdApiResponse } from '../test/msw/utils';
 import {
@@ -274,6 +281,66 @@ it('does not ask on a successful menu redirect after a 409', async () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(warned()).toBe(false);
 });
+
+it.each(['leave', 'edit', 'cancel'])(
+  'keeps the user decision after a late rename refusal on %s',
+  async (mode) => {
+    mockApiResponse(
+      'get',
+      '/api/menus/3',
+      buildMenu({ id: 3, sections: [buildMenuSection({ name: 'Classics' })] }),
+    );
+    const release = holdApiResponse(
+      'put',
+      '/api/menu-sections/sections/:id',
+      { error: 'Conflict' },
+      409,
+    );
+    const request = captureRequest('put', '/api/menu-sections/sections/:id');
+    const { user, finish } = openWithDelayedPage('menus/3');
+    await user.click(await screen.findByRole('button', { name: 'Rename Classics' }));
+    const name = screen.getByRole('textbox', { name: 'Section name' });
+    change(name, 'Drinks');
+    fireEvent.submit(name.closest('form')!);
+    await request.body;
+    expect(name).toBeDisabled();
+    if (mode === 'cancel') {
+      await user.click(button('Cancel'));
+      expect(button('Stay')).toHaveFocus();
+    } else {
+      await user.click(link('Units'));
+      await user.click(button('Leave'));
+      expect(window.location.pathname).toBe('/admin/units');
+    }
+    release();
+    await screen.findByText('Conflict');
+    await waitFor(() => expect(name).toBeEnabled());
+    expect(name).toHaveValue('Drinks');
+    if (mode === 'cancel') {
+      expect(button('Stay')).toHaveFocus();
+      await user.click(button('Stay'));
+      expect(warned()).toBe(true);
+      await user.click(button('Cancel'));
+      await user.click(button('Discard'));
+      expect(warned()).toBe(false);
+    } else {
+      if (mode === 'edit') {
+        await act(async () => {
+          change(name, 'Newer');
+        });
+        await waitFor(() => expect(window.location.pathname).toBe('/admin/menus/3'));
+      }
+      await finish();
+      if (mode === 'edit') {
+        expect(name).toHaveValue('Newer');
+        await user.click(link('Units'));
+        await user.click(button('Leave'));
+      }
+      await screen.findByText('Unit list');
+    }
+    expect(request.count()).toBe(1);
+  },
+);
 
 it('keeps a failed inline rename until explicitly discarded', async () => {
   mockApiResponse(

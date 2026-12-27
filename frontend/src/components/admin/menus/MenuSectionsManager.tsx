@@ -128,7 +128,7 @@ function SectionName({ section, content, mutations, onDelete }: SectionNameProps
   const [draft, setDraft] = useState<{ initial: string; name: string; saving: boolean } | null>(
     null,
   );
-  const discard = useDiscardChanges(!!draft && draft.name !== draft.initial, draft);
+  const discard = useDiscardChanges(!!draft && draft.name !== draft.initial, draft?.name);
   const hiddenHint = content && HIDDEN_SECTION_HINTS[content];
 
   const save = (event: FormEvent) => {
