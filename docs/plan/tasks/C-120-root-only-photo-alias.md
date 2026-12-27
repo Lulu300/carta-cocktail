@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-117]
-touches: [docs/operations.md, backend/src/routes/backup.test.ts]
+touches: [docs/operations.md, backend/src/routes/backup.test.ts, README.md]
 sources: []
 branch: docs/C-120-root-only-photo-alias
 pr:
@@ -80,3 +80,9 @@ Sur la base `8126b472` après fusion de C-117, [procédure de transfert](../../o
 **Arrêts et limites.** Sur chacun des quatre ZIP, 52 motifs d’arrêt sur copies, dont identité ou relevé incohérent, réponse absente ou changée, références multiples, fichier manquant, lien, doublon, casse, NFC et NFD, nom occupé ou miniature réservée absente. Aucun résultat accepté ni original altéré. Les autres noms de photos sont limités à des noms simples ASCII. Les sondes locales sur 24 instances isolées donnent 372 réponses pour 372 envois, dont quatre refus attendus et aucun 429. Maximum par instance de 3 appels API sur 600 et 2 sauvegardes sur 10. Les suites permanentes restent hors de ce relevé. Aucun essai par navigateur ou proxy.
 
 **Relecture.** Node 26, backend en série. Les six tests du guide (Python 3.9 ou ultérieur) passent sur chaque volume et font partie des quatre suites photo. Sur l’insensible, 633 réussites et six cas de coexistence ignorés. Sur le sensible, 641 réussites. Format, types, lint et compilation du backend réussis. Vérification réelle, couvertures, publication et CI en attente du signal de la coordination. Aucune action de mise à niveau requise.
+
+### 2026-12-27 · Précisions après relecture de `4d863bee`
+
+Le contrôle de l’essai source énumère les entrées réelles et examine les chemins fixes sans suivre les liens. Il exige un seul lien par fichier ordinaire et compare le couple appareil et inœud pour les deux graphies. Les deux essais doivent utiliser la même version comprenant le refus de C-117. Les tests repèrent chaque script par son titre et signalent explicitement un échec au lancement de Python.
+
+**Extension des touches autorisée.** Le [README, section Running Tests](../../../README.md#running-tests), précise le prérequis des tests backend et de la couverture, qui exécutent les scripts du guide. La borne Python 3.9 est déduite de l’usage de `str.removeprefix`. Les essais locaux utilisent Python 3.15.3 avec `sqlite3`, `zipfile` et la compression DEFLATE de `zlib`. Aucun changement des dépendances du serveur ou de la CI.

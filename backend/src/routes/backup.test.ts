@@ -1556,13 +1556,31 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       }
       type Source = Awaited<ReturnType<typeof transferSource>>;
 
-      // Exercise the printed instructions, including their prompts, on a private copy.
-      function runGuide(archive: Buffer, source: Source, answers: Record<number, string> = {}) {
+      function runGuideScript(heading: string, cwd: string, input = '') {
         const guide = fs.readFileSync(path.resolve('../docs/operations.md'), 'utf8');
         const script = guide
-          .split('### Récupérer sur copie un transfert refusé pour la casse')[1]
+          .split(`#### ${heading}\n`)[1]
+          .split('\n#### ')[0]
           .split('```python\n')[1]
           .split('\n```')[0];
+        const result = spawnSync('python3', ['-I', '-c', script], { cwd, input, encoding: 'utf8' });
+        if (result.error) {
+          throw new Error(
+            `Could not start python3 for the recovery guide. Check PATH. ${result.error.message}`,
+          );
+        }
+        return result;
+      }
+
+      function checkIdentity(stopReason?: string) {
+        const result = runGuideScript('Contrôler les fichiers sur la source', config.uploadDir);
+        expect(result.status, result.stderr).toBe(stopReason ? 1 : 0);
+        if (stopReason) expect(result.stderr).toContain(stopReason);
+        else expect(result.stdout).toContain('Identité vérifiée');
+      }
+
+      // Exercise the printed instructions, including their prompts, on a private copy.
+      function runGuide(archive: Buffer, source: Source, answers: Record<number, string> = {}) {
         const { target, file, response } = source;
         const original = hash(archive);
         const input =
@@ -1575,14 +1593,10 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         try {
           fs.writeFileSync(copy, archive);
           fs.writeFileSync(path.join(folder, 'reponse.jpg'), response);
-          const result = spawnSync('python3', ['-I', '-c', script], {
-            cwd: folder,
-            input,
-            encoding: 'utf8',
-          });
+          const result = runGuideScript('Script de transfert', folder, input);
           expect(hash(fs.readFileSync(copy))).toBe(original);
           if (result.status !== 0) {
-            expect(result.stderr, result.error?.message).toContain('Arrêt.');
+            expect(result.stderr).toContain('Arrêt.');
             expect(fs.existsSync(output)).toBe(false);
             return null;
           }
@@ -1657,8 +1671,10 @@ describe('backup restore of namesakes of smaller photo copies', () => {
           if (folds) {
             await checkTransfer(archive, skipped, rows, await withCopies(rows, files));
             await getSource();
+            checkIdentity();
           } else {
             // On a sensitive runner use the synthetic source bytes for the offline step.
+            checkIdentity('Arrêt.');
             await expectRefused(archive);
           }
           const corrected = runGuide(archive, source);
@@ -1694,6 +1710,27 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         }
         return expected;
       }
+
+      it('rejects a single wrong spelling and coexisting case variants on the source', async () => {
+        await writeStoredPhoto(literal);
+        await writeStoredPhoto('CoVeR.jpg');
+        checkIdentity('Graphie absente, différente ou multiple');
+        if (!volumeFolds(served, 'COVER.JPG')) {
+          await writeStoredPhoto(served);
+          await writeStoredPhoto('COVER.JPG');
+          checkIdentity('Graphie absente, différente ou multiple');
+        }
+      });
+
+      it('rejects both symbolic and extra hard links on the source', async () => {
+        await writeStoredPhoto(literal);
+        await writeStoredPhoto('other.jpg');
+        fs.symlinkSync('other.jpg', uploadedFile(served));
+        checkIdentity('Fichier non ordinaire ou plusieurs liens');
+        fs.unlinkSync(uploadedFile(served));
+        fs.linkSync(uploadedFile('other.jpg'), uploadedFile(served));
+        checkIdentity('Fichier non ordinaire ou plusieurs liens');
+      });
 
       it('stops on inconsistent source evidence or an uncertain association', async () => {
         const source = await transferSource();

@@ -65,6 +65,8 @@ Log in with the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set in `.env`. There are 
 
 Tests are **required** to pass for CI. Every pull request and push to `main`/`develop` runs the full test suite.
 
+Backend tests and coverage run the photo recovery scripts from the [operations guide](docs/operations.md#récupérer-sur-copie-un-transfert-refusé-pour-la-casse). They require `python3` on `PATH` (Python 3.9 or later) with `sqlite3`, `zipfile` and `zlib` for DEFLATE compression. The production server does not require Python.
+
 ```bash
 # Backend tests (integration tests with real SQLite test database)
 cd backend
