@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
@@ -169,3 +169,25 @@ Parmi les 37 échecs de la base, 21 montrent un fichier perdu et 8 l’absence d
 ### 2026-12-27 · Relecture intermédiaire, deuxième passe locale
 
 Reprise à `59a8420e57b35f7a41306992bbf196f2b25a54ae`, sans changer de base. Extension de `touches` à `photoInventory.ts` pour exporter le prédicat d’ambiguïté de C-100. Le service l’importait déjà pour lire les références. Aucun import du nettoyage hors ligne, aucune dépendance circulaire. Après filtrage par `safeUploadPath`, un seul nom ambigu parmi les références restantes suffit à garder tous les anciens fichiers et à journaliser le doute. Aucune URL n’est résolue en chemin. Les UUID neufs d’un envoi échoué restent nettoyés directement.
+
+**Témoins HTTP.** Code corrigé `27c0ded22a4891c4a1fe602c9a6db11ce302a473`, Node 26.15.0. Sur chaque tête, huit situations par opération sur chaque APFS réel, soit 32 avant et 32 après. Images synthétiques, SQLite du worktree, aucune simulation du volume dans la sonde. Pour chaque cas, comparaison des références et des empreintes SHA-256 des fichiers, export et tentative de restauration avant puis après la route. Un témoin ajouté après l’export permet de déceler une bascule. Les deux routes répondent 200 dans tous les cas.
+
+**URL ambiguë.** Une recette garde `old-480.webp#ancienne.jpg`, `old-480.webp?v=1.jpg` ou `old%2D480.webp` pendant le retrait de `old.jpg`. Le GET construit avec l’URL demande les octets de `old-480.webp`, différents de ceux du nom littéral. Avant correction, le GET passe de 200 à 404 dans les douze cas alors que les ZIP se restaurent et gardent le fichier littéral. Après correction, le GET reste à 200 avec les mêmes octets, les deux fichiers restent distincts et les douze ZIP les restituent. Quatre essais de plus sans fichier littéral, avec le fragment, donnent la même différence pour le GET. L’export de ces bases déjà incomplètes reste refusé avant et après l’opération (400, `missingPhotos: 1`, C-70).
+
+**Ordre inverse.** La recette retirée ou modifiée avait pour photo `OLD-480.WEBP`, l’autre garde `old.jpg`. Variante Unicode avec `café.jpg` en NFC et `café-480.webp` en NFD. Avant l’opération, chaque ZIP se restaure avec ses octets. On fait ensuite échouer la lecture Prisma des références après l’écriture, ou on la laisse réussir. Résultats identiques sur les deux têtes, pour les deux routes.
+
+| Vérification et noms | Export | Restauration APFS insensible | Restauration APFS sensible |
+| --- | --- | --- | --- |
+| Sans panne, casse ou Unicode | 200 | 200 | 200 |
+| Panne, autre casse | 200 | 400 | 200 |
+| Panne, autre forme Unicode | 200 | 400 | 400 |
+
+Avec la panne injectée, tous les anciens octets restent et le journal signale leur conservation. L’ancienne photo n’est plus référencée. Si le volume la confond avec la copie absente sous son nom exact et que la source peut recréer cette copie, [C-110](C-110-root-case-variant-other-copies.md) impose le refus `backupPhotoNameCollision`. Les six refus par tête précèdent toute bascule. Les tests vérifient aussi la session et le jeton d’API. Sur l’APFS sensible, les deux casses coexistent réellement. Les tests permanents y ajoutent deux refus simulés par `foldSpelling`. Les deux volumes confondent réellement les formes Unicode. Pour [récupérer](../../operations.md#fichier-de-casse-différente-à-la-place-dune-copie-réduite), préserver le ZIP intact, mettre le fichier de côté et examiner son contenu. Si c’est une autre photo, lui donner un nom entièrement distinct une fois les références vérifiées. Tester la restauration du nouvel export ou de la copie de travail. Ne pas forcer le nettoyage.
+
+**Tests renforcés.** Les trois noms exacts de copies restent protégés en plus de l’identité, même si le premier `stat` simulé donne `ENOENT` et que le second trouve le fichier. Sur chaque volume, les premiers tests sur le service de départ échouent pour les six GET et ces trois copies. La suite corrigée compare les listes de fichiers et les références après restauration, avec les octets de toutes les photos principales, y compris les nouveaux envois et le cas de la dernière référence. Les tests libèrent les barrières en `finally`, attendent les requêtes engagées et préparent SQLite une seule fois par fichier. Les 3 250 lignes de `cocktails.test.ts` regroupent ces combinaisons autour des mêmes aides de route et de restauration.
+
+**Mutations.** Dix-sept modifications temporaires du service, une à la fois sur chaque APFS. Les 34 sorties ont été contrôlées par le nom du test et la cause de l’échec. Sans la garde d’ambiguïté, les six GET répondent 404. Sans la comparaison exacte des copies, les trois noms disparaissent. La simple mise en minuscules perd les fichiers Unicode et laisse six copies en trop sur le volume sensible. Les autres témoins distinguent fichier manquant ou conservé à tort, lecture hors dossier, avertissement manquant ou indu et fichiers neufs laissés après échec. Aucun délai dépassé ne compte comme détection.
+
+**Contrôles locaux sur le code corrigé.** Tests ciblés sur APFS insensible puis sensible, 231 réussites et 6 cas ignorés, puis 239 réussites. Les suites backend passent dans 111 fichiers sur chaque volume, avec 3 025 réussites et 9 cas ignorés, puis 3 033 réussites et 3 cas ignorés. Les trois cas `scripts/performance` sont exclus à chaque passage de cette deuxième passe. Les six autres demandent la coexistence des deux casses. Sur chaque APFS, couverture des lignes 99,64 %, branches 96,54 %, fonctions 99,51 % et instructions 99,12 %. Delta depuis `69c3ee69` de 30/30 lignes mesurables. Typecheck, lint, format, build, `db:check`, diff, validation du plan et 19 tests du plan et des guides réussis. Les deux simulations `verify --dry-run` sur la tête propre de code ne signalent aucun chemin hors périmètre. Aucun lancement réel de `verify`, Docker, navigateur, banc, changement du frontend ou publication.
+
+**Question au propriétaire et reprise.** Le critère d’aller-retour systématique reste décoché. Acceptez-vous de limiter ce critère aux archives initialement complètes et de prévoir, en cas de conservation prudente qui crée une collision C-110, un refus 400 sans bascule suivi de la récupération documentée ? La présente passe conserve les fichiers et respecte le refus existant. Aucun changement de contrat, de restauration ou de schéma. Reprendre après décision consignée et signal du coordinateur, avant toute intégration ou validation complète.
