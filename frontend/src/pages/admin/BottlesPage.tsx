@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSort } from '../../hooks/useSort';
 import { usePagination } from '../../hooks/usePagination';
@@ -36,14 +37,20 @@ import PageTitle from '../../components/admin/PageTitle';
 // digestif flags fill the system menus; categories count their bottles.
 const BOTTLE_DEPENDENT_KEYS = [qk.shortages, qk.categories, qk.menus, qk.availability];
 // An import may also create categories, and so change how many use each type.
-const IMPORT_KEYS = [qk.bottles, ...BOTTLE_DEPENDENT_KEYS, qk.categoryTypes];
+const IMPORT_DEPENDENT_KEYS = [...BOTTLE_DEPENDENT_KEYS, qk.categoryTypes];
 
 type BottleListItem = ListedBottle | BottleGroup<ListedBottle>;
 
 export default function BottlesPage() {
   const { t } = useTranslation();
   const confirmDelete = useConfirmDelete();
+  const client = useQueryClient();
   const invalidateQueries = useInvalidateQueries();
+  const refreshAfterImport = async (keys: QueryKey[]) => {
+    // Invalidation alone reuses a list's initial request, which can predate the import.
+    await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
+    invalidateQueries(keys);
+  };
   const stockQuery = useBottleStock();
   const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
@@ -221,7 +228,8 @@ export default function BottlesPage() {
       {showImportWizard && (
         <ImportBottlesWizard
           onClose={() => setShowImportWizard(false)}
-          onImported={() => invalidateQueries(IMPORT_KEYS)}
+          onImported={() => refreshAfterImport([qk.bottles, ...IMPORT_DEPENDENT_KEYS])}
+          onStockUncertain={() => refreshAfterImport(IMPORT_DEPENDENT_KEYS)}
         />
       )}
     </PageContainer>

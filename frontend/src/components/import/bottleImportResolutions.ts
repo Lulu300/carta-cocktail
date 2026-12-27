@@ -1,4 +1,6 @@
+import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import type {
+  Bottle,
   BottleCategoryResolution,
   BottleImportCategoryRecord,
   BottleImportPreviewResponse,
@@ -296,4 +298,37 @@ export function rowCategories(
     return categoryOfName(rowCategoryName(fileCategory, resolution));
   };
   return { options: categories, categoryOf };
+}
+
+export interface StockMatch {
+  id: number;
+  name: string;
+  capacityMl: number;
+  category: string;
+  count: number;
+}
+
+// The server previews the category in the file. The lost request may have put a row
+// elsewhere, so show the stock of the same name and capacity across all categories.
+export function matchingStock(rows: BottleImportPreviewResponse['bottles'], stock: Bottle[]) {
+  const product = ({ name, capacityMl }: Pick<Bottle, 'name' | 'capacityMl'>) =>
+    JSON.stringify([caseInsensitiveKey(name), capacityMl]);
+  const products = new Set(rows.map(({ ref }) => product(ref)));
+  const matches = new Map<string, StockMatch>();
+  for (const bottle of stock) {
+    const key = product(bottle);
+    if (!products.has(key)) continue;
+    const group = JSON.stringify([key, bottle.categoryId]);
+    const match = matches.get(group);
+    if (match) match.count++;
+    else
+      matches.set(group, {
+        id: bottle.id,
+        name: bottle.name,
+        capacityMl: bottle.capacityMl,
+        category: bottle.category.name,
+        count: 1,
+      });
+  }
+  return [...matches.values()];
 }

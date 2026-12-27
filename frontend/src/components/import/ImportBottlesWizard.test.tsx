@@ -11,9 +11,17 @@ import { mockDownload } from '../../test/download';
 import { qk } from '../../queries/keys';
 import userEvent from '@testing-library/user-event';
 import ImportBottlesWizard from './ImportBottlesWizard';
-import { buildCategory, buildCategoryType } from '../../test/factories';
+import { server } from '../../test/msw/server';
+import { http, HttpResponse } from 'msw';
+import { axe } from '../../test/axe';
+import BottlesPage from '../../pages/admin/BottlesPage';
+import { renderWithFeedback } from '../../test/feedback';
+import { buildBottle, buildCategory, buildCategoryType } from '../../test/factories';
 import {
   captureRequest,
+  holdApiResponse,
+  readJsonObject,
+  errorResponse,
   mockApiError,
   mockApiResponse,
   mockValidationError,
@@ -120,7 +128,7 @@ async function previewWith(
   mockPreview(preview);
   await user.upload(fileInput(), new File(['x'], 'bottles.json'));
   await user.click(screen.getByText(labels.next));
-  await screen.findByText(labels.bottles);
+  await within(screen.getByRole('dialog')).findByText(labels.bottles);
   return user;
 }
 
@@ -1357,4 +1365,257 @@ describe('ImportBottlesWizard - long names without spaces', () => {
     );
     expectWrapsWithoutClipping(collisionError.parentElement!, 'wrap-anywhere');
   });
+});
+
+describe('bottle import recovery', () => {
+  const confirm = '/api/bottles/import/confirm';
+  const preview = '/api/bottles/import/preview';
+  const button = (name: string) => screen.getByRole('button', { name });
+  const focused = (name: string) => expect(screen.getByRole('region', { name })).toHaveFocus();
+
+  it.each([400, 409, 413, 429])(
+    'keeps the edited category, skipped row and file on %i and submits only the correction',
+    async (status) => {
+      const attempts: unknown[] = [];
+      server.use(
+        http.post(confirm, async ({ request }) => {
+          attempts.push(await readJsonObject(request));
+          return attempts.length === 1
+            ? errorResponse(status, 'Invalid category')
+            : HttpResponse.json(importDone);
+        }),
+      );
+      const stock = captureRequest('get', '/api/bottles');
+      const onImported = vi.fn();
+      render(<ImportBottlesWizard onClose={vi.fn()} onImported={onImported} />);
+      focused('Choose a file');
+      const row = samplePreview.bottles[0]!;
+      const other = { ...row, ref: { ...row.ref, name: 'Gin' } };
+      const data = {
+        ...samplePreview,
+        payload: { ...samplePreview.payload, bottles: [row.ref, other.ref] },
+        bottles: [row, other],
+      };
+      const user = await previewWith(data);
+      focused('Check the rows');
+      await user.type(screen.getByLabelText('Name'), ' Reserve');
+      expect(screen.getByLabelText('Name')).toHaveFocus();
+      await user.click(button('Skip Gin'));
+      await user.click(button('Next'));
+      focused('Import summary');
+      await user.keyboard('{Enter}');
+      expect(attempts).toHaveLength(0);
+      await user.click(button('Confirm import'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Invalid category');
+      focused('Import error');
+      expect(onImported).not.toHaveBeenCalled();
+      expect(stock.count()).toBe(0);
+      await user.click(button('Edit choices'));
+      focused('Check the rows');
+      expect(screen.getByLabelText('Name')).toHaveValue('Rhum Reserve');
+      expect(button('Restore Gin')).toHaveAttribute('aria-pressed', 'true');
+      expect(attempts).toHaveLength(1);
+      await user.type(screen.getByLabelText('Name'), ' Gold');
+      await user.click(button('Next'));
+      await user.click(button('Confirm import'));
+      await screen.findByText('2 bottles imported');
+      focused('2 bottles imported');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toMatchObject({
+        payload: data.payload,
+        resolutions: {
+          categories: { rhum: { action: 'create', data: { name: 'Rhum Reserve Gold' } } },
+          bottles: { '1': { action: 'skip' } },
+        },
+      });
+      expect(onImported).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('ignores a double click and closes off Back while a confirmation is pending', async () => {
+    const release = holdApiResponse('post', confirm, importDone);
+    const attempts = captureRequest('post', confirm);
+    render(<ImportBottlesWizard onClose={vi.fn()} />);
+    const user = await previewWith(samplePreview);
+    await user.click(button('Next'));
+    await user.dblClick(button('Confirm import'));
+    focused('Importing...');
+    expect(screen.queryByText('Back')).not.toBeInTheDocument();
+    expect(attempts.count()).toBe(1);
+    release();
+    await screen.findByText('2 bottles imported');
+    expect(attempts.count()).toBe(1);
+  });
+
+  it.each([
+    {
+      language: 'en',
+      next: 'Next',
+      confirm: 'Confirm import',
+      warning: 'Import outcome unknown',
+      stock: 'Stock checked',
+      again: 'Preview again',
+      duplicates: '2 existing duplicates',
+      rows: 'Check the rows',
+      summary: 'Import summary',
+      warningTitle: 'Potential duplicates detected',
+    },
+    {
+      language: 'fr',
+      next: 'Suivant',
+      confirm: "Confirmer l'import",
+      warning: 'Résultat de l’import incertain',
+      stock: 'Stock vérifié',
+      again: 'Nouvel aperçu',
+      duplicates: '2 doublons existants',
+      rows: 'Vérifier les lignes',
+      summary: "Résumé de l'import",
+      warningTitle: 'Doublons potentiels détectés',
+    },
+  ])(
+    'shows the written stock before a new preview after losing the response in $language',
+    async (labels) => {
+      await i18n.changeLanguage(labels.language);
+      const client = createTestQueryClient();
+      client.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } });
+      client.setQueryData(qk.bottles, { bottles: [], version: 'old' });
+      const stock: ReturnType<typeof buildBottle>[] = [];
+      const calls: string[] = [];
+      const category = buildCategory({ id: 42, name: 'Rhum' });
+      server.use(
+        http.post(preview, () => {
+          calls.push('preview');
+          const potentialDuplicates = stock.map(({ id, name, capacityMl, remainingPercent }) => ({
+            id,
+            name,
+            capacityMl,
+            remainingPercent,
+            categoryName: category.name,
+          }));
+          return HttpResponse.json({
+            ...samplePreview,
+            bottles: [{ ...samplePreview.bottles[0]!, potentialDuplicates }],
+          });
+        }),
+        http.post(confirm, () => {
+          calls.push('confirm');
+          for (let i = 0; i < 2; i++) stock.push(buildBottle({ name: 'Havana 7', category }));
+          return HttpResponse.error();
+        }),
+        http.get('/api/bottles', () => {
+          calls.push('stock');
+          return HttpResponse.json(stock, { headers: { 'X-Stock-Version': 'new' } });
+        }),
+      );
+      const append = vi.spyOn(FormData.prototype, 'append');
+      const file = new File(['stock'], 'stock.csv');
+      const onImported = vi.fn();
+      const user = userEvent.setup();
+      const { container } = render(
+        <ImportBottlesWizard onClose={vi.fn()} onImported={onImported} />,
+        { queryClient: client },
+      );
+      await user.upload(fileInput(), file);
+      await user.click(button(labels.next));
+      await user.click(await screen.findByRole('button', { name: labels.next }));
+      await user.dblClick(button(labels.confirm));
+      await screen.findByText(labels.stock);
+      focused(labels.warning);
+      expect(screen.getByRole('alert')).toHaveTextContent(labels.warning);
+      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rhum×2');
+      expect(screen.queryByText(labels.confirm)).not.toBeInTheDocument();
+      expect(calls).toEqual(['preview', 'confirm', 'stock']);
+      expect(client.getQueryData(qk.bottles)).toEqual({ bottles: stock, version: 'new' });
+      expect(onImported).not.toHaveBeenCalled();
+      expect(await axe(container)).toHaveNoViolations();
+      await user.click(button(labels.again));
+      await screen.findByText(labels.duplicates);
+      focused(labels.rows);
+      expect(append).toHaveBeenLastCalledWith('file', file);
+      await user.click(button(labels.next));
+      focused(labels.summary);
+      expect(screen.getByText(labels.warningTitle)).toBeInTheDocument();
+      expect(calls).toEqual(['preview', 'confirm', 'stock', 'preview']);
+      expect(stock).toHaveLength(2);
+    },
+  );
+
+  it.each(['success', 'uncertain'])(
+    'replaces an older in-flight page read and refreshes dependencies after %s',
+    async (outcome) => {
+      const client = createTestQueryClient();
+      const release = holdApiResponse('get', '/api/bottles', [buildBottle({ name: 'Old stock' })]);
+      const old = captureRequest('get', '/api/bottles');
+      for (const key of [qk.shortages, qk.menus, qk.availability]) client.setQueryData(key, []);
+      renderWithFeedback(<BottlesPage />, { queryClient: client });
+      await waitFor(() => expect(old.count()).toBe(1));
+      await userEvent.click(button('Import'));
+      const user = await previewWith(samplePreview);
+      const updated =
+        outcome === 'success'
+          ? [buildBottle({ name: 'Havana 7' }), buildBottle({ name: 'Havana 7' })]
+          : [];
+      if (outcome === 'uncertain') mockApiError('post', confirm, 500, 'Unexpected error');
+      mockApiResponse('get', '/api/bottles', updated);
+      const categories = captureRequest('get', '/api/categories');
+      const types = captureRequest('get', '/api/category-types');
+      const stock = captureRequest('get', '/api/bottles');
+      await user.click(button('Next'));
+      await user.click(button('Confirm import'));
+      await screen.findByText(
+        outcome === 'success'
+          ? '2 bottles imported'
+          : 'No bottles with the same name and capacity were found in stock.',
+      );
+      release();
+      await waitFor(() => expect(stock.count()).toBe(1));
+      expect(categories.count()).toBe(1);
+      expect(types.count()).toBe(1);
+      for (const key of [qk.shortages, qk.menus, qk.availability])
+        expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      await user.click(screen.getByText('Close'));
+      expect(client.getQueryData(qk.bottles)).toEqual({ bottles: updated, version: '' });
+    },
+  );
+
+  it.each([500, 504, 204])(
+    'blocks confirmation on %i and a failed stock read, even if the next preview fails',
+    async (status) => {
+      if (status === 204) server.use(http.post(confirm, () => new HttpResponse(null, { status })));
+      else mockApiError('post', confirm, status, 'Server unavailable');
+      const attempts = captureRequest('post', confirm);
+      let reads = 0;
+      server.use(
+        http.get('/api/bottles', () => {
+          reads++;
+          if (reads === 1) return HttpResponse.error();
+          return HttpResponse.json([
+            buildBottle({ name: 'Havana 7', category: buildCategory({ name: 'Rum' }) }),
+            buildBottle({ name: 'Havana 7', capacityMl: 500 }),
+          ]);
+        }),
+      );
+      render(<ImportBottlesWizard onClose={vi.fn()} />);
+      const user = await previewWith(samplePreview);
+      await user.click(button('Next'));
+      await user.click(button('Confirm import'));
+      await screen.findByText('Check stock again');
+      focused('Could not check stock. Check it again before requesting a new preview.');
+      expect(screen.queryByText('Preview again')).not.toBeInTheDocument();
+      expect(screen.queryByText('Confirm import')).not.toBeInTheDocument();
+      expect(reads).toBe(1);
+      await user.click(button('Check stock again'));
+      await screen.findByText('Stock checked');
+      expect(reads).toBe(2);
+      expect(screen.getByRole('listitem')).toHaveTextContent('Havana 7 · 700 ml · Rum×1');
+      expect(screen.getByRole('list')).not.toHaveTextContent('500 ml');
+      mockApiError('post', preview, 400, 'Invalid file');
+      await user.click(button('Preview again'));
+      await screen.findByText('Invalid file');
+      focused('Invalid file');
+      expect(screen.getByText('bottles.json')).toBeInTheDocument();
+      expect(screen.queryByText('Confirm import')).not.toBeInTheDocument();
+      expect(attempts.count()).toBe(1);
+    },
+  );
 });

@@ -1,0 +1,132 @@
+import { expect, test } from '../support/test';
+import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
+import { expectAccessible } from '../support/a11y';
+import { expectFitsScreen } from '../support/layout';
+
+test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 812 } });
+
+test('a refused bottle import keeps the choices and a lost reply requires another preview', async ({
+  page,
+  request,
+}) => {
+  const api = new AdminApi(request);
+  const original = uniqueName('Rum');
+  const other = uniqueName('Gold');
+  const rum = await api.createCategory(original);
+  const gold = await api.createCategory(other);
+  const first = uniqueName('Reserve');
+  const second = uniqueName('Amber');
+
+  const attempts: unknown[] = [];
+  let previews = 0;
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/bottles/import/preview') previews++;
+  });
+  await page.route('**/api/bottles/import/confirm', async (route) => {
+    const body = route.request().postDataJSON();
+    attempts.push(body.resolutions.bottles);
+    if (attempts.length === 1) {
+      // Make the server refuse this request before writing, without changing the file.
+      const response = await route.fetch({
+        postData: { ...body, payload: { ...body.payload, version: 0 } },
+      });
+      expect(response.status()).toBe(400);
+      return route.fulfill({ response });
+    }
+    if (attempts.length === 2) {
+      // Wait for the transaction to commit before dropping the response to the browser.
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      expect(await response.json()).toMatchObject({ created: { bottles: 2 } });
+      return route.abort('failed');
+    }
+    await route.continue();
+  });
+
+  await page.goto('/admin/bottles');
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const focused = (name: string) =>
+    expect(dialog.getByRole('region', { name, exact: true })).toBeFocused();
+  const next = action('Next');
+  const confirm = action('Confirm import');
+  const categories = dialog.getByRole('combobox', { name: 'Category', exact: true });
+  await focused('Choose a file');
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'stock.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'name,capacityMl,categoryName,quantity',
+        `${first},700,${original},2`,
+        `${second},700,${original},3`,
+      ].join('\n'),
+    ),
+  });
+  await next.click();
+  await focused('Check the rows');
+  await categories.first().selectOption({ label: other });
+  await action(`Skip ${second}`).click();
+  await next.press('Enter');
+  await focused('Import summary');
+  await page.keyboard.press('Enter');
+  expect(attempts).toHaveLength(0);
+  await confirm.click();
+  await focused('Import error');
+  await action('Edit choices').click();
+  await focused('Check the rows');
+  await expect(categories.first().locator('option:checked')).toHaveText(other);
+  await expect(action(`Restore ${second}`)).toHaveAttribute('aria-pressed', 'true');
+  expect(previews).toBe(1);
+  expect(attempts).toEqual([
+    { 0: { action: 'import', categoryId: gold.id }, 1: { action: 'skip' } },
+  ]);
+
+  await categories.first().selectOption({ label: original });
+  await next.click();
+  await confirm.dblclick();
+  await focused('Import outcome unknown');
+  await expect(dialog.getByRole('alert')).toContainText('The bottles may already be in stock.');
+  const match = dialog.getByRole('listitem').filter({ hasText: first });
+  await expect(match).toContainText(original);
+  await expect(match).toContainText('×2');
+  await expect(confirm).toHaveCount(0);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual({
+    0: { action: 'import', categoryId: rum.id },
+    1: { action: 'skip' },
+  });
+  expect(previews).toBe(1);
+  await expectFitsScreen(page);
+  await expectAccessible(page);
+
+  await action('Preview again').click();
+  await focused('Check the rows');
+  await expect(dialog.getByText('2 existing duplicates')).toBeVisible();
+  await next.click();
+  await expect(dialog.getByText('Potential duplicates detected')).toBeVisible();
+  expect(previews).toBe(2);
+  expect(attempts).toHaveLength(2);
+  await action('Back').click();
+  await action(`Skip ${first}`).click();
+  await categories.last().selectOption({ label: other });
+  await next.click();
+  await expect(dialog.getByText('Potential duplicates detected')).toHaveCount(0);
+  const updated = page.waitForResponse('**/api/bottles');
+  await confirm.click();
+  await focused('3 bottles imported');
+  expect(attempts).toHaveLength(3);
+  expect(attempts[2]).toEqual({
+    0: { action: 'skip' },
+    1: { action: 'import', categoryId: gold.id },
+  });
+  const stock: { name: string; categoryId: number }[] = await (await updated).json();
+  const destinations = (name: string) =>
+    stock.filter((row) => row.name === name).map((row) => row.categoryId);
+  expect(destinations(first)).toEqual([rum.id, rum.id]);
+  expect(destinations(second)).toEqual([gold.id, gold.id, gold.id]);
+  await dialog.getByText('Close', { exact: true }).click();
+  await page.getByRole('searchbox').fill(second);
+  await expect(page.getByRole('button', { name: new RegExp(second) })).toContainText('×3');
+});
