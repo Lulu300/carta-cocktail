@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSort } from '../../hooks/useSort';
@@ -110,12 +110,21 @@ export default function MenusPage() {
   const pagination = usePagination(sort.sortedItems);
 
   // A new menu is empty: its editor opens at once.
+  const editor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // Wait until the closed form has unregistered before requesting navigation.
+    if (!menuForm.isOpen && editor.current) {
+      void navigate(editor.current);
+      editor.current = undefined;
+    }
+  }, [menuForm.isOpen, navigate]);
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     create.mutate(form, {
       onSuccess: (menu) => {
+        editor.current = menuEditorPath(menu);
         menuForm.close();
-        void navigate(menuEditorPath(menu));
       },
     });
   };
@@ -248,47 +257,49 @@ export default function MenusPage() {
         emptyLabel={t('common.noResults')}
         isFiltered={search.trim() !== ''}
       />
-      <Modal open={menuForm.isOpen} onClose={menuForm.close} title={t('menus.add')}>
+      <Modal open={menuForm.isOpen} onClose={menuForm.requestClose} title={t('menus.add')}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label={t('menus.name')} required>
-            <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
-          </Field>
-          <Field label={t('menus.slug')} required>
-            <Input
-              value={form.slug}
-              onChange={(event) => setField('slug', toSlug(event.target.value))}
+          <fieldset disabled={create.isPending} className="space-y-4">
+            <Field label={t('menus.name')} required>
+              <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
+            </Field>
+            <Field label={t('menus.slug')} required>
+              <Input
+                value={form.slug}
+                onChange={(event) => setField('slug', toSlug(event.target.value))}
+              />
+            </Field>
+            <Field label={t('menus.type')} hint={t('menus.typeHint')}>
+              <Select
+                value={form.type}
+                onChange={(event) => {
+                  if (isMenuType(event.target.value)) setField('type', event.target.value);
+                }}
+              >
+                {MENU_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(TYPE_BADGES[type].labelKey)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={t('menus.description')}>
+              <Textarea
+                value={form.description}
+                onChange={(event) => setField('description', event.target.value)}
+                rows={2}
+                className="resize-none"
+              />
+            </Field>
+            <ToggleSwitch
+              checked={form.isPublic}
+              onChange={(isPublic) => setField('isPublic', isPublic)}
+              label={t('menus.isPublic')}
             />
-          </Field>
-          <Field label={t('menus.type')} hint={t('menus.typeHint')}>
-            <Select
-              value={form.type}
-              onChange={(event) => {
-                if (isMenuType(event.target.value)) setField('type', event.target.value);
-              }}
-            >
-              {MENU_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {t(TYPE_BADGES[type].labelKey)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('menus.description')}>
-            <Textarea
-              value={form.description}
-              onChange={(event) => setField('description', event.target.value)}
-              rows={2}
-              className="resize-none"
-            />
-          </Field>
-          <ToggleSwitch
-            checked={form.isPublic}
-            onChange={(isPublic) => setField('isPublic', isPublic)}
-            label={t('menus.isPublic')}
-          />
+          </fieldset>
           <FormError mutation={create} />
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={menuForm.close}>
+            <Button variant="ghost" onClick={menuForm.requestClose}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" loading={create.isSubmitting}>

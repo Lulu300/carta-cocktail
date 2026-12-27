@@ -38,7 +38,7 @@ export default function UnitConverter({ quantity, unit: currentUnit }: UnitConve
   };
 
   return (
-    <div className="relative inline-block" ref={containerRef} onKeyDown={handleKeyDown}>
+    <div className="inline-block" ref={containerRef} onKeyDown={handleKeyDown}>
       <button
         {...triggerProps}
         className="inline-flex items-center gap-1 font-semibold tabular-nums cursor-pointer hover:text-fg-soft transition-colors"
@@ -55,9 +55,10 @@ export default function UnitConverter({ quantity, unit: currentUnit }: UnitConve
       </button>
 
       {isOpen && (
+        // The left edge follows quantity-list. An automatic top keeps the panel below this button.
         <div
           id={panelId}
-          className="absolute left-0 top-full mt-1 w-48 bg-surface border border-line-strong rounded-control shadow-lg overflow-hidden z-50 font-normal print:hidden"
+          className="absolute left-0 mt-1 w-48 max-w-full bg-surface border border-line-strong rounded-control shadow-lg overflow-hidden z-50 font-normal print:hidden"
         >
           {/* Original value */}
           <div className="px-3 py-2 bg-surface-2 border-b border-line">

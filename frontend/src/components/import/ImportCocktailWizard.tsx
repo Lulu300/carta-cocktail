@@ -1,5 +1,13 @@
-import { useEffect, useEffectEvent, useReducer, useRef, type ComponentProps } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useReducer,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cocktails as api } from '../../services/api';
 import type { CocktailExportFormat, ImportPreviewResponse } from '../../types';
@@ -23,6 +31,7 @@ import {
   importCocktailReducer,
   initialCocktailImportState,
   isBatch,
+  type CocktailImportAction,
   type CocktailImportStep,
   type ImportRefusal,
 } from './importCocktailReducer';
@@ -60,9 +69,52 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
   };
 }
 
+function usePendingIcons(recipe: CocktailExportFormat | undefined, edited: () => void) {
+  const [draft, setDraft] = useState({ recipe, icons: new Map<string, string>() });
+  if (draft.recipe !== recipe) setDraft({ recipe, icons: new Map() });
+  return (key: string) => ({
+    initialInput: draft.icons.get(key) ?? '',
+    onPending: (text: string) => {
+      edited();
+      setDraft((current) => ({ recipe, icons: new Map(current.icons).set(key, text) }));
+    },
+  });
+}
+
+function useRecipeDraft() {
+  const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
+  const unfinished =
+    state.recipes.length > 0 && state.step !== 'success' && state.step !== 'batchSummary';
+  const [reading, setReading] = useState(false);
+  // Only a new choice can cancel an approved navigation. A preview or a
+  // response for another recipe in the batch can also arrive while leaving.
+  const [revision, edited] = useReducer((version: number) => version + 1, 0);
+  const discard = useDiscardChanges(reading || unfinished, revision, state.currentIndex);
+  const iconFor = usePendingIcons(currentRecipe(state), edited);
+  const edit = (action: CocktailImportAction) => {
+    edited();
+    dispatch(action);
+  };
+  const upload = {
+    recipes: state.recipes,
+    onReading: (pending: boolean) => {
+      if (pending) edited();
+      if (!unfinished) setReading(pending);
+    },
+    replaceSelection: (apply: () => void) => discard(apply, true),
+    onLoaded: (recipes: CocktailExportFormat[]) => {
+      // Finishing the first read does not supersede a question about that file.
+      dispatch({ type: 'LOADED', recipes });
+    },
+    onNext: () => dispatch({ type: 'PREVIEW_REQUESTED' }),
+  };
+  return { state, dispatch, edit, discard, upload, iconFor };
+}
+
 export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
   const { t } = useTranslation();
-  const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
+  const { state, dispatch, edit, discard, upload, iconFor } = useRecipeDraft();
+  const close = () => discard(onClose);
   const { current, completed } = useBottleReads();
   const refreshStart = useRef<number | null>(null);
   const lists = useImportReferenceLists(completed > state.readsBeforePreview, state.substitutes);
@@ -140,7 +192,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     return () => {
       cancelled = true;
     };
-  }, [state.step, recipe, fallbackError, current]);
+  }, [state.step, recipe, fallbackError, current, dispatch]);
 
   const handleConfirm = () => {
     if (!recipe || !summary || confirmMutation.isPending) return;
@@ -162,13 +214,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const renderStep = () => {
     switch (state.step) {
       case 'upload':
-        return (
-          <ImportStepUpload
-            recipes={state.recipes}
-            onLoaded={(recipes) => dispatch({ type: 'LOADED', recipes })}
-            onNext={() => dispatch({ type: 'PREVIEW_REQUESTED' })}
-          />
-        );
+        return <ImportStepUpload {...upload} />;
       case 'previewing':
         return (
           <div className="flex justify-center py-12">
@@ -179,14 +225,15 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         return (
           active && (
             <ImportStepResolve
+              iconFor={iconFor}
               preview={active.preview}
               resolutions={active.resolutions}
               reusable={active.reusable}
               onChange={(resolutions) =>
-                dispatch({ type: 'RESOLUTIONS_CHANGED', resolutions, preview: active.preview })
+                edit({ type: 'RESOLUTIONS_CHANGED', resolutions, preview: active.preview })
               }
               corrections={state.quantityCorrections}
-              onCorrect={(line, value) => dispatch({ type: 'QUANTITY_CORRECTED', line, value })}
+              onCorrect={(line, value) => edit({ type: 'QUANTITY_CORRECTED', line, value })}
               lists={lists}
               canGoBack={canGoBack(state)}
               onBack={goBack}
@@ -212,14 +259,14 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
           <ImportFailure
             state={state}
             onBack={goBack}
-            onSkip={() => dispatch({ type: 'SKIP' })}
+            onSkip={() => discard(() => dispatch({ type: 'SKIP' }))}
             onRetry={() => dispatch({ type: 'RETRY' })}
             onRefresh={() => {
               refreshStart.current = current();
               checkStock(IMPORT_REFERENCE_KEYS);
               dispatch({ type: 'PREVIEW_REQUESTED' });
             }}
-            onClose={onClose}
+            onClose={close}
           />
         );
       case 'batchSummary':
@@ -236,7 +283,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
         t('cocktails.importWizard.steps.confirm'),
       ]}
       currentStep={STEP_INDICATOR_INDEX[state.step] ?? null}
-      onClose={onClose}
+      onClose={close}
     >
       {isBatch(state) && state.step !== 'batchSummary' && <BatchProgress state={state} />}
       {renderStep()}

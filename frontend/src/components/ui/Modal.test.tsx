@@ -124,6 +124,7 @@ describe('Modal', () => {
     const { onClose, container } = renderModal();
     getDialogElement(container).close();
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(getDialogElement(container).open).toBe(true);
   });
 
   it('opens with a consumer ref and forwards the dialog element to it', () => {

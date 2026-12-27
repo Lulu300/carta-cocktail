@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { Bottle, Category } from '../../../types';
-import { readCategoryFilter, withCategoryFilter } from './bottleLinks';
+import { readCategoryFilter, useReplaceBottleQuery, withCategoryFilter } from './bottleLinks';
 
 /** A bottle with its category name in the current language, so the table can sort on it. */
 export type ListedBottle = Bottle & { categoryName: string };
@@ -26,8 +26,8 @@ export function useBottleFilters(
   loadedCategories: Category[] | undefined,
 ) {
   const localize = useLocalizedName();
-  const { pathname, search: query } = useLocation();
-  const navigate = useNavigate();
+  const { search: query } = useLocation();
+  const replaceQuery = useReplaceBottleQuery();
   const [search, setSearch] = useState('');
   const [typedCategory, setTypedCategory] = useState('');
   const [location, setLocation] = useState('');
@@ -88,7 +88,7 @@ export function useBottleFilters(
   const setCategory = (text: string, id: number | null) => {
     setTypedCategory(id === null ? text : '');
     if (id !== linkedCategoryId) {
-      void navigate({ pathname, search: withCategoryFilter(query, id) }, { replace: true });
+      replaceQuery(withCategoryFilter(query, id));
     }
   };
 

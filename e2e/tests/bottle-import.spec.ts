@@ -166,6 +166,7 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   // Its preview cannot see the earlier write in the original destination.
   await action('Back').click();
   await choose(other);
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
   await next.click();
   await focused('Check the rows');
   await page.keyboard.press('Escape');

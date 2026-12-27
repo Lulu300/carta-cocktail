@@ -83,6 +83,52 @@ function rowCategoryName(
   return (resolution?.action === 'import' && resolution.categoryName) || fileCategory;
 }
 
+// An ambiguous match starts without a choice. Clicking its active button
+// stores use_existing without an id, which still means no choice.
+function sameCategoryChoice(a?: BottleCategoryResolution, b?: BottleCategoryResolution) {
+  if (a === b) return true;
+  if (a?.action === 'create' || b?.action === 'create') {
+    // Only the name and type can be edited in the category step.
+    return (
+      a?.action === 'create' &&
+      b?.action === 'create' &&
+      a.data.name === b.data.name &&
+      a.data.type === b.data.type
+    );
+  }
+  return a?.existingId === b?.existingId;
+}
+
+function sameRowChoice(name: string, a?: BottleRowResolution, b?: BottleRowResolution) {
+  if (a === b) return true;
+  if (a?.action === 'skip' || b?.action === 'skip') return a?.action === b?.action;
+  // A chosen id stays fixed even if the category from the file is renamed.
+  if (a?.categoryId !== undefined || b?.categoryId !== undefined)
+    return a?.categoryId === b?.categoryId;
+  // The selector stores the file key of a category to create. The original
+  // label and that key follow the same destination even after a rename.
+  const keyOf = (row?: BottleRowResolution) =>
+    resolutionKey('categories', { name: rowCategoryName(name, row).trim() });
+  return keyOf(a) === keyOf(b);
+}
+
+/** Compare effective choices without rewriting the confirmable payload. */
+export function choicesDiffer(
+  preview: BottleImportPreviewResponse,
+  a: BottleImportResolutions,
+  b: BottleImportResolutions,
+) {
+  return (
+    preview.categories.some(({ ref }) => {
+      const key = resolutionKey('categories', ref);
+      return !sameCategoryChoice(a.categories[key], b.categories[key]);
+    }) ||
+    preview.bottles.some(
+      ({ ref }, index) => !sameRowChoice(ref.categoryName, a.bottles[index], b.bottles[index]),
+    )
+  );
+}
+
 function importedRows(preview: BottleImportPreviewResponse, resolutions: BottleImportResolutions) {
   return preview.bottles.filter(
     (_, index) => resolutions.bottles[String(index)]?.action !== 'skip',
