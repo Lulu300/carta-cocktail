@@ -57,20 +57,17 @@ async function start(kind: 'bottles' | 'cocktails') {
 it('guards the selection while the first recipe is being read, including the same question after parsing', async () => {
   const user = openPage('cocktails', { list: <CocktailsPage /> });
   await user.click(button('Import'));
-  let reader: FileReader | undefined;
-  const read = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementationOnce(function (
-    this: FileReader,
-  ) {
-    reader = this;
-  });
+  const read = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementationOnce(() => {});
   try {
     await user.upload(getFileInput(), drink);
     expect(warned()).toBe(true);
     escape();
     const stay = button('Stay');
+    const reader = read.mock.contexts[0];
+    if (!(reader instanceof FileReader)) throw new Error('Expected to read the selected file');
     await act(async () => {
-      Object.defineProperty(reader!, 'result', { value: recipe('Mai Tai') });
-      reader!.dispatchEvent(new ProgressEvent('load'));
+      Object.defineProperty(reader, 'result', { value: recipe('Mai Tai') });
+      reader.dispatchEvent(new ProgressEvent('load'));
     });
     expect(stay).toHaveFocus();
     await user.click(stay);
@@ -262,6 +259,28 @@ it('keeps a closed bottle session protected on page exit and never resends a los
   expect(writes.count()).toBe(1);
 });
 
+it('does not warn for the recovery notice alone once the selected file is gone', async () => {
+  mockApiResponse('post', stockPreview, rows);
+  mockNetworkError('post', stockConfirm);
+  const writes = captureRequest('post', stockConfirm);
+  const user = await start('bottles');
+  await user.click(button('Next'));
+  await screen.findByRole('region', { name: 'Check the rows' });
+  await user.click(button('Next'));
+  await user.click(button('Confirm import'));
+  await screen.findByRole('region', { name: 'Import outcome unknown' });
+  await user.click(await screen.findByRole('button', { name: 'Preview again' }));
+  await screen.findByRole('region', { name: 'Check the rows' });
+  await user.click(button('Back'));
+  fireEvent.change(getFileInput(), { target: { files: [new File(['bad'], 'wrong.txt')] } });
+  await user.click(button('Discard'));
+  expect(warned()).toBe(false);
+  escape();
+  await user.click(link('Units'));
+  await screen.findByText('Unit list');
+  expect(writes.count()).toBe(1);
+});
+
 it('keeps the submitted bottle session across Escape and clears the guard on success', async () => {
   mockApiResponse('post', stockPreview, rows);
   const release = holdApiResponse('post', stockConfirm, completed, 201);
@@ -309,6 +328,28 @@ vi.mock('jszip', () => ({
     }),
   },
 }));
+
+it('only skips a failed recipe after consent and ends without prompting again', async () => {
+  mockApiError('post', preview, 400, 'Preview refused');
+  const previews = captureRequest('post', preview);
+  const user = openPage('cocktails', { list: <CocktailsPage /> });
+  await user.click(button('Import'));
+  await user.upload(getFileInput(), new File(['zip'], 'batch.zip'));
+  await screen.findByText('2 cocktails found in ZIP');
+  await user.click(button('Next'));
+  await user.click(await screen.findByRole('button', { name: 'Skip this cocktail' }));
+  await user.click(button('Stay'));
+  expect(previews.count()).toBe(1);
+  await user.click(button('Skip this cocktail'));
+  await user.click(button('Discard'));
+  await user.click(await screen.findByRole('button', { name: 'See the summary' }));
+  await user.click(button('Discard'));
+  await screen.findByText('Batch import complete');
+  expect(previews.count()).toBe(2);
+  expect(warned()).toBe(false);
+  escape();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
 
 it('guards the remaining recipes of a batch until its final summary', async () => {
   mockApiResponse('post', preview, emptyPreview);

@@ -69,8 +69,7 @@ function refusalOf(error: unknown, fallback: string): ImportRefusal {
   };
 }
 
-export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
-  const { t } = useTranslation();
+function useRecipeDraft() {
   const [state, dispatch] = useReducer(importCocktailReducer, initialCocktailImportState);
   const unfinished =
     state.recipes.length > 0 && state.step !== 'success' && state.step !== 'batchSummary';
@@ -83,6 +82,23 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     edited();
     dispatch(action);
   };
+  const upload = {
+    recipes: state.recipes,
+    onReading: setReading,
+    replaceSelection: unfinished ? discard : undefined,
+    onLoaded: (recipes: CocktailExportFormat[]) => {
+      // Finishing the first read does not supersede a question about that file.
+      if (unfinished) edited();
+      dispatch({ type: 'LOADED', recipes });
+    },
+    onNext: () => dispatch({ type: 'PREVIEW_REQUESTED' }),
+  };
+  return { state, dispatch, edit, discard, upload };
+}
+
+export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardProps) {
+  const { t } = useTranslation();
+  const { state, dispatch, edit, discard, upload } = useRecipeDraft();
   const close = () => discard(onClose);
   const { current, completed } = useBottleReads();
   const refreshStart = useRef<number | null>(null);
@@ -161,7 +177,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     return () => {
       cancelled = true;
     };
-  }, [state.step, recipe, fallbackError, current]);
+  }, [state.step, recipe, fallbackError, current, dispatch]);
 
   const handleConfirm = () => {
     if (!recipe || !summary || confirmMutation.isPending) return;
@@ -183,15 +199,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const renderStep = () => {
     switch (state.step) {
       case 'upload':
-        return (
-          <ImportStepUpload
-            recipes={state.recipes}
-            onReading={setReading}
-            replaceSelection={unfinished ? discard : undefined}
-            onLoaded={(recipes) => (unfinished ? edit : dispatch)({ type: 'LOADED', recipes })}
-            onNext={() => dispatch({ type: 'PREVIEW_REQUESTED' })}
-          />
-        );
+        return <ImportStepUpload {...upload} />;
       case 'previewing':
         return (
           <div className="flex justify-center py-12">

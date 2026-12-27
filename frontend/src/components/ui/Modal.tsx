@@ -90,6 +90,7 @@ export default function Modal({
 }: ModalProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const active = useRef(false);
   const pressStartedOnBackdrop = useRef(false);
   const titleId = useId();
   // The body is mounted only once showModal() has run: React applies `autoFocus`
@@ -99,7 +100,11 @@ export default function Modal({
   const [isShown, setIsShown] = useState(false);
 
   // The dialog stays mounted even when its contents are hidden.
-  useImperativeHandle(ref, () => dialogRef.current!, []);
+  useImperativeHandle<HTMLDialogElement | null, HTMLDialogElement | null>(
+    ref,
+    () => dialogRef.current,
+    [],
+  );
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -107,8 +112,12 @@ export default function Modal({
     if (open) dialog.showModal();
     setIsShown(dialog.open);
     if (!open) return;
+    active.current = true;
     lockPageScroll();
     return () => {
+      // Some implementations emit close synchronously, including on a
+      // StrictMode cleanup before the first interaction.
+      active.current = false;
       dialog.close();
       unlockPageScroll();
     };
@@ -124,7 +133,7 @@ export default function Modal({
   // repeated preventDefault on cancel). Restore it before asking the parent
   // for permission. Ignore delayed close events from a previous opening.
   const handleNativeClose = ({ currentTarget }: SyntheticEvent<HTMLDialogElement>) => {
-    if (open && !currentTarget.open) {
+    if (active.current && !currentTarget.open) {
       currentTarget.showModal();
       onClose();
     }
