@@ -5,13 +5,13 @@ phase: D
 lane: ci
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [scripts/workflow/checks.mjs, scripts/workflow/workflow.test.mjs, scripts/workflow/README.md, .github/workflows/ci.yml, .github/workflows/quality.yml, docs/agents/quality.md]
 sources: ["14-audit.md §Q5", "14-audit.md §Q7", "14-audit.md §S1"]
 branch: chore/D-81-workflow-check-parity
-pr:
+pr: "#457"
 ---
 
 ## Contexte
@@ -53,3 +53,7 @@ Ne pas reformater globalement les scripts ni instaurer un seuil de complexité. 
   - Le contrôle signale désormais la première commande inaccessible avant de normaliser les arguments et d’écarter les commandes propres à Actions. Le bloc sans `exec` passe, de même que les lignes vides, les commentaires et un `exec` terminal, y compris ceux de Smoke et E2E. Le guide nomme les cinq jobs suivis.
   - Plan, guides et orchestration hors moteur, 112 succès, dont les deux nouveaux cas. Qualité, 20 succès. Les 27 tests du budget compris dans les 137 de la première phase ne sont pas rejoués ici. Les aperçus restent à 11 et 42 commandes, dans le même ordre.
   - `workflow.test.mjs` passe de 630 à 668 lignes (465 sur la base). Les variantes partagent les jobs lus et la simulation du plan. `checks.mjs` reste à 120 lignes et le score indicatif de `planChecks` à 14. Relecture du delta et validation réelle du lot à venir.
+- 2026-12-27 — [PR 457](https://github.com/Lulu300/carta-cocktail/pull/457). La relecture de `5bb72bc2` lève le constat sur `exec`. Les intégrations de `c64ef279` puis de `ff5ab397` conservent le même diff D-81.
+  - Sur `22e5249d`, 112 tests du plan et de l’orchestration, 27 de la CLI du budget et 20 de la qualité réussis sans saut. Sur le build frontend avec cartes cachées, l’entrée et cinq préchargements pèsent 139 978 octets gzip au niveau 9, soit 22 octets de marge. Le témoin à 139 kB sur les mêmes fichiers échoue uniquement pour le poids. Le plafond reste à 140 kB.
+  - Ciblé réel de `95486e412ebbe93aae7ef064261db3abbc88b87d` sur la base `ff5ab3970233309d9324f1ba1bb7063c7fe193c2` après C-120. Arbre propre, 11 commandes réussies et 543 tests sans saut, dont la parité Compose. La qualité, les deux paquets applicatifs, les constructions multiplateformes et les parcours Smoke et Playwright sont exclus. Le bilan reste incomplet.
+  - Le rapport complet sur le commit de clôture, la couverture, les mesures des quatre profils et l’état de la CI sont consignés dans la PR. Aucune action de mise à niveau requise.
