@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [backend/src/routes/categories.ts, backend/src/routes/units.ts, backend/src/services/categoryTypeService.ts, backend/src/routes/categories.test.ts, backend/src/routes/units.test.ts, backend/src/test/gate.ts, backend/src/test/gate.test.ts, docs/plan/tasks/C-113-write-lock-waits.md]
 sources: ["14-audit.md §BE-05", "14-audit.md §BE-10", "14-audit.md §BE-12"]
 branch: feature/C-101-transactional-name-checks
-pr:
+pr: 448
 ---
 
 ## Contexte
@@ -105,3 +105,10 @@ Fusion de `4826d218` dans `2f29dc35` sans conflit, contrôles sur `6deecd65` ave
 - Le test de `sendTogether` provoque le rejet dans une assertion Supertest après un 401 local. Il vérifie l’erreur d’attente initiale, la fin des deux requêtes parties, le rejet exact, l’absence d’envoi de la troisième et le retrait de l’espion. Les quatre tests de la barrière passent cinq fois de suite. Deux essais isolés échouent comme prévu, l’un sans le rejet, l’autre sans sa prise en charge immédiate.
 - Le commentaire de la barrière précise ce que l’espion observe. Le test des catégories trie les types par nom avant comparaison. Aucun changement de production.
 - Les précisions ci-dessus sur les unités et les verrous reprennent les relevés des 26 et 27 décembre. Aucun nouveau chronométrage de verrou.
+
+### 2026-12-27 · Intégration de C-111 et PR [#448](https://github.com/Lulu300/carta-cocktail/pull/448)
+
+- Fusion de `b26bffa4` dans `7dfefec5` sans conflit. Sur `aaf26236`, les 202 tests et sondes ciblés passent. En remplaçant seulement les deux modules de routes par ceux de la base, 18 tests de routes et 6 essais d’import échouent comme prévu. Les trois inversions entre modification et création d’unité restent sans doublon.
+- Les douze croisements avec import comparent les clés par `caseInsensitiveKey` et relisent les valeurs stockées, les types et les références. Les trois doublons des anciennes routes ne se reproduisent plus. Dans les quatre essais avec import de bouteilles, l’aperçu découpe une ligne de 60 en 50 et 10. Les 60 bouteilles enregistrées ont toutes la même catégorie. Une confirmation directe de 51 sur une seule ligne reçoit 400 sans créer de bouteille, catégorie ou type. Les contrôles de maintenance et de priorité des erreurs après validation passent toujours.
+- Vérification ciblée de `aaf26236` réussie, 24 commandes, 3 077 tests backend, deux passages Smoke et 82 tests Playwright. Sur 600 requêtes, il en reste 240, 416, 255 et 252 pour les profils principal, menus, public et mobile. Le total inclut une requête publique sans réponse. Aucun 429.
+- La PR consigne le bilan complet et la CI du dernier commit. C-113 reste distincte et attend la fusion de C-101. Aucun changement de délai ni de contrat.
