@@ -101,7 +101,7 @@ function sameCategoryChoice(a?: BottleCategoryResolution, b?: BottleCategoryReso
 
 function sameRowChoice(name: string, a?: BottleRowResolution, b?: BottleRowResolution) {
   if (a === b) return true;
-  if (a?.action === 'skip' || b?.action === 'skip') return false;
+  if (a?.action === 'skip' || b?.action === 'skip') return a?.action === b?.action;
   // A chosen id stays fixed even if the category from the file is renamed.
   if (a?.categoryId !== undefined || b?.categoryId !== undefined)
     return a?.categoryId === b?.categoryId;

@@ -84,18 +84,16 @@ export function useOpenBottleFromLink({ bottles, categories, bottleForm }: Bottl
     const hasRequest = params.has(EDIT_PARAM) || params.has(NEW_IN_CATEGORY_PARAM);
     if (!hasRequest || handledLocation.current === locationKey) return;
     // A manual opening supersedes the request even if closed before stock loads.
-    if (!isOpen && (!bottles || !categories)) return;
-    handledLocation.current = locationKey;
-
-    const editId = readId(params.get(EDIT_PARAM));
-    const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
-    const bottle = bottles?.find((candidate) => candidate.id === editId);
-    const category = categories?.find((candidate) => candidate.id === newInCategoryId);
-    if (!isOpen && bottle) {
-      open(bottle);
-    } else if (!isOpen && category) {
-      open(undefined, { categoryId: category.id });
+    if (!isOpen) {
+      if (!bottles || !categories) return;
+      const editId = readId(params.get(EDIT_PARAM));
+      const newInCategoryId = readId(params.get(NEW_IN_CATEGORY_PARAM));
+      const bottle = bottles.find((candidate) => candidate.id === editId);
+      const category = categories.find((candidate) => candidate.id === newInCategoryId);
+      if (bottle) open(bottle);
+      else if (category) open(undefined, { categoryId: category.id });
     }
+    handledLocation.current = locationKey;
     params.delete(EDIT_PARAM);
     params.delete(NEW_IN_CATEGORY_PARAM);
     replaceQuery(params.toString());

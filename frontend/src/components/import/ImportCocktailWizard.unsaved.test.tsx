@@ -124,6 +124,22 @@ it.each(['valid', 'invalid JSON', 'wrong extension'])(
   },
 );
 
+it('retains the second read when the first one fails before it finishes', async () => {
+  const release = holdReads();
+  const check = trackRecipes();
+  const user = openPage('', { dashboard: <CocktailsPage /> });
+  await user.click(button('Import'));
+  drop(drink);
+  drop(new File([recipe('Fizz')], 'second.json'));
+  await release(0, '{}');
+  expect(warned()).toBe(true);
+  await release(1, recipe('Fizz'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByText('second.json')).toBeVisible();
+  expect(screen.queryByText('Invalid JSON file')).toBeNull();
+  await check(user, 'Fizz');
+});
+
 it('treats a new upload during a slow departure as a new choice even while reading', async () => {
   const release = holdReads();
   const { user, finish } = openWithDelayedPage('', 'units', <CocktailsPage />);

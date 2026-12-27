@@ -91,12 +91,17 @@ export default function ImportStepUpload({
     [],
   );
 
-  const handleFile = async (file: File) => {
+  const beginRead = () => {
     const id = Symbol();
     if (selected.current || recipes.length) candidate.current = id;
     else selected.current = id;
     onReading?.(true);
     setError(null);
+    return id;
+  };
+
+  const handleFile = async (file: File) => {
+    const id = beginRead();
     const result = await readRecipes(file);
     const replacing = candidate.current === id;
     if (!replacing && selected.current !== id) return;
@@ -105,7 +110,10 @@ export default function ImportStepUpload({
       if (!replacing) {
         selected.current = candidate.current;
         candidate.current = undefined;
-        if (!selected.current) onReading?.(false);
+        // The pending candidate is now the sole read. Its own result will
+        // determine the selection and the error shown for it.
+        if (selected.current) return;
+        onReading?.(false);
       }
       setError(t(`cocktails.importWizard.${result}`));
       return;
