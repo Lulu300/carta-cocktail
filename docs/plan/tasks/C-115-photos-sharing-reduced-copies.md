@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [C-110]
-touches: [docs/plan/tasks/C-115-photos-sharing-reduced-copies.md]
+touches: [docs/plan/tasks/C-115-photos-sharing-reduced-copies.md, docs/plan/tasks/D-84-plan-relative-links.md]
 sources: []
 branch: docs/C-115-photos-sharing-reduced-copies
 pr:
@@ -74,11 +74,11 @@ Fiche ouverte à la demande du coordinateur après la relecture intermédiaire. 
 
 ### 2026-12-27 · Carte et aperçus après C-117
 
-**Recommandation.** Le [guide existant](../../operations.md#deux-photos-pour-une-même-copie-réduite) suffit pour les sources lisibles et identifiées de cet essai. Sur six recettes, trois miniatures et trois aperçus individuels étaient faux. Après réenvoi, export et restauration, tous sont corrects. L’inventaire actuel ne signale rien ici et un avertissement seul ne corrigerait aucune image. Sur ces seuls aplats, la somme des tailles par recette avant déduplication atteint 57 742 octets pour les six principales, contre 2 388 à 480 px et 7 872 à 960 px.
+**Recommandation.** La procédure de `docs/operations.md`, section [Deux photos pour une même copie réduite](../../operations.md#deux-photos-pour-une-même-copie-réduite), suffit pour les sources lisibles et identifiées de cet essai. Sur six recettes, trois miniatures et trois aperçus individuels étaient faux. Après réenvoi, export et restauration, tous sont corrects. L’inventaire actuel ne signale rien ici et un avertissement seul ne corrigerait aucune image. Sur ces seuls aplats, la somme des tailles par recette avant déduplication atteint 57 742 octets pour les six principales, contre 2 388 à 480 px et 7 872 à 960 px.
 
 #### Commandes exécutées et conditions de reproduction
 
-Base `2e79fb279b262663158fb23ff4634a1ec80f9092`, Node 26.15.0. Depuis la racine, `$D` désignait le dossier privé des sondes temporaires. L’audit a relu uniquement les sorties `first` et `second`.
+Base `2e79fb279b262663158fb23ff4634a1ec80f9092`, Node 26.15.0. Commandes lancées depuis la racine, avec les sondes temporaires dans `$D`. Pour les rejouer, copier les deux scripts dans un dossier privé neuf sans résultats et faire pointer `$D` dessus. La sonde exige des dossiers de sortie absents au départ. L’audit relit uniquement `first` et `second` à côté des scripts.
 
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_SKIP_BROWSER_GC=1
@@ -107,7 +107,9 @@ Créer avec Sharp les aplats de 1440 × 1080 (rouge `#eb2531`, bleu `#1945ed`) a
 
 #### Observations et contrôles à reproduire
 
-**Carte.** Dans Chromium 159 avec Playwright 1.65.1, ouvrir `/menu/test` en contexte neuf de 1280 × 950 pixels CSS. Avant rattrapage, les 480 absentes donnent 404 puis les six bonnes principales. Le rattrapage crée 14 fichiers dont neuf pour les trois paires. La première source lue fournit les trois copies communes, sans tri garanti par Prisma. Aux densités 1 et 2 (480 et 960 px), les recettes 2, 4 et 6 montrent l’autre photo dans les deux essais. À densité 4 dans le second, Chromium charge les six bonnes principales.
+**Carte.** Utiliser Chromium 159 avec Playwright 1.65.1, en contexte neuf de 1280 × 950 pixels CSS pour chaque mesure de carte ou d’aperçus, avec les service workers bloqués et les requêtes hors origine refusées. Seul le premier essai mesure `/menu/test` avant rattrapage, à densité 1. Les 480 absentes donnent 404 puis les six bonnes principales. Au second essai, exporter le ZIP nu avant tout rattrapage.
+
+Le rattrapage crée 14 fichiers dont neuf pour les trois paires. La première source lue fournit les trois copies communes, sans tri garanti par Prisma. Aux densités 1 et 2 (480 et 960 px), les recettes 2, 4 et 6 montrent l’autre photo dans les deux essais. À densité 4 dans le second, Chromium charge les six bonnes principales.
 
 Pour contrôler le fichier choisi, relever après chargement dans la console du navigateur les mêmes attributs que la sonde Playwright, par exemple avec `Array.from(document.querySelectorAll('a[href*="/cocktail/"] img'), i => [i.src, i.srcset, i.currentSrc])`. Comparer la couleur décodée et le SHA-256 du corps réseau au fichier servi. Pour Bleu 2, `src` vise `photo.webp` bleu (`464c54b896`), distinct de `photo.jpg` rouge (`8e556fa0f9`). Pourtant `currentSrc` donne `photo-480.webp` rouge (`89313d9aec`) ou `photo-960.webp` rouge (`e8b8508b83`), HTTP 200 sans repli.
 
@@ -117,8 +119,12 @@ Pour contrôler le fichier choisi, relever après chargement dans la console du 
 
 **Retrait et remplacement.** Repartir du premier ZIP pour chaque série. Exécuter `DELETE /api/cocktails/:id` pour 1, 4, 5 et 7, puis sur l’autre copie `POST /api/cocktails/:id/image` avec leurs originaux (champ `image`). Huit réponses 200. Chaque série retire les neuf copies communes, même pour 4 qui ne les avait pas fournies. Les trois voisines gardent leurs octets. Avant rattrapage, la carte abandonne le `srcset` après 404 et `og:image` pointe sur la principale. Les remplacements ont déjà leurs propres copies. Après rattrapage, neuf copies justes, zéro échec. Dans les deux séries, C-117 préserve la principale de 8 et ses trois copies.
 
-**Guide.** Sur une nouvelle restauration du premier ZIP, vérifier les associations en lisant sa base avec `sqlite3 -readonly`, extraire et ouvrir les huit principales, puis les renvoyer par la route admin dans l’ordre 8, 7, puis 1 à 6. Vérifier la carte et les aperçus, exporter et restaurer. Huit recettes et couverture correctes, huit nouvelles principales intactes au retour, 24 copies recréées. Le réenvoi avait changé les octets de cinq principales et la régénération change ceux de cinq JPEG sans changer leur couleur. Garder hors instance les originaux et le ZIP initial intacts. En cas de source manquante, illisible ou ambiguë, s’arrêter.
+**Guide.** Sur une nouvelle restauration du premier ZIP, vérifier les associations en lisant sa base avec `sqlite3 -readonly`, extraire et ouvrir les huit principales, puis les renvoyer par la route admin dans l’ordre 8, 7, puis 1 à 6. Vérifier la carte et les aperçus, exporter et restaurer. Huit recettes et couverture correctes, huit nouvelles principales intactes au retour, 24 copies recréées. Le réenvoi a changé les octets de cinq principales. Les cinq JPEG régénérés dont l’empreinte change montrent toujours le rouge ou le bleu attendu. Pour Bleu 6, les valeurs RVB passent de (25, 69, 236) à (25, 68, 235). Garder hors instance les originaux et le ZIP initial intacts. En cas de source manquante, illisible ou ambiguë, s’arrêter.
 
 **Origine des noms.** L’historique montre horodatage et aléa avec extension en `ee14d7c3`, UUID avec extension en `dc9d456c`, puis UUID et WebP fixe en `763b635d`. Les anciens formats permettaient une coïncidence de radical avec des extensions différentes. Les douze envois donnent douze noms UUID v4 distincts. Les noms initiaux ont été imposés pour l’essai. « Jamais en pratique » reste invérifiable. La fréquence en production est inconnue.
 
 **Volume.** Les deux dossiers sont sur le même APFS insensible à la casse. Pour chacun des trois suffixes, les chemins en `A` et `a` désignent le même fichier (même appareil, même inœud). Le volume sensible de la sonde précédente n’a pas été retesté.
+
+### 2026-12-27 · Suivi distinct du lien vers le guide
+
+La relecture a révélé que le tableau généré résout le lien relatif préexistant depuis un autre dossier que la fiche. D-84 suit ce défaut séparément. Le périmètre `touches` inclut donc la nouvelle fiche `D-84-plan-relative-links.md`. Le générateur reste inchangé.
