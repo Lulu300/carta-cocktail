@@ -57,13 +57,17 @@ PR checks or independent review.
 ## Workflow parity
 
 Run `node --test scripts/workflow/workflow.test.mjs` to compare the full plan
-with the PR jobs in [CI](../../.github/workflows/ci.yml),
-[Smoke](../../.github/workflows/smoke.yml), [E2E](../../.github/workflows/e2e.yml)
-and [Maintainability](../../.github/workflows/quality.yml). Full verification and
-CI require yq. Outside CI the test skips this comparison if yq is missing.
-It reads literal `run` lines in job order, including working directories, test
-globs and the frontend gzip budget. It does not interpret arbitrary shell code,
-execute Actions or validate workflow triggers.
+with five PR jobs. [CI](../../.github/workflows/ci.yml) supplies `backend` and
+`frontend`. [Smoke](../../.github/workflows/smoke.yml), [E2E](../../.github/workflows/e2e.yml)
+and [Maintainability](../../.github/workflows/quality.yml) supply `smoke`, `e2e`
+and `quality`. Add new jobs to the comparison explicitly. Full verification and
+CI require yq. Other runs skip this comparison if yq is missing.
+
+The test reads literal `run` lines in job order, including working directories,
+test globs and the frontend gzip budget. In each step, `exec` replaces the
+shell and must be the last command. Blank lines and comment lines are ignored.
+The test does not interpret arbitrary shell code, execute Actions or validate
+workflow triggers.
 
 - Locally, Git checks the diff and Buildx uses the local cache. Actions handles
   changed release notes, artifact uploads and job summaries.

@@ -268,14 +268,21 @@ function workflowArgs(line, cwd) {
   const suite = /^node --test '([^']+)'$/.exec(line);
   if (suite) return ['node', '--test', suite[1]];
   assert.ok(!line.includes('*'), `Expected a quoted glob in ${line}`);
-  return line.replace(/^exec /, '').split(/\s+/);
+  return line.split(/\s+/);
 }
 
 function checkedLines(run) {
-  return run
+  const lines = run
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#') && !actionsOnly.has(line));
+    .filter((line) => line && !line.startsWith('#'));
+  // exec replaces the step's shell, even when the command only runs in Actions.
+  const prefix = /^exec\s+/;
+  const index = lines.findIndex((line) => prefix.test(line));
+  if (index !== -1 && index + 1 < lines.length) {
+    assert.fail(`Unreachable command after exec: ${lines[index + 1]}`);
+  }
+  return lines.map((line) => line.replace(prefix, '')).filter((line) => !actionsOnly.has(line));
 }
 
 function workflowCommands(job) {
@@ -320,6 +327,37 @@ test('full checks match the PR workflow commands in each job', { skip }, async (
   };
   const { commands } = planChecks({ files: [], base: 'base' }, true);
   checkParity(jobs, commands);
+
+  await t.test('exec must be the last command in a grouped run step', () => {
+    const changed = structuredClone(jobs);
+    const { steps } = changed.backend;
+    const index = steps.findIndex(({ run }) => run === 'node --test docs/plan/build.test.mjs');
+    assert.notEqual(index, -1);
+    const plan = steps[index];
+    const [upgrade] = steps.splice(index + 1, 1);
+    const first = plan.run;
+    plan.run = `${first}\n\n  # Next suite\n${upgrade.run}`;
+    checkParity(changed, commands);
+    plan.run = `exec ${plan.run}`;
+    assert.throws(() => checkParity(changed, commands), {
+      message: `Unreachable command after exec: ${upgrade.run}`,
+    });
+    plan.run = `${first}\nexec ${upgrade.run}\n  # Done\n\n`;
+    checkParity(changed, commands);
+  });
+
+  await t.test('exec cannot hide an Actions-only command or make another check unreachable', () => {
+    const summary = jobs.quality.steps.find(({ run }) => actionsOnly.has(run)).run;
+    const check = 'npm --prefix scripts/quality test';
+    for (const [first, next] of [
+      [check, summary],
+      [summary, check],
+    ]) {
+      assert.throws(() => checkedLines(`exec ${first}\n${next}`), {
+        message: `Unreachable command after exec: ${next}`,
+      });
+    }
+  });
 
   await t.test('rejects a budget change on either side', () => {
     const changed = structuredClone(jobs);
