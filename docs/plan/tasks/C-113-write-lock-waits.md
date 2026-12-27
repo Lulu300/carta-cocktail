@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: review
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [C-101]
 touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/plan/tasks/C-121-restore-external-writer.md]
 sources: ["14-audit.md §BE-12"]
@@ -83,14 +83,14 @@ Le 2026-12-26, avec Prisma 7.10.1, `better-sqlite3` 12.11.1, des données synth�
 - OpenAPI décrit déjà un 503 commun, `RestoreMaintenance`, réservé à la restauration. Le renommer ou l’élargir pour couvrir les deux causes. `/api/health` garde son propre 503.
 - Les refus 400, 401, 403, 404 et 409 prononcés avant l’écriture restent prioritaires.
 
-Textes proposés, sous la clé `errors.databaseBusy` :
+La clé `errors.databaseBusy` désigne la modification de la requête refusée.
 
 | Langue | Message |
 | --- | --- |
-| FR | La base de données est occupée par un autre programme. Rien n’a été enregistré. Réessayez dans un instant. |
-| EN | The database is in use by another program. Nothing was saved. Try again in a moment. |
+| FR | La base de données était occupée. Cette modification n’a pas été enregistrée. Réessayez dans un instant. |
+| EN | The database was busy. This change was not saved. Try again in a moment. |
 
-L’interface affiche déjà le message renvoyé par le serveur. Aucune clé n’est à ajouter côté frontend.
+Les écrans qui affichent directement l’erreur du serveur reprennent ce texte sans nouvelle clé frontend. Certains parcours conservent une issue incertaine en cas de 503. Le statut seul, notamment celui d’un intermédiaire, ne prouve pas qu’une écriture a échoué.
 
 ### Hors périmètre
 
@@ -106,7 +106,7 @@ L’interface affiche déjà le message renvoyé par le serveur. Aucune clé n�
 - [x] Le corps suit le contrat ci-dessus, en français et en anglais, et OpenAPI le décrit.
 - [x] Pendant le verrou, le serveur continue de répondre aux autres requêtes. Les durées avant et après sont au Journal.
 - [x] La première utilisation d’un jeton n’attend plus. Une lecture autorisée réussit même si sa date d’usage n’est pas enregistrée.
-- [x] Après un 503, rien n’est enregistré, ni tout de suite ni après la libération du verrou. Aucune écriture n’est relancée.
+- [x] La modification refusée par le serveur pour verrou SQLite n’est enregistrée ni tout de suite ni après libération. Elle n’est pas renvoyée automatiquement. Une requête précédente peut déjà avoir réussi.
 - [x] La même requête renvoyée volontairement après la libération réussit une seule fois.
 - [x] Les autres erreurs gardent leur statut et leur message, `P2028` et un `P2010` sans verrou compris.
 - [x] Les conditions mesurées de `P2028` sont testées, sans changer les délais.
@@ -127,7 +127,7 @@ L’interface affiche déjà le message renvoyé par le serveur. Aucune clé n�
 
 **Autres erreurs.** Dans `errorHandler.test.ts`, garder les réponses de `P2002`, `P2003`, `P2025`, `P2028` et d’un `P2010` ordinaire. Ajouter une erreur SQLite sans rapport, par exemple une base en lecture seule, qui reste en 500.
 
-**Interface.** Avec `createQueryClient()`, une modification refusée en 503 ne part qu’une fois. Les lectures gardent leurs deux nouvelles tentatives.
+**Interface.** Vérifier les réglages par défaut de `createQueryClient()` avec un 503 persistant. Une mutation part une fois et une lecture a droit à deux nouvelles tentatives. Distinguer une recette enregistrée de sa photo refusée dans la requête suivante.
 
 **`P2028`.** Avec une vraie authentification et `gate.ts` :
 
@@ -141,7 +141,7 @@ Commencer après la fusion de C-101, sur une branche distincte. Ses tests et `ga
 
 Ne pas convertir toutes les erreurs Prisma en 503. `P2010` couvre n’importe quelle erreur de SQL brut et `P2028` vient du serveur lui-même.
 
-Le message affirme que rien n’a été enregistré. Chercher les routes qui font plusieurs écritures sans transaction commune : un verrou pris entre deux écritures y laisserait la première.
+Le message porte sur une requête. Vérifier les écritures multiples dans une même route, car un verrou entre deux écritures sans transaction commune laisserait la première en place.
 
 Sans attente, un verrou externe très bref donne aussi un 503. C’est l’effet accepté de la décision.
 
@@ -196,7 +196,7 @@ Base `c64ef279`, correction `1b3e24cb`. Node 26.15.0, Prisma 7.10.1 et better-sq
 
 **Attente interne.** La barrière de C-101 place la requête avant ou après l’authentification réelle. Si une transaction est ouverte à l’arrivée, la lecture de l’utilisateur attend 2,3 s et la création réussit. Après authentification, un minuteur de 2,7 s dans la transaction concurrente provoque le 500 de démarrage après 2 s, avec une session et un jeton récent. Aucune unité en base, même après la fin et une seconde supplémentaire. Le renvoi volontaire réussit. Une suite de requêtes SQLite sans tour de boucle pendant 2,3 s laisse au contraire la création réussir. Dans une transaction déjà démarrée, une pause de 5,3 s après la création provoque le 500 d’expiration avec retour arrière. Les deux erreurs portent `P2028`. Le délai de 30 s de l’import de bouteilles reste inchangé et n’a pas été provoqué.
 
-**Limites.** Le test de verrou utilise un processus Node distinct. Il confirme l’ouverture de la transaction avant l’envoi et la vérifie encore après la réponse. Une seconde connexion relit les données pendant le verrou puis 1 s après sa libération. Un verrou exclusif sans WAL empêche aussi la lecture publique et l’authentification, désormais sans attendre. Une lecture bloquée garde le 500. Les refus prononcés avant écriture restent prioritaires. La restauration n’entre pas dans le nouveau contrat. Sur copies synthétiques, son checkpoint WAL sous verrou répond toujours 500 avant remplacement, mais sans attendre. Sans WAL, le fichier a été remplacé sous `BEGIN IMMEDIATE`, avec les deux réglages. La fiche [C-121](C-121-restore-external-writer.md), ajoutée à `touches`, isole ce constat. Aucune écriture du tiers ni perte de données observée.
+**Limites.** Le test de verrou utilise un processus Node distinct. Il confirme l’ouverture de la transaction avant l’envoi et la vérifie encore après la réponse. Une seconde connexion relit les données pendant le verrou puis 1 s après sa libération. Un verrou exclusif sans WAL empêche aussi la lecture publique et l’authentification, désormais sans attendre. Une lecture bloquée garde le 500. Les refus prononcés avant écriture restent prioritaires. La restauration n’entre pas dans le nouveau contrat. La première sonde comparait deux délais sur le même code modifié. La fiche [C-121](C-121-restore-external-writer.md), ajoutée à `touches`, isole le remplacement observé sans WAL.
 
 ### 2026-12-27 · Mesures séparées des tests
 
@@ -209,7 +209,7 @@ Chaque ligne compare `c64ef279` à `1b3e24cb` sur macOS. Un processus distinct g
 | Sans WAL, session | 500 en 5 362,5 | 5 363,7 | 5 362,2 | 503 en 3,0 | 3,9 | 3,9 |
 | Sans WAL, premier usage du jeton | 201 en 6 005,3 | 6 006,3 | 6 005,0 | 503 en 4,0 | 5,1 | 4,9 |
 
-Le GET a toujours répondu 200. Avant, au premier usage du jeton, l’écriture de sa date épuisait d’abord son attente. La création d’ingrédient attendait à son tour et réussissait après libération. Après, les deux requêtes ont répondu pendant le verrou. Le test de l’interface constate une seule tentative de modification et trois tentatives de lecture pour un 503 persistant.
+Le GET a toujours répondu 200. Avant, au premier usage du jeton, l’écriture de sa date épuisait d’abord son attente. La création d’ingrédient attendait à son tour et réussissait après libération. Après, les deux requêtes ont répondu pendant le verrou. Le test du client de requêtes par défaut constate une seule tentative de mutation et trois tentatives de lecture pour un 503 persistant. Il utilise des opérations simulées.
 
 Sur une autre base privée, le seed a créé 18 unités et un admin avec un délai de 5 000 ms. Un tiers a retenu le verrou encore 0,9 s pendant le démarrage en WAL. Le serveur a appliqué le plancher de session de 10 en portant la version du jeton à 11 avant l’écoute. La connexion indiquait alors 0 ms. Le test de restauration retrouve aussi 0 ms après la bascule.
 
@@ -219,3 +219,27 @@ Sur une autre base privée, le seed a créé 18 unités et un admin avec un dél
 - Backend en série, 3 309 tests réussis dont les 16 de `writeLocks.test.ts`. Six tests de photos ignorés sur volume insensible à la casse. Huit tests de scripts avaient échoué au premier passage, car le chemin du socket de `tsx` dépassait la limite de macOS. Ils ont réussi isolément puis dans la suite complète avec un chemin temporaire plus court dans le même worktree.
 - Frontend, 2 772 tests réussis. Couverture en pourcentage, dans l’ordre lignes, branches, fonctions, instructions : backend 99,61 / 96,47 / 99,53 / 99,09, frontend 99,61 / 95,86 / 98,67 / 99,04. Delta backend 18/18 lignes mesurables, frontend sans ligne exécutable modifiée.
 - Phase locale uniquement. Les simulations de vérification ne remplacent ni la pile isolée, ni la vérification complète, ni la relecture indépendante. Aucun envoi distant.
+
+### 2026-12-27 · Portée du message après relecture
+
+Le test de `67533b27` crée la recette par HTTP (201), puis un autre processus prend le verrou avant le POST de la photo (503). Une seule exécution de chaque opération. Une seconde connexion retrouve la recette sans photo et le dossier reste vide pendant le verrou et 1 s après libération. L’ancien texte affirmait à tort que rien n’avait été enregistré. Le nouveau vise la modification refusée et emploie le passé, car une lecture WAL périmée peut échouer après libération du verrou.
+
+Une sonde séparée sous jsdom a rejoué le test de création existant avec le 503 anglais simulé par MSW au lieu du 500. Après un clic, elle a vérifié le message affiché, un POST de recette, aucun PUT et un POST de photo. L’éditeur conserve l’identifiant créé. Si l’admin enregistre de nouveau, il renvoie les champs par PUT avant la photo. Cette sonde hors dépôt complète le test SQLite sans navigateur.
+
+L’import de bouteilles conserve la protection d’E-112. Sur un 503 de confirmation, il affiche un résultat incertain, relit le stock et exige un nouvel aperçu. Lors de la reprise d’un conflit de composition, un 503 interrompt la reprise et laisse le geste non confirmé. Aucune modification de ces parcours ni relance automatique ajoutée.
+
+### 2026-12-27 · Restauration sur deux révisions
+
+Les archives Git de `c64ef279` et `54ba85f7` ont été compilées séparément après contrôle de tous les fichiers suivis extraits. Le serveur de chaque version a réglé sa propre connexion. Délai relevé avant et après la réponse de 5 000 ms sur la base et de 0 ms sur C-113. Chaque essai utilise une session, une base, des photos et une sauvegarde synthétiques. Le tiers confirme `BEGIN IMMEDIATE` avant l’envoi et annule sa transaction sans écrire.
+
+- Sans verrou, les deux versions restaurent dans les deux modes. En DELETE sous verrou maintenu au-delà de la réponse, les deux remplacent le fichier et les photos (200). Le tiers voit encore les anciennes données. Ce comportement préexistant relève de C-121. Aucune perte observée.
+- En WAL sous verrou maintenu, les deux refusent avant remplacement (500 en 5 285,7 puis 26,8 ms). En cas de refus, même inode, données et photos intactes, session toujours valable. Après fermeture et réouverture, les contrôles d’intégrité réussissent.
+- En WAL avec libération 350,9 à 352,4 ms après réception de la trace du checkpoint, la base restaure trois fois (200 en 397,5 / 378,5 / 408,2 ms). C-113 refuse trois fois avant libération (500 en 18,9 / 16,6 / 18,6 ms). Le passage à zéro réduit donc la tolérance aux verrous brefs pendant cette opération. Ces durées HTTP locales ne préjugent ni de la fréquence ni d’une latence garantie.
+
+### 2026-12-27 · Contrôles après relecture et décision attendue
+
+Sur `67533b27`, les deux paquets passent les contrôles de types, lint, format, compilation et couverture. Le backend compte 3 310 réussites, dont les 17 tests de verrou, et six cas ignorés sur ce volume insensible à la casse. Le frontend compte 2 772 réussites. Couvertures et deltas inchangés. Le test de verrou réutilise désormais `setupRestoreTests()` pour la base et les photos. La seconde connexion sert au contrôle indépendant.
+
+**Question au propriétaire.** En cas de verrou bref pendant le checkpoint WAL d’une restauration, faut-il conserver le refus immédiat avant remplacement et documenter le nouvel essai manuel, ou permettre jusqu’à 5 s d’attente pour la restauration seule sans bloquer le serveur ?
+
+**Reprise.** Consigner le choix du propriétaire à réception. Dans le premier cas, documenter le refus et le nouvel essai. Dans le second, isoler la correction de restauration dans une fiche distincte et fixer l’ordre des travaux avec le coordinateur. Le checkpoint et la bascule restent inchangés en attendant. Le risque préexistant sans WAL reste suivi par C-121.
