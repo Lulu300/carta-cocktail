@@ -18,7 +18,7 @@ const lists = {
   categoryTypes: [],
   hasError: false,
   areBottlesKnown: true,
-  hasReadStockSincePreview: true,
+  bottleRead: 'sincePreview' as const,
 };
 const preview: ImportPreviewResponse = {
   cocktail: { name: 'Punch', tags: [], alreadyExists: false },
@@ -90,13 +90,25 @@ describe('recipeBottleChoices', () => {
         ...lists,
         bottles: rows,
         areBottlesKnown,
-        hasReadStockSincePreview: areBottlesKnown,
+        bottleRead: areBottlesKnown ? 'sincePreview' : 'none',
       });
 
     it('keeps a valid choice and waits for a successful read before ruling it out', () => {
       expect(substitute([clairin]).resolutions.bottles['0']).toEqual(manual);
       expect(substitute([], false).resolutions.bottles['0']).toEqual(manual);
       expect(substitute(bottles, false).resolutions.bottles['0']).toEqual(manual);
+    });
+
+    it('checks a stock-only pick against the last successful read even if another preview started', () => {
+      const current = (bottles: typeof lists.bottles) =>
+        recipeBottleChoices(preview, choices, {
+          ...lists,
+          bottles,
+          areBottlesKnown: false,
+          bottleRead: 'beforePreview',
+        }).resolutions.bottles['0'];
+      expect(current([clairin])).toEqual(manual);
+      expect(current([])).toEqual({ action: 'use_existing', explicit: true });
     });
 
     it.each(['matched', 'ambiguous'] as const)(
@@ -120,7 +132,7 @@ describe('recipeBottleChoices', () => {
           recipeBottleChoices(input, resolutions, {
             ...lists,
             areBottlesKnown,
-            hasReadStockSincePreview,
+            bottleRead: hasReadStockSincePreview ? 'sincePreview' : 'beforePreview',
           }).resolutions.bottles['0'];
         expect(current(false, false)).toEqual(manual);
         expect(current(true, false)).toEqual(manual);

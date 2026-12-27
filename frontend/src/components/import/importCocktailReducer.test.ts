@@ -164,6 +164,46 @@ describe('importCocktailReducer', () => {
       expect(state.resolutions.bottles['0']).toEqual(pick);
     });
 
+    it('keeps a preview substitute only for its own occurrence and recipe', () => {
+      const missing = withBottles(null, null);
+      const first = run(
+        loaded('Mojito', 'Punch'),
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: missing,
+          resolutions: {
+            ...emptyResolutions(),
+            bottles: { 0: pick, 1: { ...pick, existingId: 43 } },
+          },
+        },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: withBottles(40, null) },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+      );
+      const checked = recipeBottleChoices(missing, first.resolutions, {
+        categories: [],
+        units: [],
+        ingredients: [],
+        categoryTypes: [],
+        hasError: false,
+        bottles: [],
+        areBottlesKnown: true,
+        bottleRead: 'beforePreview',
+        substitutes: first.substitutes,
+      });
+      expect(checked.resolutions.bottles).toEqual({
+        0: pick,
+        1: { action: 'use_existing', explicit: true },
+      });
+      const second = run(
+        first,
+        { type: 'SKIP' },
+        { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: missing },
+      );
+      expect(second.substitutes.size).toBe(0);
+      expect(second.resolutions.bottles[0]?.action).toBe('create');
+    });
+
     it.each([null, 45])('keeps the replacement across another refresh to %s', (id) => {
       const first = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(44));
       const replacement = { ...pick, existingId: 42 };
@@ -190,7 +230,7 @@ describe('importCocktailReducer', () => {
           categoryTypes: [],
           hasError: false,
           areBottlesKnown: true,
-          hasReadStockSincePreview: true,
+          bottleRead: 'sincePreview',
         }).resolutions.bottles['0'];
       expect(checked([...remaining, chosen])).toEqual(replacement);
       expect(checked(remaining)).toEqual({ action: 'use_existing', explicit: true });

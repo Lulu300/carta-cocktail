@@ -98,7 +98,7 @@ export default function ImportStepResolve({
                 existingOptions={lists[type]}
                 substitute={type === 'bottles' ? lists.substitutes?.get(key) : undefined}
                 areOptionsKnown={type === 'bottles' && lists.areBottlesKnown}
-                hasReadStockSincePreview={lists.hasReadStockSincePreview}
+                hasReadStockSincePreview={lists.bottleRead === 'sincePreview'}
                 resolution={resolutions[type][key]}
                 onChange={(resolution) => updateResolution(type, key, resolution)}
                 allowSkip={type === 'bottles'}

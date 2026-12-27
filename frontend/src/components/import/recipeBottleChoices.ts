@@ -42,9 +42,20 @@ function isBottleLost(
   lists: ImportReferenceLists,
 ) {
   if (manual.existingId === undefined) return false;
-  const stockOnly = lists.hasReadStockSincePreview;
-  if (!stockOnly && !isConflictingPreference(entry.ref)) return false;
-  return entitySelection(entry, 'bottles', lists.bottles, manual, stockOnly).selectedId === '';
+  // A later preview can supply a candidate missing from an older GET, but it
+  // says nothing about a substitute picked from stock alone. Check the same
+  // options as the row and summary, including this occurrence's fallback.
+  if (lists.bottleRead === 'none' && !isConflictingPreference(entry.ref)) return false;
+  return (
+    entitySelection(
+      entry,
+      'bottles',
+      lists.bottles,
+      manual,
+      lists.bottleRead === 'sincePreview',
+      lists.substitutes?.get(entry.ref.key),
+    ).selectedId === ''
+  );
 }
 
 /** Derive both the displayed matches and the payload from the same category choices.

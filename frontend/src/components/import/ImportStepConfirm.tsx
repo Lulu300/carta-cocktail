@@ -54,7 +54,7 @@ function mappedName(
           type,
           lists.bottles,
           resolution,
-          lists.hasReadStockSincePreview,
+          lists.bottleRead === 'sincePreview',
           lists.substitutes?.get(resolutionKey(type, entity.ref)),
         ).options
       : lists[type];

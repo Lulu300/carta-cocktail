@@ -34,7 +34,7 @@ const LISTS: ImportReferenceLists = {
   categoryTypes: [],
   hasError: false,
   areBottlesKnown: true,
-  hasReadStockSincePreview: true,
+  bottleRead: 'sincePreview',
 };
 
 /** The merged unit comes second: its row, and the notice in it, can start below the visible list. */

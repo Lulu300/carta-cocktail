@@ -23,8 +23,8 @@ export interface ImportReferenceLists {
    * request: a category without bottles in the list may then have some.
    */
   areBottlesKnown: boolean;
-  /** A successful stock read for this preview still counts during the next request or failure. */
-  hasReadStockSincePreview: boolean;
+  /** When the last successful read started. Its data survives a pending or failed refresh. */
+  bottleRead: 'none' | 'beforePreview' | 'sincePreview';
   substitutes?: ReadonlyMap<string, Bottle | undefined>;
 }
 
@@ -80,7 +80,12 @@ export function useImportReferenceLists(
     ingredients: queries.ingredients.data ?? [],
     categoryTypes: queries.categoryTypes.data ?? [],
     hasError: Object.values(queries).some((query) => query.isError),
-    hasReadStockSincePreview,
+    bottleRead:
+      queries.bottles.data === undefined
+        ? 'none'
+        : hasReadStockSincePreview
+          ? 'sincePreview'
+          : 'beforePreview',
     substitutes,
     // Cached bottles stay listed during a refresh and after it fails
     areBottlesKnown: queries.bottles.isSuccess && queries.bottles.fetchStatus === 'idle',
