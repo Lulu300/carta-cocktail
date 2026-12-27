@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildBottle, buildBottleRef, buildCategory, buildCategoryRef } from '../../test/factories';
 import type { ImportPreviewResponse } from '../../types';
-import { buildAutoResolutions, hasDuplicatePreferences } from './importResolutions';
+import {
+  buildAutoResolutions,
+  countIncompleteResolutions,
+  hasDuplicatePreferences,
+} from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
 
 const category = buildCategory({ id: 9, name: 'Rhum' });
@@ -72,6 +76,31 @@ describe('recipeBottleChoices', () => {
       targetCategoryId: 9,
     });
     expect(result.resolutions.bottles).toEqual({});
+  });
+
+  describe('a substitute picked in the destination category', () => {
+    const clairin = buildBottle({ id: 3, name: 'Clairin', category });
+    const choices = buildAutoResolutions(preview);
+    choices.categories.rum = { action: 'use_existing', existingId: category.id };
+    const manual = { action: 'use_existing', explicit: true, existingId: clairin.id } as const;
+    choices.bottles['0'] = manual;
+    const substitute = (rows: typeof bottles, areBottlesKnown = true) =>
+      recipeBottleChoices(preview, choices, { ...lists, bottles: rows, areBottlesKnown });
+
+    it('keeps a valid choice and waits for a successful read before ruling it out', () => {
+      expect(substitute([clairin]).resolutions.bottles['0']).toEqual(manual);
+      expect(substitute([], false).resolutions.bottles['0']).toEqual(manual);
+      expect(substitute(bottles, false).resolutions.bottles['0']).toEqual(manual);
+    });
+
+    it('requires a new choice after a move or deletion, even with one match left', () => {
+      const moved = buildBottle({ id: clairin.id, name: clairin.name, categoryId: 10 });
+      for (const rows of [[], [moved], [bottles[0]!], [...bottles, moved]]) {
+        const result = substitute(rows);
+        expect(result.resolutions.bottles['0']).toEqual({ action: 'use_existing', explicit: true });
+        expect(countIncompleteResolutions(result.preview, result.resolutions, lists)).toBe(1);
+      }
+    });
   });
 
   describe('a preference the file puts in another category than its line', () => {

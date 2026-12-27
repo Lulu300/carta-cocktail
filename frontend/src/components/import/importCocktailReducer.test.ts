@@ -148,6 +148,11 @@ describe('importCocktailReducer', () => {
       });
     });
 
+    it('does not replace a substitute with a new match for the missing bottle', () => {
+      const state = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(1));
+      expect(state.resolutions.bottles['0']).toEqual(pick);
+    });
+
     it('keeps the edits to the other entities and replaces the old suggestions', () => {
       const edited = { action: 'create' as const, data: { name: 'Fresh mint', icon: null } };
       const found: ImportPreviewResponse = {

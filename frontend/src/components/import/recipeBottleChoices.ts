@@ -1,6 +1,6 @@
 import type { ImportPreviewResponse } from '../../types';
 import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
-import { pickableOptions } from './entitySelection';
+import { entitySelection } from './entitySelection';
 import {
   buildAutoResolutions,
   existingRowFor,
@@ -92,6 +92,7 @@ export function recipeBottleChoices(
   const choices = buildAutoResolutions(effective).bottles;
   const reusable: Record<string, BottleMatch['ref'][]> = {};
   const creations: BottleMatch[] = [];
+  let lostSubstitute = false;
   for (const entry of bottles) {
     const { ref } = entry;
     const isConflicting = isConflictingPreference(ref);
@@ -110,17 +111,23 @@ export function recipeBottleChoices(
       const isReuseLost =
         manual.action === 'reuse_created' &&
         !options.some((other) => other.ref.key === manual.createdKey);
-      // The bottle chosen may have moved or been deleted since: the conflict is open again
       const isBottleLost =
-        isConflicting &&
+        (isConflicting || lists.areBottlesKnown) &&
         manual.existingId !== undefined &&
-        !pickableOptions(entry, 'bottles', lists.bottles).some(
-          ({ id }) => id === manual.existingId,
-        );
-      if (isReuseLost || isBottleLost) delete choices[ref.key];
-      else choices[ref.key] = manual;
+        entitySelection(entry, 'bottles', lists.bottles, manual).selectedId === '';
+      if (isReuseLost || (isBottleLost && isConflicting)) delete choices[ref.key];
+      else if (isBottleLost) {
+        // Keep the action open. Removing it would restore auto-creation on the next edit.
+        choices[ref.key] = { action: 'use_existing', explicit: true };
+        lostSubstitute = true;
+      } else choices[ref.key] = manual;
     }
     if (choices[ref.key]?.action === 'create') creations.push(entry);
   }
-  return { preview: effective, resolutions: { ...resolutions, bottles: choices }, reusable };
+  return {
+    preview: effective,
+    resolutions: { ...resolutions, bottles: choices },
+    reusable,
+    lostSubstitute,
+  };
 }

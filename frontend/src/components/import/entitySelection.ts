@@ -32,13 +32,15 @@ const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
   ambiguous: 'importMatches.ambiguous',
 };
 
-/** An ambiguous bottle says whether the admin still has to choose, the others how they match. */
+/** A substitute or ambiguous bottle says whether the admin still has to choose. */
 export function statusLabelKey(
   type: ImportEntityType,
   status: ImportMatchStatus,
   resolution: EntityResolutionAction | undefined,
 ): string {
-  if (type !== 'bottles' || status !== 'ambiguous') return STATUS_LABEL_KEYS[status];
+  const isManualPick = resolution?.explicit && resolution.action === 'use_existing';
+  if (type !== 'bottles' || (status !== 'ambiguous' && !isManualPick))
+    return STATUS_LABEL_KEYS[status];
   const isChosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
   return isChosen ? 'cocktails.importWizard.bottleChosen' : 'cocktails.importWizard.chooseBottle';
 }
@@ -64,7 +66,7 @@ function optionsInCategory(
 }
 
 /** The entities the admin can pick. The backend's matches stay listed while the lists load. */
-export function pickableOptions(
+function pickableOptions(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   options: ExistingOption[],
@@ -103,6 +105,15 @@ export function entitySelection(
 ): EntitySelection {
   const options = pickableOptions(entity, type, existingOptions);
   const suggestedId = suggestedOption(entity, type, options);
+  // A native select falls back to its first option when its value is absent.
+  // A manual bottle choice must stay blank until the chosen id is listed.
+  if (
+    type === 'bottles' &&
+    resolution?.action === 'use_existing' &&
+    resolution.explicit &&
+    !options.some(({ id }) => id === resolution.existingId)
+  )
+    return { choice: resolution.action, options, suggestedId: undefined, selectedId: '' };
   return {
     choice: resolution?.action ?? defaultChoice(entity),
     options,

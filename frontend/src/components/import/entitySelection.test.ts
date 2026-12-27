@@ -62,6 +62,16 @@ describe('entitySelection', () => {
   it('lists the matches of the backend while the stock is loading', () => {
     expect(entitySelection(ambiguous, 'bottles', [], undefined).options).toEqual([havana, maison]);
   });
+
+  it('does not show the only option in place of a pending or lost substitute', () => {
+    const pick = { action: 'use_existing', explicit: true } as const;
+    for (const choice of [pick, { ...pick, existingId: havana.id }]) {
+      expect(entitySelection(missing, 'bottles', [maison], choice)).toMatchObject({
+        selectedId: '',
+        suggestedId: undefined,
+      });
+    }
+  });
 });
 
 describe('statusLabelKey', () => {

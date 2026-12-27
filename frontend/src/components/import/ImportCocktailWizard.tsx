@@ -76,6 +76,16 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const active = state.preview && recipeBottleChoices(state.preview, state.resolutions, lists);
   const fallbackError = t('common.error');
 
+  // Stock can arrive after the preview, even on the summary. Forget the invalid id
+  // before another refresh can make the stock unknown again.
+  if (
+    active?.lostSubstitute &&
+    (state.step === 'resolve' || (state.step === 'confirm' && !confirmMutation.isPending))
+  ) {
+    dispatch({ type: 'RESOLUTIONS_CHANGED', resolutions: active.resolutions });
+    if (state.step === 'confirm') dispatch({ type: 'BACK' });
+  }
+
   // The reducer asks for the preview of the current recipe; the request is sent here
   useEffect(() => {
     if (state.step !== 'previewing' || !recipe) return;

@@ -142,16 +142,22 @@ function sameContent(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** A bottle picked by hand holds as long as its occurrence still has the same matches. */
+/** A new match for a missing bottle says nothing about its substitute. Check that
+ * choice against the destination stock in recipeBottleChoices instead. */
 function isBottleChoiceCurrent(
   key: string,
   choice: EntityResolutionAction,
   previous: ImportPreviewResponse,
   preview: ImportPreviewResponse,
 ): boolean {
+  if (!choice.explicit) return false;
   const matchOf = ({ bottles }: ImportPreviewResponse) =>
     bottles.find((bottle) => bottle.ref.key === key);
-  return choice.explicit === true && sameContent(matchOf(previous), matchOf(preview));
+  const before = matchOf(previous);
+  const after = matchOf(preview);
+  if (before?.status === 'missing' && choice.action === 'use_existing')
+    return sameContent(before.ref, after?.ref);
+  return sameContent(before, after);
 }
 
 /**
