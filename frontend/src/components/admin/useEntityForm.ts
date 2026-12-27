@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type SyntheticEvent } from 'react';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 
 export interface EntityForm<T, F> {
@@ -16,6 +16,7 @@ export interface EntityForm<T, F> {
   open: (item?: T, defaults?: Partial<F>) => void;
   /** Text an input cannot yet submit, such as a partial date. */
   setPendingText: (text: string) => void;
+  onNumberInput: (event: SyntheticEvent<HTMLInputElement>) => void;
   discard: (action: () => void) => void;
   requestClose: () => void;
   /** Only after success or confirmed abandonment. */
@@ -39,10 +40,24 @@ export function useEntityForm<T, F>(
   const [formKey, setFormKey] = useState(0);
   const [baseline, setBaseline] = useState(form);
   const [pendingText, setPendingText] = useState('');
+  const [partialNumber, setPartialNumber] = useState<symbol>();
+  const onNumberInput = ({ currentTarget }: SyntheticEvent<HTMLInputElement>) => {
+    // A partial exponent can change without changing value (still empty).
+    // Check the other numbers too, so clearing one cannot unguard another.
+    const fields = currentTarget.form?.querySelectorAll<HTMLInputElement>('input[type=number]');
+    setPartialNumber(
+      Array.from(fields ?? []).some((field) => field.validity.badInput) ? Symbol() : undefined,
+    );
+  };
   // These forms contain primitives and fixed-key translation pairs. Compare
   // the displayed values before trimming and converting them for the API.
-  const dirty = isOpen && (!!pendingText || JSON.stringify(form) !== JSON.stringify(baseline));
-  const revision = useMemo(() => ({ form, pendingText }), [form, pendingText]);
+  const dirty =
+    isOpen &&
+    (!!partialNumber || !!pendingText || JSON.stringify(form) !== JSON.stringify(baseline));
+  const revision = useMemo(
+    () => ({ form, pendingText, partialNumber }),
+    [form, pendingText, partialNumber],
+  );
   const discard = useDiscardChanges(dirty, revision);
 
   const setField = <K extends keyof F>(key: K, value: F[K]) => {
@@ -55,6 +70,7 @@ export function useEntityForm<T, F>(
     setForm(initial);
     setBaseline(initial);
     setPendingText('');
+    setPartialNumber(undefined);
     setFormKey((key) => key + 1);
     setIsOpen(true);
   };
@@ -70,6 +86,7 @@ export function useEntityForm<T, F>(
     open,
     close,
     setPendingText,
+    onNumberInput,
     discard,
     requestClose: () => discard(close),
   };

@@ -307,6 +307,7 @@ export default function UnitsPage() {
                 type="number"
                 step="any"
                 value={form.conversionFactorToMl}
+                onInput={unitForm.onNumberInput}
                 onChange={(event) => setField('conversionFactorToMl', event.target.value)}
                 placeholder={t('units.notConvertible')}
               />

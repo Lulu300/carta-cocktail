@@ -75,6 +75,44 @@ it('compares nested translations by value in edit mode', async () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
+// jsdom does not expose a partially typed exponent. Real browsers expose
+// an empty value and badInput even when the last keystroke changed the text.
+function partialNumber(input: HTMLElement, badInput: boolean) {
+  Object.defineProperty(input, 'validity', { configurable: true, value: { badInput } });
+  fireEvent.input(input);
+}
+
+it('guards multiple incomplete bottle numbers and a partial date independently', async () => {
+  openPage('?newInCategory=2', { dashboard: <BottlesPage /> });
+  await screen.findByRole('dialog');
+  const price = within(modal()).getByRole('spinbutton', { name: 'Purchase price (€)' });
+  const alcohol = within(modal()).getByRole('spinbutton', { name: 'Alcohol (% vol.)' });
+  partialNumber(price, true);
+  expect(warned()).toBe(true);
+  partialNumber(alcohol, true);
+  partialNumber(price, false);
+  expect(warned()).toBe(true);
+  change(field('Opened On'), '12/');
+  partialNumber(alcohol, false);
+  expect(warned()).toBe(true);
+  change(field('Opened On'), '');
+  expect(warned()).toBe(false);
+});
+
+it('discards an incomplete conversion factor only after consent', async () => {
+  const user = openPage('units', { units: <UnitsPage /> });
+  await user.click(button('Add Unit'));
+  const factor = within(modal()).getByRole('spinbutton');
+  partialNumber(factor, true);
+  escape();
+  await user.click(button('Stay'));
+  expect(factor).toBeVisible();
+  escape();
+  await user.click(button('Discard'));
+  await user.click(button('Add Unit'));
+  expect(warned()).toBe(false);
+});
+
 it('protects invalid date text, then uses the successful duplicate as the next baseline', async () => {
   const user = openPage('', { dashboard: <BottlesPage /> });
   await waitFor(() => expect(button('Add Bottle')).toBeEnabled());

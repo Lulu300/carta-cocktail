@@ -122,6 +122,7 @@ export default function BottleFormModal({
                 step="0.01"
                 min="0"
                 value={form.purchasePrice}
+                onInput={entityForm.onNumberInput}
                 onChange={(event) => setField('purchasePrice', event.target.value)}
                 placeholder="0.00"
               />
@@ -154,6 +155,7 @@ export default function BottleFormModal({
               min="0"
               max="100"
               value={form.alcoholPercentage}
+              onInput={entityForm.onNumberInput}
               onChange={(event) => setField('alcoholPercentage', event.target.value)}
               placeholder="40"
             />
