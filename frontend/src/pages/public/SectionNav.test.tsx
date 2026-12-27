@@ -12,21 +12,21 @@ import SectionNav from './SectionNav';
 // Read from the disk: Vitest hands an imported stylesheet over empty (same pattern as theme.test.ts).
 const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
 
-function readUtilityBlock(name: string): string {
-  const start = stylesheet.indexOf(`@utility ${name} {`);
-  if (start === -1) throw new Error(`No @utility ${name} block in index.css`);
+function readBraceBlock(source: string, marker: string): string {
+  const start = source.indexOf(marker);
+  if (start === -1) throw new Error(`No ${marker} block in index.css`);
   let depth = 0;
-  for (let index = start; index < stylesheet.length; index += 1) {
-    if (stylesheet[index] === '{') depth += 1;
-    else if (stylesheet[index] === '}') {
+  for (let index = start; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
       depth -= 1;
-      if (depth === 0) return stylesheet.slice(start, index + 1);
+      if (depth === 0) return source.slice(start, index + 1);
     }
   }
-  throw new Error(`Unclosed @utility ${name} block in index.css`);
+  throw new Error(`Unclosed ${marker} block in index.css`);
 }
 
-const sectionNavCss = readUtilityBlock('section-nav');
+const sectionNavCss = readBraceBlock(stylesheet, '@utility section-nav {');
 
 class ResizeObserverMock {
   static instances: ResizeObserverMock[] = [];
@@ -67,6 +67,35 @@ function setLayout(
   for (const [key, value] of Object.entries(metrics)) {
     Object.defineProperty(element, key, { configurable: true, value });
   }
+}
+
+function installFrameStub() {
+  let nextId = 1;
+  const pending = new Map<number, FrameRequestCallback>();
+  const request = vi.fn((callback: FrameRequestCallback) => {
+    const id = nextId++;
+    pending.set(id, callback);
+    return id;
+  });
+  const cancel = vi.fn((id: number) => {
+    pending.delete(id);
+  });
+  vi.stubGlobal('requestAnimationFrame', request);
+  vi.stubGlobal('cancelAnimationFrame', cancel);
+  return {
+    request,
+    cancel,
+    get pendingCount() {
+      return pending.size;
+    },
+    flush(frames = 1) {
+      for (let i = 0; i < frames; i += 1) {
+        const batch = [...pending.entries()];
+        pending.clear();
+        for (const [, cb] of batch) cb(performance.now());
+      }
+    },
+  };
 }
 
 /**
@@ -153,14 +182,21 @@ describe('SectionNav', () => {
   it('fades the links out at both edges on a phone, so a cut link shows the list scrolls', () => {
     renderWithSections();
 
+    const reducedMotionBlock = readBraceBlock(
+      sectionNavCss,
+      '@media (prefers-reduced-motion: reduce) {',
+    );
+    const mobileMaskBlock = readBraceBlock(
+      sectionNavCss,
+      '@media not all and (min-width: 40rem) {',
+    );
     expect(screen.getByRole('navigation', { name: 'Menu sections' })).toHaveClass('section-nav');
     expect(sectionNavCss).toContain('position: relative;');
     expect(sectionNavCss).toContain('overflow-x: auto;');
     expect(sectionNavCss).toContain('scroll-behavior: smooth;');
-    expect(sectionNavCss).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(reducedMotionBlock).toContain('scroll-behavior: auto;');
     expect(sectionNavCss).toContain('scrollbar-width: none;');
-    expect(sectionNavCss).toContain('@media not all and (min-width: 40rem)');
-    expect(sectionNavCss).toContain('mask-image: linear-gradient(');
+    expect(mobileMaskBlock).toContain('mask-image: linear-gradient(');
   });
 
   it('underlines the active section in brass, the others in the muted text color', () => {
@@ -240,21 +276,57 @@ describe('SectionNav', () => {
     expect(link('Classics')).toHaveAttribute('aria-current', 'true');
   });
 
-  it('stops observing sections, resize and input listeners when unmounted', () => {
+  it('stops observing sections, removes exact listener functions and cancels frames on section change and unmount', async () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+    const addListener = vi.spyOn(HTMLUListElement.prototype, 'addEventListener');
+    const removeListener = vi.spyOn(HTMLUListElement.prototype, 'removeEventListener');
     const { unmount } = renderWithSections();
-    const intersectionObserver = IntersectionObserverMock.latest();
-    const resizeObserver = ResizeObserverMock.latest();
     const list = screen.getByRole('list');
-    const removeListener = vi.spyOn(list, 'removeEventListener');
+    const firstResizeObserver = ResizeObserverMock.latest();
+    const firstListeners = addListener.mock.calls.map(([type, fn]) => [type, fn] as const);
+    expect(firstListeners.map(([type]) => type)).toEqual([
+      'scroll',
+      'wheel',
+      'focusin',
+      'touchstart',
+      'touchmove',
+    ]);
+
+    // Start an in-flight smooth scroll so a rAF settle handle is active before switching sections.
+    const smooth = installSmoothScrollStub(list, 0);
+    setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 903 });
+    act(() => firstResizeObserver.trigger());
+    expect(frames.pendingCount).toBe(1);
+
+    addListener.mockClear();
+    removeListener.mockClear();
+    await user.click(link('Signatures'));
+
+    expect(firstResizeObserver.disconnect).toHaveBeenCalled();
+    expect(frames.cancel).toHaveBeenCalled();
+    for (const [type, fn] of firstListeners) {
+      expect(removeListener).toHaveBeenCalledWith(type, fn);
+    }
+
+    const secondResizeObserver = ResizeObserverMock.latest();
+    const secondListeners = addListener.mock.calls.map(([type, fn]) => [type, fn] as const);
+    const intersectionObserver = IntersectionObserverMock.latest();
+    removeListener.mockClear();
 
     unmount();
 
     expect(intersectionObserver.disconnect).toHaveBeenCalled();
-    expect(resizeObserver.disconnect).toHaveBeenCalled();
-    for (const type of ['scroll', 'wheel', 'focusin', 'touchstart', 'touchmove']) {
-      expect(removeListener).toHaveBeenCalledWith(type, expect.any(Function));
+    expect(secondResizeObserver.disconnect).toHaveBeenCalled();
+    expect(frames.pendingCount).toBe(0);
+    for (const [type, fn] of secondListeners) {
+      expect(removeListener).toHaveBeenCalledWith(type, fn);
     }
+    expect(smooth.targets.length).toBeGreaterThan(0);
+    addListener.mockRestore();
+    removeListener.mockRestore();
   });
 
   it('recenters the active link when its width grows after mount (e.g. late font load)', () => {
@@ -372,6 +444,7 @@ describe('SectionNav', () => {
 
   it('preserves an applied mid-flight horizontal wheel interruption across late font load and resize', () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     renderWithSections();
     const list = screen.getByRole('list');
     const active = link('Classics');
@@ -381,24 +454,32 @@ describe('SectionNav', () => {
     setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 903 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(296);
+    expect(smooth.targets).toEqual([296]);
 
-    // Smooth scroll starts, then a horizontal wheel moves scrollLeft to 190 before reaching 296.
+    // Smooth scroll starts, then horizontal wheel moves past 296 (transiently passing 296) to 190.
     smooth.step(20);
     fireEvent.wheel(list, { deltaX: -260, deltaY: 0 });
-    smooth.step(190);
-
-    // Late Inter arrival and non-clamping resize must not overwrite 190.
     setLayout(list, { clientWidth: 400, scrollWidth: 1700 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 955 });
     act(() => resizeObserver.trigger());
+    // Deferred while still moving: no write even when passing transiently through 296.
+    smooth.step(296);
+    frames.flush(1);
+    expect(smooth.targets).toEqual([296]);
+    smooth.step(190);
+    frames.flush(4);
+
+    // Settled off-target with manual gesture: locked with zero extra writes, even on a later resize.
     expect(resizeObserver.disconnect).toHaveBeenCalled();
+    setLayout(list, { clientWidth: 420, scrollWidth: 1700 });
+    act(() => resizeObserver.trigger());
     expect(smooth.targets).toEqual([296]);
     expect(smooth.current).toBe(190);
   });
 
-  it('does not inhibit recentering when a mid-flight horizontal wheel impulse is ignored by the engine', () => {
+  it('replays recentering once when a mid-flight horizontal wheel has no durable effect and resize arrived in flight', () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     renderWithSections();
     const list = screen.getByRole('list');
     const active = link('Classics');
@@ -408,23 +489,26 @@ describe('SectionNav', () => {
     setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 903 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(296);
+    expect(smooth.targets).toEqual([296]);
 
-    // Engine fires wheel mid-flight but ignores it and finishes the programmatic smooth scroll at 296.
-    smooth.step(13);
+    // Wheel fires at 202, late Inter arrives BEFORE smooth scroll reaches 296, then scroll settles at 296.
+    smooth.step(202);
     fireEvent.wheel(list, { deltaX: 450, deltaY: 0 });
-    smooth.step(296);
-
-    // Late Inter arrival must still recenter to 322.
     setLayout(list, { clientWidth: 375, scrollWidth: 1700 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 955 });
     act(() => resizeObserver.trigger());
+    expect(smooth.targets).toEqual([296]);
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(322);
+
+    smooth.step(296);
+    frames.flush(4);
+    expect(resizeObserver.disconnect).not.toHaveBeenCalled();
+    expect(smooth.targets).toEqual([296, 322]);
   });
 
-  it('distinguishes horizontal touch swipes from vertical touch swipes and vertical wheel', () => {
+  it('distinguishes horizontal touch swipes from vertical touch swipes and vertical wheel, including mid-flight resize', () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     renderWithSections();
     const list = screen.getByRole('list');
     const active = link('Classics');
@@ -434,9 +518,9 @@ describe('SectionNav', () => {
     setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 903 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(296);
+    expect(smooth.targets).toEqual([296]);
 
-    // Vertical wheel and vertical touch swipe (with a reused/mutated Touch object) must not lock.
+    // Vertical wheel and vertical touch swipe (with a reused/mutated Touch object) must not defer or lock.
     smooth.step(40);
     fireEvent.wheel(list, { deltaX: 0, deltaY: 80 });
     fireEvent.touchMove(list, { touches: [{ clientX: 120, clientY: 50 }] });
@@ -452,25 +536,43 @@ describe('SectionNav', () => {
     setLayout(active, { offsetLeft: 32, offsetWidth: 955 });
     act(() => resizeObserver.trigger());
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(322);
+    expect(smooth.targets).toEqual([296, 322]);
 
-    // A horizontal touch swipe using one reused/mutated Touch object (Safari mobile) locks at 510.
+    // Mid-flight horizontal touch with no durable effect: resize arrives mid-flight, settles at 322 -> recenters.
+    const ineffectiveTouch = { clientX: 260, clientY: 100 };
+    fireEvent.touchStart(list, { touches: [ineffectiveTouch] });
+    ineffectiveTouch.clientX = 140;
+    ineffectiveTouch.clientY = 102;
+    fireEvent.touchMove(list, { touches: [ineffectiveTouch] });
+    setLayout(list, { clientWidth: 375, scrollWidth: 1710 });
+    setLayout(active, { offsetLeft: 32, offsetWidth: 965 });
+    act(() => resizeObserver.trigger());
+    expect(smooth.targets).toEqual([296, 322]);
+    smooth.step(322);
+    frames.flush(4);
+    expect(smooth.targets).toEqual([296, 322, 327]);
+
+    // Applied horizontal touch swipe (passing transiently through 327 to 510) locks with zero extra writes.
     const horizontalTouch = { clientX: 260, clientY: 100 };
     fireEvent.touchStart(list, { touches: [horizontalTouch] });
     horizontalTouch.clientX = 120;
     horizontalTouch.clientY = 104;
     fireEvent.touchMove(list, { touches: [horizontalTouch] });
-    smooth.step(510);
-
-    setLayout(list, { clientWidth: 400, scrollWidth: 1700 });
+    setLayout(list, { clientWidth: 400, scrollWidth: 1710 });
     act(() => resizeObserver.trigger());
+    smooth.step(327);
+    frames.flush(1);
+    smooth.step(510);
+    frames.flush(4);
+
     expect(resizeObserver.disconnect).toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(322);
+    expect(smooth.targets).toEqual([296, 322, 327]);
     expect(smooth.current).toBe(510);
   });
 
-  it('preserves keyboard focus scroll during an in-flight animation, without locking when focus does not scroll', () => {
+  it('preserves focus scroll during an in-flight animation, without locking when focus does not scroll', () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     renderWithSections();
     const list = screen.getByRole('list');
     const active = link('Classics');
@@ -480,41 +582,49 @@ describe('SectionNav', () => {
     setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 903 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(296);
+    expect(smooth.targets).toEqual([296]);
 
-    // Focusing the active button itself (e.g. click or Enter) during an in-flight animation must
-    // not lock recentering; focusing another visible button without moving the strip must not either.
+    // Focusing another visible button without moving the strip, with resize arriving mid-flight,
+    // still recenters once the programmatic animation settles at 296.
+    smooth.step(202);
     fireEvent.focusIn(link('Classics'));
     fireEvent.focusIn(link('Signatures'));
-    smooth.step(296);
     setLayout(list, { clientWidth: 375, scrollWidth: 1700 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 955 });
     act(() => resizeObserver.trigger());
+    expect(smooth.targets).toEqual([296]);
+    smooth.step(296);
+    frames.flush(4);
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(322);
+    expect(smooth.targets).toEqual([296, 322]);
 
-    // Focusing the active link mid-flight (A-B-A click) does not lock even if resize fires mid-flight.
+    // Focusing the active link mid-flight (A-B-A click) does not defer or lock resize.
     smooth.step(305);
     fireEvent.focusIn(link('Classics'));
     setLayout(list, { clientWidth: 375, scrollWidth: 1710 });
     setLayout(active, { offsetLeft: 32, offsetWidth: 965 });
     act(() => resizeObserver.trigger());
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(327);
+    expect(smooth.targets).toEqual([296, 322, 327]);
 
-    // Tabbing mid-flight to a far link scrolls the strip to 850: late resize must keep focus visible.
+    // Tabbing mid-flight to a far link scrolls the strip (passing transiently through 327 to 850):
+    // late resize must lock at 850 with zero extra writes.
     smooth.step(310);
     fireEvent.focusIn(link('Mocktails'));
-    smooth.step(850);
     setLayout(list, { clientWidth: 400, scrollWidth: 1710 });
     act(() => resizeObserver.trigger());
+    smooth.step(327);
+    frames.flush(1);
+    smooth.step(850);
+    frames.flush(4);
     expect(resizeObserver.disconnect).toHaveBeenCalled();
-    expect(smooth.targets.at(-1)).toBe(327);
+    expect(smooth.targets).toEqual([296, 322, 327]);
     expect(smooth.current).toBe(850);
   });
 
   it('ignores programmatic smooth-scroll frames (including 1 px rounding) and still recenters on resize', () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     renderWithSections();
     const list = screen.getByRole('list');
     const active = link('Classics');
@@ -524,20 +634,26 @@ describe('SectionNav', () => {
     setLayout(list, { clientWidth: 320, scrollWidth: 700 });
     setLayout(active, { offsetLeft: 16, offsetWidth: 472 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(92);
+    expect(smooth.targets).toEqual([92]);
 
-    // Intermediate smooth-scroll frames, ending with 1 px browser rounding overshoot (93 vs 92).
+    // Slow compositor startup (3 unchanged frames off-target without a gesture) must not lock.
+    frames.flush(4);
+    expect(resizeObserver.disconnect).not.toHaveBeenCalled();
+
+    // Intermediate smooth-scroll frames, settling with 1 px browser rounding overshoot (93 vs 92).
     for (const step of [25, 60, 93]) smooth.step(step);
+    frames.flush(4);
     expect(resizeObserver.disconnect).not.toHaveBeenCalled();
 
     // Late font arrival still recenters to 94.
     setLayout(active, { offsetLeft: 16, offsetWidth: 476 });
     act(() => resizeObserver.trigger());
-    expect(smooth.targets.at(-1)).toBe(94);
+    expect(smooth.targets).toEqual([92, 94]);
   });
 
-  it('ignores rapid A-B-A smooth-scroll inertia and still recenters on late font load', async () => {
+  it('ignores fleeting 1 px passes and inertia (297->298 and 297->305), while locking real post-settle manual moves', async () => {
     installResizeObserverMock();
+    const frames = installFrameStub();
     const user = userEvent.setup();
     renderWithSections();
     const list = screen.getByRole('list');
@@ -548,27 +664,164 @@ describe('SectionNav', () => {
     setLayout(link('Signatures'), { offsetLeft: 950, offsetWidth: 150 });
     act(() => ResizeObserverMock.latest().trigger());
     smooth.step(296);
+    frames.flush(4);
 
-    // Switch A -> B (smooth scroll in flight), then immediately back to A while scrollLeft is still 296.
+    // Switch A -> B -> A: fleeting frame at 297 (within 1 px), then inertia frame at 298 + resize.
     await user.click(link('Signatures'));
     expect(smooth.targets.at(-1)).toBe(837.5);
     await user.click(link('Classics'));
     expect(smooth.targets.at(-1)).toBe(296);
 
-    // Compositor commits a 2 px stale frame from B (298), then late Inter widens the link to 955.
+    smooth.step(297);
+    frames.flush(1);
     smooth.step(298);
+    setLayout(list, { clientWidth: 375, scrollWidth: 1620 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 913 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smooth.targets.at(-1)).toBe(301);
+
+    // Second A -> B -> A: fleeting 297 then 305 + immediate resize must still recenter to 322.
+    smooth.step(301);
+    frames.flush(4);
+    await user.click(link('Signatures'));
+    await user.click(link('Classics'));
+    smooth.step(302);
+    frames.flush(1);
+    smooth.step(310);
     setLayout(list, { clientWidth: 375, scrollWidth: 1700 });
     setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 955 });
     act(() => ResizeObserverMock.latest().trigger());
     expect(smooth.targets.at(-1)).toBe(322);
 
-    // Once 322 settles, a real post-settle manual scroll still locks recentering.
+    // Contrast: once 322 genuinely settles across unchanged frames, an anonymous manual scroll to 305 locks.
     smooth.step(322);
-    smooth.step(180);
+    frames.flush(4);
+    smooth.step(305);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
     setLayout(list, { clientWidth: 400, scrollWidth: 1700 });
     act(() => ResizeObserverMock.latest().trigger());
-    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
     expect(smooth.targets.at(-1)).toBe(322);
+    expect(smooth.current).toBe(305);
+  });
+
+  it('clears inFlight after zero-event A-B-A return so a subsequent anonymous manual scroll still locks', async () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    const user = userEvent.setup();
+    renderWithSections();
+    const list = screen.getByRole('list');
+    const smooth = installSmoothScrollStub(list, 0);
+
+    setLayout(list, { clientWidth: 375, scrollWidth: 1600 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 903 });
+    setLayout(link('Signatures'), { offsetLeft: 950, offsetWidth: 150 });
+    act(() => ResizeObserverMock.latest().trigger());
+    smooth.step(296);
+    frames.flush(4);
+
+    // A -> B -> A while scrollLeft never leaves 296 (no scroll event fired on return).
+    await user.click(link('Signatures'));
+    await user.click(link('Classics'));
+    frames.flush(4);
+
+    // Anonymous manual move after settling must lock immediately.
+    smooth.step(180);
+    expect(ResizeObserverMock.latest().disconnect).toHaveBeenCalled();
+    setLayout(list, { clientWidth: 400, scrollWidth: 1700 });
+    setLayout(link('Classics'), { offsetLeft: 32, offsetWidth: 955 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(smooth.targets.at(-1)).toBe(296);
+    expect(smooth.current).toBe(180);
+  });
+
+  it.each([
+    ['exact post-widening bound without wheel', 180, false],
+    ['exact post-widening bound with wheel', 180, true],
+    ['beyond post-widening bound without wheel', 240, false],
+    ['beyond post-widening bound with wheel', 240, true],
+  ])(
+    'preserves confirmed manual scroll (%s) from the very first widening, across filtering, until active section changes',
+    async (_label, manualPosition, withWheel) => {
+      installResizeObserverMock();
+      const user = userEvent.setup();
+      const { rerender } = renderWithSections();
+      await user.click(link('Signatures'));
+
+      const list = screen.getByRole('list');
+      setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+      setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(190);
+
+      // Confirmed manual move under old geometry (320 px, maxScroll 380).
+      if (withWheel) fireEvent.wheel(list, { deltaX: manualPosition - 190, deltaY: 0 });
+      list.scrollLeft = manualPosition;
+      fireEvent.scroll(list);
+
+      // First widening to 520 px (new maxScroll = 180, new center = 90): browser clamps > 180 to 180.
+      setLayout(list, { clientWidth: 520, scrollWidth: 700 });
+      list.scrollLeft = Math.min(manualPosition, 180);
+      fireEvent.scroll(list);
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(180);
+
+      // Second resize and search filtering keeping Signatures active must not recenter to 90 or 170.
+      setLayout(list, { clientWidth: 360, scrollWidth: 700 });
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(180);
+
+      rerender(<SectionNav items={items.slice(1)} />);
+      setLayout(list, { clientWidth: 360, scrollWidth: 540 });
+      setLayout(link('Signatures'), { offsetLeft: 100, offsetWidth: 100 });
+      expect(list.scrollLeft).toBe(180);
+
+      // Switching to another active section unlocks centering.
+      setLayout(link('Mocktails'), { offsetLeft: 340, offsetWidth: 100 });
+      await user.click(link('Mocktails'));
+      expect(list.scrollLeft).toBe(180);
+      setLayout(link('Mocktails'), { offsetLeft: 260, offsetWidth: 100 });
+      act(() => ResizeObserverMock.latest().trigger());
+      expect(list.scrollLeft).toBe(130);
+    },
+  );
+
+  it('still recenters on widening when only browser clamping occurs (with or without wheel intent that did not move)', async () => {
+    installResizeObserverMock();
+    const user = userEvent.setup();
+    renderWithSections();
+    await user.click(link('Signatures'));
+
+    const list = screen.getByRole('list');
+    setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Signatures'), { offsetLeft: 300, offsetWidth: 100 });
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(list.scrollLeft).toBe(190);
+
+    // Wheel intent alone without moving scrollLeft must not lock.
+    fireEvent.wheel(list, { deltaX: 40, deltaY: 0 });
+
+    // Viewport widens to 520 px: browser clamps 190 -> 180 and fires scroll, then ResizeObserver runs.
+    setLayout(list, { clientWidth: 520, scrollWidth: 700 });
+    list.scrollLeft = 180;
+    fireEvent.scroll(list);
+    expect(ResizeObserverMock.latest().disconnect).not.toHaveBeenCalled();
+
+    act(() => ResizeObserverMock.latest().trigger());
+    expect(list.scrollLeft).toBe(90);
+  });
+
+  it('does not schedule animation frames when scrollLeft jumps synchronously (reduced motion)', () => {
+    installResizeObserverMock();
+    const frames = installFrameStub();
+    renderWithSections();
+    const list = screen.getByRole('list');
+    setLayout(list, { clientWidth: 320, scrollWidth: 700 });
+    setLayout(link('Classics'), { offsetLeft: 16, offsetWidth: 472 });
+
+    act(() => ResizeObserverMock.latest().trigger());
+
+    expect(list.scrollLeft).toBe(92);
+    expect(frames.request).not.toHaveBeenCalled();
   });
 
   it('recenters when search removes and re-inserts a link before the active section and observes the re-inserted item', async () => {
@@ -677,9 +930,8 @@ describe('SectionNav', () => {
     act(() => firstObserver.trigger());
     expect(list.scrollLeft).toBe(92);
 
-    // Guest scrolls horizontally while on Classics, then a resize triggers the lock.
+    // Guest scrolls horizontally while on Classics without emitting scroll before resize triggers the lock.
     list.scrollLeft = 240;
-    fireEvent.scroll(list);
     act(() => firstObserver.trigger());
     expect(firstObserver.disconnect).toHaveBeenCalled();
     expect(list.scrollLeft).toBe(240);

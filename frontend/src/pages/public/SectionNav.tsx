@@ -14,14 +14,10 @@ interface SectionNavProps {
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
 
-function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 /**
  * Keeps the active link visible and centered on an overflowing strip, including when a late
  * font load, resize, or search update changes link or list geometry. Scrolling the list
- * itself (not scrollIntoView) leaves a running page scroll untouched, and a guest's manual
+ * itself (not scrollIntoView) leaves a running page scroll untouched, and a confirmed manual
  * horizontal scroll or focus shift stops automatic recentering until activeId changes.
  */
 function useCenterActiveLink(
@@ -40,53 +36,86 @@ function useCenterActiveLink(
 
     const clamp = (value: number) =>
       Math.max(0, Math.min(value, list.scrollWidth - list.clientWidth));
+    const desired = () => clamp(link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2);
+    if (!window.ResizeObserver) {
+      list.scrollLeft = desired();
+      return;
+    }
+
     // Allow 1 px for browser scrollLeft rounding when comparing against the programmed target.
     const isNear = (value: number) => Math.abs(list.scrollLeft - value) <= 1;
-    const isHorizontal = (dx: number, dy: number) => Math.abs(dx) > Math.abs(dy);
 
     let target = -1;
     let manualGesture = false;
+    let pendingResize = false;
+    let frameId = 0;
+    let lastScroll = -1;
+    let stableFrames = 0;
     let touchX = NaN;
     let touchY = 0;
 
+    // Wait for 3 consecutive animation frames with unchanged scrollLeft (above observed
+    // 1-frame deceleration repeats, no arbitrary timer, Safari 16 compatible).
+    const tick = () => {
+      if (list.scrollLeft !== lastScroll) {
+        lastScroll = list.scrollLeft;
+        stableFrames = 0;
+      } else if (++stableFrames >= 3) {
+        frameId = 0;
+        const end = clamp(target);
+        if (isNear(end)) {
+          inFlightRef.current = false;
+          manualGesture = false;
+          target = end;
+          if (pendingResize) center();
+        } else if (manualGesture) {
+          lock();
+        }
+        return;
+      }
+      frameId = requestAnimationFrame(tick);
+    };
+
+    const watchSettle = () => {
+      cancelAnimationFrame(frameId);
+      lastScroll = -1;
+      frameId = requestAnimationFrame(tick);
+    };
+
     const center = () => {
-      const next = clamp(link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2);
+      const next = desired();
+      pendingResize = false;
       if (next === target) return;
       target = next;
       manualGesture = false;
       list.scrollLeft = next;
-      // Keep inFlight set until arrival so inertia after a rapid A->B->A is not mistaken for a manual scroll.
+      // Keep inFlight set until consecutive unchanged frames confirm arrival, so inertia
+      // after a rapid A->B->A or a fleeting pass near target is not mistaken for a manual scroll.
       if (!isNear(next)) inFlightRef.current = true;
+      if (inFlightRef.current) watchSettle();
     };
-
-    center();
-    if (!window.ResizeObserver) return;
-
-    const isManuallyMoved = () => (!inFlightRef.current || manualGesture) && !isNear(clamp(target));
 
     const listeners: [string, EventListener][] = [
       [
         'scroll',
         () => {
-          const end = clamp(target);
-          if (isNear(end)) {
-            inFlightRef.current = false;
-            target = end;
-          }
+          if (inFlightRef.current) watchSettle();
+          else if (isNear(clamp(target))) target = clamp(target);
+          else lock();
         },
       ],
       [
         'wheel',
         (event) => {
-          const wheel = event as WheelEvent;
-          if (isHorizontal(wheel.deltaX, wheel.deltaY)) manualGesture = true;
+          const { deltaX, deltaY } = event as WheelEvent;
+          if (Math.abs(deltaX) > Math.abs(deltaY)) manualGesture = true;
         },
       ],
       [
         'focusin',
         (event) => {
-          // Ignore focus landing on the active link itself (e.g. click or Enter) so only moving
-          // keyboard focus to another link counts as a manual gesture during smooth scroll.
+          // Focus on another button signals potential navigation intent (keyboard, mouse or script);
+          // ignore focus landing on the active link itself (e.g. click or Enter).
           if (event.target !== link) manualGesture = true;
         },
       ],
@@ -105,30 +134,47 @@ function useCenterActiveLink(
         'touchmove',
         (event) => {
           const touch = (event as TouchEvent).touches[0];
-          if (touch && isHorizontal(touch.clientX - touchX, touch.clientY - touchY)) {
+          if (touch && Math.abs(touch.clientX - touchX) > Math.abs(touch.clientY - touchY)) {
             manualGesture = true;
           }
         },
       ],
     ];
 
-    const stop = () => {
-      observer.disconnect();
-      for (const [type, fn] of listeners) list.removeEventListener(type, fn);
-    };
     const observer = new ResizeObserver(() => {
-      if (isManuallyMoved()) {
-        lockedIdRef.current = activeId;
-        stop();
-      } else {
+      if (inFlightRef.current) {
+        if (manualGesture) {
+          pendingResize = true;
+          watchSettle();
+        } else {
+          center();
+        }
+      } else if (isNear(clamp(target))) {
         center();
+      } else {
+        lock();
       }
     });
 
+    const stop = () => {
+      cancelAnimationFrame(frameId);
+      observer.disconnect();
+      for (const [type, fn] of listeners) list.removeEventListener(type, fn);
+    };
+
+    const lock = () => {
+      inFlightRef.current = false;
+      lockedIdRef.current = activeId;
+      stop();
+    };
+
+    center();
     for (const [type, fn] of listeners) list.addEventListener(type, fn, { passive: true });
     [list, ...list.children].forEach((element) => observer.observe(element));
     return () => {
-      if (isManuallyMoved()) lockedIdRef.current = activeId;
+      if ((!inFlightRef.current || manualGesture) && !isNear(clamp(target))) {
+        lockedIdRef.current = activeId;
+      }
       stop();
     };
   }, [listRef, activeId, itemKey]);
@@ -173,7 +219,7 @@ export default function SectionNav({ items }: SectionNavProps) {
   const scrollToSection = (anchorId: string) => {
     setObservedId(anchorId);
     document.getElementById(anchorId)?.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'start',
     });
   };

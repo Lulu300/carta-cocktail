@@ -387,15 +387,32 @@ describe('MenuPublicPage', () => {
       expect(grid).toHaveAttribute('aria-pressed', 'true');
       expect(grid.closest('.menu-toolbar')).toBeInTheDocument();
       const stylesheet = readFileSync(join(import.meta.dirname, '../../index.css'), 'utf-8');
-      const start = stylesheet.indexOf('@utility menu-toolbar {');
-      const block = stylesheet.slice(start, stylesheet.indexOf('@utility section-nav {', start));
+      const readBraceBlock = (source: string, marker: string) => {
+        const start = source.indexOf(marker);
+        if (start === -1) throw new Error(`Missing ${marker} block`);
+        let depth = 0;
+        for (let index = start; index < source.length; index += 1) {
+          if (source[index] === '{') depth += 1;
+          else if (source[index] === '}') {
+            depth -= 1;
+            if (depth === 0) return source.slice(start, index + 1);
+          }
+        }
+        throw new Error(`Unclosed ${marker} block`);
+      };
+      const block = readBraceBlock(stylesheet, '@utility menu-toolbar {');
+      const printBlock = readBraceBlock(block, '@media print {');
+      const pressedBlock = readBraceBlock(block, "&[aria-pressed='true'] {");
+      const mobilePressedBlock = readBraceBlock(
+        pressedBlock,
+        '@media not all and (min-width: 40rem) {',
+      );
       // Sticky bar hidden on paper; pressed view button hidden under sm so one tap switches.
       expect(block).toContain('position: sticky;');
-      expect(block).toContain('@media print');
-      expect(block).toContain("&[aria-pressed='true']");
-      expect(block).toContain('background-color: var(--color-surface);');
-      expect(block).toContain('color: var(--color-fg);');
-      expect(block).toContain('@media not all and (min-width: 40rem)');
+      expect(printBlock).toContain('display: none;');
+      expect(pressedBlock).toContain('background-color: var(--color-surface);');
+      expect(pressedBlock).toContain('color: var(--color-fg);');
+      expect(mobilePressedBlock).toContain('display: none;');
       expect(block).not.toContain('var(--color-accent)');
     });
 
