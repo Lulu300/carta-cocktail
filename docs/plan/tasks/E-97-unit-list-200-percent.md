@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [E-91, E-108]
-touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx, e2e/tests/public-layout.spec.ts]
+touches: [frontend/src/components/ui/UnitConverter.tsx, frontend/src/components/ui/UnitConverter.test.tsx, frontend/src/index.css, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
-pr:
+branch: fix/E-97-unit-list-200-percent
+pr: 467
 ---
 
 ## Contexte
@@ -35,9 +35,9 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 
 ## Critères d'acceptation
 
-- [ ] À 375 px et texte à 200 %, la liste ouverte et la page tiennent dans la fenêtre, dans les deux langues.
-- [ ] Chaque option est entière à l’écran, y compris quand elle reçoit le focus au clavier.
-- [ ] La liste garde sa présentation à taille normale et reste absente de l’impression.
+- [x] À 375 px et texte à 200 %, la liste ouverte et la page tiennent dans la fenêtre, dans les deux langues.
+- [x] Chaque option est entière à l’écran, y compris quand elle reçoit le focus au clavier.
+- [x] La liste garde sa présentation à taille normale et reste absente de l’impression.
 
 ## Tests à ajouter ou adapter
 
@@ -55,3 +55,10 @@ Limiter la largeur de la liste à la place disponible, sans la faire sortir à d
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
 - 2026-12-23 — **Mesuré pendant E-91** (Chromium, 375 px, texte à 200 % par la racine, recette complète en français, 999 verres, souris) : liste fermée, la page fait 375 px ; liste ouverte, 416 px, avant comme avec les règles finales d’E-91, alors ajoutées à la page. La liste ouverte est donc la cause restante dans ce cas. E-91 ne modifie ni `UnitConverter.tsx` ni la liste. Le bouton de la quantité reçoit son style de `quantity-list` (`index.css`) par `dt > div > button` : garder cette structure, ou changer les deux ensemble.
 - 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.
+- 2026-12-27 — **Témoin après E-105** (`12cafe4d`, 139 987 octets gzip sur 140 000). À 375 px et 200 % sur la racine, la page passe de 375 à 416 px dans Chromium et WebKit de Playwright au clavier. Aucun des sept boutons ne tient en largeur au focus. Les contrôles de largeur du parcours, essayés isolément avec une API simulée, échouent à 375 et 320 px en anglais et en français.
+- 2026-12-27 — **Extension autorisée de `touches`** à `frontend/src/index.css` pour ancrer le panneau au `dl.quantity-list`. Sa largeur tient compte de la place réelle de la recette, y compris à côté de la photo. L’enveloppe du bouton seule serait trop étroite. Les règles d’impression et les gestes d’E-106 restent hors du changement.
+- 2026-12-27 — **Correction locale**. Le panneau garde ses 12 rem dans la limite de la largeur de la liste des ingrédients. Le haut suit le bouton dans le flux, même sur plusieurs lignes. Dans le premier essai Chromium à 375 px et 200 % en français, 999 verres, la liste va de 32 à 375 px et la page reste à 375 px. Le retour à la ligne ajoute 40 px de hauteur. La dernière conversion se choisit au clavier, à la souris et au toucher émulé. Les contrôles isolés passent aussi à 320 px. Aucun téléphone réel essayé. La relecture et la validation sur pile restent à faire.
+- 2026-12-27 — **PR [#467](https://github.com/Lulu300/carta-cocktail/pull/467), catégorie fix.** La fusion locale `251f9805ed908c201dab570e3b3c216b17c488c9` intègre `627bc2f8ddc4b2bbcaa56dc5a6461c782f8893e9` après E-125. Les deux apports sont conservés à l’identique. Sur ce build avec cartes cachées, les six JS initiaux totalisent 139 987 octets gzip niveau 9, soit 13 de marge. CSS public de 13 677 octets gzip, deux feuilles conformes et 20 fichiers précachés sans module interdit.
+  - Sur ce build avec API simulée, à 375 et 320 px et 200 % sur la racine, en français et anglais, clair et sombre, deux recettes, les sept boutons tiennent en largeur au focus dans les 32 parcours clavier Chromium et WebKit. Aucun appel supplémentaire après préparation. La dernière conversion se choisit et la liste disparaît en média impression. À 320 px, 16 boîtes dépassent le bas de 0,375 px au plus, texte entier. Le défilement vertical reste nécessaire. Les 952 observations de focus antérieures concernent la paire précédente. Aucun essai sur téléphone réel ou Safari 16.
+  - Sur la fusion propre, parité Compose et workflow avec yq réussis. Les 23 commandes ciblées passent, dont 2 886 tests frontend, Smoke avec les deux identités et 85 tests Playwright sur quatre piles isolées. Les trois tests de `public-layout.spec.ts` passent dans `chromium-menus`. Les profils principal, menus, public et mobile consomment 418, 188, 344 et 346 requêtes sur 600, toutes avec réponse, aucun HTTP 429. Une seule lecture des unités dans le parcours de la recette.
+  - Le bilan complet des deux paquets, la CI et la relecture indépendante de la tête finale seront consignés dans la PR avant fusion.
