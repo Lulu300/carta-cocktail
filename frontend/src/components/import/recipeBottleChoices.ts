@@ -36,6 +36,19 @@ export function bottleDestinations(
   return targets;
 }
 
+function isBottleLost(
+  entry: BottleMatch,
+  manual: ImportResolutions['bottles'][string],
+  lists: ImportReferenceLists,
+) {
+  if (manual.existingId === undefined) return false;
+  if (!lists.areBottlesKnown && !isConflictingPreference(entry.ref)) return false;
+  return (
+    entitySelection(entry, 'bottles', lists.bottles, manual, lists.areBottlesKnown).selectedId ===
+    ''
+  );
+}
+
 /** Derive both the displayed matches and the payload from the same category choices.
  * The server independently checks them in its transaction. */
 export function recipeBottleChoices(
@@ -92,7 +105,7 @@ export function recipeBottleChoices(
   const choices = buildAutoResolutions(effective).bottles;
   const reusable: Record<string, BottleMatch['ref'][]> = {};
   const creations: BottleMatch[] = [];
-  let lostSubstitute = false;
+  const lostSubstitutes: ImportResolutions['bottles'] = {};
   for (const entry of bottles) {
     const { ref } = entry;
     const isConflicting = isConflictingPreference(ref);
@@ -111,15 +124,13 @@ export function recipeBottleChoices(
       const isReuseLost =
         manual.action === 'reuse_created' &&
         !options.some((other) => other.ref.key === manual.createdKey);
-      const isBottleLost =
-        (isConflicting || lists.areBottlesKnown) &&
-        manual.existingId !== undefined &&
-        entitySelection(entry, 'bottles', lists.bottles, manual).selectedId === '';
-      if (isReuseLost || (isBottleLost && isConflicting)) delete choices[ref.key];
-      else if (isBottleLost) {
-        // Keep the action open. Removing it would restore auto-creation on the next edit.
-        choices[ref.key] = { action: 'use_existing', explicit: true };
-        lostSubstitute = true;
+      const lost = isBottleLost(entry, manual, lists);
+      if (isReuseLost || (lost && isConflicting)) delete choices[ref.key];
+      else if (lost) {
+        // Removing the action would restore automatic creation on the next edit.
+        const open = { action: 'use_existing', explicit: true } as const;
+        choices[ref.key] = open;
+        lostSubstitutes[ref.key] = open;
       } else choices[ref.key] = manual;
     }
     if (choices[ref.key]?.action === 'create') creations.push(entry);
@@ -128,6 +139,6 @@ export function recipeBottleChoices(
     preview: effective,
     resolutions: { ...resolutions, bottles: choices },
     reusable,
-    lostSubstitute,
+    lostSubstitutes: Object.keys(lostSubstitutes).length ? lostSubstitutes : undefined,
   };
 }

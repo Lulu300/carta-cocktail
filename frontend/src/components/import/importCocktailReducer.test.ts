@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildBottle, buildBottleRef, buildIngredientRef } from '../../test/factories';
+import {
+  buildBottle,
+  buildBottleRef,
+  buildCategory,
+  buildIngredientRef,
+} from '../../test/factories';
 import type {
   CocktailExportFormat,
   EntityResolutionAction,
@@ -12,6 +17,7 @@ import {
   type CocktailImportAction,
   type CocktailImportState,
 } from './importCocktailReducer';
+import { recipeBottleChoices } from './recipeBottleChoices';
 import { emptyResolutions } from './importResolutions';
 
 function recipe(name: string): CocktailExportFormat {
@@ -91,7 +97,7 @@ describe('importCocktailReducer', () => {
       ingredients: { mint: { action: 'skip' as const } },
     };
 
-    const state = run(loaded('Mojito'), { type: 'RESOLUTIONS_CHANGED', resolutions });
+    const state = run(loaded('Mojito'), { type: 'RESOLUTIONS_CHANGED', preview, resolutions });
 
     expect(state.resolutions).toBe(resolutions);
   });
@@ -123,7 +129,11 @@ describe('importCocktailReducer', () => {
       );
       return run(
         second,
-        { type: 'RESOLUTIONS_CHANGED', resolutions: { ...second.resolutions, ...choices } },
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: before,
+          resolutions: { ...second.resolutions, ...choices },
+        },
         { type: 'QUANTITY_CORRECTED', line: 0, value: '2' },
         { type: 'NEXT' },
         { type: 'CONFIRM_FAILED', message: 'Stale stock' },
@@ -151,6 +161,41 @@ describe('importCocktailReducer', () => {
     it('does not replace a substitute with a new match for the missing bottle', () => {
       const state = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(1));
       expect(state.resolutions.bottles['0']).toEqual(pick);
+    });
+
+    it.each([null, 45])('keeps the replacement across another refresh to %s', (id) => {
+      const first = refresh(withBottles(null), { bottles: { '0': pick } }, withBottles(44));
+      const replacement = { ...pick, existingId: 42 };
+      const second = run(
+        first,
+        {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: withBottles(44),
+          resolutions: { ...first.resolutions, bottles: { '0': replacement } },
+        },
+        { type: 'PREVIEW_REQUESTED' },
+        { type: 'PREVIEW_OK', preview: withBottles(id) },
+      );
+      expect(second.resolutions.bottles['0']).toEqual(replacement);
+      const category = buildCategory({ name: 'Rhum' });
+      const chosen = buildBottle({ id: 42, name: 'Dorado', category });
+      const remaining = id === null ? [] : [buildBottle({ id, name: 'Bottle 0', category })];
+      const checked = (bottles: typeof remaining) =>
+        recipeBottleChoices(second.preview!, second.resolutions, {
+          bottles,
+          categories: [category],
+          units: [],
+          ingredients: [],
+          categoryTypes: [],
+          hasError: false,
+          areBottlesKnown: true,
+        }).resolutions.bottles['0'];
+      expect(checked([...remaining, chosen])).toEqual(replacement);
+      expect(checked(remaining)).toEqual({ action: 'use_existing', explicit: true });
+      const changed = withBottles(46);
+      changed.bottles[0]!.ref.name = 'Another bottle';
+      const next = run(second, { type: 'PREVIEW_OK', preview: changed });
+      expect(next.resolutions.bottles['0']).toEqual({ action: 'use_existing', existingId: 46 });
     });
 
     it('keeps the edits to the other entities and replaces the old suggestions', () => {

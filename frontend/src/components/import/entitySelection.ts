@@ -32,14 +32,17 @@ const STATUS_LABEL_KEYS: Record<ImportMatchStatus, string> = {
   ambiguous: 'importMatches.ambiguous',
 };
 
+function manualPick(resolution: EntityResolutionAction | undefined) {
+  return resolution?.explicit && resolution.action === 'use_existing' ? resolution : undefined;
+}
+
 /** A substitute or ambiguous bottle says whether the admin still has to choose. */
 export function statusLabelKey(
   type: ImportEntityType,
   status: ImportMatchStatus,
   resolution: EntityResolutionAction | undefined,
 ): string {
-  const isManualPick = resolution?.explicit && resolution.action === 'use_existing';
-  if (type !== 'bottles' || (status !== 'ambiguous' && !isManualPick))
+  if (type !== 'bottles' || (status !== 'ambiguous' && !manualPick(resolution)))
     return STATUS_LABEL_KEYS[status];
   const isChosen = resolution && (resolution.action !== 'use_existing' || resolution.existingId);
   return isChosen ? 'cocktails.importWizard.bottleChosen' : 'cocktails.importWizard.chooseBottle';
@@ -70,8 +73,10 @@ function pickableOptions(
   entity: ImportEntityResolution,
   type: ImportEntityType,
   options: ExistingOption[],
+  stockOnly: boolean,
 ): ExistingOption[] {
   const sameCategory = optionsInCategory(entity, type, options);
+  if (stockOnly) return sameCategory;
   const matches = entity.existingMatch ? [entity.existingMatch] : (entity.ambiguousMatches ?? []);
   const unlisted = matches.filter(
     (match) => !sameCategory.some((option) => option.id === match.id),
@@ -102,18 +107,16 @@ export function entitySelection(
   type: ImportEntityType,
   existingOptions: ExistingOption[],
   resolution: EntityResolutionAction | undefined,
+  areOptionsKnown = false,
 ): EntitySelection {
-  const options = pickableOptions(entity, type, existingOptions);
-  const suggestedId = suggestedOption(entity, type, options);
+  const manual = type === 'bottles' && manualPick(resolution);
+  const stockOnly = Boolean(manual && areOptionsKnown && !isConflictingPreference(entity.ref));
+  const options = pickableOptions(entity, type, existingOptions, stockOnly);
+  const suggestedId = stockOnly ? resolution?.existingId : suggestedOption(entity, type, options);
   // A native select falls back to its first option when its value is absent.
   // A manual bottle choice must stay blank until the chosen id is listed.
-  if (
-    type === 'bottles' &&
-    resolution?.action === 'use_existing' &&
-    resolution.explicit &&
-    !options.some(({ id }) => id === resolution.existingId)
-  )
-    return { choice: resolution.action, options, suggestedId: undefined, selectedId: '' };
+  if (manual && !options.some(({ id }) => id === manual.existingId))
+    return { choice: manual.action, options, suggestedId: undefined, selectedId: '' };
   return {
     choice: resolution?.action ?? defaultChoice(entity),
     options,

@@ -63,6 +63,25 @@ describe('entitySelection', () => {
     expect(entitySelection(ambiguous, 'bottles', [], undefined).options).toEqual([havana, maison]);
   });
 
+  it('only uses preview candidates as a fallback until the destination stock arrives', () => {
+    const pick = { action: 'use_existing', explicit: true, existingId: maison.id } as const;
+    expect(entitySelection(matched, 'bottles', [havana], pick, false)).toMatchObject({
+      selectedId: maison.id,
+      options: [maison, havana],
+    });
+    expect(entitySelection(matched, 'bottles', [havana], pick, true)).toMatchObject({
+      selectedId: '',
+      suggestedId: undefined,
+      options: [havana],
+    });
+    const valid = { ...pick, existingId: havana.id };
+    expect(entitySelection(matched, 'bottles', [havana], valid, true)).toMatchObject({
+      selectedId: havana.id,
+      suggestedId: havana.id,
+      options: [havana],
+    });
+  });
+
   it('does not show the only option in place of a pending or lost substitute', () => {
     const pick = { action: 'use_existing', explicit: true } as const;
     for (const choice of [pick, { ...pick, existingId: havana.id }]) {

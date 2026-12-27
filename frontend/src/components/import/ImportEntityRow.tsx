@@ -59,7 +59,7 @@ export default function ImportEntityRow({
   const [expanded, setExpanded] = useState(
     entity.status !== 'matched' || entity.ref.merged !== undefined,
   );
-  const selection = entitySelection(entity, type, existingOptions, resolution);
+  const selection = entitySelection(entity, type, existingOptions, resolution, areOptionsKnown);
   const { choice, options, suggestedId, selectedId } = selection;
   // The backend uses a stock row that holds the name asked for: no value of the file is imported.
   // Like the hint of the field, unknown until the lists are loaded. Several rows: not importable.

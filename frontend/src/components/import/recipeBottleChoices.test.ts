@@ -93,6 +93,33 @@ describe('recipeBottleChoices', () => {
       expect(substitute(bottles, false).resolutions.bottles['0']).toEqual(manual);
     });
 
+    it.each(['matched', 'ambiguous'] as const)(
+      'checks the actual stock despite a stale %s candidate',
+      (status) => {
+        const renamed = { ...clairin, name: 'Maison' };
+        const input: ImportPreviewResponse = {
+          ...preview,
+          categories: [{ ref: buildCategoryRef(), existingMatch: category, status: 'matched' }],
+          bottles: [
+            {
+              ref: buildBottleRef({ name: 'Maison' }),
+              status,
+              existingMatch: status === 'matched' ? renamed : null,
+              ambiguousMatches: status === 'ambiguous' ? [...bottles, renamed] : undefined,
+            },
+          ],
+        };
+        const resolutions = { ...buildAutoResolutions(input), bottles: { '0': manual } };
+        const current = (areBottlesKnown: boolean) =>
+          recipeBottleChoices(input, resolutions, {
+            ...lists,
+            areBottlesKnown,
+          }).resolutions.bottles['0'];
+        expect(current(false)).toEqual(manual);
+        expect(current(true)).toEqual({ action: 'use_existing', explicit: true });
+      },
+    );
+
     it('requires a new choice after a move or deletion, even with one match left', () => {
       const moved = buildBottle({ id: clairin.id, name: clairin.name, categoryId: 10 });
       for (const rows of [[], [moved], [bottles[0]!], [...bottles, moved]]) {
