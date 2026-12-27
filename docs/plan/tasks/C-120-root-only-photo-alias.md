@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-117]
 touches: [docs/operations.md, backend/src/routes/backup.test.ts, README.md]
 sources: []
 branch: docs/C-120-root-only-photo-alias
-pr:
+pr: 456
 ---
 
 ## Contexte
@@ -32,10 +32,10 @@ Après fusion de C-117, documenter et éprouver uniquement la récupération sur
 
 ## Critères d'acceptation
 
-- [ ] Le guide limite les opérations à une copie isolée et préserve le ZIP source, vérifié par empreinte, ainsi que chaque contenu nécessaire.
-- [ ] La procédure s’arrête si la bonne association, le contenu servi ou la disponibilité des noms nécessaires ne peut pas être établi sans ambiguïté.
-- [ ] Après restauration de la copie sur le volume cible, les bonnes recettes retrouvent leurs photos. Les GET et les octets attendus sont vérifiés après rattrapage puis après un nouvel export et une nouvelle restauration.
-- [ ] Aucun changement du refus avant bascule de C-117, aucune réattribution automatique ni migration.
+- [x] Le guide limite les opérations à une copie isolée et préserve le ZIP source, vérifié par empreinte, ainsi que chaque contenu nécessaire.
+- [x] La procédure s’arrête si la bonne association, le contenu servi ou la disponibilité des noms nécessaires ne peut pas être établi sans ambiguïté.
+- [x] Après restauration de la copie sur le volume cible, les bonnes recettes retrouvent leurs photos. Les GET et les octets attendus sont vérifiés après rattrapage puis après un nouvel export et une nouvelle restauration.
+- [x] Aucun changement du refus avant bascule de C-117, aucune réattribution automatique ni migration.
 
 ## Tests à ajouter ou adapter
 
@@ -90,3 +90,18 @@ Le contrôle de l’essai source énumère les entrées réelles et examine les 
 **Contrôles à `536d8fb6`.** Le script de transfert est identique à celui des quatre récupérations précédentes (SHA-256 `1a0801b7a3095572b2e6b01a54a52f3b02c79698e75a3a228f8589d8452a2600`). Les 97 empreintes du dossier précédent concordent. Avec les deux JPEG synthétiques reproduits à empreintes égales, la commande de contrôle imprimée confirme l’identité sur APFS insensible. Sur 28 essais en lecture seule, ce seul cas réussit. Les 27 arrêts incluent les graphies concurrentes sur le sensible, une graphie unique incorrecte, les absences, les dossiers, les liens symboliques et les liens physiques supplémentaires. Les inventaires et contenus restent inchangés.
 
 Un processus de test avec un `PATH` privé sans Python échoue comme prévu avec `Could not start python3 for the recovery guide. Check PATH. spawnSync python3 ENOENT`. Avec le chemin habituel, les huit tests du guide passent sur chaque APFS et sont inclus dans les quatre suites photo. Sur l’insensible, 635 réussites et six cas de coexistence ignorés. Sur le sensible, 643 réussites. Format, types, lint et compilation du backend réussis. Aucune image publiée testée. La validation réelle et la publication attendent le signal de la coordination.
+
+### 2026-12-27 · Intégration et [PR 456](https://github.com/Lulu300/carta-cocktail/pull/456)
+
+Après intégration de `c64ef27951ae73066bc95a4d065787dfbf88f356`, les 14 fichiers entrants sont distincts des quatre fichiers de C-120. Les deux scripts du guide, les tests de restauration et les protections de C-117 sont identiques aux versions relues à `89414245`. Les 97 et 52 empreintes des deux campagnes APFS concordent. Les 28 essais d’identité complètent les quatre transferts antérieurs. Sur le sensible, le test constate l’arrêt avant de simuler séparément la transformation avec les octets synthétiques connus. Sur une source réelle, tout arrêt impose d’abandonner la procédure.
+
+Vérification ciblée de `ce15fe1e2d28c6db17a15aa6a04e5014f728b9cd` réussie sur tête propre, 24 commandes sans chemin hors périmètre. Parité Compose, backend en série (3 297 réussites et six cas ignorés sur le volume insensible), Smoke avec essai d’UID personnalisé et 83 essais Playwright réussis. Chaque ligne inclut la préparation et toutes les requêtes du lancement, indépendamment des fenêtres de débit.
+
+| Profil ciblé | Envois | Sans réponse | Marge sur 600 | HTTP 429 |
+| --- | ---: | ---: | ---: | ---: |
+| chromium-main | 387 | 0 | 213 | 0 |
+| chromium-menus | 186 | 0 | 414 | 0 |
+| chromium-public | 346 | 0 | 254 | 0 |
+| mobile | 344 | 0 | 256 | 0 |
+
+La PR consigne le bilan complet du dernier commit, les couvertures et la CI. Aucune action de mise à niveau requise.
