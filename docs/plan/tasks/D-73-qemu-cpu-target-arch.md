@@ -91,7 +91,7 @@ RUN node -e 'const { BUILDARCH, TARGETARCH, QEMU_CPU } = process.env; \
 
 - Garder `cortex-a53` pour la cible arm64, plus ancien cœur pris en charge. Le modèle `max` a causé les échecs relevés par D-47. D’autres modèles nommés essayés fonctionnaient, mais en changer n’entre pas dans cette tâche.
 - Ne pas modifier `.github/workflows/release.yml` ni les images publiées. Son commentaire renvoie à `QEMU_CPU` dans `backend/Dockerfile` et doit rester exact.
-- Changer un étage de base invalide le cache des dépendances. Prévoir un premier build plus long.
+- Le changement de base peut invalider des couches de dépendances. Prévoir un premier build plus long.
 - La sélection de la base couvre les deux cibles publiées. Pour toute autre architecture, prévoir un alias avant le build, sinon BuildKit pourrait chercher une image externe `deps-<architecture>`.
 - Ne pas modifier le moteur Docker partagé pour les essais. Employer un moteur ou un constructeur dédié, avec l’accord du coordinateur.
 
@@ -128,3 +128,7 @@ La fusion de `ee51473625e002742adbf420be0ba31ddfa7ba25` donne `103f84275a5a0dd90
 Sur le même worker arm64 après redémarrage, avec le même index Node, le témoin écourté de la nouvelle base reproduit le rejet de `cortex-a53` en 3,440 s. Les sondes rejouées sur la fusion confirment l’absence de `QEMU_CPU` pour amd64 (3,176 s) et `cortex-a53` pour arm64 (1,945 s).
 
 Les builds complets avec `--no-cache` réussissent en 266,375 s sous QEMU x86_64 et 242,827 s en arm64 natif. Le premier essai natif s’était arrêté après 315,322 s sur `EIDLETIMEOUT` du registre npm pendant `npm ci` de `build`. La relance à l’identique réussit. Les 13 `RUN` de chaque build réussi affichent `DONE`, dont les huit de `prod-deps` avec génération Prisma et contrôles des modules. Seuls des `FROM` et `WORKDIR` affichent `CACHED`. Les deux inspections confirment les architectures attendues et l’absence de `QEMU_CPU` dans les images finales. Les contrôles sur worker amd64 restent à faire.
+
+### 2026-12-27 — Intégration de la base après E-122
+
+La fusion de `c088d0b8c9018bc21d1df0d8f17f46d7b416a583` donne `84d63bd2e618d89ef37cf4db69e4da0e0453630c`. Les arbres Git de `backend` et de `docs/releases` sont identiques à ceux de `103f8427`. Les deux mesures de builds complets et les inspections après C-101 portent sur ces mêmes entrées suivies, sur le worker arm64 dédié et avec l’index Node indiqué. Elles restent datées du commit mesuré. Les vérifications du lot utilisent un autre moteur arm64 avec Rosetta.
