@@ -214,6 +214,38 @@ describe('MenuPublicPage', () => {
   });
 
   describe('bottle menus', () => {
+    it.each([
+      [0, '0 % vol.'],
+      [null, null],
+      [12.5, '12,5 % vol.'],
+    ] as const)(
+      'separates capacity from strength %s only when both appear in preview',
+      async (alcoholPercentage, label) => {
+        signIn(true);
+        mockMenu({ ...bottleMenu([menuBottle(1, { alcoholPercentage })]), isPublic: false });
+        renderMenu('aperitifs');
+
+        const capacity = await screen.findByText('700 ml');
+        expect(capacity.parentElement?.textContent).toBe(label ? `${label}•700 ml` : '700 ml');
+      },
+    );
+
+    it('shows zero and omits unknown strength and inventory details for guests', async () => {
+      mockMenu(
+        bottleMenu([
+          menuBottle(1, { alcoholPercentage: 0 }),
+          menuBottle(2, { alcoholPercentage: null }),
+          menuBottle(3, { alcoholPercentage: 0 }),
+        ]),
+      );
+      renderMenu('aperitifs');
+
+      expect(await screen.findByText('0 % vol.')).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { name: 'Suze' })).toHaveLength(2);
+      expect(screen.getAllByText(/% vol\./)).toHaveLength(1);
+      expect(screen.queryByText(/700 ml|×2|•/)).not.toBeInTheDocument();
+    });
+
     it('shows the location badge and alcohol percentage when logged out', async () => {
       mockMenu(suzeMenu);
       renderMenu('aperitifs');
