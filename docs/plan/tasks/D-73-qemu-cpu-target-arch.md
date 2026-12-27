@@ -120,3 +120,11 @@ Le premier build arm64 s’est arrêté après 225,617 s à l’installation de 
 Les huit `RUN` de `prod-deps` se sont exécutés sur chaque cible, dont la génération du client Prisma 7.10.1, le contrôle Prisma hors réseau, SQLite en mémoire, sharp WebP et JPEG, et QuickJS. Avec `--no-cache`, seules les bases Node et, en natif, un `WORKDIR` affichent `CACHED`. Les durées incluent les accès réseau et le chargement des images. Elles ne mesurent ni un téléchargement à froid ni le surcoût isolé de QEMU. La sonde suffit à détecter le modèle rejeté. Aucun job ajouté.
 
 Le build natif amd64 et `prod-deps` arm64 sous QEMU restent à vérifier sur worker amd64. Relever les `RUN` réellement exécutés dans les deux jobs CI. Une couche `CACHED` ne prouve pas une nouvelle exécution.
+
+### 2026-12-27 — Nouveaux builds après C-101
+
+La fusion de `ee51473625e002742adbf420be0ba31ddfa7ba25` donne `103f84275a5a0dd9095413eaddf455a532a71d5e`. Trois sources compilées changent (routes des catégories et unités, service des types de catégories). Les quatre autres fichiers backend modifiés ou ajoutés sont exclus par `.dockerignore`. Le Dockerfile, les entrées de `prod-deps` et le contexte `releases` sont inchangés.
+
+Sur le même worker arm64 après redémarrage, avec le même index Node, le témoin écourté de la nouvelle base reproduit le rejet de `cortex-a53` en 3,440 s. Les sondes rejouées sur la fusion confirment l’absence de `QEMU_CPU` pour amd64 (3,176 s) et `cortex-a53` pour arm64 (1,945 s).
+
+Les builds complets avec `--no-cache` réussissent en 266,375 s sous QEMU x86_64 et 242,827 s en arm64 natif. Le premier essai natif s’était arrêté après 315,322 s sur `EIDLETIMEOUT` du registre npm pendant `npm ci` de `build`. La relance à l’identique réussit. Les 13 `RUN` de chaque build réussi affichent `DONE`, dont les huit de `prod-deps` avec génération Prisma et contrôles des modules. Seuls des `FROM` et `WORKDIR` affichent `CACHED`. Les deux inspections confirment les architectures attendues et l’absence de `QEMU_CPU` dans les images finales. Les contrôles sur worker amd64 restent à faire.
