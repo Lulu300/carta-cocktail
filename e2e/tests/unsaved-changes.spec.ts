@@ -1,5 +1,6 @@
+import type { Request } from '@playwright/test';
 import { expect, test } from '../support/test';
-import { ADMIN_STATE_FILE, uniqueName } from '../support/api';
+import { ADMIN_STATE_FILE, adminToken, uniqueName } from '../support/api';
 import { expectAccessible } from '../support/a11y';
 import { expectFitsScreen } from '../support/layout';
 
@@ -58,4 +59,95 @@ test('staying keeps the draft across links, history and reload, leaving replays 
   await expect(units).toBeVisible();
   await page.goBack();
   await expect(site).toHaveValue(original);
+});
+
+test('a note entered while creating a cocktail is saved on the same recipe', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = uniqueName('Spritz');
+  const note = uniqueName('Garnish');
+  const notes = page.getByRole('textbox', { name: 'Notes', exact: true });
+  const save = page.getByRole('button', { name: /Save$/ });
+  const dialog = page.getByRole('alertdialog', { name: 'Leave this page?' });
+  const nativeDialogs: string[] = [];
+  page.on('dialog', async (prompt) => {
+    nativeDialogs.push(prompt.type());
+    await prompt.dismiss();
+  });
+
+  const collection = '/api/cocktails';
+  const endpoint = new URL(collection, baseURL);
+  const isWrite = (req: Request) => req.method() !== 'GET' && req.url().startsWith(endpoint.href);
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (isWrite(req)) writes.push(`${req.method()} ${new URL(req.url()).pathname}`);
+  });
+
+  // Hold only delivery of the committed response. Never forward a second creation.
+  let posted = false;
+  let failure: unknown;
+  await page.route(endpoint.href, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    if (posted) return route.abort();
+    posted = true;
+    try {
+      const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+      expect(response.status()).toBe(201);
+      await expect(save).toBeDisabled();
+      await expect(notes).toBeEditable();
+      await notes.fill(note);
+      await expect(notes).toHaveValue(note);
+      await route.fulfill({ response });
+    } catch (error) {
+      // Settle the browser request and report the original error in submit().
+      failure = error;
+      await route.abort().catch(() => {});
+    }
+  });
+
+  const submit = async () => {
+    await expect(save).toBeEnabled();
+    const [write] = await Promise.all([page.waitForRequest(isWrite), save.press('Enter')]);
+    const response = await write.response();
+    if (failure) throw failure;
+    if (!response) throw new Error(`No response to ${write.method()} ${write.url()}`);
+    return response;
+  };
+
+  await page.goto('/admin/cocktails/new');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  const created = await submit();
+  expect(created.status()).toBe(201);
+  expect(created.request().postDataJSON()).toMatchObject({ name, notes: null });
+  const { id }: { id: number } = await created.json();
+  expect(id).toBeGreaterThan(0);
+  await expect(page).toHaveURL(`/admin/cocktails/${id}`);
+  await expect(page.getByRole('heading', { name: 'Edit Cocktail' })).toBeVisible();
+  await expect(notes).toHaveValue(note);
+  await page.getByRole('button', { name: 'Navigation menu' }).click();
+  await page.getByRole('link', { name: 'Units', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Stay' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(`/admin/cocktails/${id}`);
+  await expect(notes).toHaveValue(note);
+
+  const updated = await submit();
+  expect(updated.status()).toBe(200);
+  expect(updated.request().postDataJSON()).toMatchObject({ name, notes: note });
+  expect(await updated.json()).toMatchObject({ id, notes: note });
+  await expect(page).toHaveURL('/admin/cocktails');
+  await expect(page.getByRole('heading', { name: 'Cocktails', exact: true })).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  // One independent read checks both persistence and uniqueness outside the page cache.
+  const list = await request.get(collection, {
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  });
+  expect(list.status()).toBe(200);
+  const recipes: { name: string }[] = await list.json();
+  expect(recipes.filter((row) => row.name === name)).toMatchObject([{ id, notes: note }]);
+  expect(writes).toEqual([`POST ${collection}`, `PUT ${collection}/${id}`]);
+  expect(nativeDialogs).toEqual([]);
 });
