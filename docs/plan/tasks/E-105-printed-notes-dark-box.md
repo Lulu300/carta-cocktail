@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-91]
 touches: [frontend/src/index.css, frontend/src/pages/public/CocktailPublicPage.test.tsx]
 sources: []
 branch: fix/E-105-printed-notes-dark-box
-pr:
+pr: 462
 ---
 
 ## Contexte
@@ -72,3 +72,5 @@ Donner à l’encadré des notes un fond clair à l’impression, en gardant son
   - **Build de `0e663fea` avec cartes cachées.** Feuille publique identique à celle de `316fe40c` (13 679 octets gzip). Les six scripts initiaux totalisent 139 987 octets gzip niveau 9, soit 13 de marge sur 140 000. Précache de 20 fichiers, 664 886 octets bruts. Aucun module interdit au chargement initial ou dans le précache.
   - **Témoins rejoués sur `0e663fea`**, même recette simulée dans Chromium 159 sur Mac. Les 24 PDF ont les mêmes 116 pages, 2 232 mots, positions et rendus à 108 ppp que les tirages correspondants de `316fe40c`. Contraste de 21 pour le texte noir et de 12,63 pour le titre gris sur blanc, cadre de 1 px conservé. Aucun encadré dans les 12 PDF invités. Les 24 captures à 375 et 1 440 px sont identiques. Le titre reste sur la page précédente dans 4 des 12 PDF administrateur, tous à 200 %. Les 92 cas sur 240 concernent la campagne initiale.
   - **Contrôles frontend sur la fusion propre.** Types, lint, format et budget réussis. 2 865 tests réussis dans 177 fichiers. Couverture de 99,47 % des lignes, 95,84 % des branches, 98,77 % des fonctions et 98,97 % des instructions. Delta non applicable contre `6caaee7e`, car seuls le CSS et le test changent dans le paquet. Validation sur pile et publication sur signal.
+- 2026-12-27 — **Fusion de `7cb974a6` et vérification ciblée de `39815a79`.** Seules les fiches C-115 et D-84 arrivent de develop. L’arbre frontend est identique à celui de `0e663fea`. Pas de nouveau tirage. Les 24 PDF de cette précédente fusion reprennent six configurations de la campagne initiale, sous deux rôles et deux réglages de fonds, avec une seule orientation demandée sur A3.
+  - Les 23 commandes ciblées ont réussi, dont deux passages Smoke et les quatre profils de bout en bout. Sur 600 requêtes par lancement, les profils principal, menus, public et mobile en utilisent respectivement 416, 188, 349 et 347, dont 0, 0, 3 et 2 sans réponse. Au moins 184 restent libres, sans HTTP 429. Les résultats de la vérification complète sur la tête finale seront consignés dans la [PR nº 462](https://github.com/Lulu300/carta-cocktail/pull/462).
