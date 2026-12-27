@@ -376,7 +376,7 @@ La base et les photos en place sont conservées, et le ZIP reste utilisable. Si 
 La restauration est aussi refusée avant tout remplacement (HTTP 400), même sans sous-dossier, quand trois conditions sont réunies :
 
 - une copie réduite manque à la racine du ZIP sous son nom exact ;
-- le volume cible prend un autre fichier de la racine du ZIP pour cette copie. C’est le cas d’une copie `….webp` renommée à la main en `….WEBP`, sur un volume insensible à la casse ;
+- le volume cible prend un autre fichier de la racine du ZIP pour cette copie. Un volume insensible à la casse confond par exemple `OLD-480.WEBP` et `old-480.webp`. Même sensible à la casse, un volume APFS peut confondre deux écritures Unicode du même accent ;
 - le backend peut recréer la copie depuis au moins une photo principale. L’âge et le poids de la photo ne comptent pas. Une seule photo utilisable suffit quand plusieurs partagent la copie, comme `photo.jpg` et `photo.webp`.
 
 La restauration réussit et garde le fichier dans les autres cas :
@@ -385,19 +385,34 @@ La restauration réussit et garde le fichier dans les autres cas :
 - aucune photo principale ne permet de recréer la copie : photo illisible, ou si étroite et haute qu’une de ses copies WebP manquantes dépasserait encore 16 383 pixels de haut après réduction. La hauteur de la photo elle-même ne compte pas : une photo de 1 200 × 17 000 pixels donne une copie de 960 × 13 600, que le backend peut faire. Le fichier est peut-être la seule image utilisable ;
 - le fichier est lui-même une photo principale, ou la copie d’une autre photo sous son nom exact. Une recette peut alors afficher la miniature de l’autre : voir [Deux photos pour une même copie réduite](#deux-photos-pour-une-même-copie-réduite).
 
-En cas de refus, la base, les photos et les accès en place sont conservés. Gardez le ZIP d’origine intact. Si l’instance d’origine est disponible, regardez ce que contient le fichier avant de le renommer, puis exportez de nouveau :
+En cas de refus, la base, les photos et les accès en place sont conservés. **Gardez le ZIP d’origine intact.** Après une suppression ou un remplacement, le fichier en cause peut être une ancienne photo principale. Ne forcez pas son nettoyage et ne lui donnez pas le nom de la miniature.
 
-- **C’est bien la copie réduite de la photo.** Rendez-lui son nom exact. Selon la photo, l’export l’omet et la restauration la recrée, ou bien le ZIP la garde et la restauration la remet en place. Les deux cas sont décrits dans [Limites et récupération](#limites-et-récupération).
-- **C’est une autre image, à garder.** Aucune recette ne la référence, sinon la restauration l’aurait acceptée. Donnez-lui un nom entièrement distinct. Sous le nom exact de la copie, l’export pourrait l’omettre sans avertissement, ou la carte l’afficherait à la place de la copie.
+1. Sur une machine isolée, dans un dossier privé vide, travaillez sur **une copie** d’une sauvegarde de provenance sûre. Vérifiez le ZIP, puis relevez les références de sa propre base et les noms exacts de ses fichiers. Arrêtez-vous à la moindre erreur.
 
-Sinon, travaillez sur une copie du ZIP. Mettez d’abord le fichier de côté, puis retirez-le de cette copie sous son nom exact :
+   ```sh
+   cp /chemin/vers/sauvegarde.zip copie.zip
+   unzip -t copie.zip
+   unzip -p copie.zip database.db > database.db
+   sqlite3 -readonly database.db 'SELECT DISTINCT imagePath FROM Cocktail WHERE length(imagePath) > 0 ORDER BY imagePath'
+   unzip -Z1 copie.zip | grep '^uploads/'
+   ```
 
-```sh
-unzip -p copie.zip 'uploads/PHOTO-480.WEBP' > fichier-mis-de-cote.webp
-zip -d copie.zip 'uploads/PHOTO-480.WEBP'
-```
+2. Vérifiez que le fichier en cause n’est plus utilisé par aucune recette, que la copie manque sous son nom exact et que la photo principale qui permet de la refaire est bien présente. En cas de doute sur une référence, sur le contenu ou sur l’orthographe, arrêtez-vous. Certains outils affichent mal les accents. Avec Python 3, `python3 -c 'from zipfile import ZipFile; print(ascii(ZipFile("copie.zip").namelist()))'` distingue par exemple `caf\xe9` de `cafe\u0301`.
+3. **Mettez le fichier à l’abri** sous un nom distinct, hors de l’instance. L’exemple vise une seule entrée, sans caractère de motif comme `*`, `?` ou `[`. Reprenez exactement son nom dans le ZIP. Pour l’accent décomposé de l’exemple, utilisez `entree=$(python3 -c 'print("uploads/cafe\u0301-480.webp")')` à la place de la première ligne.
 
-[Testez ensuite la restauration](#tester-une-restauration). Si aucun autre contrôle ne la refuse, le backend recrée la copie réduite depuis la photo.
+   ```sh
+   entree='uploads/OLD-480.WEBP'
+   unzip -p copie.zip "$entree" > fichier-mis-de-cote.webp
+   ```
+
+4. **Ouvrez et vérifiez le fichier sauvegardé.** Seulement après cette vérification, retirez cette unique entrée de la copie du ZIP et vérifiez de nouveau l’archive.
+
+   ```sh
+   zip -d copie.zip "$entree"
+   unzip -t copie.zip
+   ```
+
+5. [Testez la restauration](#tester-une-restauration) de `copie.zip` sur une installation séparée. Vérifiez les recettes, leurs photos principales et la copie recréée par le backend. Conservez le ZIP d’origine et le fichier mis de côté.
 
 ### Deux photos pour une même copie réduite
 
@@ -406,6 +421,8 @@ zip -d copie.zip 'uploads/PHOTO-480.WEBP'
 Les versions suivantes gardent les photos principales encore utilisées. Si plusieurs recettes utilisent la même photo, elles gardent aussi ses copies jusqu’au retrait de la dernière référence. Cherchez une photo déjà perdue dans une sauvegarde précédente.
 
 **Si le journal affiche `[uploads] Kept … and its copies`**, la recette a bien été supprimée ou modifiée, mais le backend a gardé tous les anciens fichiers. Il n’a pas pu vérifier la base ou le volume, ou un nom encore utilisé prête à confusion dans une URL. Par exemple, avec `old-480.webp#ancienne.jpg`, la carte demande `old-480.webp` alors que l’export cherche le nom complet. Mettez les deux fichiers à l’abri et vérifiez leur contenu. Si le fichier au nom complet manque, l’export reste impossible. La commande des [photos orphelines](#examiner-et-retirer-des-photos-orphelines) refuse les références ambiguës et ne propose pas les noms anciens comme `old.jpg`. Des copies peuvent aussi apparaître après le nettoyage si leur régénération était déjà en cours.
+
+**Si le journal affiche `[uploads] Could not delete …`**, la vérification a réussi mais le backend n’a pas pu retirer le fichier indiqué. Il a pu retirer d’autres copies inutilisées. Dans les deux cas, les photos principales encore référencées sont protégées.
 
 **Un export réussi peut alors être refusé à la restauration.** Par exemple, une recette garde `old.jpg` et une autre vient de perdre sa référence à `OLD-480.WEBP`. Si ce dernier fichier reste sur le disque, que `old-480.webp` manque sous son nom exact et que le backend peut le recréer, un volume qui confond les deux noms provoque un refus HTTP 400 avant tout remplacement. Deux écritures Unicode peuvent aussi se confondre. Gardez le ZIP d’origine intact et mettez l’ancienne photo de côté. Ne la supprimez pas et ne lui donnez pas le nom de la copie sans avoir identifié son contenu. Suivez la [procédure de récupération](#fichier-de-casse-différente-à-la-place-dune-copie-réduite), puis [testez la restauration](#tester-une-restauration).
 

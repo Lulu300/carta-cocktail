@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import AdmZip from 'adm-zip';
 import type { z } from 'zod';
 import { config } from '../config';
+import { createPrismaClient } from '../lib/prisma';
 import type { SourceType } from '../validation/cocktails';
 import {
   cleanDatabase,
@@ -24,8 +26,13 @@ import {
 import type { CocktailIngredient } from '../generated/prisma/client';
 import type { CocktailExportFile } from '../services/cocktail/cocktailExport';
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
-import { backfillImageVariants, derivedVariantNames } from '../services/cocktail/imageVariants';
+import {
+  backfillImageVariants,
+  derivedVariantNames,
+  matchesStoredVariant,
+} from '../services/cocktail/imageVariants';
 import { restoreBackup, withBackupArchive } from '../services/backupService';
+import { referencedPhotos } from '../services/photoInventory';
 import { gate } from '../test/gate';
 import { jpegOfSize, testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { setupRestoreTests } from '../test/restore';
@@ -2522,9 +2529,50 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       }) as typeof stat);
     }
 
-    /** A file kept after the ZIP was made must survive a refusal, along with both kinds of access. */
-    async function expectCollisionRefusal() {
+    /** Check the archived database and save the former photo before editing a separate copy. */
+    async function recoverCopy(zipPath: string, name: string, copy: string, originals: string[]) {
+      const original = fs.readFileSync(zipPath);
+      const archive = new AdmZip(Buffer.from(original));
+      const dir = path.dirname(zipPath);
+      const database = path.join(dir, 'references.db');
+      fs.writeFileSync(database, archive.getEntry('database.db')!.getData());
+      const client = createPrismaClient(`file:${database}`);
+      try {
+        const references = await referencedPhotos(client);
+        expect(references.sort()).toEqual([...originals].sort());
+        expect(references).not.toContain(name);
+      } finally {
+        await client.$disconnect();
+      }
+      const entry = `uploads/${name}`;
+      expect(archive.getEntry(`uploads/${copy}`)).toBeNull();
+      const saved = path.join(dir, 'saved.webp');
+      fs.writeFileSync(saved, archive.getEntry(entry)!.getData());
+      const former = readPhoto(name);
+      expect(fs.readFileSync(saved)).toEqual(former);
+      archive.deleteFile(entry);
+
+      const restored = await request
+        .post('/api/backup/import')
+        .set(authHeader())
+        .attach('backup', archive.toBuffer(), 'copy.zip');
+      if (restored.status === 200) await backfillImageVariants(prisma);
+      expect(restored.status).toBe(200);
+      expect(restored.body.skippedFiles).toBe(0);
+      expect(fs.readFileSync(zipPath).equals(original)).toBe(true);
+      expect(fs.readFileSync(saved)).toEqual(former);
+      expect(readPhoto(copy)).not.toEqual(former);
+    }
+
+    /** A file added after export must survive a refusal, along with both kinds of access. */
+    async function expectCollisionRecovery(name: string, copy: string) {
       await resetRateLimits();
+      const exported = await recipes();
+      const originals = exported.map(({ imagePath }) => imagePath!);
+      const photos = originals.map(readPhoto);
+      const expected = uploadedFiles()
+        .map((file) => (file === name ? copy : file))
+        .sort();
       await withBackupArchive(new AbortController().signal, async (zipPath) => {
         await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
         await writeStoredPhoto('live.jpg');
@@ -2547,6 +2595,19 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
         for (const access of [session, header]) {
           expect((await request.get('/api/units').set(access)).status).toBe(200);
         }
+
+        await recoverCopy(zipPath, name, copy, originals);
+        expect(await recipes()).toEqual(exported);
+        expect(originals.map(readPhoto)).toEqual(photos);
+        expect(uploadedFiles()).toEqual(expected);
+      });
+    }
+
+    function failRemoval(name: string) {
+      const unlink = fs.promises.unlink;
+      vi.spyOn(fs.promises, 'unlink').mockImplementation(async (file) => {
+        if (file === uploadedFile(name)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        await unlink(file);
       });
     }
 
@@ -2556,21 +2617,27 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
       const nativeFold = volumeFolds(copy, name);
       const cases: [string, string][] = [
         ['success', 'native'],
-        ['failure', 'native'],
+        ['check failure', 'native'],
+        ['unlink failure', 'native'],
       ];
-      if (!nativeFold) cases.push(['failure', 'simulated folding']);
+      if (!nativeFold) cases.push(['check failure', 'simulated folding']);
       it.each(forEachOperation(cases))(
-        `a %s of ${name} beside ${main} after check %s (%s)`,
+        `a %s of ${name} beside ${main} with %s (%s)`,
         async (operation, outcome, volume) => {
           const [recipe, other] = await storePhotos([name, main]);
           const folds = nativeFold || (volume !== 'native' && foldSpelling(copy, name));
           await backfillImageVariants(prisma);
           const before = uploadedFiles();
           expect(before.includes(copy)).toBe(!folds);
-          const contents = before.map(readPhoto);
+          const retained =
+            outcome === 'unlink failure'
+              ? before.filter((file) => !derivedVariantNames(name).includes(file))
+              : before;
+          const contents = retained.map(readPhoto);
           const photo = readPhoto(main);
           const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-          if (outcome === 'failure') failCheck('the database');
+          if (outcome === 'check failure') failCheck('the database');
+          if (outcome === 'unlink failure') failRemoval(name);
 
           const added = await run(operation, recipe);
 
@@ -2580,12 +2647,14 @@ describe('photos of the other recipes when one is deleted or gets a new photo (C
             await expectKept(other, photo, [...kept, ...added]);
             return;
           }
-          expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('disk I/O error'));
-          expect(uploadedFiles()).toEqual([...before, ...added].sort());
-          expect(before.map(readPhoto)).toEqual(contents);
+          const message = outcome === 'unlink failure' ? `${name}: EBUSY` : 'disk I/O error';
+          expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(message));
+          expect(uploadedFiles()).toEqual([...retained, ...added].sort());
+          expect(retained.map(readPhoto)).toEqual(contents);
           expect(await recipes()).toContainEqual({ id: other.id, imagePath: main });
-          if (folds) await expectCollisionRefusal();
-          else await expectRoundTrip([...before, ...added]);
+          if (folds) await expectCollisionRecovery(name, copy);
+          else await expectRoundTrip([...retained, ...added]);
+          expect(await matchesStoredVariant(main, copy, readPhoto(copy))).toBe(true);
         },
       );
     }
