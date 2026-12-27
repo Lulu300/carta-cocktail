@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, frontend/src/components/import/importBottlesReducer.ts, frontend/src/components/import/importBottlesReducer.test.ts, frontend/src/components/import/BottleImportConfirmStep.tsx, frontend/src/components/import/bottleImportResolutions.ts, frontend/src/components/import/bottleImportResolutions.test.ts, frontend/src/components/import/bottleImportResponses.ts, frontend/src/pages/admin/BottlesPage.tsx, frontend/src/pages/admin/BottlesPage.import.test.tsx, frontend/src/queries/bottles.ts, frontend/src/i18n/locales/admin/, e2e/tests/bottle-import.spec.ts]
 sources: ["14-audit.md §V5", "14-audit.md §Mesures", "14-audit.md §S7"]
 branch: feature/E-112-bottle-import-recovery
-pr:
+pr: 453
 ---
 
 ## Contexte
@@ -28,7 +28,7 @@ Isoler les transitions de l’assistant avec des états explicites. Après refus
 
 ## Critères d'acceptation
 
-Les trois coches correspondent aux vérifications locales avec API simulée. La seconde porte sur les écritures visibles au moment de la dernière consultation de chaque destination.
+Vérifications en français et anglais avec API simulée et en anglais sur pile isolée. La reprise reste limitée à la page Bouteilles en cours. La seconde coche porte sur les écritures visibles au moment de la dernière consultation de chaque destination.
 
 - [x] Après un refus de validation, le retour conserve le fichier, les lignes et les catégories choisies.
 - [x] Aucun renvoi automatique ou direct après perte de réponse. Les nouveaux doublons sont visibles avant la décision suivante.
@@ -39,7 +39,7 @@ Les trois coches correspondent aux vérifications locales avec API simulée. La 
 Tester les transitions isolées, un 400, une perte de réponse après écriture, un double clic et un nouvel aperçu. Rejouer au navigateur, contrôler le nombre de confirmations et les quantités finales. Comparer la complexité avant et après.
 
 - [x] Reproduire localement l’écriture tardive hors catégorie du fichier et contrôler les fichiers homonymes dans le corps multipart.
-- [ ] Rejouer le parcours sur pile isolée avec l’API du lot et mesurer la marge de requêtes.
+- [x] Rejouer le parcours sur pile isolée avec l’API du lot et mesurer la marge de requêtes.
 
 ## Points d'attention
 
@@ -71,3 +71,5 @@ Coordonner E-87 et E-101 sur les mêmes fichiers. Ne pas modifier le sens des cl
 - 2026-12-27 — Après le troisième avis, mesure Chromium à 375 px en français et anglais sur `99ba2676`. Le premier relevé tient dans ses 293 px. Au résumé, les 267 px visibles de la liste contiennent 1 168 px défilants avec un nom de bouteille de 80 lettres sans espace, 1 033 px avec un nom de catégorie de 80 lettres, 267 px pour le témoin court. Le dialogue (341 px) et le document (375 px) ne débordent pas. Le nouveau contrôle Playwright échoue sur le résumé avant correction.
 - 2026-12-27 — Sur `4549e6d2`, `wrap-anywhere` sur la liste partagée de `RecordedStock` ramène chaque largeur défilante à sa largeur visible, sans couper les noms. Les 20 comparaisons avant et après conservent les textes, les quantités (deux disponibles, aucune vide) et les actions accessibles. À 375 × 600, les deux noms longs occupent avec les quantités 220 px de contenu pour 180 px visibles et le défilement vertical reste possible. Les 168 tests ciblés, le format et les types des deux paquets, le lint frontend, la compilation, les CSS et le budget public (139,88 ko gzip sur 140) passent. Le parcours simulé avec noms longs conserve quatre aperçus, trois confirmations, cinq GET du stock et les quantités finales 2 et 3. Contrôle du premier relevé et du résumé préparé pour la pile isolée du lot. Fiche en relecture avant intégration.
 - 2026-12-27 — Sur `ec736fc2`, après l’affichage du groupe ×3, le parcours exige toujours quatre POST d’aperçu, trois POST de confirmation et cinq départs de GET du stock. Le rapport du lanceur sépare les totaux par parcours et par route. Le test vérifie donc aussi cinq réponses HTTP 200 entièrement reçues pour `GET /api/bottles` via `requestfinished`, sans ajouter de requête. Le 201 suivi de la perte volontaire de la réponse reste inchangé. Format et types e2e, 18 tests du calcul de quota et huit cas synthétiques des compteurs sous Node 26.15.0 passent, dont une lecture annulée et des POST tardifs à détecter. Aucun navigateur lancé dans cette passe. Restent à mesurer sur pile le coût du parcours et la marge de `chromium-main` (au moins 100 requêtes libres sur 600 et aucun 429).
+- 2026-12-27 — Intégration de `cd803852` par fusion locale sur `e3d51e98`. JavaScript public initial de 139 983 octets gzip sur 140 000, CSS de 13 670 octets. Les 20 fichiers du précache contiennent les ressources publiques nécessaires sans code admin. Parité Compose vérifiée. Le score de la fonction principale passe de 33 à 8 par rapport à cette base, le maximum de production de 33 à 10. Les décisions cumulées passent de 86 à 180. Dans les tests modifiés, le maximum passe de 3 à 6 et les décisions de 5 à 37. Les 510 lignes de tests de page isolent le cycle de vie du dialogue et du cache. Les 218 lignes du parcours Playwright suivent une seule reprise de bout en bout pour relier chaque décision aux quantités finales.
+- 2026-12-27 — Chromium réel à 375 × 812 en anglais. Le parcours coûte 27 requêtes dont quatre aperçus (fichier homonyme vérifié), trois confirmations (400, 201 avant perte de réponse, 201 après nouvelle décision) et cinq GET du stock démarrés et terminés en 200. Choix après refus, double clic, fermeture et réouverture, avertissement, relevés avec noms longs, focus et accessibilité contrôlés. Les quantités finales sont 2 et 3 dans les catégories attendues, groupe ×3 affiché. Premier profil isolé de 388 appels dont deux sans réponse, 212 libres. Le ciblé à trois workers passe ses 23 commandes, 2 703 tests frontend, deux passages Smoke et quatre profils. Marges de 213, 414, 253 et 252 sur 600 pour chromium-main, chromium-menus, chromium-public et mobile, requêtes sans réponse comprises, aucun 429. PR #453 ouverte avec le label feature. Validation complète et CI de la tête finale à consigner dans la PR.
