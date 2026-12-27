@@ -403,6 +403,69 @@ describe('BottlesPage', () => {
 
       expect(screen.getByText('Finished rum').closest('tr')).toHaveTextContent('€0.00');
     });
+
+    it.each([
+      ['en', /History \(empty\)/, 'Edit', 'Delete'],
+      ['fr', /Historique \(vides\)/, 'Modifier', 'Supprimer'],
+    ])(
+      'wraps 80-character unbroken names without clipping across groups, rows and history in %s',
+      async (language, historyButton, editLabel, deleteLabel) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        const groupName = 'G'.repeat(80);
+        const standaloneName = 'S'.repeat(80);
+        const historyName = 'H'.repeat(80);
+        mockBottles([
+          { ...absolut, id: 10, name: groupName, location: 'Bar', isApero: true },
+          { ...absolut, id: 11, name: groupName, location: 'Cellar', isApero: true },
+          { ...hendricks, id: 12, name: standaloneName },
+          { ...emptyBottle, id: 13, name: historyName },
+        ]);
+        renderPage();
+
+        const expectUnclippedWrap = (el: HTMLElement) => {
+          expect(el).toHaveClass('wrap-break-word');
+          expect(el).not.toHaveClass('truncate');
+          expect(el).not.toHaveClass('overflow-hidden');
+          expect(el.closest('td')).not.toHaveClass('overflow-hidden');
+        };
+
+        const groupToggle = await screen.findByRole('button', { name: new RegExp(groupName) });
+        expect(groupToggle).toHaveClass('max-w-64');
+        expect(groupToggle.querySelector('svg')).toHaveClass('shrink-0');
+        expect(within(groupToggle).getByText('×2')).toHaveClass('shrink-0');
+        const groupNameEl = within(groupToggle).getByText(groupName);
+        expect(groupNameEl).toHaveClass('min-w-0');
+        expectUnclippedWrap(groupNameEl);
+
+        await user.click(groupToggle);
+        const allGroupNames = screen.getAllByText(groupName);
+        expect(allGroupNames).toHaveLength(3);
+        const childNameEl = allGroupNames[1]!;
+        expect(childNameEl).toHaveClass('max-w-58');
+        expectUnclippedWrap(childNameEl);
+        const childRow = childNameEl.closest('tr')!;
+        expect(within(childRow).getByRole('button', { name: editLabel })).toBeInTheDocument();
+        expect(within(childRow).getByRole('button', { name: deleteLabel })).toBeInTheDocument();
+
+        const standaloneNameEl = screen.getByText(standaloneName);
+        expect(standaloneNameEl).toHaveClass('max-w-64');
+        expectUnclippedWrap(standaloneNameEl);
+        const standaloneRow = standaloneNameEl.closest('tr')!;
+        expect(within(standaloneRow).getByRole('button', { name: editLabel })).toBeInTheDocument();
+        expect(
+          within(standaloneRow).getByRole('button', { name: deleteLabel }),
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: historyButton }));
+        const historyNameEl = screen.getByText(historyName);
+        expect(historyNameEl).toHaveClass('max-w-64', 'sm:max-w-md');
+        expectUnclippedWrap(historyNameEl);
+        const historyRow = historyNameEl.closest('tr')!;
+        expect(within(historyRow).getByRole('button', { name: editLabel })).toBeInTheDocument();
+        expect(within(historyRow).getByRole('button', { name: deleteLabel })).toBeInTheDocument();
+      },
+    );
   });
 
   describe('form', () => {
