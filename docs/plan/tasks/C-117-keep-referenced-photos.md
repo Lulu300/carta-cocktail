@@ -5,8 +5,8 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [C-110]
 touches: [backend/src/services/cocktail/cocktailImage.ts, backend/src/services/cocktail/cocktailImage.test.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/photoInventory.ts, backend/src/services/backupService.ts, backend/src/routes/cocktails.test.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts, docs/operations.md, docs/agents/backend.md, docs/plan/tasks/C-120-root-only-photo-alias.md]
 sources: []
@@ -325,3 +325,14 @@ Fusion de `a88b04c5abbf8c24338009c454f15bcf4d0a55d7` sur `2bfc7ead1f1b4705e96610
 **Autres contrôles sur copies synthétiques.** Les 24 cas des trois suffixes, dont huit communs avec la matrice des chemins, conservent leurs deux GET. Les 30 arrêts de la réattribution ont été rejoués pour chacun des deux ZIP sur les deux volumes, soit 120 contrôles. La procédure distincte de retrait d’une entrée inutilisée donne 36 restaurations directes et 36 refus après panne injectée (18 erreurs de lecture des références et 18 erreurs de retrait) sur 72 essais. Les 36 copies corrigées se restaurent sans entrée ignorée. Les 18 refus après conservation volontaire de liens physiques sans panne système restent une preuve antérieure séparée.
 
 **Contrôles locaux.** Node 26.15.0, format avant commits, types, lint et complexité ESLint maximale de 10 sur les sept fichiers backend. Les trois suites entrantes donnent 116 réussites. Les quatre suites ciblées donnent 563 réussites et six cas ignorés sur l’insensible, 571 réussites dont deux simulations supplémentaires sur le sensible. Les 40 tests ciblés de sauvegarde par volume sont compris dans ces suites. C-117 reste en relecture dans l’attente du signal de vérification ciblée réelle. Aucune validation complète ni couverture actualisée.
+
+### 2026-12-27 · C-117 suspendue en attente de la décision du propriétaire
+
+La relecture de `0c45b6d3` confirme que les deux GET principaux à 404 après import réussi des ZIP sans sous-dossier contreviennent au critère de restitution des octets aux adresses demandées. Les accords précédents ne couvrent pas non plus l’ensemble des huit refus avant bascule sur le volume sensible. Une simple note imbriquée peut déclencher le contrôle sans établir de conflit entre deux images indispensables. La création de [C-120](C-120-root-only-photo-alias.md) ne dispense d’aucun critère de C-117.
+
+**Question transmise au propriétaire par la coordination le 27 décembre 2026.** Quelle règle appliquer dès C-117 ?
+
+1. Refuser la restauration avant bascule dès que l’accès à une photo principale ne peut pas être garanti, avec ou sans sous-dossier, puis traiter la récupération dans C-120.
+2. Admettre les huit refus et accepter temporairement les deux pertes d’accès documentées après import réussi, puis traiter ces deux cas dans C-120.
+
+**Condition de reprise.** Aucune réponse reçue à ce stade. C-117 reprendra uniquement sur décision explicite du propriétaire transmise par la coordination. C-120 reste séparée et en attente. Sa réalisation ne conditionne pas la reprise de C-117.
