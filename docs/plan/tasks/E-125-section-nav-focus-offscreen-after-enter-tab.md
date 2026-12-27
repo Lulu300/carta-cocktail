@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-100]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx]
 sources: []
 branch: fix/E-125-section-nav-focus-offscreen-after-enter-tab
-pr:
+pr: 466
 ---
 
 ## Contexte
@@ -50,9 +50,9 @@ Empêcher le centrage programmé dans `SectionNav.tsx` de faire sortir du cadre 
 
 ## Critères d'acceptation
 
-- [ ] Dans Chromium, Firefox et WebKit (`Alt+Tab` sur macOS), après `Entrée` sur une catégorie puis `Tab` vers un autre lien pendant le défilement, le lien focalisé reste visible dans la bande à la fin du mouvement, y compris si la section active change encore pendant le défilement vertical, puis après arrivée tardive d’Inter.
-- [ ] Un simple `Entrée` ou clic sur une catégorie, sans déplacement ultérieur du focus vers un autre lien, continue de centrer la section active.
-- [ ] Les comportements vérifiés par [E-100](E-100-section-nav-centring.md) (police tardive, position manuelle, suivi vertical, mouvement réduit et bascules rapides) ne régressent pas.
+- [x] Dans Chromium, Firefox et WebKit (`Alt+Tab` sur macOS), après `Entrée` sur une catégorie puis `Tab` vers un autre lien pendant le défilement, le lien focalisé reste visible dans la bande à la fin du mouvement, y compris si la section active change encore pendant le défilement vertical, puis après arrivée tardive d’Inter.
+- [x] Un simple `Entrée` ou clic sur une catégorie, sans déplacement ultérieur du focus vers un autre lien, continue de centrer la section active.
+- [x] Les comportements vérifiés par [E-100](E-100-section-nav-centring.md) (police tardive, position manuelle, suivi vertical, mouvement réduit et bascules rapides) ne régressent pas.
 
 ## Tests à ajouter ou adapter
 
@@ -81,3 +81,6 @@ Empêcher le centrage programmé dans `SectionNav.tsx` de faire sortir du cadre 
   - **Contrôles frontend sur cette fusion.** Formatage avant commit, types, lint, 113 tests ciblés et 2 885 tests du paquet réussis. Couverture de 99,47 % des lignes, 95,84 % des branches, 98,77 % des fonctions et 98,96 % des instructions. Delta de 51/51 lignes contre `8ec43f8e`. Plan, guides et diff contrôlés.
   - **Rejeu sur build figé de la fusion.** 111 visites historiques et 18 contrôles déterministes, trois moteurs, texte à 200 %, API simulée. À 15 et 80 ms, les 24 passages avant gardent « Sans alcool » entier à l’arrêt et après Inter, et les six inverses gardent « Classiques » entier. Les six retours immédiats finissent avec la première section active et « Sans alcool » focalisé. Dans les contrôles distincts avec « Sans alcool » actif et focalisé, l’élargissement du voisin de 8 px puis Inter donnent 1 090 pour 1 090, ou conservent le geste manuel à 1 046 / 1 045 / 1 045. Sans ResizeObserver, « Classiques » reste actif pendant le filtrage à 893 → 0 → 893, Inter préchargée.
   - Les douze témoins Entrée et clic donnent 296 puis 322. Après nouvelle activation explicite de « Sans alcool », Firefox en mouvement normal conserve cette section à 1 082, les cinq autres passages recentrent « Classiques » à 893. Le suivi vertical et les bascules restent opérationnels. Les 48 traces de la matrice comptent 96 appels verticaux pour 96 activations, tous sur des sections. Aucun défilement résiduel pendant les 250 ms finales des 129 visites. La visibilité est mesurée après stabilisation, sans garantie à chaque trame. Toucher simulé, aucun appareil physique ni lecteur d’écran. Maintien en review en attente de relecture de cette intégration et des validations sur pile.
+- 2026-12-27 — **PR [#466](https://github.com/Lulu300/carta-cocktail/pull/466), catégorie fix.** Fusion locale `b1a1b9adbe61376d6e5489689deae902d17898fe` de `d4230b291c8880ead8b5d842abaf52512dd793db` après D-84, sans changement du frontend ni des tests du plan apportés par la base. Les 129 visites dont 18 témoins déterministes restent celles de `47dd2ec6`. La reconstruction avec cartes cachées sur la nouvelle fusion confirme les 139 987 octets gzip niveau 9, les 13 octets de marge, le CSS public à 13 679 et le précache de 20 fichiers sans administration.
+  - Sur cette fusion propre, parité Compose et workflow avec yq réussis. Validation ciblée à trois workers frontend réussie, 23 commandes et aucun chemin hors périmètre. Les 2 885 tests frontend, Smoke, UID personnalisé et 85 parcours Playwright sur quatre piles isolées passent. Sur 600 requêtes par lancement, les profils principal, menus, public et mobile en consomment 418, 186, 347 et 347, dont 0, 4, 2 et 0 sans réponse. Au moins 182 libres, aucun HTTP 429.
+  - Fiche terminée dans le dernier commit de la PR. Le bilan complet des deux paquets, de la CI et de la relecture indépendante porte sur cette dernière tête et sera consigné dans la PR avant fusion.
