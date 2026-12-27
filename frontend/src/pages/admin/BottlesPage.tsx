@@ -15,7 +15,12 @@ import Button from '../../components/ui/Button';
 import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
 import LocationAutocomplete from '../../components/ui/LocationAutocomplete';
 import SearchInput from '../../components/ui/SearchInput';
-import { importBottlesReducer } from '../../components/import/importBottlesReducer';
+import {
+  hasBottleEdits,
+  importBottlesReducer,
+  selectedBottleFile,
+} from '../../components/import/importBottlesReducer';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import ImportBottlesWizard from '../../components/import/ImportBottlesWizard';
 import DataTable, { type Column } from '../../components/admin/DataTable';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
@@ -44,10 +49,17 @@ type BottleListItem = ListedBottle | BottleGroup<ListedBottle>;
 
 // Keep one in-memory session for this page. Closing only the dialog must
 // never free a pending confirmation or lose its eventual outcome.
-function BottleImportButton() {
+function BottleImportButton({
+  open,
+  setOpen,
+}: {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   const session = useReducer(importBottlesReducer, { step: 'upload' });
-  const [open, setOpen] = useState(false);
+  const file = selectedBottleFile(session[0]);
+  const guard = useUnsavedChanges(!!file, file);
   const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     if (!open) opener.current?.focus();
@@ -77,7 +89,19 @@ function BottleImportButton() {
       </Button>
       {open && (
         <ImportBottlesWizard
-          session={session}
+          session={[
+            session[0],
+            (action) => {
+              // Only manual changes to the same file supersede consent to leave.
+              if (
+                action.type === 'edit' &&
+                session[0].step === 'resolve' &&
+                hasBottleEdits(session[0].draft, action.resolutions)
+              )
+                guard?.edit();
+              session[1](action);
+            },
+          ]}
           onClose={close}
           onImported={() => refreshAfterImport([qk.bottles, ...IMPORT_DEPENDENT_KEYS])}
           onStockUncertain={() => refreshAfterImport(IMPORT_DEPENDENT_KEYS)}
@@ -94,7 +118,12 @@ export default function BottlesPage() {
   const bottles = stockQuery.data?.bottles;
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
-  const bottleForm = useEntityForm((bottle?: Bottle) => toBottleForm(categories, bottle));
+  const addButton = useRef<HTMLButtonElement>(null);
+  const bottleForm = useEntityForm(
+    (bottle?: Bottle) => toBottleForm(categories, bottle),
+    false,
+    addButton,
+  );
   const {
     create,
     update,
@@ -111,7 +140,9 @@ export default function BottlesPage() {
       deleted: 'bottles.deleted',
     },
   });
+  const [importOpen, setImportOpen] = useState(false);
   useOpenBottleFromLink({
+    importOpen,
     bottles,
     categories: categoriesQuery.data,
     bottleForm,
@@ -139,7 +170,9 @@ export default function BottlesPage() {
       return;
     }
     // "Save and duplicate" keeps the values for the next bottle, one at a time.
-    const onSuccess = duplicate ? () => bottleForm.setField('quantity', 1) : bottleForm.close;
+    const onSuccess = duplicate
+      ? () => bottleForm.open(undefined, { ...bottleForm.form, quantity: 1 })
+      : bottleForm.close;
     create.mutate(data, { onSuccess });
   };
 
@@ -195,13 +228,14 @@ export default function BottlesPage() {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <PageTitle>{t('bottles.title')}</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <BottleImportButton />
+          <BottleImportButton open={importOpen} setOpen={setImportOpen} />
           <ExportMenu
             bottleIds={listedBottleIds}
             stockVersion={stockQuery.data?.version ?? ''}
             refreshStock={async () => !(await stockQuery.refetch()).isError}
           />
           <Button
+            ref={addButton}
             onClick={() => bottleForm.open()}
             disabled={categories.length === 0}
             title={categories.length === 0 ? t('bottles.noCategoryHint') : undefined}

@@ -291,26 +291,32 @@ export default function IngredientsPage() {
 
       <Modal
         open={ingredientForm.isOpen}
-        onClose={ingredientForm.close}
+        onClose={ingredientForm.requestClose}
         title={editing ? t('ingredients.edit') : t('ingredients.add')}
         size="xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label={t('ingredients.name')} required>
-            <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
-          </Field>
-          <TranslationFields
-            value={form.translations}
-            onChange={(translations) => setField('translations', translations)}
-            placeholder={form.name}
-          />
-          <div>
-            <p className="block text-sm text-fg-muted mb-2">{t('ingredients.icon')}</p>
-            <IconPicker value={form.icon} onChange={(icon) => setField('icon', icon)} />
-          </div>
+          <fieldset disabled={save.isPending} className="space-y-4">
+            <Field label={t('ingredients.name')} required>
+              <Input value={form.name} onChange={(event) => setField('name', event.target.value)} />
+            </Field>
+            <TranslationFields
+              value={form.translations}
+              onChange={(translations) => setField('translations', translations)}
+              placeholder={form.name}
+            />
+            <div>
+              <p className="block text-sm text-fg-muted mb-2">{t('ingredients.icon')}</p>
+              <IconPicker
+                value={form.icon}
+                onPending={ingredientForm.setPendingText}
+                onChange={(icon) => setField('icon', icon)}
+              />
+            </div>
+          </fieldset>
           <FormError mutation={save} />
           <div className="flex justify-end gap-3 pt-4">
-            <Button variant="ghost" onClick={ingredientForm.close}>
+            <Button variant="ghost" onClick={ingredientForm.requestClose}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" loading={save.isSubmitting}>
