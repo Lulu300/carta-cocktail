@@ -605,6 +605,33 @@ function mainUploadName(original: string) {
   return 'uploads/' + name;
 }
 
+// HTML accepts a nonnegative density or a positive width, optionally paired
+// with a positive height in either order. A bare URL is also a candidate.
+function plausibleDescriptors(values: string[]) {
+  if (values.length === 0) return true;
+  const width = /^0*[1-9]\d*w$/;
+  if (values.length === 2) {
+    return values.some((v) => width.test(v)) && values.some((v) => /^0*[1-9]\d*h$/.test(v));
+  }
+  if (values.length !== 1) return false;
+  const [value] = values;
+  const density = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?x$/;
+  return width.test(value) || (density.test(value) && Number(value.slice(0, -1)) >= 0);
+}
+
+/** Check the upload URL at the start of each getUploadSrcSet interpolation.
+ * Commas inside the URL belong to it. A trailing comma ends it without
+ * descriptors. After whitespace, even a comma inside parentheses already
+ * follows an invalid descriptor, so only the prefix needs checking. */
+function srcsetUploadName(name: string) {
+  const [url] = name.split(/[ \t\r\n\f]/, 1);
+  if (url === name) return url; // Only the generated width follows.
+  if (url.endsWith(',')) return url.replace(/,+$/, '');
+  const [prefix] = name.slice(url.length).split(',', 1);
+  const descriptors = prefix.match(/[^ \t\r\n\f]+/g) ?? [];
+  if (plausibleDescriptors(descriptors)) return url;
+}
+
 function requestedUploadNames(originals: ReadonlySet<string>) {
   const photos = new Set([...originals].map(mainUploadName));
   const requested = new Set(photos);
@@ -612,10 +639,8 @@ function requestedUploadNames(originals: ReadonlySet<string>) {
     // Protect existing srcset candidates without requiring a hypothetical
     // token (e.g. the first word of a filename with spaces) to exist.
     for (const name of candidates) {
-      const url = name.split(/[ \t\r\n\f]/, 1)[0].replace(/,+$/, '');
-      // Without a separator the rest of the filename (ending in an image
-      // extension) is an invalid descriptor before the generated width.
-      if (url !== name && !name.includes(',', url.length)) continue;
+      const url = srcsetUploadName(name);
+      if (!url) continue;
       const decoded = uploadPathname(url);
       if (!decoded) continue;
       requested.add('uploads/' + decoded);

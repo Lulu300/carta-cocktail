@@ -1608,20 +1608,22 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         await expectRefused(zip.toBuffer());
       });
 
-      it(`ignores text matching the first word of a JPEG name with ${extra}`, async () => {
-        const name = 'notes.txt holiday.jpg';
-        await addReference(name);
-        fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
-        if (extra !== 'none') await addNestedEntry(extra);
-        const expected = readUpload(name);
-        const url = '/uploads/notes.txt%20holiday.jpg';
-        expect((await request.get(url).expect(200)).body).toEqual(expected);
-        const result = await restoreInto(await exportBackup());
-        expect(result.status).toBe(200);
-        expect(result.body.skippedFiles).toBe(extra === 'none' ? 1 : 2);
-        expect(await referencedNames()).toEqual([name]);
-        expect((await request.get(url).expect(200)).body).toEqual(expected);
-      });
+      it.each(['notes.txt holiday.jpg', 'notes.txt holiday,summer.jpg'])(
+        `ignores text matching the first word of %s with ${extra}`,
+        async (name) => {
+          await addReference(name);
+          fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+          if (extra !== 'none') await addNestedEntry(extra);
+          const expected = readUpload(name);
+          const url = '/uploads/' + name.replace(' ', '%20');
+          expect((await request.get(url).expect(200)).body).toEqual(expected);
+          const result = await restoreInto(await exportBackup());
+          expect(result.status).toBe(200);
+          expect(result.body.skippedFiles).toBe(extra === 'none' ? 1 : 2);
+          expect(await referencedNames()).toEqual([name]);
+          expect((await request.get(url).expect(200)).body).toEqual(expected);
+        },
+      );
 
       it(`rejects text requested by the main URL with ${extra}`, async () => {
         await addReference('notes.txt#photo.jpg');
@@ -1642,8 +1644,40 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       });
     }
 
-    it('refuses a link at a real srcset candidate', async () => {
-      await addReference('cover.jpg 1x,other.jpg');
+    it.each([
+      '0w',
+      '0h 1w',
+      '2h',
+      '-1x',
+      '1.x',
+      '10w 20w',
+      '1x 2x',
+      '10w 1x',
+      '1x extra',
+      'type(a,b)',
+    ])('ignores a srcset word with invalid descriptors %s before a comma', async (descriptors) => {
+      const name = `notes.txt ${descriptors},other.jpg`;
+      await addReference(name);
+      fs.writeFileSync(uploadedFile('notes.txt'), 'notes');
+      const expected = readUpload(name);
+      const result = await restoreInto(await exportBackup());
+      expect(result.status).toBe(200);
+      expect(result.body.skippedFiles).toBe(1);
+      expect(readUpload(name)).toEqual(expected);
+    });
+
+    it.each([
+      ' 1x,other.jpg',
+      ' 0x,other.jpg',
+      ' .5e+1x,other.jpg',
+      ' 0480w,other.jpg',
+      ' 480w 320h,other.jpg',
+      ' 320h 480w ,other.jpg',
+      ' ,other.jpg',
+      ', other.jpg',
+      ',, other.jpg',
+    ])('refuses a link at a real srcset candidate in cover.jpg%s', async (tail) => {
+      await addReference('cover.jpg' + tail);
       const zip = new AdmZip(await exportBackup());
       zip.addFile('uploads/cover.jpg', Buffer.from('elsewhere')).attr = (0o120777 << 16) >>> 0;
       await expectRefused(zip.toBuffer());
