@@ -5,13 +5,13 @@ phase: D
 lane: docs
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [docs/plan/build.mjs, docs/plan/build.test.mjs]
 sources: []
 branch: docs/D-84-plan-relative-links
-pr:
+pr: 465
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Lors du rendu des fiches dans le tableau, préserver la destination des liens re
 
 ## Critères d'acceptation
 
-- [ ] Depuis `docs/plan/index.html`, le lien de l’exemple atteint `docs/operations.md` avec le fragment `#deux-photos-pour-une-même-copie-réduite`.
-- [ ] Les liens externes et la navigation interne du tableau conservent leurs destinations et leurs protections.
-- [ ] Les sources Markdown restent inchangées et le filtrage des liens reste au moins aussi strict.
+- [x] Depuis `docs/plan/index.html`, le lien de l’exemple atteint `docs/operations.md` avec le fragment `#deux-photos-pour-une-même-copie-réduite`.
+- [x] Les liens externes et la navigation interne du tableau conservent leurs destinations et leurs protections.
+- [x] Les sources Markdown restent inchangées et le filtrage des liens reste au moins aussi strict.
 
 ## Tests à ajouter ou adapter
 
@@ -57,3 +57,9 @@ Les tests comparent les URL résolues et contrôlent les liens HTTPS, la navigat
 ### 2026-12-27 · Relecture locale indépendante
 
 Sur `d3dc1654d442682fc15d09da50379ebbae81e0aa`, la relecture confirme la correction des liens et ne relève aucune modification indispensable du code ou des tests. La PR reste à ouvrir et à relire sur sa tête définitive.
+
+### 2026-12-27 · Intégration et PR nº 465
+
+Après intégration de `e50b41e5`, les 11 commandes ciblées passent sur `6a3ffe89`. Les 373 liens relatifs de 88 fiches donnent la même URL depuis le tableau par défaut et depuis leur source, y compris les deux renvois de C-115. Les 113 balises ouvrantes HTTPS et les 3 390 balises dont le lien commence par un dièse restent identiques, tout comme le guide du plan et les 16 rapports.
+
+La comparaison porte sur les URL calculées, sans clic dans le tableau ni contrôle systématique de l’existence des cibles. Le bilan complet sur la tête définitive est à consigner dans la PR.
