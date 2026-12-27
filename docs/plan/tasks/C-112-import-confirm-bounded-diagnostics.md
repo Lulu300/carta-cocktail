@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-105]
-touches: [backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts]
+touches: [backend/src/routes/bottles.ts, backend/src/routes/bottles.test.ts, docs/plan/tasks/C-119-recipe-import-confirm-diagnostics.md]
 sources: []
-branch:
+branch: fix/C-112-import-confirm-bounded-diagnostics
 pr:
 ---
 
@@ -37,11 +37,11 @@ Aucun nouveau plafond métier. Le nombre de choix acceptés et la quantité par 
 
 ## Critères d'acceptation
 
-- [ ] Une confirmation dont de nombreux choix sont invalides reçoit un 400 traduit en français et en anglais, avec un nombre d’erreurs borné, jamais un 500.
-- [ ] Après ce refus, bouteilles et catégories sont inchangées.
-- [ ] Une requête avec moins d’erreurs que la borne les reçoit toutes, sous la même forme qu’avant.
-- [ ] Un import valide donne le même résultat qu’avant, y compris au plafond de lignes avec un choix pour chacune.
-- [ ] Les dépassements des limites existantes gardent leur réponse.
+- [x] Une confirmation dont de nombreux choix sont invalides reçoit un 400 traduit en français et en anglais, avec un nombre d’erreurs borné, jamais un 500.
+- [x] Après ce refus, bouteilles et catégories sont inchangées.
+- [x] Une requête avec moins d’erreurs que la borne les reçoit toutes, sous la même forme qu’avant.
+- [x] Un import valide donne le même résultat qu’avant, y compris au plafond de lignes avec un choix pour chacune.
+- [x] Les dépassements des limites existantes gardent leur réponse.
 
 ## Tests à ajouter ou adapter
 
@@ -63,3 +63,13 @@ Quelques dizaines d’erreurs suffisent à vérifier la borne. Ne pas ajouter d�
 ## Journal
 
 - 2026-12-26 — Fiche issue de [C-105](C-105-filtered-bottle-export.md), sur la seule observation faite alors. Aucune décision produit n’est attendue. Le travail commence quand C-105, qui apporte `maxIssues`, est intégrée. Aucun code n’est modifié pour ce point dans C-105.
+
+### 2026-12-27 · Relecture locale
+
+La confirmation des bouteilles utilise `maxIssues: 20`, comme l’export de la sélection. La validation porte sur le corps entier avant l’appel au service. Même après 20 choix valides, une seule erreur suffit à refuser l’import.
+
+Sur SQLite de test, les mêmes cas synthétiques donnent 19, 20 et 21 détails sur la base de C-111 (`b26bffa4`), puis 19, 20 et 20 sur `4e5cc105`. Les choix de bouteilles et de catégories reçoivent un 400 traduit en français et en anglais. Les erreurs de lignes et de choix partagent la borne et gardent leur ordre et leurs champs. Après chaque refus, les bouteilles et les catégories sont identiques à celles d’avant la demande.
+
+Avant et après, les 2 000 lignes sans catégorie dans le fichier, chacune avec son choix, donnent un 201 et 2 000 bouteilles dans la catégorie choisie. Les tests ciblés couvrent aussi les limites de lignes, de bouteilles, de quantité par ligne et de taille du corps JSON.
+
+Seule extension de `touches`, la fiche [C-119](C-119-recipe-import-confirm-diagnostics.md) consigne la configuration lue pour les recettes. Aucun essai ni changement de cette route. La validation complète et la PR restent à faire après le signal du coordinateur.
