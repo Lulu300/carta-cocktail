@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished, type Mock } from 'vitest';
+import { notifyManager } from '@tanstack/react-query';
 import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
 import { act, fireEvent } from '@testing-library/react';
@@ -748,6 +749,12 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     renderPage(client);
     const name = await screen.findByDisplayValue('My Bar');
+    // The embed form starts loading menus only once the settings have rendered.
+    await screen.findByLabelText('Code to paste in your website');
+
+    // Refetching updates the cache before TanStack Query notifies the page.
+    const waitForNotifications = () =>
+      new Promise<void>((resolve) => notifyManager.schedule(resolve));
     const release = holdApiResponse(
       'get',
       '/api/settings',
@@ -767,10 +774,14 @@ describe('SettingsPage', () => {
     await act(async () => {
       release();
       await refetch;
+      await waitForNotifications();
     });
     expect(client.getQueryData(qk.initialSettings)).toMatchObject({ siteName: 'Later' });
     mockNetworkError('get', '/api/settings');
-    await act(() => client.refetchQueries({ queryKey: qk.initialSettings }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: qk.initialSettings });
+      await waitForNotifications();
+    });
     expect(client.getQueryState(qk.initialSettings)?.status).toBe('error');
     expect(screen.getByLabelText(/Site Name/)).toHaveValue('');
     expect(screen.getByRole('button', { name: 'No icon' })).toHaveAttribute('aria-pressed', 'true');
