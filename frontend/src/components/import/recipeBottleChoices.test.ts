@@ -36,6 +36,55 @@ const preview: ImportPreviewResponse = {
 };
 
 describe('recipeBottleChoices', () => {
+  it.each(['matched', 'missing'] as const)(
+    'keeps lost reuse unresolved across edits to the source (%s)',
+    (status) => {
+      const syrup = buildCategory({ id: 20, name: 'Sirop' });
+      const match = buildBottle({ id: 201, name: 'Maison', category: syrup });
+      const stock = { ...lists, categories: [syrup], bottles: status === 'matched' ? [match] : [] };
+      const input: ImportPreviewResponse = {
+        ...preview,
+        categories: [
+          ...preview.categories,
+          { ref: buildCategoryRef({ name: 'Sirop' }), status: 'matched', existingMatch: syrup },
+        ],
+        bottles: [
+          ...preview.bottles,
+          {
+            ref: buildBottleRef({ key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' }),
+            existingMatch: status === 'matched' ? match : null,
+            status,
+          },
+        ],
+      };
+      const choices = buildAutoResolutions(input);
+      const initial = recipeBottleChoices(input, choices, stock);
+      expect(initial.resolutions.bottles['1']).toEqual(choices.bottles['1']);
+      expect(countIncompleteResolutions(input, initial.resolutions, stock)).toBe(0);
+
+      const joined = buildAutoResolutions(input);
+      joined.categories.rum = { action: 'use_existing', existingId: syrup.id };
+      joined.bottles['0'] = { ...choices.bottles['0']!, explicit: true };
+      joined.bottles['1'] = { action: 'reuse_created', createdKey: '0', explicit: true };
+      const shared = recipeBottleChoices(input, joined, stock);
+      expect(shared.resolutions.bottles['1']).toEqual(joined.bottles['1']);
+      const split = recipeBottleChoices(
+        input,
+        { ...shared.resolutions, categories: choices.categories },
+        stock,
+      );
+      expect(countIncompleteResolutions(input, split.resolutions, stock)).toBe(1);
+      const edited = {
+        ...split.resolutions,
+        bottles: { ...split.resolutions.bottles, 0: { action: 'skip', explicit: true } as const },
+      };
+      const checked = recipeBottleChoices(input, edited, stock);
+      expect(countIncompleteResolutions(input, checked.resolutions, stock)).toBe(1);
+      expect(checked.invalidated).toBeUndefined();
+      expect(checked.resolutions.bottles['1']).toEqual({ action: 'reuse_created', explicit: true });
+    },
+  );
+
   it('keeps Maison under RUM out of Rum until the admin switches to RUM', () => {
     const rum = buildCategory({ id: 11, name: 'Rum' });
     const upper = buildCategory({ id: 12, name: 'RUM' });
@@ -263,6 +312,8 @@ describe('recipeBottleChoices', () => {
     const result = recipeBottleChoices(repeated, resolutions, lists);
     expect(hasDuplicatePreferences(repeated, result.resolutions)).toBe(true);
     delete resolutions.bottles['0/0'];
-    expect(recipeBottleChoices(repeated, resolutions, lists).resolutions.bottles).toEqual({});
+    const lost = recipeBottleChoices(repeated, resolutions, lists).resolutions;
+    expect(hasDuplicatePreferences(repeated, lost)).toBe(false);
+    expect(countIncompleteResolutions(repeated, lost, lists)).toBe(2);
   });
 });

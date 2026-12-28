@@ -2489,24 +2489,37 @@ describe('ImportCocktailWizard', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it.each([
-    { variant: 'matched' as const, folded: false },
-    { variant: 'matched' as const, folded: true },
-    { variant: 'missing' as const, folded: false },
-    { variant: 'missing' as const, folded: true },
-  ])(
-    'shows danger and Choice required when separating destinations invalidates reuse ($variant, folded: $folded)',
-    async ({ variant, folded }) => {
+  const variants = ['matched', 'missing'] as const;
+  describe.each(variants)('separating destinations (%s)', (variant) => {
+    const matched = variant === 'matched';
+    const expectBadge = (
+      header: HTMLElement,
+      dotClass: string,
+      badgeClasses: string[],
+      label: string,
+    ) => {
+      expect(header.querySelector('span[aria-hidden="true"]')).toHaveClass(dotClass);
+      expect(within(header).getByText(label)).toHaveClass(...badgeClasses);
+    };
+
+    async function separateDestinations(mode: 'open' | 'folded' | 'move second' = 'open') {
+      const folded = mode === 'folded';
+      const changeSecond = mode === 'move second';
       const rhum = buildCategory({ id: 10, name: 'Rhum', type: 'SPIRIT' });
       const sirop = buildCategory({ id: 20, name: 'Sirop', type: 'SYRUP' });
       const maisonRhum = buildBottle({ id: 101, name: 'Maison', category: rhum, categoryId: 10 });
-      const maisonSirop = buildBottle({ id: 201, name: 'Maison', category: sirop, categoryId: 20 });
+      const maisonSirop = buildBottle({
+        id: 201,
+        name: 'Maison',
+        category: sirop,
+        categoryId: 20,
+      });
       const canneSirop = buildBottle({ id: 202, name: 'Canne', category: sirop, categoryId: 20 });
       mockApiResponse('get', '/api/categories', [rhum, sirop]);
       mockApiResponse(
         'get',
         '/api/bottles',
-        variant === 'matched' ? [maisonRhum, maisonSirop, canneSirop] : [maisonRhum, canneSirop],
+        matched ? [maisonRhum, maisonSirop, canneSirop] : [maisonRhum, canneSirop],
       );
       answerPreview = () =>
         HttpResponse.json<ImportPreviewResponse>({
@@ -2528,23 +2541,13 @@ describe('ImportCocktailWizard', () => {
             },
             {
               ref: buildBottleRef({ key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' }),
-              existingMatch: variant === 'matched' ? maisonSirop : null,
+              existingMatch: matched ? maisonSirop : null,
               status: variant,
             },
           ],
           ingredients: [],
           negativeQuantities: [],
         });
-
-      const expectBadge = (
-        header: HTMLElement,
-        dotClass: string,
-        badgeClasses: string[],
-        label: string,
-      ) => {
-        expect(header.querySelector('span[aria-hidden="true"]')).toHaveClass(dotClass);
-        expect(within(header).getByText(label)).toHaveClass(...badgeClasses);
-      };
 
       render(<ImportCocktailWizard onClose={vi.fn()} />);
       uploadJson(recipe('Punch'));
@@ -2566,7 +2569,9 @@ describe('ImportCocktailWizard', () => {
       );
       if (maison2Header.getAttribute('aria-expanded') === 'false') await user.click(maison2Header);
       await user.click(
-        within(maison2Header.parentElement!).getByRole('button', { name: /Reuse new bottle from/ }),
+        within(maison2Header.parentElement!).getByRole('button', {
+          name: /Reuse new bottle from/,
+        }),
       );
 
       expectBadge(maison2Header, 'bg-info', ['bg-info/10', 'text-info'], 'Choice made');
@@ -2575,33 +2580,110 @@ describe('ImportCocktailWizard', () => {
       if (folded) await user.click(maison2Header);
       expect(maison2Header).toHaveAttribute('aria-expanded', folded ? 'false' : 'true');
 
-      // Separate destinations again (Rhum -> Rhum): line 2 loses its reuse and has no effective resolution
-      await user.selectOptions(
-        within(rhumHeader.parentElement!).getByLabelText('Existing entry'),
-        '10',
-      );
+      // Separate the destinations by changing either category.
+      if (changeSecond) await user.click(screen.getByRole('button', { name: /^Sirop/ }));
+      const destination = rowOf(changeSecond ? /^Sirop/ : /^Rhum/).getByLabelText('Existing entry');
+      await user.selectOptions(destination, '10');
 
       expect(maison2Header).toHaveAttribute('aria-expanded', folded ? 'false' : 'true');
       expectBadge(maison2Header, 'bg-danger', ['bg-danger/10', 'text-danger'], 'Choice required');
       expect(screen.getByRole('status')).toHaveTextContent('1 dependency to resolve');
       expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
 
-      // Making a new explicit decision clears the danger signal and re-enables Next
-      if (folded) await user.click(maison2Header);
-      if (variant === 'matched') {
-        await user.selectOptions(
-          within(maison2Header.parentElement!).getByLabelText('Existing entry'),
-          '202',
-        );
-        expectBadge(maison2Header, 'bg-info', ['bg-info/10', 'text-info'], 'Choice made');
-      } else {
-        await user.click(
-          within(maison2Header.parentElement!).getByRole('button', { name: 'Skip' }),
-        );
-        expectBadge(maison2Header, 'bg-info', ['bg-info/10', 'text-info'], 'Choice made');
-      }
-      expect(screen.getByRole('status')).toHaveTextContent('All dependencies are resolved');
+      return {
+        maison1Header,
+        maison2Header,
+        second: within(maison2Header.parentElement!),
+        destination,
+      };
+    }
+
+    it('does not silently resume reuse when its own category leaves and returns', async () => {
+      const { second, destination } = await separateDestinations('move second');
+      await user.selectOptions(destination, '20');
+      const reuse = second.getByRole('button', { name: /Reuse new bottle from/, pressed: false });
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(next).toBeDisabled();
+      await user.click(reuse);
+      expect(next).toBeEnabled();
+    });
+
+    it('keeps the row folded and accepts a different explicit choice', async () => {
+      const { maison2Header, second } = await separateDestinations('folded');
+      await user.click(maison2Header);
+      if (matched) {
+        await user.click(second.getByRole('button', { name: 'Use existing' }));
+        await user.selectOptions(second.getByLabelText('Existing entry'), '202');
+      } else await user.click(second.getByRole('button', { name: 'Skip' }));
+      expectBadge(maison2Header, 'bg-info', ['bg-info/10', 'text-info'], 'Choice made');
       expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
-    },
-  );
+    });
+
+    it.each(['source edit', 'click', 'Enter'])(
+      'requires a new choice after lost reuse (%s)',
+      async (scenario) => {
+        const { maison1Header, maison2Header, second } = await separateDestinations();
+        if (scenario === 'source edit') {
+          await user.click(
+            within(maison1Header.parentElement!).getByRole('button', { name: 'Use existing' }),
+          );
+          expectBadge(
+            maison2Header,
+            'bg-danger',
+            ['bg-danger/10', 'text-danger'],
+            'Choice required',
+          );
+          expect(screen.getByRole('status')).toHaveTextContent('1 dependency to resolve');
+          const next = screen.getByRole('button', { name: 'Next' });
+          expect(next).toBeDisabled();
+          await user.click(next);
+          expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull();
+          expect(confirmations).toHaveLength(0);
+        }
+        expect(second.queryByRole('button', { pressed: true })).toBeNull();
+        expect(second.queryByLabelText('Existing entry')).toBeNull();
+        expect(second.queryByLabelText(/Capacity/)).toBeNull();
+
+        const action = second.getByRole('button', { name: matched ? 'Use existing' : 'Create' });
+        if (scenario === 'Enter') {
+          action.focus();
+          await user.keyboard('{Enter}');
+        } else {
+          await user.click(action);
+        }
+        expect(action).toHaveAttribute('aria-pressed', 'true');
+        if (matched) expect(second.getByLabelText('Existing entry')).toHaveValue('201');
+        else expect(second.getByLabelText(/Capacity/)).toHaveValue(700);
+        expect(screen.getByRole('status')).toHaveTextContent('All dependencies are resolved');
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+        await goToConfirmationFromResolve();
+        const summary = screen.getByText('Maison · Sirop · Row 2');
+        expect(summary.closest('section')).toHaveTextContent(
+          matched ? 'Existing entities used' : 'Entities to create (1)',
+        );
+        if (matched) expect(summary.closest('li')).toHaveTextContent(/Maison · Sirop .*#201/);
+        await confirmImport();
+        expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
+        expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
+          0: {
+            action: 'use_existing',
+            existingId: 101,
+            ...(scenario === 'source edit' ? { explicit: true } : {}),
+          },
+          1: matched
+            ? { action: 'use_existing', existingId: 201, explicit: true }
+            : {
+                action: 'create',
+                explicit: true,
+                data: {
+                  name: 'Maison',
+                  categoryName: 'Sirop',
+                  capacityMl: 700,
+                  remainingPercent: 100,
+                },
+              },
+        });
+      },
+    );
+  });
 });

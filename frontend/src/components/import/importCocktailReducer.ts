@@ -8,6 +8,7 @@ import {
   buildAutoResolutions,
   emptyResolutions,
   IMPORT_ENTITY_TYPES,
+  isPendingReuse,
   type ImportResolutions,
 } from './importResolutions';
 import type { QuantityCorrections } from './quantityCorrections';
@@ -189,7 +190,7 @@ function isBottleChoiceCurrent(
     bottles.find((bottle) => bottle.ref.key === key);
   const before = matchOf(previous);
   const after = matchOf(preview);
-  if (substitutes.has(key)) return sameContent(before?.ref, after?.ref);
+  if (substitutes.has(key) || isPendingReuse(choice)) return sameContent(before?.ref, after?.ref);
   return sameContent(before, after);
 }
 

@@ -124,6 +124,51 @@ describe('importCocktailReducer', () => {
     });
     const pick: EntityResolutionAction = { action: 'use_existing', existingId: 40, explicit: true };
 
+    it.each([201, null])(
+      'keeps lost reuse through a source edit and a new match on the same occurrence (%s)',
+      (id) => {
+        const current = withBottles(101, id);
+        const initial = run(loaded('Punch'), {
+          type: 'PREVIEW_OK',
+          preview: current,
+          readsBeforePreview: 0,
+        });
+        expect(initial.resolutions.bottles['1']?.action).toBe(id ? 'use_existing' : 'create');
+        const shared = { action: 'reuse_created', createdKey: '0', explicit: true } as const;
+        const state = run(initial, {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: current,
+          resolutions: {
+            ...initial.resolutions,
+            bottles: { ...initial.resolutions.bottles, 1: shared },
+          },
+        });
+        const split = recipeBottleChoices(current, state.resolutions, {
+          bottles: [],
+          categories: [],
+          units: [],
+          ingredients: [],
+          categoryTypes: [],
+          hasError: false,
+          areBottlesKnown: false,
+          bottleRead: 'none',
+        });
+        const edit = run(state, {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: split.preview,
+          resolutions: { ...split.resolutions, bottles: { ...split.resolutions.bottles, 0: pick } },
+        });
+        const pending = { action: 'reuse_created', explicit: true };
+        expect(edit.resolutions.bottles).toEqual({ 0: pick, 1: pending });
+        const refreshed = run(edit, {
+          type: 'PREVIEW_OK',
+          preview: withBottles(101, 202),
+          readsBeforePreview: 0,
+        });
+        expect(refreshed.resolutions.bottles).toEqual({ 0: pick, 1: pending });
+      },
+    );
+
     /** In the second recipe of a batch: the choices made, then the preview read again. */
     function refresh(
       before: ImportPreviewResponse,

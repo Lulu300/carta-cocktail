@@ -62,16 +62,15 @@ export default function ImportStepResolve({
       bottleDestinations(preview, resolutions, lists).get(key) !==
         bottleDestinations(preview, next, lists).get(key)
     ) {
-      // Choices made for the old destination no longer apply to this category.
+      // Let recipeBottleChoices invalidate reuse against the new destinations.
+      // Dropping it here would silently restore a match or a default creation.
       next.bottles = { ...resolutions.bottles };
       for (const { ref } of preview.bottles) {
-        if (ref.categoryName.toLowerCase() === key) delete next.bottles[ref.key];
-      }
-    }
-    if (type === 'bottles' && choice.action !== 'create') {
-      for (const [otherKey, other] of Object.entries(next.bottles)) {
-        if (other.action === 'reuse_created' && other.createdKey === key)
-          delete next.bottles[otherKey];
+        if (
+          ref.categoryName.toLowerCase() === key &&
+          next.bottles[ref.key]?.action !== 'reuse_created'
+        )
+          delete next.bottles[ref.key];
       }
     }
     onChange(next);
