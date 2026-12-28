@@ -1,4 +1,5 @@
 import { afterEach, it, expect, vi } from 'vitest';
+import { http, HttpResponse } from 'msw';
 import { act, createTestQueryClient, fireEvent, screen, waitFor, within } from '../test/test-utils';
 import {
   button,
@@ -10,7 +11,17 @@ import {
   change,
 } from '../test/unsavedChanges';
 import { clearToasts } from '../test/feedback';
-import { captureRequest, mockApiError, mockApiResponse, holdApiResponse } from '../test/msw/utils';
+import { server } from '../test/msw/server';
+import {
+  captureRequest,
+  mockApiError,
+  mockApiResponse,
+  holdApiResponse,
+  readJsonObject,
+  errorResponse,
+} from '../test/msw/utils';
+import { qk } from '../queries/keys';
+import type { MenuDetail, MenuSection } from '../types';
 import {
   buildCategoryTypeListItem,
   buildBottle,
@@ -684,38 +695,275 @@ it.each(['Stay', 'Leave'])(
   },
 );
 
-it('does not resubmit a pending section creation on discard and reopening', async () => {
+// Store every successful POST, including unintended duplicates. The editor must
+// read the resulting list back after the last mutation in the menu queue.
+function mockSectionCreation() {
+  const menu = buildMenu({ id: 3 });
+  const reads: MenuSection[][] = [];
+  const posts: Record<string, unknown>[] = [];
+  let next: Promise<201 | 409> | undefined;
+  const hold = () => {
+    let release!: (status: 201 | 409) => void;
+    next = new Promise<201 | 409>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  };
+  server.use(
+    http.get('/api/menus/3', () => {
+      reads.push([...menu.sections]);
+      return HttpResponse.json(menu);
+    }),
+    http.post('/api/menu-sections/menu/3/sections', async ({ request }) => {
+      const body = await readJsonObject(request);
+      posts.push(body);
+      const response = next;
+      next = undefined;
+      if ((await response) === 409) return errorResponse(409, 'Simulated refusal');
+      const position = menu.sections.length;
+      const section = buildMenuSection({
+        id: 41 + position,
+        menuId: 3,
+        position,
+        name: String(body.name),
+      });
+      menu.sections.push(section);
+      const previousVersion = menu.compositionVersion;
+      menu.compositionVersion = `version-${position + 2}`;
+      return HttpResponse.json(
+        { ...section, composition: { previousVersion, version: menu.compositionVersion } },
+        { status: 201 },
+      );
+    }),
+  );
+  return { hold, posts, reads };
+}
+
+async function openSectionEditor(language = 'en') {
+  await i18n.changeLanguage(language);
   const queryClient = createTestQueryClient();
-  mockApiResponse('get', '/api/menus/3', buildMenu({ id: 3, sections: [] }));
-  const path = '/api/menu-sections/menu/3/sections';
-  const release = holdApiResponse('post', path, buildMenuSection({ id: 41, name: 'First' }), 201);
-  const writes = captureRequest('post', path);
+  const api = mockSectionCreation();
   const user = openPage('menus/3', { queryClient });
-  await user.click(await screen.findByRole('button', { name: 'Add a section' }));
-  const name = field('Section name');
-  change(name, 'First');
-  await user.click(action('Create'));
-  await writes.body;
+  const trigger = await screen.findByRole('button', {
+    name: language === 'en' ? 'Add a section' : 'Ajouter une section',
+  });
+  const events = vi.fn();
+  const open = async (value: string) => {
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const input = within(modal()).getByRole('textbox');
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+    input.closest('form')!.addEventListener('submit', events);
+    change(input, value);
+    return input;
+  };
+  const mutations = () =>
+    queryClient
+      .getMutationCache()
+      .findAll({ mutationKey: qk.menu(3) })
+      .map(({ state }) => (state.isPaused ? 'queued' : state.status));
+  const drain = async () => {
+    await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData<MenuDetail>(qk.menu(3))?.sections).toEqual(api.reads.at(-1));
+  };
+  return { user, trigger, open, events, mutations, ...api, drain };
+}
+
+const firstSection = buildMenuSection({ id: 41, menuId: 3, name: 'First', position: 0 });
+const secondSection = (name: string) => buildMenuSection({ id: 42, menuId: 3, name, position: 1 });
+
+it.each(['same turn', 'click', 'double click', 'two Enter presses'])(
+  'creates one section per draft with %s',
+  async (gesture) => {
+    const { user, open, events, mutations, hold, posts, reads, drain } = await openSectionEditor();
+    const release = hold();
+    const input = await open('  First ');
+    const create = action('Create');
+    if (gesture === 'same turn') {
+      act(() => {
+        fireEvent.submit(input.closest('form')!);
+        fireEvent.submit(input.closest('form')!);
+      });
+    } else if (gesture === 'click') await user.click(create);
+    else if (gesture === 'double click') await user.dblClick(create);
+    else await user.keyboard('{Enter}{Enter}');
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    const pending = mutations();
+    expect(events).toHaveBeenCalledTimes(gesture === 'same turn' ? 2 : 1);
+    await waitFor(() => expect(create).toBeDisabled());
+    expect(reads).toEqual([[]]);
+    release(201);
+    await drain();
+    expect({ pending, settled: mutations(), posts, reads }).toEqual({
+      pending: ['pending'],
+      settled: ['success'],
+      posts: [{ name: 'First' }],
+      reads: [[], [firstSection]],
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
+
+it.each([
+  ['en', 'Dismiss error', 'Create', 'First'],
+  ['fr', 'Masquer l’erreur', 'Créer', 'Next'],
+] as const)(
+  'allows an explicit section retry after refusal in %s',
+  async (language, dismiss, create, name) => {
+    const { user, open, events, mutations, hold, posts, reads, drain } =
+      await openSectionEditor(language);
+    const input = await open('   ');
+    await user.keyboard('{Enter}');
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(mutations()).toEqual([]);
+    expect(posts).toEqual([]);
+    const release = hold();
+    change(input, 'First');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    release(409);
+    await drain();
+    const alert = within(modal()).getByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('Simulated refusal'));
+    expect(screen.getAllByText('Simulated refusal')).toHaveLength(1);
+    expect(input).toHaveValue('First');
+    expect(action(dismiss)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(alert).toBeEmptyDOMElement();
+    expect(action(create)).toHaveFocus();
+    expect(input).toHaveValue('First');
+    if (name !== 'First') change(input, name);
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(mutations()).toEqual(['error']);
+    expect(posts).toEqual([{ name: 'First' }]);
+    expect(reads).toEqual([[], []]);
+    await user.keyboard('{Enter}');
+    await drain();
+    expect(events).toHaveBeenCalledTimes(3);
+    expect(mutations()).toEqual(['error', 'success']);
+    expect(posts).toEqual([{ name: 'First' }, { name }]);
+    expect(reads).toEqual([[], [], [{ ...firstSection, name }]]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
+
+it.each(['First', 'Next'])(
+  'reads back each deliberate section creation ending with %s',
+  async (name) => {
+    const { user, trigger, open, events, mutations, posts, reads, drain } =
+      await openSectionEditor();
+    await open('First');
+    await user.keyboard('{Enter}');
+    await drain();
+    expect(trigger).toHaveFocus();
+    expect(reads).toEqual([[], [firstSection]]);
+    await open(name);
+    await user.keyboard('{Enter}');
+    await drain();
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(mutations()).toEqual(['success', 'success']);
+    expect(posts).toEqual([{ name: 'First' }, { name }]);
+    expect(reads).toEqual([[], [firstSection], [firstSection, secondSection(name)]]);
+    expect(trigger).toHaveFocus();
+  },
+);
+
+async function reopenDuringCreation(name: string, language = 'en') {
+  const editor = await openSectionEditor(language);
+  const { user, trigger, open, hold, posts, mutations } = editor;
+  const release = hold();
+  await open('First');
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(posts).toEqual([{ name: 'First' }]));
   escape();
-  await user.click(button('Discard'));
-  await user.click(button('Add a section'));
-  change(field('Section name'), 'Next');
-  release();
-  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-  expect(field('Section name')).toHaveValue('Next');
-  expect(writes.count()).toBe(1);
-  expect(await writes.body).toEqual({ name: 'First' });
-  escape();
-  await user.click(button('Stay'));
-  expect(field('Section name')).toHaveValue('Next');
-  mockApiResponse('post', path, buildMenuSection({ id: 42, name: 'Next' }), 201);
-  const second = captureRequest('post', path);
-  await user.click(action('Create'));
-  expect(await second.body).toEqual({ name: 'Next' });
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(second.count()).toBe(1);
-  expect(warned()).toBe(false);
-});
+  expect(button(language === 'en' ? 'Stay' : 'Rester')).toHaveFocus();
+  await user.tab();
+  expect(button(language === 'en' ? 'Discard' : 'Abandonner')).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(trigger).toHaveFocus();
+  const input = await open(name);
+  expect(mutations()).toEqual(['pending']);
+  return { ...editor, input, release };
+}
+
+it.each([
+  ['en', 201],
+  ['en', 409],
+  ['fr', 201],
+  ['fr', 409],
+] as const)(
+  'keeps the reopened section draft in %s after a late simulated %i',
+  async (language, status) => {
+    const { user, input, events, release, mutations, posts, reads, drain } =
+      await reopenDuringCreation('Next', language);
+    release(status);
+    await drain();
+    const saved = status === 201 ? [firstSection] : [];
+    expect(reads).toEqual([[], saved]);
+    expect(input).toHaveValue('Next');
+    expect(input).toHaveFocus();
+    expect(within(modal()).getByRole('alert')).toBeEmptyDOMElement();
+    expect(screen.queryByText('Simulated refusal')).toBeNull();
+    escape();
+    expect(button(language === 'en' ? 'Stay' : 'Rester')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    // jsdom can use the dialog fallback instead of native input restoration.
+    expect(modal().contains(document.activeElement)).toBe(true);
+    expect(input).toHaveValue('Next');
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(posts).toEqual([{ name: 'First' }]);
+    await user.click(action(language === 'en' ? 'Create' : 'Créer'));
+    await drain();
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(mutations()).toEqual([status === 201 ? 'success' : 'error', 'success']);
+    expect(posts).toEqual([{ name: 'First' }, { name: 'Next' }]);
+    expect(reads).toEqual([
+      [],
+      saved,
+      [...saved, status === 201 ? secondSection('Next') : { ...firstSection, name: 'Next' }],
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(warned()).toBe(false);
+  },
+);
+
+it.each([201, 409] as const)(
+  'keeps the queued homonymous draft locked after a late simulated %i',
+  async (status) => {
+    const { user, input, events, release, hold, mutations, posts, reads, drain } =
+      await reopenDuringCreation('First');
+    const finish = hold();
+    await user.keyboard('{Enter}');
+    const cancel = action('Cancel');
+    cancel.focus();
+    expect(mutations()).toEqual(['pending', 'queued']);
+    expect(posts).toEqual([{ name: 'First' }]);
+    release(status);
+    await waitFor(() => expect(posts).toHaveLength(2));
+    const previous = status === 201 ? 'success' : 'error';
+    expect(mutations()).toEqual([previous, 'pending']);
+    expect(reads).toEqual([[]]);
+    expect(input).toHaveValue('First');
+    expect(cancel).toHaveFocus();
+    expect(within(modal()).getByRole('button', { busy: true })).toBeDisabled();
+    expect(within(modal()).getByRole('alert')).toBeEmptyDOMElement();
+    // Reach the handler even with the submit button disabled.
+    expect(fireEvent.submit(input.closest('form')!)).toBe(false);
+    expect(events).toHaveBeenCalledTimes(3);
+    const pending = mutations();
+    finish(201);
+    await drain();
+    expect({ pending, settled: mutations(), posts, reads }).toEqual({
+      pending: [previous, 'pending'],
+      settled: [previous, 'success'],
+      posts: [{ name: 'First' }, { name: 'First' }],
+      reads: [[], status === 201 ? [firstSection, secondSection('First')] : [firstSection]],
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
 
 it('invalidates an old close request when another field changes under an incomplete date', async () => {
   const user = openPage('', { dashboard: <BottlesPage /> });
