@@ -11,7 +11,8 @@ import {
   type CreatedApiToken,
 } from '../../types';
 import {
-  currentTokenSession,
+  type TokenSession,
+  useTokenSession,
   useApiTokens,
   useCreateApiToken,
   useRevokeApiToken,
@@ -148,8 +149,29 @@ function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
  */
 export default function ApiTokenSettings() {
   const { t } = useTranslation();
+  const { session, signedOut, reopen } = useTokenSession();
+  return (
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
+      <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
+      {session ? (
+        <TokenControls session={session} />
+      ) : (
+        <Alert tone="danger" aria-label={t('settings.apiTokens.title')}>
+          <p>{t('settings.apiTokens.sessionChanged')}</p>
+          {signedOut && <p>{t('settings.apiTokens.signIn')}</p>}
+          <Button variant="secondary" onClick={reopen}>
+            {t('settings.apiTokens.reopen')}
+          </Button>
+        </Alert>
+      )}
+    </section>
+  );
+}
+
+// Unmount the whole draft and one-time secret before adopting a new session.
+function TokenControls({ session }: { session: TokenSession }) {
+  const { t } = useTranslation();
   const confirm = useConfirm();
-  const [session] = useState(currentTokenSession);
   const tokens = useApiTokens(session);
   const createToken = useCreateApiToken(session);
   const revokeToken = useRevokeApiToken(session);
@@ -192,8 +214,7 @@ export default function ApiTokenSettings() {
   };
 
   return (
-    <section className="bg-surface border border-line rounded-card p-6 mb-8">
-      <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
+    <>
       <p className="text-sm text-fg-muted mb-4">{t('settings.apiTokens.description')}</p>
 
       <form onSubmit={handleCreate} className="space-y-4">
@@ -248,6 +269,6 @@ export default function ApiTokenSettings() {
 
       <QueryError query={tokens} label={t('settings.apiTokens.title')} />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
-    </section>
+    </>
   );
 }

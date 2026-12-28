@@ -301,9 +301,10 @@ it.each(catalogs)(
   },
 );
 
-it.each([true, false])(
-  'reads shortages only when a unit conversion changes (changed: %s)',
-  async (changed) => {
+it.each([100, null, undefined])(
+  'reads shortages only when a unit conversion changes (submitted factor: %s)',
+  async (factor) => {
+    const changed = factor !== undefined;
     const queryClient = freshCache();
     const user = userEvent.setup();
     queryClient.setQueryData(qk.units, [{ ...unit, conversionFactorToMl: 1 }]);
@@ -331,9 +332,9 @@ it.each([true, false])(
       ? screen.getByLabelText('Conversion factor (ml)')
       : screen.getByDisplayValue(unit.name);
     await user.clear(field);
-    await user.type(field, changed ? '100' : 'Drop');
+    if (factor !== null) await user.type(field, changed ? String(factor) : 'Drop');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    if (changed) expect(await write.body).toMatchObject({ conversionFactorToMl: 100 });
+    if (changed) expect(await write.body).toMatchObject({ conversionFactorToMl: factor });
     else expect(await write.body).not.toHaveProperty('conversionFactorToMl');
     await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
     expect(reads.map((read) => read.count())).toEqual([Number(changed), 1, 0, 0, 0]);

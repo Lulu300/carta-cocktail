@@ -786,6 +786,9 @@
     },
     "apiTokens": {
       "title": "API tokens",
+      "sessionChanged": "Your session has changed. Check the token list before trying again.",
+      "signIn": "Sign in to reopen this section.",
+      "reopen": "Reopen API tokens",
       "description": "A token lets a script or an MCP client call the API without your password: send it in the Authorization header, as \"Bearer carta_…\". It cannot change the password, manage tokens, sign out everywhere or use the backups. \"Sign out everywhere\" and a backup restore delete every token.",
       "name": "Token name",
       "nameHint": "What uses it, such as \"Home Assistant\" or \"MCP on my laptop\"",

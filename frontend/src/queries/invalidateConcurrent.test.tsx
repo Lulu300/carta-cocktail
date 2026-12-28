@@ -81,6 +81,58 @@ it.each([true, false])(
   },
 );
 
+it.each(['refused', 'superseded', 'unmounted'])(
+  'settles a stock review when the replacement read is %s',
+  async (phase) => {
+    const queryClient = createQueryClient();
+    const path = '/api/bottles';
+    const before = buildBottle({ name: 'Before' });
+    const after = { ...before, name: 'After' };
+    queryClient.setQueryData(qk.bottles, { bottles: [before], version: '' });
+    const stock = renderHook(() => useBottleStock().data, { queryClient });
+    const { result } = renderHook(useInvalidateAfterWrite, { queryClient });
+    const confirm = captureRequest('post', '/api/bottles/import/confirm');
+    const first = holdApiResponse('get', path, [before]);
+    const started = captureRequest('get', path);
+    const review = refreshBottleStock(queryClient).catch((error: unknown) => error);
+    await started.body;
+
+    const refused = phase === 'refused';
+    const release = holdApiResponse(
+      'get',
+      path,
+      refused ? { error: 'Busy' } : [{ ...before, name: 'Intermediate' }],
+      refused ? 429 : 200,
+    );
+    const replacement = captureRequest('get', path);
+    act(() => result.current([qk.bottles]));
+    await replacement.body;
+    mockApiResponse('get', path, [after]);
+    const useful = captureRequest('get', path);
+    if (phase === 'unmounted') stock.unmount();
+    const expected = { bottles: [after], version: '' };
+    await act(async () => {
+      if (phase === 'superseded') result.current([qk.bottles]);
+      release();
+      first();
+      if (phase === 'superseded') expect(await review).toEqual(expected);
+      else if (refused) expect(await review).toMatchObject({ status: 429 });
+      // TanStack reverts to the cached data after the last observer leaves.
+      else expect(await review).toMatchObject({ bottles: [before] });
+    });
+    if (phase !== 'superseded') {
+      expect(useful.count()).toBe(0);
+      expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [before] });
+      await act(async () => expect(await refreshBottleStock(queryClient)).toEqual(expected));
+    }
+    if (phase !== 'unmounted') await waitFor(() => expect(stock.result.current).toEqual(expected));
+    expect(queryClient.getQueryData(qk.bottles)).toEqual(expected);
+    expect(useful.count()).toBe(1);
+    expect(replacement.count()).toBe(1);
+    expect(confirm.count()).toBe(0);
+  },
+);
+
 it.each(['initial', 'retry', 'unmounted'])(
   'resumes only a useful units read after an offline %s',
   async (phase) => {

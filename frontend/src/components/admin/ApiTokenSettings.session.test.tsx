@@ -10,7 +10,7 @@ import { currentTokenSession } from '../../queries/apiTokens';
 import { createQueryClient } from '../../queries/queryClient';
 import { buildApiToken } from '../../test/factories';
 import { server } from '../../test/msw/server';
-import { captureRequest, errorResponse, mockApiResponse } from '../../test/msw/utils';
+import { captureRequest, errorResponse, mockApiError, mockApiResponse } from '../../test/msw/utils';
 import { act, render, screen, waitFor, within } from '../../test/test-utils';
 import { toast } from '../ui/ToastStore';
 import ApiTokenSettings from './ApiTokenSettings';
@@ -55,11 +55,21 @@ async function openSettings() {
         </ConfirmProvider>,
         { queryClient },
       ),
-    rotate: () => act(() => result.current.updateSession(account, 'rotated')),
-    reconnect: async () => {
-      act(() => result.current.logout());
-      mockApiResponse('post', '/api/auth/login', { user: account, token: 'second' });
-      await login();
+    changeSession: async (session: 'same' | 'new' | 'login' | 'rotated' | 'failed') => {
+      if (session === 'new') act(() => result.current.logout());
+      if (session === 'new' || session === 'login') {
+        mockApiResponse('post', '/api/auth/login', { user: account, token: 'second' });
+        await login();
+      }
+      if (session === 'rotated') act(() => result.current.updateSession(account, 'rotated'));
+      if (session === 'failed') {
+        mockApiError('post', '/api/auth/login', 401, 'Refused');
+        await act(async () => {
+          await expect(result.current.login(account.email, 'invalid')).rejects.toMatchObject({
+            status: 401,
+          });
+        });
+      }
     },
   };
 }
@@ -105,6 +115,12 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
     ['new', true, false],
     ['new', false, true],
     ['new', false, false],
+    ['login', true, true],
+    ['login', true, false],
+    ['login', false, true],
+    ['login', false, false],
+    ['failed', true, false],
+    ['failed', false, true],
     ['rotated', true, true],
     ['rotated', true, false],
     ['rotated', false, true],
@@ -113,7 +129,8 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
     '%s session, accepted %s, return read pending %s',
     async (session, accepted, pending) => {
       const user = userEvent.setup();
-      const { queryClient, open, reconnect, rotate } = await openSettings();
+      const { queryClient, open, changeSession } = await openSettings();
+      const replaced = session === 'new' || session === 'login';
       const write = barrier();
       const read = barrier();
       const snapshots: string[][] = [];
@@ -130,7 +147,7 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
         http[method](writePath, async () => {
           await write.ready;
           if (!accepted) return errorResponse(409, 'Refused');
-          if (session !== 'new') rows = saved;
+          if (!replaced) rows = saved;
           return HttpResponse.json(method === 'post' ? { ...item, token: 'synthetic' } : {});
         }),
       );
@@ -141,13 +158,10 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
       await submit(user, method);
       await writes.body;
       first.unmount();
-      if (session === 'new') {
-        await reconnect();
-        rows = [other];
-      }
-      if (session === 'rotated') await rotate();
+      await changeSession(session);
+      if (replaced) rows = [other];
       await waitFor(() => expect(queryClient.getQueryState(firstKey)).toBeUndefined());
-      expect(currentTokenSession() === firstKey[1]).toBe(session !== 'new');
+      expect.soft(currentTokenSession() === firstKey[1]).toBe(!replaced);
       open();
       await waitFor(() => expect(snapshots).toHaveLength(2));
       const before = rows;
@@ -158,7 +172,7 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
       await waitFor(() => expect(queryClient.isMutating()).toBe(0));
       read.release();
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      const refresh = accepted && session !== 'new';
+      const refresh = accepted && !replaced;
       expect(signals[1]?.aborted).toBe(pending && refresh);
       expect(snapshots).toEqual(
         [initial, before, ...(refresh ? [saved] : [])].map((list) => list.map(({ name }) => name)),
@@ -167,30 +181,33 @@ describe.each(['post', 'delete'] as const)('return while %s is pending', (method
       expect(screen.queryByLabelText('New token')).not.toBeInTheDocument();
       expect(draft).toHaveValue('Draft B');
       expect(writes.count()).toBe(1);
-      expectFeedback(refresh && method === 'delete', !accepted && session !== 'new');
+      expectFeedback(refresh && method === 'delete', !accepted && !replaced);
     },
   );
 
-  it('does not send an offline write in the next session', async () => {
-    const { open, reconnect, queryClient } = await openSettings();
-    mockApiResponse('get', path, initial);
-    const writes = captureRequest(method, writePath);
-    const first = open();
-    await expectList(initial);
-    onlineManager.setOnline(false);
-    await submit(userEvent.setup(), method);
-    await waitFor(() =>
-      expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
-    );
-    first.unmount();
-    await reconnect();
-    mockApiResponse('get', path, [other]);
-    open();
-    await act(async () => onlineManager.setOnline(true));
-    await screen.findByText(other.name);
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(writes.count()).toBe(0);
-    expect(toast.error).not.toHaveBeenCalled();
-    expect(toast.success).not.toHaveBeenCalled();
-  });
+  it.each([true, false])(
+    'does not send an offline write after login (logout: %s)',
+    async (logout) => {
+      const { open, changeSession, queryClient } = await openSettings();
+      mockApiResponse('get', path, initial);
+      const writes = captureRequest(method, writePath);
+      const first = open();
+      await expectList(initial);
+      onlineManager.setOnline(false);
+      await submit(userEvent.setup(), method);
+      await waitFor(() =>
+        expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
+      );
+      first.unmount();
+      await changeSession(logout ? 'new' : 'login');
+      mockApiResponse('get', path, [other]);
+      open();
+      await act(async () => onlineManager.setOnline(true));
+      await screen.findByText(other.name);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(writes.count()).toBe(0);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
 });
