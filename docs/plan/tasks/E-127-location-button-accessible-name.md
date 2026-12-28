@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: done
+status: review
 owner: agent
 depends_on: [E-118]
 touches: [frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/i18n/locales/public/fr.json, frontend/src/i18n/locales/public/en.json]
@@ -37,10 +37,10 @@ Vérifier le nom accessible calculé sur le bouton signalé et le faire correspo
 
 ## Critères d'acceptation
 
-- [x] En français et en anglais, pour les invités et en aperçu, le nom accessible contient le libellé visible et décrit l’ouverture de tous les emplacements. Axe ne signale plus `label-content-name-mismatch` sur ce bouton.
-- [x] Jusqu’à trois emplacements, aucun bouton de détail n’apparaît. Au-delà, les trois premiers restent visibles et le compteur indique le nombre d’emplacements masqués.
-- [x] Le détail s’ouvre et se ferme. Il conserve tous les emplacements, leur ordre et leurs comptages. La capacité et le nombre total de bouteilles du groupe restent réservés à l’administrateur.
-- [x] Le chargement initial public respecte le budget de 140 000 octets JS gzip et le contrôle du précache passe.
+- [ ] En français et en anglais, pour les invités et en aperçu, le nom accessible contient le libellé visible et décrit l’ouverture de tous les emplacements. Axe ne signale plus `label-content-name-mismatch` sur ce bouton.
+- [ ] Jusqu’à trois emplacements, aucun bouton de détail n’apparaît. Au-delà, les trois premiers restent visibles et le compteur indique le nombre d’emplacements masqués.
+- [ ] Le détail s’ouvre et se ferme. Il conserve tous les emplacements, leur ordre et leurs comptages. La capacité et le nombre total de bouteilles du groupe restent réservés à l’administrateur.
+- [ ] Le chargement initial public respecte le budget de 140 000 octets JS gzip et le contrôle du précache passe.
 
 ## Tests à ajouter ou adapter
 
@@ -61,3 +61,6 @@ Coordonner avec [E-96](E-96-menu-names-cut.md), qui modifie aussi `BottleGroupRo
 - 2026-12-27 — La suite de page passe de 785 lignes sur la base à 824. Les 24 cas paramétrés remplacent un test du dialogue et réutilisent les fabriques, les fournisseurs et le rendu de la page. Les garder ensemble évite de dupliquer ce montage. Cette reprise modifie uniquement le test et la fiche. Les matrices Chrome restent celles de `d4230b29` et `214fc9f9` avec API simulée. Le build de `37473214` a confirmé les tailles du correctif. L’intégration devra remesurer la marge et valider sur pile.
 - 2026-12-28 — Sur `ba0904c7`, après intégration d’E-125, E-97 et E-114, les 32 scénarios Chrome avec API simulée confirment les noms, le contraste et les quantités. Échap, le clic sur la fermeture et le clic sur le fond rendent le focus au bouton et libèrent le défilement. Après une réouverture rapide par script, l’événement de fermeture retardé laisse le dialogue ouvert. Le build avec cartes cachées mesure 139 999 octets JS gzip niveau 9, soit un octet de marge. Le précache de 20 fichiers et les contrôles CSS passent.
 - 2026-12-28 — Vérification ciblée réussie sur cette tête avec 3 013 tests frontend, deux passages Smoke et les quatre profils Playwright isolés. Aucun HTTP 429 et au moins 158 requêtes libres sur 600 par lancement, requêtes sans réponse incluses. Le rapport complet sur le dernier commit et les résultats de CI sont suivis dans la PR #469.
+- 2026-12-28 — La CI de la PR #469 sur `8afac023` a refusé le budget de 140 000 octets malgré le succès du complet local. Sous Linux, la comparaison stricte et l’affichage arrondi à 140,00 kB situent le total entre 140 001 et 140 005 octets. La valeur exacte manque. Le fichier d’entrée diffère du build local, sans cause établie. La relecture demande une réduction et une nouvelle vérification.
+- 2026-12-28 — Reprise locale sur Node 26.15.0. Sur une archive de la base `ee72bb1c`, axe reproduit 32 alertes sur le bouton. Sur `8afac023`, les 32 cas passent et la nouvelle mesure confirme 139 999 octets. La ligne réutilise désormais le degré, le nombre de bouteilles et les emplacements du groupe, distingue le total des lieux du compte par lieu et calcule le libellé seulement au-delà de trois. Les traductions et les règles de visibilité restent inchangées.
+- 2026-12-28 — Avant commit, le build corrigé avec cartes cachées mesure 139 973 octets JS gzip niveau 9, soit 27 octets de marge. Le CSS public reste identique et les contrôles du précache de 20 fichiers et des modules interdits passent. Les 126 tests ciblés passent, dont les 24 cas de zéro à cinq emplacements. La fiche reste en revue dans l’attente des validations de la nouvelle tête, notamment de la CI Linux.
