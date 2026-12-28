@@ -77,6 +77,7 @@ export default function ImportCreateFields({
   const textField = (field: 'name' | 'abbreviation', label: string) => (
     <Field
       label={label}
+      className={field === uniqueField ? 'wrap-anywhere' : undefined}
       hint={field === uniqueField ? uniqueFieldMessages.hint : undefined}
       error={errorOf(field)}
       required
