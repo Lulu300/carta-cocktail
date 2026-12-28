@@ -205,6 +205,13 @@ function SectionForm({ mutation, onCancel, onCreated, name, setName }: SectionFo
   // Two submits can precede the pending render. Each opening mounts a fresh form.
   const submitting = useRef(false);
 
+  // The old dismiss button can still receive a click after a retry starts.
+  // Only unmounting may detach the observer from an in-flight submission.
+  const { error, isError, reset } = mutation;
+  const dismissError = () => {
+    if (!submitting.current) reset();
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const trimmed = name.trim();
@@ -228,7 +235,7 @@ function SectionForm({ mutation, onCancel, onCreated, name, setName }: SectionFo
           autoFocus
         />
       </Field>
-      <FormError mutation={mutation} />
+      <FormError mutation={{ error, isError, reset: dismissError }} detach={reset} />
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel}>
           {t('common.cancel')}
