@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-128]
 touches: [frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/components/admin/menus/MenuSectionsManager.creation.test.tsx, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/tests/section-create.spec.ts]
 sources: []
 branch: fix/E-129-section-draft-submit
-pr:
+pr: 480
 ---
 
 ## Contexte
@@ -30,11 +30,11 @@ Associer le suivi de l’envoi au brouillon qui l’a lancé. Après refus, lais
 
 ## Critères d'acceptation
 
-- [ ] Pour deux `submit` valides du même brouillon dans le même tour, une seule mutation, un seul POST et, après succès, un seul identifiant relu. Le clic simple, le double clic et les deux Entrée rapprochées aboutissent chacun à une seule création.
-- [ ] Une saisie invalide ne bloque pas la suivante. Après refus, la saisie et le focus restent dans le dialogue, une seule erreur accessible apparaît et son acquittement ne ferme rien. Seul un nouvel envoi explicite crée une autre tentative, même sans changer le nom.
-- [ ] Deux créations volontaires, même homonymes, donnent deux identifiants distincts. L’abandon et la réouverture ne renvoient rien spontanément.
-- [ ] Un succès ou un refus tardif de l’ancien envoi ne ferme pas le nouveau dialogue, ne déplace pas son focus et ne remplace ni sa saisie ni son erreur. Si le nouveau brouillon a déjà été soumis, il reste protégé jusqu’à sa propre réponse.
-- [ ] Les confirmations d’abandon, le retour du focus, les invalidations et l’ordre des écritures restent conformes à [E-109](E-109-modal-save-errors.md) et [E-114](E-114-unsaved-dialogs.md).
+- [x] Pour deux `submit` valides du même brouillon dans le même tour, une seule mutation, un seul POST et, après succès, un seul identifiant relu. Le clic simple, le double clic et les deux Entrée rapprochées aboutissent chacun à une seule création.
+- [x] Une saisie invalide ne bloque pas la suivante. Après refus, la saisie et le focus restent dans le dialogue, une seule erreur accessible apparaît et son acquittement ne ferme rien. Seul un nouvel envoi explicite crée une autre tentative, même sans changer le nom.
+- [x] Deux créations volontaires, même homonymes, donnent deux identifiants distincts. L’abandon et la réouverture ne renvoient rien spontanément.
+- [x] Un succès ou un refus tardif de l’ancien envoi ne ferme pas le nouveau dialogue, ne déplace pas son focus et ne remplace ni sa saisie ni son erreur. Si le nouveau brouillon a déjà été soumis, il reste protégé jusqu’à sa propre réponse.
+- [x] Les confirmations d’abandon, le retour du focus, les invalidations et l’ordre des écritures restent conformes à [E-109](E-109-modal-save-errors.md) et [E-114](E-114-unsaved-dialogs.md).
 
 ## Tests à ajouter ou adapter
 
@@ -91,3 +91,4 @@ Aucun délai arbitraire, verrou par nom, carte ou session, changement du serveur
 - En anglais, B homonyme soumis avant la livraison de A reste occupé, focus sur Annuler. Son POST part après cette livraison. Les contrôles retrouvent B protégé pendant la retenue de sa propre réponse. La première relecture est commune. Si B reçoit son propre refus, seule sa nouvelle alerte apparaît, y compris après relecture. L’acquittement et le réessai volontaire donnent un second cycle. La surveillance continue du focus et des attributs cesse avant livraison de B. Les mutations en attente, la soumission forcée de B désactivé, le clic périmé et le drainage interne restent couverts par Vitest.
 - 2026-12-28 — Fusion locale `24d89053146c5730799f60e3449f0b755d1396ae` avec `83f27f3337780de4de7f13ce350ab8873782927a`. C-114 change la lecture du ZIP lors de la restauration du profil ordinaire. C-122 apporte des tests de diagnostic et E-130 sa fiche. Les résultats Chromium précédents restent historiques. Sur la fusion, 141 tests ciblés réussis, build avec cartes cachées à 139 987 octets de JS initial gzip niveau 9 sur 140 000, précache de 20 fichiers sans administration et contrôle CSS réussi. Aucun parcours permanent ajouté. Restent les validations ciblée et complète sur la tête à jour puis la relecture indépendante.
 - Le gestionnaire (249 lignes) garde le verrou au plus près du cycle de vie du formulaire. La suite de création (384 lignes) partage les aides MSW et les compteurs entre scénarios. La suite transversale (761 lignes, 33 de moins) conserve les témoins communs de fermeture, de navigation et de renommage.
+- 2026-12-28 — PR 480. Après intégration d’E-121, les 23 commandes de validation ciblée passent sur `fad138c06584d24f856b7dd4b6fe025a78a26a76` propre, base `0d73b41f5417acfa21c2d18aea0d5fd7c2465428`. Les sources et tests de création sont inchangés. Les 3 041 tests frontend, les deux passages Smoke et les 86 tests Playwright, préparations comprises, réussissent. La restauration ordinaire après C-114 confirme les données et la photo après reconnexion. Les profils principal, cartes, public et mobile comptent respectivement 442, 188, 347 et 346 appels, dont 0, 2, 3 et 0 sans réponse. Au moins 158 libres sur 600 et aucun 429. Contrôle séparé du build avec cartes cachées sur cette tête, 139 985 octets de JS initial gzip niveau 9, marge de 15 sur 140 000. Précache de 20 fichiers sans administration, deux feuilles CSS conformes. La PR portera les résultats de validation complète du commit de clôture.
