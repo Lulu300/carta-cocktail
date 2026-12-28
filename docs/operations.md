@@ -325,20 +325,37 @@ Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 - **Exporter la sauvegarde** prépare un ZIP avec un cliché cohérent de la base et les photos. Le backend reste disponible. Évitez les modifications de photos pendant la copie.
 - **Restaurer une sauvegarde** remplace la base et les photos par celles du ZIP. Le backend régénère ensuite en arrière-plan les copies réduites manquantes (WebP pour la carte, JPEG pour les aperçus de liens). La carte affiche la photo principale en attendant. Les anciens ZIP, avec ou sans ces copies, restent lisibles dans les limites ci-dessous.
 
-> **Attention : destructif.** La restauration remplace **toutes** les données actuelles. Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`, mais pas des photos : exportez d'abord une sauvegarde.
+> **Opération destructive.** La restauration remplace **toutes** les données et photos actuelles. Avant de lancer l’import, conservez hors des volumes une sauvegarde complète avec les photos et [testez sa restauration](#tester-une-restauration) sur une installation séparée.
 
-- Pour vérifier une sauvegarde sans toucher à l'instance en service, [testez la restauration](#tester-une-restauration) sur une installation séparée.
-- Confiez la base et les photos à un seul processus backend, comme dans la configuration Compose fournie. Le verrou en mémoire ne coordonne ni plusieurs instances ni les accès directs aux fichiers.
-- Suspendez les scripts qui modifient les données. Une fois le ZIP reçu et la restauration engagée, l’API refuse les nouvelles écritures, y compris les photos (HTTP 503). Un outil MCP qui tente de modifier des données renvoie ce code dans son résultat d’erreur. Les opérations déjà acceptées se terminent sur l’ancienne base, même si le client se déconnecte. Seule la copie `pre-restore` conserve les modifications de la base intervenues depuis la sauvegarde.
+**Réservez les deux volumes à un seul backend Carta**, avec ou sans WAL. Avant l’export de précaution et l’import, suspendez les scripts et tâches planifiées. Fermez toutes les connexions directes à la base, même inactives. Empêchez les autres programmes de rouvrir la base, ses journaux (`-journal`, `-wal`, `-shm`) ou les photos, y compris automatiquement. Maintenez cette exclusivité pendant toute la restauration, les contrôles et la reprise. Si vous ne pouvez pas l’assurer, reportez l’import.
+
+Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`. Elle ne contient aucune photo. Elle conserve les écritures de Carta terminées depuis l’export, mais peut omettre une écriture validée par un programme externe. Le contrôle des verrous est ponctuel. Un tiers qui intervient ensuite peut perdre ses modifications ou endommager la base restaurée, même si le serveur répond 200.
+
+- Une fois le ZIP reçu et la restauration engagée, l’API refuse les nouvelles écritures, y compris les photos (HTTP 503). Un outil MCP qui tente de modifier des données renvoie ce code dans son résultat d’erreur. Les opérations déjà acceptées se terminent sur l’ancienne base, même si le client se déconnecte.
 - La carte publique, les lectures de l’admin et les photos restent accessibles pendant la préparation. Cela comprend l’export groupé de cocktails et les aperçus d’import de cocktails et de bouteilles. Les jetons en lecture seule restent limités à GET et HEAD sur l’API REST. Confirmer un import est une écriture.
 - Le remplacement de la base et des photos suspend aussi les lectures, y compris `/api/health` (HTTP 503). Les requêtes reprennent dès que le backend a rouvert la base restaurée ou rétabli l’état précédent. Pendant toute la restauration, le backend répond HTTP 409 à toute autre demande de restauration ou d’export de sauvegarde.
-- **Si la restauration échoue en mode WAL (HTTP 500)**, cherchez `SQLite WAL checkpoint could not complete: the database is busy` dans le journal du backend à l’heure de l’essai. Ce message confirme qu’un verrou, même bref, a interrompu la restauration immédiatement, avant le remplacement de la base et des photos. Suspendez les accès directs à la base et **relancez manuellement la restauration une fois le verrou libéré**. Le serveur ne réessaie pas automatiquement. Le code 500 seul ne permet pas de savoir si le remplacement a eu lieu. Le 503 signalant une base occupée concerne les modifications ordinaires.
-- Après une coupure de connexion, vérifiez l’état du site avant de réessayer. La restauration peut avoir abouti. Si les journaux indiquent `Restore recovery failed`, le backend reste en maintenance. Préservez les deux volumes, contrôlez la correspondance entre la base et les photos et, si nécessaire, [rétablissez une copie à froid](#restauration-à-froid-des-volumes) avant le redémarrage.
 - Une restauration réussie termine toutes les sessions, y compris celle qui l'a lancée. Reconnectez-vous avec l'email et le mot de passe enregistrés dans la sauvegarde.
 - Une sauvegarde ne contient aucun [jeton d'API](#jetons-dapi-scripts-et-clients-mcp). Une restauration réussie les supprime tous. Recréez ensuite ceux de vos scripts.
 - Une sauvegarde dont la base vient d'une version plus récente (migration inconnue de la version installée) est refusée : mettez d'abord l'application à jour. Une sauvegarde d'une version plus ancienne peut demander un redémarrage du backend (quand son schéma est plus ancien ; l'interface l'indique) : voir [UPGRADING › "Restoring a backup from an older version"](../UPGRADING.md#restoring-a-backup-from-an-older-version).
 
 Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par `POST /api/auth/login`. Appelez `GET /api/backup/export` pour l'export et `POST /api/backup/import` (champ multipart `backup`) pour la restauration. Les jetons d'API ne donnent pas accès à ces routes, car la sauvegarde contient le hash du mot de passe admin.
+
+### Contrôler la restauration et reprendre après un refus
+
+Après un succès, reconnectez-vous et contrôlez les cartes, les recettes, le stock et les photos avant de relancer vos scripts.
+
+**En cas de HTTP 500**, repérez la tentative dans le journal du backend. Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
+
+| Mode effectif | Message du backend |
+| --- | --- |
+| DELETE (sans WAL), écriture déjà réservée | `SQLite restore refused before replacement: the DELETE journal database is busy` |
+| WAL, checkpoint bloqué | `SQLite WAL checkpoint could not complete: the database is busy` |
+
+Si l’un de ces motifs est confirmé pour votre tentative, identifiez le programme qui tient le verrou. Laissez sa transaction se terminer, fermez sa connexion et rétablissez l’accès exclusif de Carta. Vérifiez les données en place, y compris les dernières modifications, et actualisez la sauvegarde de précaution si nécessaire. **Relancez ensuite la restauration manuellement.** Le serveur ne réessaie pas automatiquement. Le 503 signalant une base occupée concerne les modifications ordinaires.
+
+**En cas de 500 sans motif identifié ou de coupure de connexion, le résultat reste incertain.** La restauration peut avoir abouti. Vérifiez les journaux et l’état du site avant toute nouvelle tentative. Si le journal indique `Restore recovery failed`, le backend reste en maintenance.
+
+**Si vous suspectez un accès direct pendant la bascule, même après un 200, ou si la récupération a échoué**, suspendez les accès. Préservez ensemble les deux volumes et tous les journaux SQLite, sans effacer de fichier, relancer l’import ni redémarrer à l’aveugle. Sur une copie isolée, vérifiez l’intégrité SQLite (`PRAGMA integrity_check`), les clés étrangères (`PRAGMA foreign_key_check`) et la correspondance des données et des photos avec un état connu comme sain. Une base intègre peut avoir perdu des écritures. Au besoin, [rétablissez une copie à froid vérifiée](#restauration-à-froid-des-volumes) avant le redémarrage.
 
 ### Photos principales manquantes
 

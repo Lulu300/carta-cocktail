@@ -1,6 +1,7 @@
 import { ErrorRequestHandler, RequestHandler } from 'express';
-import { Prisma } from '../generated/prisma/client';
 import multer from 'multer';
+import { Prisma } from '../generated/prisma/client';
+import { isSqliteBusy } from '../lib/databaseBusy';
 import i18next from '../i18n';
 import { finishRequest } from './maintenance';
 import {
@@ -27,20 +28,10 @@ function exposedClientStatus(err: unknown): number | undefined {
   return expose === true && isClientStatus ? status : undefined;
 }
 
-// The SQLite adapter maps only SQLITE_BUSY and its variants to SocketTimeout.
-// Prisma wraps statements (P1008, or P2010 for raw SQL), but not a failed COMMIT.
 function isDatabaseBusy(err: unknown): boolean {
-  let driver = err;
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P1008') return true;
-    if (err.code !== 'P2010') return false;
-    driver = err.meta?.driverAdapterError;
-  }
-  if (!(driver instanceof Error) || driver.name !== 'DriverAdapterError' || !('cause' in driver))
-    return false;
-  const cause = driver.cause;
   return (
-    typeof cause === 'object' && cause !== null && 'kind' in cause && cause.kind === 'SocketTimeout'
+    (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P1008') ||
+    isSqliteBusy(err)
   );
 }
 

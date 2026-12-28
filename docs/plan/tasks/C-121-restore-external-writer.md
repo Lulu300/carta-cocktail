@@ -5,10 +5,10 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-113]
-touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md]
+touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/databaseBusy.ts, backend/src/middleware/errorHandler.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md]
 sources: []
 branch: feature/C-121-restore-external-writer
 pr:
@@ -65,3 +65,11 @@ Les essais sur copies synthétiques ont révélé deux risques graves. En DELETE
 - Étudier une restauration hors ligne si l’exclusivité des accès doit être garantie face à un tiers.
 
 **Reprise.** Attendre que la coordination transmette le choix explicite du propriétaire, y compris la réponse à renvoyer si le refus en DELETE est retenu. Consigner ce choix ici avant de reprendre les seuls travaux autorisés. La décision de C-113 sur le checkpoint WAL reste inchangée.
+
+### 2026-12-28 · Décision du propriétaire et reprise
+
+Le propriétaire confirme l’exclusivité du seul backend sur la base, ses journaux et les photos pendant toute la restauration dans les deux modes, ainsi que le refus immédiat avant tout effet si un écrivain est déjà détectable en DELETE. Sa réponse est « Oui, avec l’erreur actuelle (500), un motif précis dans les journaux et une reprise manuelle. »
+
+La condition de reprise est remplie. Le corps générique traduit du 500 et le refus au checkpoint WAL de C-113 sont conservés. Aucun renvoi automatique.
+
+**Extension de `touches`.** Extraire de `middleware/errorHandler.ts` vers `lib/databaseBusy.ts` la reconnaissance de l’erreur du pilote SQLite pour la partager avec la restauration sans dépendre de la couche HTTP. Les tests de `lib/prisma.test.ts` vérifient la libération de la réservation et la distinction entre conflit et erreur de nettoyage.
