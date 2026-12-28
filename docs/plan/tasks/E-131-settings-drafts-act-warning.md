@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-98]
 touches: [frontend/src/pages/admin/SettingsPage.test.tsx]
 sources: []
 branch: fix/E-131-settings-drafts-act-warning
-pr:
+pr: 483
 ---
 
 ## Contexte
@@ -35,9 +35,9 @@ Examiner l’ordre des réponses, des notifications de TanStack Query, des mises
 
 ## Critères d'acceptation
 
-- [ ] Le bilan distingue les passages du fichier et du test isolé, leurs résultats et le nombre d’avertissements par révision.
-- [ ] Si une correction est justifiée, le même protocole après correction passe sans cet avertissement et conserve les assertions sur le cache, l’échec réseau et les brouillons.
-- [ ] Le diagnostic précise ce qui a pu être observé avant et pendant le démontage, y compris si l’avertissement ne réapparaît pas.
+- [x] Le bilan distingue les passages du fichier et du test isolé, leurs résultats et le nombre d’avertissements par révision.
+- [x] Si une correction est justifiée, le même protocole après correction passe sans cet avertissement et conserve les assertions sur le cache, l’échec réseau et les brouillons.
+- [x] Le diagnostic précise ce qui a pu être observé avant et pendant le démontage, y compris si l’avertissement ne réapparaît pas.
 
 ## Tests à ajouter ou adapter
 
@@ -62,3 +62,4 @@ Les observations ne permettent de conclure ni à une cause, ni à la présence d
 - Lors du troisième passage isolé avant correction, le cache contient déjà l’erreur réseau quand les assertions passent. La notification d’erreur arrive après le retrait des observateurs et le démontage, sans avertissement.
 - Le test attend désormais le code d’intégration avant de relire les paramètres, puis les notifications des deux relectures dans `act`. Les six passages instrumentés après correction montrent la notification des menus avant la relecture, puis celles du succès et de l’erreur avant la fin de leurs blocs `act` respectifs. Le démontage suit les assertions inchangées sur le cache, l’erreur, le nom vide, l’absence d’icône, les sites saisis et « Code Mode » désactivé. Traces retirées, aucun changement produit.
 - 2026-12-28 — Précisions après relecture, sans nouveau passage. Aucun avertissement observé au démontage dans les traces. Dans chacune des deux sorties de la paire 3 après correction, quatre rappels sans clé apparaissent encore après le constat d’un DOM vide. Impossible de les attribuer à une requête précise. Les sondes des paires 4 et 5 ne consignent alors que les rappels des menus et ne permettent pas de conclure à l’arrêt de toute activité.
+- 2026-12-28 — PR #483. Après intégration de `00f4357e`, le frontend de `970805c2` est identique à celui de `aa6d3194`. La validation ciblée sur `970805c2` passe les 23 commandes prévues avec trois workers frontend. Les 3 042 tests frontend réussissent, dont les 65 de Paramètres, sans avertissement `EmbedMenuSettings` dans le journal de cette suite. Les deux passages Smoke et les quatre profils Playwright réussissent. Aucune paire supplémentaire. Le bilan complet du dernier commit est à consulter dans la PR.
