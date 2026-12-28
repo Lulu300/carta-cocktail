@@ -11,6 +11,7 @@ import { appVersion, config } from '../config';
 import { PRISMA_DIR, resolveDatabasePath } from '../lib/databasePath';
 import {
   checkpointWal,
+  checkRestoreWriter,
   configureSqlite,
   createPrismaClient,
   prisma,
@@ -1125,6 +1126,11 @@ async function installBackup(files: RestoreFiles, sessionFloor: number | null): 
   await beginSwitch();
   // Flush and close before copying: an old WAL must never reach the new file.
   await checkpointWal();
+  // The checkpoint is a no-op in DELETE. Check the actual mode, which can
+  // differ from SQLITE_WAL, before changing even the session floor.
+  const [mode] = await prisma.$queryRaw<{ journal_mode: string }[]>`PRAGMA main.journal_mode`;
+  if (mode.journal_mode === 'delete')
+    await checkRestoreWriter(createPrismaClient(`file:${dbPath}`));
   let databaseReplaced = false;
   try {
     await prisma.$disconnect();
