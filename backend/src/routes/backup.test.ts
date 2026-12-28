@@ -4389,7 +4389,7 @@ describe('backup import validation', () => {
   const migrationsDir = path.join(PRISMA_DIR, 'migrations');
 
   function traceMigrationReads(firstFailure?: Error) {
-    const error = vi.spyOn(console, 'error');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn');
     const read = fs.readdirSync;
     const phases: string[] = [];
@@ -4405,10 +4405,12 @@ describe('backup import validation', () => {
       return read(dir, options);
     });
 
-    return (...expected: string[]) => {
-      expect(phases).toEqual(expected);
-      expect(error).not.toHaveBeenCalled();
-      expect(warn).not.toHaveBeenCalled();
+    return {
+      error,
+      expectReads(...expected: string[]) {
+        expect(phases).toEqual(expected);
+        expect(warn).not.toHaveBeenCalled();
+      },
     };
   }
 
@@ -4514,7 +4516,7 @@ describe('backup import validation', () => {
     const backup = await buildBackup();
     await seedCocktail({ name: 'Mojito' });
     fs.writeFileSync(path.join(config.uploadDir, 'kept.jpg'), 'kept bytes');
-    const expectReads = traceMigrationReads();
+    const { expectReads, error } = traceMigrationReads();
 
     const res = await importBackup(backup);
 
@@ -4524,6 +4526,7 @@ describe('backup import validation', () => {
         'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
     });
     expectReads();
+    expect(error).not.toHaveBeenCalled();
     expect(await cocktailNames()).toEqual(['Mojito']);
     expect(uploadDirContent()).toEqual(['kept.jpg']);
     expect(restoreLeftovers()).toEqual([]);
@@ -4730,13 +4733,14 @@ describe('backup import validation', () => {
     const checks = vi
       .spyOn(fs, 'existsSync')
       .mockImplementation((file) => (file === migrationsDir ? false : exists(file)));
-    const expectReads = traceMigrationReads();
+    const { expectReads, error } = traceMigrationReads();
 
     const res = await importBackup(backup);
     await backfillImageVariants(prisma);
 
     expect(checks.mock.calls.filter(([file]) => file === migrationsDir)).toHaveLength(2);
     expectReads();
+    expect(error).not.toHaveBeenCalled();
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       message: en.backup.restored,
@@ -4745,27 +4749,56 @@ describe('backup import validation', () => {
     });
   });
 
+  it('keeps the existing invalid backup response for a different migration read error', async () => {
+    const backup = await exportBackup();
+    const failure = Object.assign(new Error('Read failed'), { code: 'EIO' });
+    const { expectReads, error } = traceMigrationReads(failure);
+
+    const res = await importBackup(backup);
+
+    expectReads('before staging');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: en.errors.invalidBackup });
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['en', en],
     ['fr', fr],
   ] as const)(
-    'reports a valid backup as invalid when the first migration read fails (%s)',
+    'reports denied migration access before replacement and accepts a manual retry (%s)',
     async (language, messages) => {
       await recordMigration(latestAppMigration()!);
       const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
       await expectLive();
       await request.get('/api/units').set(apiToken).expect(200);
-      const failure = Object.assign(new Error('Cannot list migrations'), { code: 'EACCES' });
-      const expectReads = traceMigrationReads(failure);
+      const failure = Object.assign(new Error('Access denied to /private/migrations'), {
+        code: 'EACCES',
+        path: '/private/migrations',
+      });
+      const { expectReads, error } = traceMigrationReads(failure);
       const expectArchiveRemoved = trackReceivedArchive();
       const open = vi.spyOn(fs, 'openSync');
+      const mkdir = vi.spyOn(fs, 'mkdirSync');
+      const disconnect = vi.spyOn(prisma, '$disconnect');
       const log = vi.spyOn(console, 'log');
       const refused = await importBackup(backup, language);
 
       expectReads('before staging');
+      expect.soft(refused.status).toBe(500);
+      expect.soft(refused.body).toEqual({ error: messages.errors.serverError });
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        new Error(
+          'Restore validation failed before replacement: access denied listing migrations (EACCES)',
+        ),
+      );
+      expect(error.mock.calls[0][0]).not.toHaveProperty('cause');
+      expect(error.mock.calls[0][0]).not.toHaveProperty('path');
       expect(log).not.toHaveBeenCalled();
-      expect(refused.status).toBe(400);
-      expect(refused.body).toEqual({ error: messages.errors.invalidBackup });
+      expect(mkdir.mock.calls.map(([dir]) => String(dir))).not.toContainEqual(
+        expect.stringContaining(UPLOADS_STAGING_PREFIX),
+      );
+      expect(disconnect).not.toHaveBeenCalled();
       expectArchiveRemoved();
       expect(open).toHaveBeenCalledWith(expect.stringContaining(`${dbPath}.restore-`), 'r');
       await expectLive();
@@ -4775,6 +4808,7 @@ describe('backup import validation', () => {
       const restored = await importBackup(backup, language);
       await backfillImageVariants(prisma);
       expectReads('before staging', 'before staging', 'after staging');
+      expect(error).toHaveBeenCalledTimes(1);
       expect(restored.status).toBe(200);
       expect(restored.body).toEqual({
         message: messages.backup.restored,
@@ -4795,13 +4829,14 @@ describe('backup import validation', () => {
     const backup = await exportBackup();
     await prisma.$executeRawUnsafe('DROP TABLE _prisma_migrations');
     await seedCocktail({ name: 'Mojito' });
-    const expectReads = traceMigrationReads();
+    const { expectReads, error } = traceMigrationReads();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: en.errors.backupSchemaTooNew });
     expectReads('before staging');
+    expect(error).not.toHaveBeenCalled();
     expect(await cocktailNames()).toEqual(['Mojito']);
   });
 });

@@ -43,6 +43,17 @@ describe('with a temporary folder', () => {
     it('should find the migrations shipped with the application', () => {
       expect(latestAppMigration()).toMatch(/^\d+_/);
     });
+
+    it('propagates the original access error outside restore validation', () => {
+      const failure = Object.assign(new Error('Cannot list migrations'), { code: 'EACCES' });
+      const read = fs.readdirSync;
+      vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
+        if (dir === tmpDir) throw failure;
+        return read(dir, options);
+      });
+
+      expect(() => latestAppMigration(tmpDir)).toThrow(failure);
+    });
   });
 
   describe('readSchemaVersion', () => {
