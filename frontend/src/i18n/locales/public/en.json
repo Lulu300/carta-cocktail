@@ -48,8 +48,7 @@
     "showWholeMenu": "Show the whole menu",
     "sectionNav": "Menu sections",
     "viewMode": "Display",
-    "showAllLocations_one": "Show {{count}} location",
-    "showAllLocations_other": "Show all {{count}} locations",
+    "showAllLocations": "{{label}} – Show all {{count}} locations",
     "originalUnit": "Original unit",
     "convertTo": "Convert to:",
     "unlimitedServings": "No stock limit"
