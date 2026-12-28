@@ -3,7 +3,17 @@ import { CancelledError } from '@tanstack/react-query';
 import { Route, Routes } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { act, createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
+import {
+  act,
+  createTestQueryClient,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
+import { useCatalogUpdate } from '../../queries/invalidate';
+import { createQueryClient } from '../../queries/queryClient';
+import { categories } from '../../services/api';
 import { qk } from '../../queries/keys';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
@@ -15,7 +25,13 @@ import {
 } from '../../test/factories';
 import { axe } from '../../test/axe';
 import { server } from '../../test/msw/server';
-import { errorResponse, pendingResponse, readJsonObject } from '../../test/msw/utils';
+import {
+  captureRequest,
+  errorResponse,
+  holdApiResponse,
+  pendingResponse,
+  readJsonObject,
+} from '../../test/msw/utils';
 import MenuBottleEditPage from './MenuBottleEditPage';
 import type { Bottle, MenuBottle, MenuDetail } from '../../types';
 import type { MenuBottleExclusion } from '../../types';
@@ -311,6 +327,26 @@ function holdEntryUpdates(): (() => void)[] {
       });
     });
   return pending;
+}
+
+/** Snapshot both responses when requested, not when the test releases them. */
+function holdMenuReads(pending: 'menu' | 'exclusions' | 'both') {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const current = { menuRead: answer.menuRead, exclusionsRead: answer.exclusionsRead };
+  answer.menuRead = async () => {
+    const response = await current.menuRead();
+    if (pending !== 'exclusions') await gate;
+    return response;
+  };
+  answer.exclusionsRead = async () => {
+    const response = await current.exclusionsRead();
+    if (pending !== 'menu') await gate;
+    return response;
+  };
+  return { release, resume: () => Object.assign(answer, current) };
 }
 
 // --- Page helpers ---
@@ -776,6 +812,152 @@ describe('MenuBottleEditPage', () => {
     expect(
       within(rowOf('Lillet')).getByRole('button', { name: /^Hidden, Show .+$/ }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [200, 'both'],
+    [409, 'both'],
+    [200, 'menu'],
+    [409, 'menu'],
+    [200, 'exclusions'],
+    [409, 'exclusions'],
+  ] as const)(
+    'reads the new category after a %i with %s still loading',
+    async (status, pending) => {
+      const user = userEvent.setup();
+      const queryClient = createQueryClient();
+      const category = { ...gin, name: 'Dry gin' };
+      const release = holdApiResponse('put', '/api/categories/1', category);
+      const write = captureRequest('put', '/api/categories/1');
+      const source = renderHook(() => useCatalogUpdate(categories.update, qk.categories), {
+        queryClient,
+      });
+      const rename = source.result.current(1, { name: category.name });
+      await write.body;
+      source.unmount();
+      storeMenu({}, removedCamparis());
+      const page = renderPage(queryClient);
+      const field = await screen.findByRole('textbox', { name: 'Description' });
+      await user.clear(field);
+      await user.type(field, 'Unsent');
+      await screen.findByText('Campari');
+
+      const stale = holdMenuReads(pending);
+      const signals: AbortSignal[] = [];
+      server.use(
+        http.get('/api/menus/5', ({ request }) => {
+          signals.push(request.signal);
+        }),
+        http.get('/api/menu-bottles/menu/5/exclusions', ({ request }) => {
+          signals.push(request.signal);
+        }),
+      );
+      if (status === 409) answer.entryUpdate = async () => errorResponse(409, 'Conflict');
+      await user.click(screen.getByRole('button', { name: 'Visible, Hide Lillet' }));
+      await waitFor(() => expect(signals).toHaveLength(2));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(pending === 'both' ? 2 : 1));
+      const keys = [qk.menu(5), qk.menuExclusions(5)];
+      const queries = keys.map((queryKey) =>
+        queryClient.getQueryCache().find({ queryKey, exact: true })!,
+      );
+      const waiting = queries
+        .filter((query) => query.state.fetchStatus === 'fetching')
+        .map((query) => query.promise);
+      expect(queryClient.isMutating({ mutationKey: qk.menu(5) })).toBe(1);
+      const action = status === 409 ? 'Visible, Hide Lillet' : 'Hidden, Show Lillet';
+      expect(await screen.findByRole('button', { name: action })).toBeVisible();
+      if (status === 409) expect(await screen.findByRole('alert')).toHaveTextContent('Conflict');
+      for (const name of ['Lillet', 'Campari']) expect(rowOf(name)).toHaveTextContent('Gin');
+
+      stale.resume();
+      const counts = () => queries.map((query) => query.state.dataUpdateCount);
+      const before = counts();
+      const replacement = holdMenuReads('both');
+      setEntries(
+        storedEntries().map((entry) => ({ ...entry, bottle: { ...entry.bottle!, category } })),
+      );
+      stored.exclusions = stored.exclusions.map((item) => ({
+        ...item,
+        bottle: { ...item.bottle, category },
+      }));
+      await act(async () => {
+        release();
+        await rename;
+      });
+      const cancelled = signals.slice(0, 2).filter((signal) => signal.aborted);
+      await waitFor(() => expect(signals).toHaveLength(4));
+      expect(received.menuReads).toEqual([5, 5, 5]);
+      expect(received.exclusionReads).toEqual([5, 5, 5]);
+      // Only the detail forwards the HTTP signal. Both stale promises must be cancelled.
+      expect(cancelled).toHaveLength(pending === 'exclusions' ? 0 : 1);
+      for (const read of waiting) await expect(read).rejects.toBeInstanceOf(CancelledError);
+      await act(async () => stale.release());
+      expect(counts()).toEqual(before);
+      replacement.resume();
+      if (pending !== 'both') {
+        replacement.release();
+        await waitFor(() => expect(rowOf('Lillet')).toHaveTextContent(category.name));
+        expect(rowOf('Campari')).toHaveTextContent(category.name);
+        expect(counts()).toEqual(before.map((count) => count + 1));
+      }
+      expect(field).toHaveValue('Unsent');
+      expect(received.menuUpdates).toEqual([]);
+      expect(received.entryUpdates).toEqual([{ ids: [12], changes: { isHidden: true } }]);
+      expect(write.count()).toBe(1);
+      const next = holdEntryUpdates();
+      await user.click(screen.getByRole('button', { name: action }));
+      await waitFor(() => expect(next).toHaveLength(1));
+      const optimistic = status === 409 ? 'Hidden, Show Lillet' : 'Visible, Hide Lillet';
+      expect(await screen.findByRole('button', { name: optimistic })).toBeVisible();
+      const afterClick = counts();
+      await act(async () => replacement.release());
+      expect(counts()).toEqual(afterClick);
+      expect(screen.getByRole('button', { name: optimistic })).toBeVisible();
+      next[0]!();
+      await waitFor(() => expect(received.menuReads).toHaveLength(4));
+      await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
+      expect(received.exclusionReads).toHaveLength(4);
+      expect(received.entryUpdates).toHaveLength(2);
+      expect(received.entryUpdates[1]).toEqual({
+        ids: [12],
+        changes: { isHidden: status === 409 },
+      });
+      for (const name of ['Lillet', 'Campari'])
+        expect(rowOf(name)).toHaveTextContent(category.name);
+      expect(received.menuUpdates).toEqual([]);
+      expect(screen.getByRole('button', { name: optimistic })).toBeVisible();
+      expect(field).toHaveValue('Unsent');
+      page.unmount();
+    },
+  );
+
+  it('discards late exclusions after unmount and reads them only on return', async () => {
+    const queryClient = createQueryClient();
+    const source = renderHook(() => useCatalogUpdate(categories.update, qk.categories), {
+      queryClient,
+    });
+    const stale = holdMenuReads('exclusions');
+    storeMenu({}, removedCamparis());
+    const page = renderPage(queryClient);
+    await screen.findByText('Lillet');
+    await waitFor(() => expect(received.exclusionReads).toHaveLength(1));
+    const query = queryClient.getQueryCache().find({ queryKey: qk.menuExclusions(5) })!;
+    const read = query.promise;
+    page.unmount();
+    expect(query.state.fetchStatus).toBe('fetching');
+    stale.resume();
+    const category = { ...gin, name: 'Dry gin' };
+    stored.exclusions = [exclusionOf({ ...campari, category })];
+    await source.result.current(1, { name: category.name });
+    stale.release();
+    await expect(read).rejects.toBeInstanceOf(CancelledError);
+    expect(query.state.dataUpdateCount).toBe(0);
+    expect(received.exclusionReads).toHaveLength(1);
+    renderPage(queryClient);
+    await screen.findByText('Campari');
+    expect(rowOf('Campari')).toHaveTextContent(category.name);
+    expect(received.exclusionReads).toHaveLength(2);
+    expect(query.state.dataUpdateCount).toBe(1);
   });
 
   it('keeps new changes queued when a manual refresh answers late', async () => {

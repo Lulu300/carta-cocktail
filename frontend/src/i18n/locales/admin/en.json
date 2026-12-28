@@ -538,6 +538,7 @@
       "withdrawn": "Withdrawn by you"
     },
     "availabilityFilter": {
+      "partial": "Availability is unknown for some cocktails.",
       "label": "Availability",
       "all": "All",
       "available": "Can be made",
@@ -648,6 +649,7 @@
       "exclude": "Remove",
       "excludeTitle": "Remove from this menu?",
       "excludeMessage": "{{name}} leaves this menu and the sync no longer adds it back. \"Removed bottles\" puts it back.",
+      "excluded": "Removed bottles",
       "excludedTitle": "Removed bottles ({{count}})",
       "noExcluded": "No bottle removed from this menu.",
       "restore": "Put back",

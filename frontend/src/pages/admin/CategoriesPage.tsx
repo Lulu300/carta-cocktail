@@ -206,8 +206,13 @@ export default function CategoriesPage() {
       />
       <QueryError query={typesQuery} label={t('categoryTypes.title')} />
       <QueryError query={shortagesQuery} label={t('nav.shortages')} />
-      {categoriesQuery.isRefetchError && <QueryError query={categoriesQuery} />}
-      <div role={categoriesQuery.isLoadingError ? 'alert' : undefined}>
+      {categoriesQuery.isRefetchError && (
+        <QueryError query={categoriesQuery} label={t('categories.title')} />
+      )}
+      <div
+        role={categoriesQuery.isLoadingError ? 'alert' : undefined}
+        aria-label={categoriesQuery.isLoadingError ? t('categories.title') : undefined}
+      >
         <DataTable
           columns={columns}
           rows={pagination.paginatedItems}
@@ -216,6 +221,7 @@ export default function CategoriesPage() {
           pagination={pagination}
           isLoading={categoriesQuery.isPending}
           isError={categoriesQuery.isLoadingError}
+          errorLabel={t('categories.title')}
           onRetry={() => categoriesQuery.refetch()}
           emptyLabel={t('common.noResults')}
           isFiltered={search.trim() !== ''}

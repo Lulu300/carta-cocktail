@@ -538,6 +538,7 @@
       "withdrawn": "Retiré par vous"
     },
     "availabilityFilter": {
+      "partial": "La disponibilité de certains cocktails est inconnue.",
       "label": "Disponibilité",
       "all": "Tous",
       "available": "Réalisables",
@@ -648,6 +649,7 @@
       "exclude": "Retirer",
       "excludeTitle": "Retirer de cette carte ?",
       "excludeMessage": "{{name}} quitte cette carte et la synchronisation ne la remet plus. « Bouteilles retirées » permet de la remettre.",
+      "excluded": "Bouteilles retirées",
       "excludedTitle": "Bouteilles retirées ({{count}})",
       "noExcluded": "Aucune bouteille retirée de cette carte.",
       "restore": "Remettre",

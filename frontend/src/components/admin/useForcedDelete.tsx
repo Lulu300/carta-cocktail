@@ -7,7 +7,7 @@ import {
   type CreateUpdateMutations,
   type CrudMutationsOptions,
 } from '../../queries/crud';
-import { useInvalidateQueries } from '../../queries/invalidate';
+import { useInvalidateAfterWrite } from '../../queries/invalidate';
 import {
   describeCancelledDeletion,
   describeMutationError,
@@ -89,7 +89,7 @@ export function useForcedDelete({
 }: ForcedDeleteOptions): (item: DeletedItem) => Promise<void> {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const invalidateQueries = useInvalidateQueries();
+  const invalidateQueries = useInvalidateAfterWrite();
 
   const confirmForcedDeletion = (name: string, impact: DeletionImpact) =>
     confirm({

@@ -47,7 +47,7 @@ const lists = [
   { path: '/api/cocktails', key: qk.cocktails, row: cocktail, view: choices },
   {
     path: '/api/api-tokens',
-    key: qk.apiTokens,
+    key: qk.apiTokens(),
     row: buildApiToken({ name }),
     view: <ApiTokenSettings />,
     empty: 'No API token yet.',
@@ -69,6 +69,67 @@ const lists = [
 ];
 
 const stale = 'Could not refresh this list. Showing the last available data.';
+
+it.each([
+  ['en', 'Removed bottles', 'Retry'],
+  ['fr', 'Bouteilles retirées', 'Réessayer'],
+] as const)('names the failed exclusions without a count in %s', async (language, label, retry) => {
+  await i18n.changeLanguage(language);
+  const path = '/api/menu-bottles/menu/1/exclusions';
+  mockRateLimited('get', path, 5);
+  const onRestore = vi.fn();
+  render(<ExcludedBottles menu={menu} uncheckedNote="Unchecked" onRestore={onRestore} />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(label);
+  expect(alert).not.toHaveTextContent('(0)');
+  const button = within(alert).getByRole('button', { name: retry });
+  expect(button).toHaveAccessibleDescription(label);
+  mockApiResponse('get', path, []);
+  await userEvent.setup().click(button);
+  expect(await screen.findByText(label + ' (0)')).toBeVisible();
+  expect(onRestore).not.toHaveBeenCalled();
+});
+
+it.each([
+  {
+    view: <CategoriesPage />,
+    paths: ['/api/categories', '/api/category-types', '/api/shortages'],
+    labels: ['Catégories', 'Types de catégories', 'Pénuries'],
+  },
+  {
+    view: <CocktailsPage />,
+    paths: ['/api/cocktails', '/api/availability/cocktails'],
+    labels: ['Cocktails', 'Disponibilité'],
+  },
+  {
+    view: choices,
+    paths: ['/api/cocktails', '/api/availability/cocktails'],
+    labels: ['Cocktails', 'Disponibilité'],
+  },
+])(
+  'identifies simultaneous failures and retries only the chosen read %#',
+  async ({ view, paths, labels }) => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage('fr');
+    for (const path of paths) mockRateLimited('get', path, 5);
+    render(<ConfirmProvider>{view}</ConfirmProvider>);
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(paths.length));
+    const reads = paths.map((path) => {
+      mockApiResponse('get', path, path.includes('availability') ? {} : []);
+      return captureRequest('get', path);
+    });
+    for (const [index, label] of labels.entries()) {
+      const alert = screen.getByRole('alert', { name: label });
+      const button = screen.getByRole('button', { name: 'Réessayer', description: label });
+      expect(alert).toContainElement(button);
+      await user.click(button);
+      await waitFor(() =>
+        expect(screen.queryByRole('alert', { name: label })).not.toBeInTheDocument(),
+      );
+      expect(reads.map((read) => read.count())).toEqual(paths.map((_, i) => Number(i <= index)));
+    }
+  },
+);
 
 it('preserves the bottle search and choices during a failed refresh and retries in French', async () => {
   const user = userEvent.setup();
@@ -187,5 +248,10 @@ it.each([
   await act(() => client.invalidateQueries({ queryKey: key }));
   expect(await screen.findByRole('alert')).toHaveTextContent(stale);
   expect(result).toBeVisible();
+  mockApiResponse('get', path, key === qk.availability ? {} : []);
+  const recovered = captureRequest('get', path);
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(recovered.count()).toBe(1);
   expect(main.count()).toBe(1);
 });

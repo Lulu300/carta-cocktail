@@ -114,7 +114,14 @@ export default function UnitsPage() {
     formErrorFeedback: 'dialog',
     editingId: unitForm.editing?.id,
     key: qk.units,
-    api: { ...unitsApi, update: useCatalogUpdate(unitsApi.update, qk.units) },
+    api: {
+      ...unitsApi,
+      update: useCatalogUpdate(
+        unitsApi.update,
+        qk.units,
+        (data) => data.conversionFactorToMl !== unitForm.editing?.conversionFactorToMl,
+      ),
+    },
     invalidates: [qk.availability],
     // No forced deletion for a unit: a recipe line needs one.
     messages: {

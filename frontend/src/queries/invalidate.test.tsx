@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { useMenuMutation } from '../components/admin/menus/useMenuMutation';
+import { updateMenu, useMenuMutation } from '../components/admin/menus/useMenuMutation';
 import { menus, units } from '../services/api';
 import CategoriesPage from '../pages/admin/CategoriesPage';
 import IngredientsPage from '../pages/admin/IngredientsPage';
@@ -12,6 +12,7 @@ import {
   buildIngredientListItem,
   buildMenu,
   buildMenuCocktail,
+  buildShortage,
   buildUnitListItem,
 } from '../test/factories';
 import { clearToasts, renderWithFeedback } from '../test/feedback';
@@ -28,6 +29,7 @@ import { useCocktailsAvailability } from './availability';
 import { useCatalogUpdate } from './invalidate';
 import { qk } from './keys';
 import { useMenu } from './menus';
+import { useShortages } from './shortages';
 import { createQueryClient } from './queryClient';
 
 afterEach(clearToasts);
@@ -40,13 +42,21 @@ const ingredient = buildIngredientListItem({ id: 1, name: 'Mint' });
 function freshCache() {
   const client = createQueryClient();
   client.setQueryData(qk.publicCocktail(1, 'guest'), old);
+  client.setQueryData(qk.publicMenus, []);
+  client.setQueryData(qk.publicMenu('summer', 'guest'), old);
   client.setQueryData(qk.publicUnits, []);
-  client.setQueryData(qk.apiTokens, []);
+  client.setQueryData(qk.apiTokens('other'), []);
   return client;
 }
 
 function checkUnrelated(client: ReturnType<typeof createQueryClient>) {
-  for (const key of [qk.publicCocktail(1, 'guest'), qk.publicUnits, qk.apiTokens]) {
+  for (const key of [
+    qk.publicCocktail(1, 'guest'),
+    qk.publicMenus,
+    qk.publicMenu('summer', 'guest'),
+    qk.publicUnits,
+    qk.apiTokens('other'),
+  ]) {
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   }
 }
@@ -150,12 +160,13 @@ it('updates an open usage dialog when the read after navigation finishes', async
   expect(deletion.count()).toBe(0);
 });
 
-function recipe(name: string) {
+function recipe(field?: string) {
+  const nameOf = (source: string) => (source === field ? renamed.name : old.name);
   const line = buildCocktailIngredient({
-    unit: { ...unit, name },
-    ingredient: { ...ingredient, name },
+    unit: { ...unit, name: nameOf('unit') },
+    ingredient: { ...ingredient, name: nameOf('ingredient') },
   });
-  const category = buildCategoryListItem({ id: 1, name });
+  const category = buildCategoryListItem({ id: 1, name: nameOf('category') });
   return buildCocktailDetail({
     id: 1,
     ingredients: [
@@ -232,8 +243,8 @@ it.each(catalogs)(
   async ({ path, Page, item, field }) => {
     const user = userEvent.setup();
     const client = freshCache();
-    const before = recipe(old.name);
-    const updated = recipe(renamed.name);
+    const before = recipe();
+    const updated = recipe(field);
     const menu = buildMenu({ id: 2, cocktails: [buildMenuCocktail({ cocktail: before })] });
     client.setQueryData(qk.cocktails, [before]);
     client.setQueryData(qk.cocktail(1), before);
@@ -288,15 +299,59 @@ it.each(catalogs)(
   },
 );
 
+it.each([true, false])(
+  'reads shortages only when a unit conversion changes (changed: %s)',
+  async (changed) => {
+    const queryClient = freshCache();
+    const user = userEvent.setup();
+    queryClient.setQueryData(qk.units, [{ ...unit, conversionFactorToMl: 1 }]);
+    const shortage = buildShortage({ cocktails: [{ ...old, isAvailable: true }] });
+    queryClient.setQueryData(qk.shortages, [shortage]);
+    mockApiResponse('get', '/api/shortages', [
+      { ...shortage, cocktails: [{ ...old, isAvailable: false }] },
+    ]);
+    const paths = [
+      '/api/shortages',
+      '/api/units',
+      '/api/availability/cocktails',
+      '/api/cocktails',
+      '/api/menus',
+    ];
+    const reads = paths.map((path) => captureRequest('get', path));
+    const write = captureRequest('put', '/api/units/1');
+    const { result } = renderHook(() => useShortages().data?.[0]?.cocktails[0]?.isAvailable, {
+      queryClient,
+    });
+    renderWithFeedback(<UnitsPage />, { queryClient });
+    expect(result.current).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const field = changed
+      ? screen.getByLabelText('Conversion factor (ml)')
+      : screen.getByDisplayValue(unit.name);
+    await user.clear(field);
+    await user.type(field, changed ? '100' : 'Drop');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await write.body).toMatchObject({ conversionFactorToMl: changed ? 100 : 1 });
+    await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
+    expect(reads.map((read) => read.count())).toEqual([Number(changed), 1, 0, 0, 0]);
+    expect(result.current).toBe(!changed);
+    expect(write.count()).toBe(1);
+    checkUnrelated(queryClient);
+  },
+);
+
 it('leaves the read of a menu being edited to the queue and refreshes the other menu', async () => {
   const client = freshCache();
-  const menu = buildMenu({ id: 2 });
+  const menu = buildMenu({ id: 2, cocktails: [buildMenuCocktail({ cocktail: recipe() })] });
   client.setQueryData(qk.menu(2), menu);
   client.setQueryData(qk.menu(3), buildMenu({ id: 3 }));
   const saved = { ...menu, description: 'Summer list' };
   const release = holdApiResponse('put', '/api/menus/2', saved);
   const write = captureRequest('put', '/api/menus/2');
-  mockApiResponse('get', '/api/menus/2', saved);
+  mockApiResponse('get', '/api/menus/2', {
+    ...saved,
+    cocktails: [buildMenuCocktail({ cocktail: recipe('unit') })],
+  });
   const read = captureRequest('get', '/api/menus/2');
   const other = captureRequest('get', '/api/menus/3');
   const { result } = renderHook(
@@ -306,6 +361,7 @@ it('leaves the read of a menu being edited to the queue and refreshes the other 
       edit: useMenuMutation<void>({
         menuId: 2,
         mutationFn: () => menus.update(2, { description: saved.description }),
+        applyOptimistic: (state) => updateMenu(state, () => saved),
       }),
       rename: useCatalogUpdate(units.update, qk.units),
     }),
@@ -318,8 +374,13 @@ it('leaves the read of a menu being edited to the queue and refreshes the other 
   });
   await waitFor(() => expect(other.count()).toBe(1));
   expect(read.count()).toBe(0);
+  expect(result.current.editing.data?.description).toBe(saved.description);
+  const unitName = () =>
+    result.current.editing.data?.cocktails[0]?.cocktail.ingredients[0]?.unit.name;
+  expect(unitName()).toBe(old.name);
   release();
-  await waitFor(() => expect(result.current.editing.data?.description).toBe(saved.description));
+  await waitFor(() => expect(unitName()).toBe(renamed.name));
+  expect(result.current.editing.data?.description).toBe(saved.description);
   expect(write.count()).toBe(1);
   expect(read.count()).toBe(1);
   expect(other.count()).toBe(1);

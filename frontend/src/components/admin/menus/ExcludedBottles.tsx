@@ -24,7 +24,7 @@ export default function ExcludedBottles({ menu, uncheckedNote, onRestore }: Excl
 
   return (
     <Card as="section" className="mt-6">
-      <QueryError query={exclusionsQuery} />
+      <QueryError query={exclusionsQuery} label={t('menus.bottles.excluded')} />
       {exclusionsQuery.isPending && (
         <div className="flex justify-center py-4">
           <Spinner />

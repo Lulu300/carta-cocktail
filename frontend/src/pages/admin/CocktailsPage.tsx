@@ -68,13 +68,13 @@ export default function CocktailsPage() {
   const cocktails = useMemo(() => cocktailsQuery.data ?? [], [cocktailsQuery.data]);
   const filters = useCocktailFilters(cocktails, availabilityQuery.data);
   const { filteredCocktails } = filters;
-  const needsAvailability = filters.availabilityFilter !== 'all' && !availabilityQuery.data;
+  const needsAvailability = filters.partialResults && !availabilityQuery.data;
   const pagination = usePagination(filters.sortedCocktails);
   const availabilityOptions = AVAILABILITY_FILTERS.map((filter) => ({
     value: filter,
     label: t(`cocktails.availabilityFilter.${filter}`),
     count:
-      filter === 'all' || !cocktailsQuery.data || !availabilityQuery.data
+      filter === 'all' || !cocktailsQuery.data || filters.partialCounts
         ? undefined
         : filters.countFor(filter),
   }));
@@ -122,7 +122,9 @@ export default function CocktailsPage() {
         </p>
       );
     if (filteredCocktails.length === 0)
-      return <div className="text-center py-12 text-fg-muted">{t('common.noResults')}</div>;
+      return filters.partialResults ? null : (
+        <div className="text-center py-12 text-fg-muted">{t('common.noResults')}</div>
+      );
 
     const Item = viewMode === 'grid' ? CocktailCard : CocktailListItem;
     return (
@@ -243,10 +245,13 @@ export default function CocktailsPage() {
       </div>
 
       <QueryError query={availabilityQuery} label={t('cocktails.availabilityFilter.label')} />
-      <QueryError query={cocktailsQuery} />
+      <QueryError query={cocktailsQuery} label={t('cocktails.title')} />
+      {filters.partialResults && availabilityQuery.data && (
+        <p role="status">{t('cocktails.availabilityFilter.partial')}</p>
+      )}
       <LiveResultCount
         count={
-          cocktailsQuery.data && !needsAvailability && filters.isFiltered
+          cocktailsQuery.data && !filters.partialResults && filters.isFiltered
             ? filteredCocktails.length
             : null
         }

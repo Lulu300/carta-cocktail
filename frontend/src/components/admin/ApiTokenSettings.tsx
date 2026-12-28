@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -144,9 +144,11 @@ function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
 export default function ApiTokenSettings() {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const tokens = useApiTokens();
-  const createToken = useCreateApiToken();
-  const revokeToken = useRevokeApiToken();
+  // The client survives sign-out. Keep metadata and late updates local to this view.
+  const view = useId();
+  const tokens = useApiTokens(view);
+  const createToken = useCreateApiToken(view);
+  const revokeToken = useRevokeApiToken(view);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);

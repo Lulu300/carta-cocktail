@@ -51,7 +51,7 @@ function CocktailChoices({
 
   return (
     <>
-      <QueryError query={cocktailsQuery} />
+      <QueryError query={cocktailsQuery} label={t('cocktails.title')} />
       <QueryError query={availabilityQuery} label={t('cocktails.availabilityFilter.label')} />
       {choices?.length === 0 && (
         <p className="text-center py-4 text-fg-muted">{t('common.noResults')}</p>

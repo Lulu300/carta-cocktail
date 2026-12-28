@@ -50,7 +50,7 @@ export default function BottlesToAdd({ menu, hint, noChoice, onAdd }: BottlesToA
           <Spinner />
         </div>
       )}
-      <QueryError query={bottlesQuery} />
+      <QueryError query={bottlesQuery} label={t('bottles.title')} />
       {bottlesQuery.data && choices.length === 0 && (
         <div className="space-y-2 py-4 text-center text-sm text-fg-muted">
           <p>{noChoice}</p>

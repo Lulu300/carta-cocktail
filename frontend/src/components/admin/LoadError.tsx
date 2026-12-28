@@ -1,4 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
 
@@ -11,12 +12,23 @@ interface LoadErrorProps {
 
 export default function LoadError({ onRetry, hasData, busy, label }: LoadErrorProps) {
   const { t } = useTranslation();
+  const labelId = useId();
 
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-      {label && <p className="font-semibold">{label}</p>}
+      {label && (
+        <p id={labelId} className="font-semibold">
+          {label}
+        </p>
+      )}
       <p className="text-danger">{t(hasData ? 'common.listRefreshError' : 'common.error')}</p>
-      <Button variant="secondary" size="sm" loading={busy} onClick={onRetry}>
+      <Button
+        aria-describedby={label ? labelId : undefined}
+        variant="secondary"
+        size="sm"
+        loading={busy}
+        onClick={onRetry}
+      >
         {t('common.retry')}
       </Button>
     </div>
@@ -27,7 +39,7 @@ export default function LoadError({ onRetry, hasData, busy, label }: LoadErrorPr
 export function QueryError({ query, label }: { query: UseQueryResult; label?: string }) {
   if (!query.isError) return null;
   return (
-    <div role="alert">
+    <div role="alert" aria-label={label}>
       <LoadError
         label={label}
         hasData={query.isRefetchError}

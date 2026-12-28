@@ -19,6 +19,7 @@ import {
   holdApiResponse,
   mockApiResponse,
   mockNetworkError,
+  mockRateLimited,
 } from '../../test/msw/utils';
 import type { Cocktail, CocktailAvailability, IngredientAvailability } from '../../types';
 
@@ -582,6 +583,44 @@ describe('CocktailsPage', () => {
         expect(await screen.findByText('Mojito')).toBeVisible();
         expect(screen.queryByText('Negroni')).not.toBeInTheDocument();
       });
+
+      it.each([false, true])(
+        'distinguishes partial availability from zero results (known match: %s)',
+        async (known) => {
+          const user = userEvent.setup();
+          window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+          const queryClient = createTestQueryClient();
+          queryClient.setQueryData(qk.availability, known ? { 1: mockAvailabilities[1] } : {});
+          mockCocktails([mojito, negroni]);
+          mockRateLimited('get', '/api/availability/cocktails', 5);
+          const list = captureRequest('get', '/api/cocktails');
+          render(<CocktailsPage />, { queryClient });
+          const retry = await screen.findByRole('button', { name: 'Retry' });
+          expect.soft(screen.queryByText('No results')).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Can be made' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          if (known) expect(screen.getByText('Mojito')).toBeVisible();
+          expect(screen.getByText('Availability is unknown for some cocktails.')).toBeVisible();
+          const refused = captureRequest('get', '/api/availability/cocktails');
+          await user.click(retry);
+          await refused.body;
+          await waitFor(() => expect(retry).toBeEnabled());
+          expect(screen.queryByText('No results')).not.toBeInTheDocument();
+          mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
+          await user.click(retry);
+          expect(await screen.findByRole('button', { name: 'Can be made (1)' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          expect(screen.getByText('Mojito')).toBeVisible();
+          expect(
+            screen.queryByText('Availability is unknown for some cocktails.'),
+          ).not.toBeInTheDocument();
+          expect(list.count()).toBe(1);
+        },
+      );
 
       it('opens on the filter a link names, such as the dashboard tile', async () => {
         window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));

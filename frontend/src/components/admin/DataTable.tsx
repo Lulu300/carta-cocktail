@@ -60,6 +60,7 @@ interface DataTableProps<T> {
   isLoading: boolean;
   /** A failed load shows an error with a retry button instead of the empty label. */
   isError: boolean;
+  errorLabel?: string;
   onRetry: () => void;
   emptyLabel: string;
   /** True while a search or filter narrows the rows: their number is then announced to screen readers. */
@@ -86,6 +87,7 @@ export default function DataTable<T>({
   renderRow,
   isLoading,
   isError,
+  errorLabel,
   onRetry,
   emptyLabel,
   isFiltered,
@@ -169,7 +171,7 @@ export default function DataTable<T>({
           {t('common.loading')}
         </p>
       )}
-      {isError && <LoadError onRetry={onRetry} />}
+      {isError && <LoadError onRetry={onRetry} label={errorLabel} />}
       {isEmpty && <div className="text-center py-8 text-fg-muted">{emptyLabel}</div>}
       <LiveResultCount count={announcedCount} />
       <Pagination
