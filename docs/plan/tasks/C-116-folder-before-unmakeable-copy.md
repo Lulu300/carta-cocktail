@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/services/cocktail/imageVariants.test.ts]
 sources: []
 branch: fix/C-116-folder-before-unmakeable-copy
 pr:
@@ -64,3 +64,21 @@ Base `00f4357edba4cb8df5ba68472859e0e0cc0ff6d9`, code et tests `5a815c16ba624d95
 Format, contrôle de format, types, lint et compilation backend passent. Le service passe de 1 298 à 1 295 lignes et le fichier de tests de 4 842 à 4 901. Le score ESLint de `requireRoomForCopies` passe de 4 à 9. Aucun nouveau score supérieur à 10.
 
 **Reprise.** Sur signal du coordinateur, vérification ciblée réelle, publication puis vérification complète et relecture indépendante sur la tête à publier. Cette phase locale se limite aux simulations de `verify`, sans pile, banc, navigateur ni Docker. Les critères restent ouverts.
+
+### 2026-12-28 · Corrections après relecture locale
+
+Les deux constats sont reproduits sur `6893e81a952c850804bc14e60071649667f2cb7c`. Sur les treize nouveaux témoins, cinq collisions reçoivent 200 au lieu de 400 et trois pannes d’encodage reçoivent 200 au lieu de 500. Les treize passent après correction dans `f64d2aa7501d5027ed0fe454670ec8ee02f1d9e2`.
+
+**Dossier et alias racine.** Pour une photo de 960 × 17 000, `old-960.webp/` rend accessible la copie de 480 px. Le fichier racine `OLD-480.WEBP` qui occupe cette place reçoit le 400 de C-110 avant bascule. Le premier contrôle garde sa priorité sur les erreurs de dossier et retient les seuls noms occupés par des fichiers racine sans rôle propre. Après remise en place des dossiers, `copyObstacles` réexamine ces noms quand le rattrapage saute un dossier final. Les témoins couvrent aussi la copie partagée, l’aperçu JPEG après un ou deux dossiers et les octets conservés ou recréés sans conflit.
+
+**Extension de `touches`.** `imageVariants.ts` et son test portent la distinction commune aux deux appels de `canMakeVariants`. Le décodage garde son comportement. Pour chaque copie demandée, la hauteur après orientation et réduction est comparée aux limites des encodeurs installés. Les tests comparent le résultat au rattrapage réel à 16 383 et 16 384 px pour WebP, à 65 500 et 65 501 px pour JPEG. Une erreur inattendue d’encodage remonte au traitement générique 500. Aucun texte d’erreur ne sert à reconnaître une limite. Pour le dossier final, le dossier temporaire et l’alias racine, la panne injectée préserve les données, la session et le jeton, libère le verrou et ne laisse aucun fichier de préparation. Le même import reçoit ensuite 400, puis réussit une fois l’obstacle retiré.
+
+**Volume.** La casse se confond réellement sur le volume local. `foldSpelling` simule une seule paire pour certaines opérations de fichiers. Un témoin supplémentaire rapproche deux noms physiquement distincts, puis retire la simulation et vérifie que les deux fichiers coexistent avec leurs propres octets. La coexistence des deux seules casses sur un autre volume n’a pas été exécutée ici.
+
+**Coût.** Une mesure par appel de `canMakeVariants` avec sharp 0.35.5 et libvips 8.18.7, pendant les tests. Pour 960 × 17 000, le contrôle initial de l’alias de 480 px et celui du dossier de 960 px prennent chacun 20 ms, puis le contrôle de la copie désormais accessible prend 101 ms. Pour 400 × 17 000, le JPEG seul prend 31 ms. Ce sont des mesures unitaires, sans estimation du temps d’import. Le contrôle final réutilise la liste des alias et ne crée aucun dossier de comparaison supplémentaire.
+
+**Tailles depuis la base.** Le service passe de 1 298 à 1 312 lignes et les variantes de 300 à 306. Les deux fichiers de tests passent respectivement de 4 842 à 5 027 lignes et de 305 à 344. Les tests de restauration réutilisent les montages SQLite, les comparaisons d’octets et les contrôles d’accès de la route. Le générateur `copyObstacles` remplace la boucle de `requireRoomForCopies` pour séparer les chemins à contrôler de la lecture des photos. Son score ESLint vaut 7, celui de `canMakeVariants` vaut 5. Aucun nouveau score supérieur à 10.
+
+**Contrôles locaux.** 3 370 tests backend réussis sur 114 fichiers, dont les 396 de la route de sauvegarde avec le test des droits de la photo synthétique, C-98, C-114, C-121 et C-123. Les trois tests du banc de performance sont écartés. La garde de volume ignore six cas de C-117 sur ce disque. Un préchargement local limite à la boucle locale les écoutes sans adresse des tests de démarrage. Couverture backend de 99,61 % des lignes, 96,54 % des branches, 99,53 % des fonctions et 99,12 % des instructions. Les 41 lignes exécutables modifiées depuis la base sont couvertes. Format, types, lint, compilation, plan, guides, liens et diff passent.
+
+**Reprise.** Sur signal du coordinateur, vérifier la base et la tête, lancer la vérification ciblée réelle, publier, puis renouveler la vérification complète et la relecture indépendante sur le SHA à publier. Seules les simulations de `verify` sont autorisées à ce stade. Aucune PR ouverte, critères encore ouverts.
