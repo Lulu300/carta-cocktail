@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-118]
 touches: [frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/i18n/locales/public/fr.json, frontend/src/i18n/locales/public/en.json]
@@ -37,10 +37,10 @@ Vérifier le nom accessible calculé sur le bouton signalé et le faire correspo
 
 ## Critères d'acceptation
 
-- [ ] En français et en anglais, pour les invités et en aperçu, le nom accessible contient le libellé visible et décrit l’ouverture de tous les emplacements. Axe ne signale plus `label-content-name-mismatch` sur ce bouton.
-- [ ] Jusqu’à trois emplacements, aucun bouton de détail n’apparaît. Au-delà, les trois premiers restent visibles et le compteur indique le nombre d’emplacements masqués.
-- [ ] Le détail s’ouvre et se ferme. Il conserve tous les emplacements, leur ordre et leurs comptages. La capacité et le nombre total de bouteilles du groupe restent réservés à l’administrateur.
-- [ ] Le chargement initial public respecte le budget de 140 000 octets JS gzip et le contrôle du précache passe.
+- [x] En français et en anglais, pour les invités et en aperçu, le nom accessible contient le libellé visible et décrit l’ouverture de tous les emplacements. Axe ne signale plus `label-content-name-mismatch` sur ce bouton.
+- [x] Jusqu’à trois emplacements, aucun bouton de détail n’apparaît. Au-delà, les trois premiers restent visibles et le compteur indique le nombre d’emplacements masqués.
+- [x] Le détail s’ouvre et se ferme. Il conserve tous les emplacements, leur ordre et leurs comptages. La capacité et le nombre total de bouteilles du groupe restent réservés à l’administrateur.
+- [x] Le chargement initial public respecte le budget de 140 000 octets JS gzip et le contrôle du précache passe.
 
 ## Tests à ajouter ou adapter
 
@@ -66,3 +66,4 @@ Coordonner avec [E-96](E-96-menu-names-cut.md), qui modifie aussi `BottleGroupRo
 - 2026-12-28 — Avant commit, le build corrigé avec cartes cachées mesure 139 973 octets JS gzip niveau 9, soit 27 octets de marge. Le CSS public reste identique et les contrôles du précache de 20 fichiers et des modules interdits passent. Les 126 tests ciblés passent, dont les 24 cas de zéro à cinq emplacements. La fiche reste en revue dans l’attente des validations de la nouvelle tête, notamment de la CI Linux.
 - 2026-12-28 — Sur `d29ac570`, le composant compte 70 lignes. Les 3 013 tests frontend passent, dont les 24 cas paramétrés dans la suite de 824 lignes qui partage le montage de la page. Chrome vérifie 48 profils sur chacune des trois versions (archive de `ee72bb1c`, PR `8afac023`, correction `d29ac570`). La première sonde de réouverture trouvait deux boutons, le déclencheur et la fermeture. Ses 16 cas sont exclus. La sonde corrigée cible le déclencheur pour le geste programmatique. Sur la correction, les 32 boutons passent les contrôles axe du nom et du contraste.
 - 2026-12-28 — La fusion locale `b3415404` de `c9e25feb` apporte uniquement la fiche C-118. Le build avec cartes cachées confirme 25 367 octets gzip pour l’entrée et 114 606 pour les cinq préchargements, soit 139 973 octets au niveau 9. Les empreintes des fichiers initiaux concordent avec celles de `d29ac570`. La limite reste à 140 000 octets.
+- 2026-12-28 — Sur `0d24da42` contre `c9e25feb`, les 23 commandes du ciblé passent. Les 3 013 tests frontend, les deux passages Smoke et les 86 tests Playwright sur quatre profils réussissent. Au moins 159 requêtes restent libres sur 600 par lancement, requêtes sans réponse incluses, sans HTTP 429. Le [contrôle Linux du budget](https://github.com/Lulu300/carta-cocktail/actions/runs/52301496255/job/161749252742) passe au seuil inchangé. La mesure exacte de 139 973 octets reste locale. La PR #469 porte le bilan du complet et les contrôles du dernier commit.
