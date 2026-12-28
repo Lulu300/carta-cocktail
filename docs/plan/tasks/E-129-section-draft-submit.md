@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-128]
 touches: [frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/tests/section-create.spec.ts]
 sources: []
-branch:
+branch: fix/E-129-section-draft-submit
 pr:
 ---
 
@@ -52,3 +52,15 @@ Aucun délai arbitraire, verrou par nom, carte ou session, changement du serveur
 ## Journal
 
 - 2026-12-28 — Fiche ouverte à la suite de la décision consignée dans E-128. Correction à confier à un autre auteur après fusion du diagnostic, avec sa propre branche et sa propre PR.
+- 2026-12-28 — Phase locale sur `2ce1718774231c2faa25a214f77bc957dd112469`, après fusion de la PR 472. Le témoin `faef96d2a768ad3df92ce59138a107a257f1e472` ne change que les tests. Sur `5375baf9ff0cc4731204ce8eeb37c90ff77a0063`, le formulaire prend un verrou synchrone après validation du nom et le libère sur erreur. La fermeture démonte ce formulaire et détache son observateur. Chaque ouverture a donc son propre verrou. Aucun changement de la file, de l’API ou du serveur.
+- 2026-12-28 — Dans les deux suites ciblées, trois échecs sur 68 avant correction, puis 68 réussites. Le tableau distingue les événements du formulaire, les mutations TanStack, les POST reçus par MSW et les identifiants du GET automatique après drainage. Les réponses et le stockage sont simulés. Pour les deux derniers cas, B porte le même nom que A et rejoint la file avant la réponse de A. La troisième soumission atteint le gestionnaire de B pendant que sa propre réponse est retenue.
+
+| Cas | Événements | Mutations avant → après | POST avant → après | Identifiants relus avant → après |
+| --- | ---: | ---: | ---: | --- |
+| Deux soumissions dans le même tour | 2 | 2 → 1 | 2 → 1 | 41, 42 → 41 |
+| A répond 201, B est sollicité deux fois | 3 | 3 → 2 | 3 → 2 | 41, 42, 43 → 41, 42 |
+| A répond 409 simulé, B est sollicité deux fois | 3 | 3 → 2 | 3 → 2 | 41, 42 → 41 |
+
+- 2026-12-28 — Un seul POST part avant la première libération dans les trois cas, y compris sur le témoin. Après correction, B peut toujours rejoindre la file derrière A. En français et en anglais, si B est encore en cours de saisie, le 201 ou 409 tardif de A préserve le champ, son focus et l’absence d’erreur. Après Échap puis Rester, le focus revient dans le dialogue. Le nom blanc ne lance rien. Après refus actif, l’alerte unique s’acquitte au clavier et rend le focus à Créer. Seul un envoi explicite relance la création, à nom identique ou modifié. Deux créations volontaires, homonymes ou non, donnent deux cycles de relecture et deux identifiants distincts.
+- 2026-12-28 — Avec Node 26.15.0 et deux workers Vitest, les 3 027 tests frontend passent dans 181 fichiers. Couverture des lignes 99,53 %, branches 96,02 %, fonctions 98,93 %, instructions 99,01 % et lignes exécutables modifiées 6/6. Typage, lint, formatage, build standard, build avec cartes de sources cachées, contrôles CSS et budget réussis. Le JS initial passe de 139 973 à 139 980 octets gzip niveau 9, soit 20 octets de marge sur 140 000. Les cinq préchargements sont inchangés. Le précache garde 20 fichiers sans code d’administration. Les 17 tests du plan passent et l’aperçu ciblé ne signale aucun chemin hors périmètre.
+- 2026-12-28 — Le clic, le double clic et les deux Entrée de `user-event` produisent chacun un seul événement sur les deux versions. La restitution native du focus et les gestes réels restent à mesurer. Après signal, mesurer d’abord le profil complet `chromium-main` sans ajout et conserver au moins 100 requêtes libres sur 600 par pile en comptant les requêtes sans réponse. Rejouer ensuite sur piles isolées les trois gestes du point 2 sur le témoin et la correction, à instrumentation identique. Conserver les échecs, les cibles et les cadences, les GET automatiques et indépendants et les coûts par parcours. Aucun parcours Playwright ajouté à ce stade. Les vérifications ciblée et complète restent à exécuter.
