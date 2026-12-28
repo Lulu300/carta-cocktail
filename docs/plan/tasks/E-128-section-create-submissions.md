@@ -10,7 +10,7 @@ owner: agent
 depends_on: [E-114]
 touches: [frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/components/admin/menus/useMenuSections.ts, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/tests/modal-errors.spec.ts, docs/plan/tasks/E-129-section-draft-submit.md]
 sources: []
-branch: feature/E-128-section-create-submissions
+branch: docs/E-128-section-create-submissions
 pr:
 ---
 
@@ -82,4 +82,4 @@ Préserver les garanties de [E-109](E-109-modal-save-errors.md) et d’E-114. Ce
 - 2026-12-28 — La relecture indépendante des mesures confirme les quatre critères du diagnostic. Les dix mesures Chromium sur `c9e25feb` sont complètes, y compris les quatre doublons observés à des intervalles automatisés de 1,7 à 2,4 ms. Profil initial 32/32, puis 34/34 dans chacun des cinq groupes, au plus 472 appels sur 600, sans 429. Les sept demandes sans réponse sur les six lancements sont hors des cas privés selon les décomptes.
 - 2026-12-28 — Les identifiants proviennent des réponses 201 et des GET. Les agrégats nginx recoupent les volumes et statuts. Les fichiers bruts `quota.log` et `journeys.json` ne figurent pas dans les pièces remises pour relecture. Aucune attribution indépendante des lignes nginx aux identifiants.
 - 2026-12-28 — À la proposition de bloquer le second envoi du même brouillon pendant le premier, tout en permettant de réessayer après refus et de créer volontairement deux sections homonymes, le propriétaire a répondu « Oui, protéger uniquement le brouillon en cours ». Extension de `touches` à [E-129](E-129-section-draft-submit.md) pour confier cette correction à un autre auteur, sur une branche et une PR distinctes après fusion du diagnostic. Aucun changement de comportement dans E-128.
-- 2026-12-28 — Avance rapide vers `96d34a5a305227885696d02569d222f19cb0bedf`. [E-127](E-127-location-button-accessible-name.md) modifie sa fiche, la ligne publique `BottleGroupRow.tsx`, ses traductions française et anglaise et `MenuPublicPage.test.tsx`. Aucun changement de l’éditeur, de la file ou de l’API étudiés. La conclusion reste valable pour les versions mesurées. Aucun essai applicatif sur cette nouvelle base. Diagnostic en relecture.
+- 2026-12-28 — Avance rapide vers `96d34a5a305227885696d02569d222f19cb0bedf`. [E-127](E-127-location-button-accessible-name.md) modifie sa fiche, la ligne publique `BottleGroupRow.tsx`, ses traductions française et anglaise et `MenuPublicPage.test.tsx`. Aucun changement de l’éditeur, de la file ou de l’API étudiés. La conclusion reste valable pour les versions mesurées. Aucun nouvel essai applicatif sur cette base pendant la phase de documentation du 28 décembre 2026. Diagnostic en relecture.
