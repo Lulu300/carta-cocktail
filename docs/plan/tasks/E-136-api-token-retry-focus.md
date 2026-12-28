@@ -1,0 +1,49 @@
+---
+id: E-136
+title: "Garder le focus dans les jetons quand Réessayer disparaît après une lecture réussie"
+phase: E
+lane: frontend
+criticite: moyenne
+effort: S
+status: todo
+owner: agent
+depends_on: [E-117]
+touches: [frontend/src/components/admin/ApiTokenSettings.tsx, frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/components/admin/LoadError.test.tsx]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Dans les [paramètres des jetons](../../../frontend/src/components/admin/ApiTokenSettings.tsx), un échec de lecture permet de réessayer tout en saisissant un nom. Après succès, [QueryError](../../../frontend/src/components/admin/LoadError.tsx) retire l’alerte et son bouton. Ce parcours se déroule sans question de révocation.
+
+## Problème constaté
+
+Dans les quatre témoins de saisie par révision, le focus est sur « Réessayer » avant activation, puis sur le corps du document après succès. La nouvelle saisie est conservée. Il faut 42 appuis sur Tab pour rejoindre le champ du nom. Le témoin en sens inverse après remplacement demande quatre Maj + Tab sur `0788db66`.
+
+Ces distances dépendent du contenu, de la fenêtre et du navigateur. Les observations portent sur la branche de [E-117](E-117-admin-related-queries.md), dès `0788db66` puis sur `17151eba`. Elles ne permettent pas de dater l’apparition du problème sur `develop` ni de situer la perte du focus entre la désactivation du bouton et son retrait.
+
+## Ce qu'il faut faire
+
+1. Dans deux onglets du même contexte privé, commencer une saisie dans les jetons et garder un brouillon des paramètres du site. Retirer ou remplacer la session depuis l’autre onglet. Après retrait, vérifier que « Rouvrir » ne lance aucune lecture sans session, puis rétablir une session.
+2. Rouvrir explicitement la section et simuler un 429 sur sa première lecture. Saisir un nouveau nom, rejoindre « Réessayer » au clavier et appuyer sur Entrée. Retenir la réponse, puis répondre avec succès.
+3. Observer le focus avant envoi, pendant l’attente et après disparition de la commande. Préserver un parcours clavier local et visible si l’action a laissé le document sans focus utile.
+
+## Critères d'acceptation
+
+- [ ] Après une reprise réussie depuis le clavier, la disparition de « Réessayer » permet de poursuivre dans la section sans retraverser la page.
+- [ ] Une réponse tardive ne détourne pas le focus d’un autre champ, d’une autre commande, d’un dialogue ou d’une nouvelle page. Un changement de session ne réactive pas l’ancienne section.
+- [ ] La saisie en cours et l’autre brouillon restent intacts dans la même session. Une seule lecture suit le nouvel essai. Aucune écriture ni reprise automatique.
+
+## Tests à ajouter ou adapter
+
+Avec MSW, couvrir une réponse immédiate, une réponse retenue avec déplacement du focus et un nouvel échec qui conserve la possibilité de réessayer. Distinguer une première lecture refusée d’un échec de rafraîchissement avec des lignes encore utilisables. Rejouer au clavier en français et en anglais à 375 px et relever la cible active, sa visibilité et le nombre de tabulations dans les deux sens.
+
+## Points d'attention
+
+Garder la correction locale aux jetons et préserver le comportement des autres alertes. Ne pas imposer de cible à une autre vue. Distinguer ce cas du retour sur « Rouvrir » à la fermeture de la confirmation de révocation et du retour par l’historique de [E-135](E-135-settings-history-after-signout.md). Utiliser des données synthétiques sans conserver de valeur de formulaire ni de secret.
+
+## Journal
+
+- 2026-12-29 — Suivi de E-117 à partir de mesures déjà recueillies sous Chromium sans fenêtre, API simulée et fenêtre de 375 × 812 px. Sur chaque révision, deux langues et deux changements de session, sans écriture. Aucun essai vocal ni mesure sur pile.
