@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: in-progress
+status: review
 owner: agent
 depends_on: [E-128]
 touches: [frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/components/admin/menus/MenuSectionsManager.creation.test.tsx, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/tests/section-create.spec.ts]
@@ -72,3 +72,22 @@ Aucun délai arbitraire, verrou par nom, carte ou session, changement du serveur
 - 2026-12-28 — Chromium en anglais sur piles neuves, témoin `faef96d2a768ad3df92ce59138a107a257f1e472` puis corrigé `d6c9168c8c829bd73c4bc53787620342cd0e4368`, avant intégration d’E-95. Premier arrêt du témoin avant disponibilité, sans geste ni mesure, cause indéterminée. Après reprise des droits d’extraction, contrôle du commit de l’archive, des chemins, contenus, modes et du gestionnaire exporté. Même sonde privée, un worker, aucune relance.
 - 2026-12-28 — Sur chaque bras, le clic simple soumet une fois. Le double clic à coordonnées fixes (1,4 puis 1,5 ms entre descentes) et les deux Entrée (2,8 puis 2,9 ms) soumettent chacun deux fois le même formulaire avant réponse, sans injection. Pressions et relâchements sur Créer encore actif au pointeur, sur le champ au clavier avec clics implicites sur Créer. Le focus reste sur la cible puis revient au déclencheur après succès, sans fuite ni réouverture. Sur cartes neuves, le nombre de POST transmis et de 201 livrés reste à un pour le clic simple et passe de deux à un pour le double clic comme pour les deux Entrée. Le GET automatique puis le GET admin indépendant sans cache confirment les identifiants distincts, noms, positions et cartes. L’affichage concorde. Ces cadences automatisées ne mesurent ni la fréquence humaine ni les mutations internes.
 - 2026-12-28 — Profil complet sans ajout sur `d6c9168c` à 442 appels. Pour les deux bras dans le même ordre, total et pic sur 60 s au pointeur de 465 puis 464 (23 puis 22 privés), au clavier de 453 puis 452 (12 puis 11 privés). Respectivement 0, 1, 0 et 3 sans réponse inclus, aucun 429, au moins 135 libres sur 600. Sur la fusion locale `63653c4e` avec `00eabcfc`, 141 tests ciblés réussis. JS initial de 139 987 octets gzip niveau 9, marge de 13 sur 140 000, précache de 20 fichiers sans administration. Reprendre le profil sans ajout sur la base intégrée avant les contrôles Chromium des points 3 et 4. Aucun parcours ajouté au dépôt.
+- 2026-12-28 — Points 3 et 4 sur `cbba0d7bd36cdaa46587678c0d78e9be9cdc7a41`, base `00eabcfc`, avant C-114. Après la référence sans ajout, chaque groupe de la sonde V dispose d’une pile neuve avec les 32 titres de `chromium-main` dans le même ordre puis ses deux cas privés. Un worker, zéro relance automatique. Deux arrêts restent hors tableau, le premier essai de `retry-en` avec la sonde précédente et le premier lancement de `cycles`. Leur coût et leur cause exacte restent inconnus. La veille de l’hôte couvre 1 294 des 1 312 secondes de ce dernier lancement.
+
+| Profil réussi | Socle + privés | Total et pic sur 60 s | Sans réponse incluses | Libres sur 600 |
+| --- | ---: | ---: | ---: | ---: |
+| Référence sans ajout | 442 + 0 | 442 | 0 | 158 |
+| retry-en | 441 + 26 | 467 | 3 | 133 |
+| retry-fr | 442 + 26 | 468 | 3 | 132 |
+| cycles | 441 + 28 | 469 | 2 | 131 |
+| typing-en | 442 + 27 | 469 | 0 | 131 |
+| typing-fr | 441 + 27 | 468 | 3 | 132 |
+| queued-201 | 441 + 23 | 464 | 4 | 136 |
+| queued-409 | 441 + 27 | 468 | 0 | 132 |
+
+- Un client et une fenêtre par pile réussie, aucun 429. Les six connexions dont un échec, l’export et l’import de sauvegarde sont inclus. Les groupes restent sous 35 appels privés et 477 au total. Sur les quatorze cartes neuves, 30 POST de section émis par les pages, dont 10 refus 409 simulés sans transmission et 20 écritures réelles en 201. À chaque cycle, le GET automatique puis le GET indépendant sans cache confirment les identifiants, cartes, noms et positions des écritures acquises. L’affichage confirme le nombre et l’ordre des noms.
+- En anglais et en français, le blanc ne part pas. Après refus, saisie conservée et focus sur la croix de l’unique alerte. L’acquittement rend le focus à Créer sans fermer. Seul un réessai volontaire, inchangé ou modifié, écrit. En anglais, après abandon sans envoi, deux ouvertures volontaires donnent deux cycles et deux identifiants distincts, même à nom identique.
+- Après abandon volontaire de A pendant la retenue de sa réponse, une nouvelle ouverture permet de saisir B. Un 201 retenu correspond déjà à une écriture. Dans les deux langues, sa livraison ou celle du refus simulé préserve la saisie et le focus de B, sans ancienne erreur. Échap puis Rester rend le focus au champ avant l’envoi explicite.
+- En anglais, B homonyme soumis avant la livraison de A reste occupé, focus sur Annuler. Son POST part après cette livraison. Les contrôles retrouvent B protégé pendant la retenue de sa propre réponse. La première relecture est commune. Si B reçoit son propre refus, seule sa nouvelle alerte apparaît, y compris après relecture. L’acquittement et le réessai volontaire donnent un second cycle. La surveillance continue du focus et des attributs cesse avant livraison de B. Les mutations en attente, la soumission forcée de B désactivé, le clic périmé et le drainage interne restent couverts par Vitest.
+- 2026-12-28 — Fusion locale `24d89053146c5730799f60e3449f0b755d1396ae` avec `83f27f3337780de4de7f13ce350ab8873782927a`. C-114 change la lecture du ZIP lors de la restauration du profil ordinaire. C-122 apporte des tests de diagnostic et E-130 sa fiche. Les résultats Chromium précédents restent historiques. Sur la fusion, 141 tests ciblés réussis, build avec cartes cachées à 139 987 octets de JS initial gzip niveau 9 sur 140 000, précache de 20 fichiers sans administration et contrôle CSS réussi. Aucun parcours permanent ajouté. Restent les validations ciblée et complète sur la tête à jour puis la relecture indépendante.
+- Le gestionnaire (249 lignes) garde le verrou au plus près du cycle de vie du formulaire. La suite de création (384 lignes) partage les aides MSW et les compteurs entre scénarios. La suite transversale (761 lignes, 33 de moins) conserve les témoins communs de fermeture, de navigation et de renommage.
