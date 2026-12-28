@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-111]
 touches: [docs/plan/tasks/E-130-public-menu-render-storage-denied.md]
 sources: []
 branch: docs/E-130-public-menu-render-storage-denied
-pr:
+pr: 476
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Chercher à reproduire le délai et situer la dernière étape vérifiable entre
 
 ## Critères d'acceptation
 
-- [ ] Les versions, les conditions, les réussites et les échecs de chaque comparaison sont consignés.
-- [ ] Si le délai revient, la chronologie distingue réponse réseau, traitement du corps, notification de la requête et affichage, en signalant les étapes non observées.
-- [ ] La conclusion distingue faits et hypothèses, y compris en l’absence de reproduction. Toute correction justifiée est suivie séparément.
+- [x] Les versions, les conditions, les réussites et les échecs de chaque comparaison sont consignés.
+- [x] Si le délai revient, la chronologie distingue réponse réseau, traitement du corps, notification de la requête et affichage, en signalant les étapes non observées.
+- [x] La conclusion distingue faits et hypothèses, y compris en l’absence de reproduction. Toute correction justifiée est suivie séparément.
 
 ## Tests à ajouter ou adapter
 
@@ -65,3 +65,5 @@ Pour chaque parcours, nginx enregistre un seul GET de détail (200 côté nginx 
 Dans les huit cas F et C, la lecture JSON de la réponse de détail réussit, sans indicateur de secours, avec le nom et le slug attendus. Le pilote reçoit ensuite le signal du `h1` connecté au DOM entre 32,1 et 40,2 ms après l’entrée, avant que l’assertion confirme sa visibilité. Il reçoit un battement du minuteur de page durant chaque attente. Le décodage interne, la notification de TanStack Query, le contenu du cache, le commit React et la peinture restent non observés.
 
 La clause prévue si le délai revient n’a pas été déclenchée. Un essai par case, l’ordre fixe, la liste cumulative, la lecture initiale des unités, le précache, l’instrumentation et l’absence des 17 parcours invités précédents empêchent d’isoler un effet de version, de stockage ou de contrôle. Cette sélection ne valide pas le profil complet. Cause et fréquence inconnues, aucun lien établi avec C-113. Aucune correction justifiée à ce stade. Toute correction étayée fera l’objet d’une fiche distincte.
+
+2026-12-28 · Les 11 commandes de la validation ciblée documentaire passent sur `657b50c2` contre `67672d3c`, parité Compose comprise. La [PR 476](https://github.com/Lulu300/carta-cocktail/pull/476) distingue la validation complète du commit final des dix parcours historiques ci-dessus.
