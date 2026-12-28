@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [frontend/src/components/import/MatchStatus.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportCreateFields.tsx, frontend/src/components/import/ImportEntityRow.test.tsx]
 sources: []
-branch:
+branch: fix/E-121-recipe-import-ambiguous-long-names
 pr:
 ---
 
@@ -20,11 +20,10 @@ Hypothèse relevée à la lecture du code pendant la relecture intermédiaire d�
 
 ## Problème constaté
 
-**Hypothèse lue dans le code, non mesurée ni reproduite dans un navigateur.**
+**Hypothèse initiale confirmée dans Chromium sur `a554d0aa` (mesures au Journal).**
 
-- Dans `ImportEntityRow.tsx` (ligne 82), la carte d’une dépendance porte `overflow-hidden`.
-- Son en-tête replie déjà le nom (`min-w-0 wrap-anywhere`, ligne 90), mais deux textes dépliés affichent des noms d’entités sans règle de repli : `<AmbiguousMatches>` (`MatchStatus.tsx`, `<p className="text-xs text-danger">`) et les messages `hint` / `error` de `Field` dans `ImportCreateFields.tsx` (« Existe déjà sous… », « Correspond à… »).
-- À cause d’`overflow-hidden` sur la carte, un nom de 80 caractères sans espace dans ces messages risque d’être coupé horizontalement sans élargir la zone défilante. Le bouton de réutilisation d’une bouteille créée (`reuseBottle` dans `ImportEntityRow.tsx`) affiche aussi le nom et reste à contrôler.
+- Dans `ImportEntityRow.tsx`, la carte d’une dépendance porte `overflow-hidden`. Son en-tête replie déjà le nom.
+- Sur la base, la carte coupe les noms longs sans espace dans l’avis d’`AmbiguousMatches`, les indices et erreurs de création de `ImportCreateFields` et le bouton de réutilisation d’une bouteille créée. La zone défilante garde pourtant sa largeur.
 
 ## Ce qu'il faut faire
 
@@ -50,3 +49,7 @@ Mesurer avant et après dans un navigateur. Ajouter un cas de nom long sans espa
 ## Journal
 
 - 2026-12-26 — Créée comme fiche de diagnostic distincte pendant la suite locale d’E-101. Hypothèse fondée uniquement sur la lecture de `MatchStatus.tsx`, `ImportEntityRow.tsx` et `ImportCreateFields.tsx` sur `3481248b` ; aucune sonde navigateur ni mesure effectuée.
+- 2026-12-28 — Avant correction sur `a554d0aa`, diagnostic relu indépendamment. Sonde locale de composants dans Chromium 159.0.8154.112, polices et traductions du projet, 375 × 812 et 1280 × 720 en français et anglais. Le nom « MangoRhumX » répété huit fois et ses variantes de casse dépassent la découpe dans 68 des 88 états longs de recettes plausibles. Les 84 textes coupés comprennent 32 avis, 16 indices, 12 erreurs et 24 libellés de réutilisation. Le bouton de 664,67 px dépasse la carte de 393,67 et 64,67 px respectivement. Document, dialogue et zone défilante restent à +0 px.
+- 2026-12-28 — Sur `cc8a10d1`, ajout de `wrap-anywhere` au paragraphe partagé, au champ du nom de catégorie ou de l’abréviation d’unité et au seul libellé de réutilisation. Les 3 nouveaux tests échouent sur la règle de repli absente avant correction (53 existants réussis). Après correction, 220 tests réussis dans les trois fichiers de la carte et des deux assistants. Aucune modification du calcul des choix, des contrôles génériques, des en-têtes ou des préférences.
+- 2026-12-28 — Rejeu des 224 états sur `cc8a10d1` propre. Les 1 456 textes mesurés tiennent, y compris les deux candidats, les 80 lettres et la référence de ligne. Bouton de réutilisation long de 255 ou 584 px. Géométrie conservée pour les 20 états longs de recettes déjà lisibles, les 88 courts et les 32 états de l’import de bouteilles. L’inspection brute signale 24 écarts sur les boutons courts car le navigateur renvoie deux fois les mêmes rectangles pour le nouveau `span` et son texte. Coordonnées et boîtes identiques après retrait des doublons exacts. Sur les 16 états distincts d’ingrédient ambigu injectés, les 8 coupures longues disparaissent. L’aperçu réel ne produit pas cette ambiguïté.
+- 2026-12-28 — Données synthétiques partielles fournies aux composants, sans serveur applicatif ni confirmation. Seules les boîtes des contrôles natifs monolignes sont visées, leur texte interne peut défiler ou rester tronqué. Lisibilité des titres et listes (E-103) et focus entre étapes (E-87) hors périmètre. Preuves hors dépôt. Relecture du correctif et validation complète encore attendues.
