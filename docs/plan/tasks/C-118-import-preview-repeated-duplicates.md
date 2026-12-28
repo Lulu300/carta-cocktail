@@ -101,3 +101,26 @@ Le 27 décembre, le propriétaire a approuvé la recommandation pour C-118. Le d
 Sur les six paires étudiées, le poids absolu des répétitions et la dispersion des durées ne justifient pas de modifier la réponse. Cette conclusion se limite aux 72 aperçus observés. Seule la fiche reste dans `touches`. La responsabilité revient à l’agent et la fiche passe en relecture.
 
 Le dernier commit de la PR portera le statut `done` du diagnostic. La PR devra présenter la validation complète de ce SHA propre et sa relecture indépendante avant la fusion dans `develop`.
+
+### 2026-12-28 · Nouvelle campagne sur `da3e10b4` après E-114
+
+La sonde reconstituée a repris les six scénarios et leurs témoins décrits le 27 décembre sur les stocks synthétiques de 36 et 120 bouteilles. Les 72 nouveaux aperçus ont répondu 200, sans erreur ni avertissement. Les tailles, quantités et comptes concordent avec le tableau du 27 sur `a044822a`. Les données brutes du 27 ne sont plus disponibles, la comparaison entre dates se limite donc aux chiffres consignés.
+
+Les voisines retrouvent chacune les mêmes 3 identifiants. Les lots de 50 et 10 retrouvent chacun les mêmes 60 identifiants, soit 11 440 octets de listes dont 5 720 répétés. L’export complet de 120 bouteilles contient 38 lignes. Son aperçu renvoie 180 correspondances pour 120 identifiants distincts. La répétition représente 5 720 des 37 256 octets du corps, soit 15,4 %.
+
+Après exclusion des 12 échauffements, médiane [minimum – maximum] en ms sur cinq mesures séquentielles par fichier, ordre inversé à chaque tour.
+
+| Cas | Témoin | Avec correspondances |
+|---|---:|---:|
+| CSV, quantité 2 | 2,252 [1,922 – 6,738] | 2,533 [1,782 – 11,106] |
+| Deux voisines | 3,535 [2,272 – 4,862] | 4,632 [2,428 – 6,839] |
+| Stock de 36 | 5,958 [2,906 – 17,290] | 2,276 [2,002 – 2,576] |
+| Ancienne ligne de 60 | 2,511 [1,848 – 3,326] | 1,967 [1,813 – 2,973] |
+| Export du `POST`, 50 puis 10 | 1,810 [1,773 – 12,356] | 2,340 [1,946 – 3,116] |
+| Stock de 120 | 2,514 [2,290 – 3,236] | 3,595 [2,460 – 5,758] |
+
+Seul le stock de 36, sans liste répétée, présente des plages disjointes. Le témoin y est plus lent. Sur le stock de 120, les plages se recoupent, mais chacun des cinq aperçus avec correspondances est plus lent que le témoin du même tour. L’écart des médianes est de +1,081 ms. Les deux fichiers de 60 produisent des corps identiques avec des écarts de médiane de signes opposés (−0,544 et +0,531 ms avant arrondi des médianes).
+
+E-114 compare les choix avant l’abandon du brouillon. Après une confirmation incertaine, l’assistant relisait déjà le stock sans utiliser le détail des correspondances.
+
+Les témoins suppriment toutes les correspondances. Ces mesures sur machine partagée incluent le client, la boucle locale et le serveur jusqu’à réception du corps entier. Elles n’isolent pas le coût de la répétition et ne permettent pas de conclure pour le navigateur, le réseau distant ou d’autres stocks. Le poids absolu observé et la dispersion confortent la décision du 27 décembre de conserver la liste complète et d’abandonner seulement l’optimisation sur ce périmètre.
