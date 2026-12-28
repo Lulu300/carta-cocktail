@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-113]
 touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/databaseBusy.ts, backend/src/middleware/errorHandler.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch: feature/C-121-restore-external-writer
-pr:
+pr: 474
 ---
 
 ## Contexte
@@ -32,9 +32,9 @@ Le tiers n’a modifié aucune ligne et a annulé sa transaction. Aucune perte d
 
 ## Critères d'acceptation
 
-- [ ] Le comportement et le risque sont établis dans les deux modes, avec et sans écriture tierce, avant et après la bascule.
-- [ ] Les limites de la protection et les précautions d’exploitation sont documentées.
-- [ ] Si une restauration est refusée avant la bascule, les données, photos et sessions restent en place. La restauration ordinaire et sa reprise restent couvertes.
+- [x] Le comportement et le risque sont établis dans les deux modes, avec et sans écriture tierce, avant et après la bascule.
+- [x] Les limites de la protection et les précautions d’exploitation sont documentées.
+- [x] Si une restauration est refusée avant la bascule, les données, photos et sessions restent en place. La restauration ordinaire et sa reprise restent couvertes.
 
 ## Tests à ajouter ou adapter
 
@@ -84,7 +84,7 @@ La condition de reprise est remplie. Le corps générique traduit du 500 et le r
 
 Sur `c353877f`, les 496 tests de 13 suites backend passent. Sous verrou d’un processus distinct, les essais retrouvent après refus le même inode de base, les données contrôlées, le même inode et la même taille du journal observé, les octets de la photo principale et la session valide. En DELETE, le plancher des anciennes archives reste inchangé. Après validation ou annulation par le tiers, un nouvel envoi explicite réussit et la copie de secours reflète le résultat de sa transaction. Le [guide d’exploitation](../../operations.md#contrôler-la-restauration-et-reprendre-après-un-refus) détaille les contrôles et la reprise.
 
-**Notes de version.** Avant de restaurer, réserver la base, ses journaux et les photos au seul backend et vérifier une sauvegarde complète. En cas de 500, identifier le motif avant tout renvoi manuel. Aucun changement de contrat public ni migration. Validation complète et relecture indépendante du correctif à venir.
+**Notes de version.** Avant de restaurer, réserver la base, ses journaux et les photos au seul backend et vérifier une sauvegarde complète. En cas de 500, identifier le motif avant tout renvoi manuel. Aucun changement de contrat public ni migration.
 
 ### 2026-12-28 · Précisions après relecture
 
@@ -93,3 +93,9 @@ Sur `c353877f`, les 496 tests de 13 suites backend passent. Sous verrou d’un p
 **Essai isolé sur `d89bbb1e`.** Sur une seule base synthétique DELETE, après une vraie réservation, l’annulation a été empêchée artificiellement. Avec fermeture effective, un second client à délai nul a pu réserver immédiatement. Lorsque la sonde a aussi empêché la fermeture avant tout appel au pilote, l’erreur de fermeture a masqué celle d’annulation. Le second client a reçu un refus immédiat, puis a pu réserver après la fermeture réelle imposée en fin d’essai.
 
 **Portée.** La libération dépend donc d’une annulation ou d’une fermeture effective. Les deux défaillances ont été injectées. Cet essai ne démontre ni une panne spontanée du pilote ni sa fréquence. Aucun changement de comportement.
+
+### 2026-12-28 · PR 474
+
+Les relectures techniques de `3be616b3` puis `6e24d78a` ont confirmé le périmètre et les limites de la protection. La fusion locale de `23d51c11` apporte le CSS, le test et la fiche E-95. Le backend et le guide d’exploitation restent identiques à `c353877f`.
+
+Sur `1260bc72`, les 24 commandes de la validation ciblée passent. Le backend compte 3 340 succès et six cas ignorés sur le volume insensible à la casse. Les deux passages Smoke et les 86 tests Playwright réussissent. Les quatre lancements conservent au moins 157 requêtes libres sur 600, en comptant les deux requêtes sans réponse, sans HTTP 429. La [PR 474](https://github.com/Lulu300/carta-cocktail/pull/474) porte les résultats de la tête finale et sa relecture.
