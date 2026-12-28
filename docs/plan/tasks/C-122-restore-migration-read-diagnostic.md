@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-114]
 touches: [backend/src/routes/backup.test.ts, backend/src/services/backupService.test.ts]
 sources: []
 branch: feature/C-122-restore-migration-read-diagnostic
-pr:
+pr: 477
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Le second appel de `latestAppMigration`, dans `replaceLiveData` après la prépa
 
 ## Critères d'acceptation
 
-- [ ] Le diagnostic distingue l’absence du répertoire et l’échec de son énumération. Il établit quel appel a été atteint et rapporte le statut HTTP, le corps traduit et la présence ou l’absence de l’erreur dans les journaux du serveur.
-- [ ] Les témoins couvrent une archive saine, les refus liés au contenu de la base et le refus propre à un schéma trop récent.
-- [ ] Pour la panne ciblée, l’état actif et les fichiers temporaires sont comparés avant et après la requête.
+- [x] Le diagnostic distingue l’absence du répertoire et l’échec de son énumération. Il établit quel appel a été atteint et rapporte le statut HTTP, le corps traduit et la présence ou l’absence de l’erreur dans les journaux du serveur.
+- [x] Les témoins couvrent une archive saine, les refus liés au contenu de la base et le refus propre à un schéma trop récent.
+- [x] Pour la panne ciblée, l’état actif et les fichiers temporaires sont comparés avant et après la requête.
 
 ## Tests à ajouter ou adapter
 
@@ -71,3 +71,16 @@ Le corps contient uniquement le champ `error` avec la traduction de `errors.inva
 | Schéma trop récent | Une, avant préparation des photos | 400, `errors.backupSchemaTooNew`. Le champ `error` vaut « This backup comes from a newer version of Carta Cocktail: update the application before restoring it ». |
 
 Aucune erreur ni alerte de console pour ces témoins. Sur cette tête propre, 35 tests ciblés réussissent, puis 206 dans neuf fichiers avec les tests voisins, filtres distincts et résultats non cumulables. Le diagnostic reste limité à cette première énumération, avec déconnexion et nettoyage normaux. Aucun changement du produit ni décision sur le statut HTTP.
+
+### 2026-12-28 · Validation ciblée et PR 477
+
+Après intégration de la seule fiche E-130, les 24 commandes de la validation ciblée passent sur `ab9d5d0ec7b1d9555eb1f278fe88b5b156fc4e4f` propre, avec `a554d0aa3e1bdf7f44c7b36a09c24526bbea5f64` pour base. Les deux sélections locales de 35 et 206 tests passent aussi sur cette tête. Elles se recouvrent et ne s’ajoutent pas à la suite backend de 3 346 succès et six cas ignorés sur le volume insensible à la casse. Les deux passages Smoke et les 86 tests Playwright, préparations comprises, réussissent.
+
+| Profil | Tests | Requêtes totales | Dont sans réponse | Libres sur 600 | HTTP 429 |
+|---|---:|---:|---:|---:|---:|
+| chromium-main | 32 | 441 | 0 | 159 | 0 |
+| chromium-menus | 10 | 188 | 0 | 412 | 0 |
+| chromium-public | 22 | 347 | 1 | 253 | 0 |
+| mobile | 22 | 346 | 0 | 254 | 0 |
+
+La [PR 477](https://github.com/Lulu300/carta-cocktail/pull/477) vers `develop` porte le bilan de la validation complète, de la CI et de la relecture à actualiser sur la tête finale. Ce diagnostic ne modifie ni le comportement livré ni les étapes de mise à niveau. Le statut HTTP souhaitable reste hors périmètre.
