@@ -6,6 +6,7 @@ import type { PrismaClient } from '../generated/prisma/client';
 import { TEST_DATABASE_PATH } from '../test/testDatabase';
 import {
   checkpointWal,
+  checkRestoreWriter,
   configureSqlite,
   createPrismaClient,
   prisma,
@@ -92,6 +93,64 @@ describe('configureSqlite', () => {
     await configureSqlite(openClient(), {});
 
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkRestoreWriter', () => {
+  it('reserves without waiting and rolls back before closing the temporary connection', async () => {
+    const probe = openClient();
+    const execute = vi.spyOn(probe, '$executeRaw');
+    const close = vi.spyOn(probe, '$disconnect');
+    const query = vi.spyOn(probe, '$queryRaw');
+
+    await checkRestoreWriter(probe);
+
+    expect(query).toHaveBeenCalledWith(['PRAGMA busy_timeout = 0']);
+    expect(query).toHaveBeenCalledBefore(execute);
+    expect(execute.mock.calls.map(([sql]) => String(sql))).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK']);
+    expect(close).toHaveBeenCalledOnce();
+    expect(await readPragma(probe, 'busy_timeout')).toBe('5000');
+  });
+
+  it('closes an open reservation when rollback fails without reporting a writer conflict', async () => {
+    const probe = openClient();
+    const other = openClient();
+    await other.$queryRaw`PRAGMA busy_timeout = 0`;
+    const cleanupError = Object.assign(new Error('rollback failed'), {
+      name: 'DriverAdapterError',
+      cause: { kind: 'SocketTimeout', originalCode: 'SQLITE_BUSY' },
+    });
+    const execute = probe.$executeRaw.bind(probe);
+    vi.spyOn(probe, '$executeRaw').mockImplementation((sql) => {
+      if (String(sql) === 'ROLLBACK') throw cleanupError;
+      return execute(sql);
+    });
+
+    await expect(checkRestoreWriter(probe)).rejects.toBe(cleanupError);
+    await other.$executeRaw`BEGIN IMMEDIATE`;
+    await other.$executeRaw`ROLLBACK`;
+  });
+
+  it('preserves an unrelated reservation failure even when its text mentions a lock', async () => {
+    const probe = openClient();
+    const failure = new Error('database is locked');
+    vi.spyOn(probe, '$executeRaw').mockRejectedValueOnce(failure);
+    const close = vi.spyOn(probe, '$disconnect');
+    await expect(checkRestoreWriter(probe)).rejects.toBe(failure);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('propagates a failed disconnect even after a busy reservation', async () => {
+    const probe = openClient();
+    const other = openClient();
+    await other.$executeRaw`BEGIN IMMEDIATE`;
+    const failure = new Error('disconnect failed');
+    vi.spyOn(probe, '$disconnect').mockRejectedValueOnce(failure);
+    try {
+      await expect(checkRestoreWriter(probe)).rejects.toBe(failure);
+    } finally {
+      await other.$executeRaw`ROLLBACK`;
+    }
   });
 });
 

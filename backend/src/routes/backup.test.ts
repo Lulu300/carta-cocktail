@@ -27,7 +27,7 @@ import {
   seedUnit,
 } from '../test/helpers';
 import app from '../app';
-import { configureSqlite, createPrismaClient } from '../lib/prisma';
+import { configureSqlite, createPrismaClient, serveWithoutLockWait } from '../lib/prisma';
 import { resetRateLimits } from '../middleware/rateLimit';
 import { resolveDatabasePath } from '../lib/databasePath';
 import { config } from '../config';
@@ -44,6 +44,7 @@ import {
   applySessionFloor,
   hasTokenVersionColumn,
   sessionFloorPath,
+  writeSessionFloor,
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
 import {
@@ -55,6 +56,7 @@ import {
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
+import { withDatabaseLock } from '../test/databaseLock';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
@@ -264,6 +266,18 @@ function uploadEntries(backup: Buffer): string[] {
 function preRestoreCopies(): string[] {
   if (!fs.existsSync(preRestoreDir)) return [];
   return fs.readdirSync(preRestoreDir).filter((name) => /^pre-restore-.*\.db$/.test(name));
+}
+
+async function withNewCopy<T>(copiesBefore: string[], read: (client: PrismaClient) => Promise<T>) {
+  const added = preRestoreCopies().filter((name) => !copiesBefore.includes(name));
+  expect(added).toHaveLength(1);
+  const client = createPrismaClient(`file:${path.join(preRestoreDir, added[0])}`);
+  try {
+    expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([{ integrity_check: 'ok' }]);
+    return await read(client);
+  } finally {
+    await client.$disconnect();
+  }
 }
 
 /** Temporary files a restore leaves when it does not clean up after itself. */
@@ -2792,6 +2806,138 @@ describe('backup in WAL mode', () => {
   });
 });
 
+describe('restore and external writers', () => {
+  const diagnostics = {
+    delete: 'SQLite restore refused before replacement: the DELETE journal database is busy',
+    wal: 'SQLite WAL checkpoint could not complete: the database is busy',
+  };
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await configureSqlite(prisma, {});
+  });
+
+  it('restores normally in DELETE and leaves the database writable', async () => {
+    vi.stubEnv('SQLITE_WAL', 'false');
+    expect(await configureSqlite()).toBe('delete');
+    await serveWithoutLockWait();
+    await seedIngredient({ name: 'Lime' });
+    const backup = await exportBackup();
+    await seedIngredient({ name: 'Sugar' });
+    expect((await importBackup(backup)).status).toBe(200);
+    await seedIngredient({ name: 'Basil' });
+    await prisma.$disconnect();
+    expect(await ingredientNames()).toEqual(['Basil', 'Lime']);
+    expect(await prisma.$queryRaw`PRAGMA main.journal_mode`).toEqual([{ journal_mode: 'delete' }]);
+  });
+
+  it('reports an invalid archive before checking for a DELETE writer', async () => {
+    expect(await configureSqlite(prisma, { SQLITE_WAL: 'false' })).toBe('delete');
+    await serveWithoutLockWait();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await withDatabaseLock('writer', async () => {
+      expect((await importBackup(Buffer.from('not a zip archive'))).status).toBe(400);
+      expect(log).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['delete', 'wal'] as const)(
+    'checks the effective %s mode even if the configured mode differs',
+    async (journal) => {
+      vi.stubEnv('SQLITE_WAL', String(journal !== 'wal'));
+      expect(await configureSqlite(prisma, { SQLITE_WAL: String(journal === 'wal') })).toBe(
+        journal,
+      );
+      await serveWithoutLockWait();
+      const backup = await exportBackup();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await withDatabaseLock('writer', async () => {
+        const res = await importBackup(backup);
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({ error: 'Internal server error' });
+        expect(log).toHaveBeenCalledExactlyOnceWith(new Error(diagnostics[journal]));
+      });
+    },
+  );
+
+  it.each([
+    ['delete', 'commit'],
+    ['delete', 'rollback'],
+    ['wal', 'commit'],
+    ['wal', 'rollback'],
+  ] as const)(
+    'preserves the live files and session through %s refusal and external %s',
+    async (journal, finish) => {
+      vi.stubEnv('SQLITE_WAL', String(journal === 'wal'));
+      expect(await configureSqlite()).toBe(journal);
+      await serveWithoutLockWait();
+      const saved = await writeStoredPhoto('saved.jpg', await testImage());
+      await seedCocktail({ name: 'Saved', imagePath: 'saved.jpg' });
+      const backup = await exportBackup();
+      await prisma.cocktail.deleteMany();
+      emptyUploadDir();
+      const live = await writeStoredPhoto('live.jpg', await testImage({ width: 100 }));
+      await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+      const session = await currentSessionHeader();
+      const { header } = await seedApiToken();
+      const copiesBefore = preRestoreCopies();
+      const inode = fs.statSync(dbPath).ino;
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const restore = () =>
+        request
+          .post('/api/backup/import')
+          .set(session)
+          .set('Accept-Language', 'fr')
+          .attach('backup', backup, 'backup.zip');
+
+      async function expectLive() {
+        expect(fs.statSync(dbPath).ino).toBe(inode);
+        expect(preRestoreCopies()).toEqual(copiesBefore);
+        expect(restoreLeftovers()).toEqual([]);
+        expect(await cocktailNames()).toEqual(['Live']);
+        expect(uploadDirContent()).toEqual(['live.jpg']);
+        expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(live);
+        await request.get('/api/auth/me').set(session).expect(200);
+        expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
+      }
+
+      await withDatabaseLock({ ingredient: 'Mint', finish }, async () => {
+        const sideFile = dbPath + (journal === 'wal' ? '-wal' : '-journal');
+        const before = fs.statSync(sideFile);
+        const res = await restore();
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({ error: 'Erreur interne du serveur' });
+        expect(res.headers).not.toHaveProperty('retry-after');
+        expect(log).toHaveBeenCalledExactlyOnceWith(new Error(diagnostics[journal]));
+        expect(fs.statSync(sideFile)).toMatchObject({ ino: before.ino, size: before.size });
+        expect(await ingredientNames()).toEqual([]);
+        await expectLive();
+      });
+
+      const expected = finish === 'commit' ? ['Mint'] : [];
+      await expectLive();
+      expect(await ingredientNames()).toEqual(expected);
+      await request.get('/api/units').set(header).expect(200);
+
+      await restore().expect(200);
+      await backfillImageVariants(prisma);
+      const copy = await withNewCopy(copiesBefore, (client) => client.ingredient.findMany());
+      expect(copy.map((item) => item.name)).toEqual(expected);
+      expect(fs.statSync(dbPath).ino).not.toBe(inode);
+      expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(header).expect(401);
+      await prisma.$disconnect();
+      expect(await cocktailNames()).toEqual(['Saved']);
+      expect(await ingredientNames()).toEqual([]);
+      expect(await prisma.$queryRaw`PRAGMA integrity_check`).toEqual([{ integrity_check: 'ok' }]);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(fs.existsSync(uploadedFile('live.jpg'))).toBe(false);
+    },
+  );
+});
+
 describe('backup restore', () => {
   it('should bring back deleted data and answer without a restart', async () => {
     const cocktail = await seedCocktail({ name: 'Mojito' });
@@ -2839,13 +2985,8 @@ describe('backup restore', () => {
 
     await importBackup(backup);
 
-    const [copy] = preRestoreCopies().filter((name) => !copiesBefore.includes(name));
-    const client = createPrismaClient(`file:${path.join(preRestoreDir, copy)}`);
-    try {
-      expect((await client.cocktail.findMany()).map((c) => c.name)).toEqual(['Replaced']);
-    } finally {
-      await client.$disconnect();
-    }
+    const copy = await withNewCopy(copiesBefore, (client) => client.cocktail.findMany());
+    expect(copy.map((c) => c.name)).toEqual(['Replaced']);
   });
 
   it('should restore only image files, flattened, and count the others', async () => {
@@ -3786,6 +3927,34 @@ describe('backup restore and sessions', () => {
       // The next tests need the column, even when an assertion failed before the migration
       if (!(await hasTokenVersionColumn())) await applyTokenVersionMigration();
     });
+
+    it.each([undefined, 1])(
+      'preserves a session floor of %s on a DELETE writer refusal',
+      async (floor) => {
+        const backup = await backupWithoutTokenVersion();
+        await setTokenVersion(3);
+        if (floor !== undefined) writeSessionFloor(dbPath, floor);
+        const file = sessionFloorPath(dbPath);
+        const copies = preRestoreCopies();
+        try {
+          expect(await configureSqlite(prisma, { SQLITE_WAL: 'false' })).toBe('delete');
+          await serveWithoutLockWait();
+          await withDatabaseLock('writer', async () => {
+            expect((await importBackup(backup)).status).toBe(500);
+            expect(preRestoreCopies()).toEqual(copies);
+            expect(fs.existsSync(file + '.tmp')).toBe(false);
+            if (floor === undefined) expect(fs.existsSync(file)).toBe(false);
+            else expect(fs.readFileSync(file, 'utf8')).toBe('1\n');
+            expect(await storedTokenVersion()).toBe(3);
+            expect(await statusesForVersions(2, 3)).toEqual([401, 200]);
+          });
+          expect((await importBackup(backup)).status).toBe(200);
+          expect(fs.readFileSync(file, 'utf8')).toBe('3\n');
+        } finally {
+          await configureSqlite(prisma, {});
+        }
+      },
+    );
 
     it('should refuse every earlier token once the next start has applied the session floor', async () => {
       const backup = await backupWithoutTokenVersion();

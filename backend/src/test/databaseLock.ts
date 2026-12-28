@@ -14,17 +14,28 @@ const locks = {
 if (process.argv[1] === __filename) {
   const db = new DatabaseSync(TEST_DATABASE_PATH);
   db.exec(locks[process.argv[2] as keyof typeof locks]);
+  const ingredient = process.argv[3];
+  if (ingredient) {
+    db.prepare('INSERT INTO Ingredient (name, createdAt) VALUES (?, ?)').run(
+      ingredient,
+      Date.now(),
+    );
+  }
   process.once('disconnect', () => {
     if (!db.isTransaction) throw new Error('Lost the database lock before release');
-    db.exec('ROLLBACK');
+    db.exec(process.argv[4] === 'commit' ? 'COMMIT' : 'ROLLBACK');
     db.close();
   });
   process.send?.(db.isTransaction);
 }
 
 /** Run between SQLite acquiring the lock and the child checking it again at release. */
-export async function withDatabaseLock(mode: keyof typeof locks, run: () => Promise<void>) {
-  const child = fork(__filename, [mode], { execArgv: ['--import', 'tsx'] });
+export async function withDatabaseLock(
+  lock: keyof typeof locks | { ingredient: string; finish: 'commit' | 'rollback' },
+  run: () => Promise<void>,
+) {
+  const args = typeof lock === 'string' ? [lock] : ['writer', lock.ingredient, lock.finish];
+  const child = fork(__filename, args, { execArgv: ['--import', 'tsx'] });
   const exited = once(child, 'exit').then(([code]) => {
     if (code !== 0) throw new Error('Database lock process failed');
   });
