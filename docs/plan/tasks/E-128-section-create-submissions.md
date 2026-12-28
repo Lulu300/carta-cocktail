@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-114]
 touches: [frontend/src/components/admin/menus/MenuSectionsManager.tsx, frontend/src/components/admin/menus/MenuSectionsManager.test.tsx, frontend/src/components/admin/menus/useMenuSections.ts, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/hooks/unsavedDialogs.test.tsx, e2e/tests/modal-errors.spec.ts, docs/plan/tasks/E-129-section-draft-submit.md]
 sources: []
 branch: docs/E-128-section-create-submissions
-pr:
+pr: 472
 ---
 
 ## Contexte
@@ -30,10 +30,10 @@ Comparer la base antérieure à E-114 et la version intégrée avec un scénario
 
 ## Critères d'acceptation
 
-- [ ] Le témoin à deux événements sans abandon est comparé sur les deux versions identifiées par SHA.
-- [ ] Le double clic, les appuis rapprochés sur Entrée et les deux créations volontaires sont documentés séparément avec leurs décomptes.
-- [ ] Les réponses HTTP et les sections réellement présentes après relecture sont distinguées des résultats simulés.
-- [ ] Le bilan précise le rôle de la file, les limites des mesures et les suites justifiées.
+- [x] Le témoin à deux événements sans abandon est comparé sur les deux versions identifiées par SHA.
+- [x] Le double clic, les appuis rapprochés sur Entrée et les deux créations volontaires sont documentés séparément avec leurs décomptes.
+- [x] Les réponses HTTP et les sections réellement présentes après relecture sont distinguées des résultats simulés.
+- [x] Le bilan précise le rôle de la file, les limites des mesures et les suites justifiées.
 
 ## Tests à ajouter ou adapter
 
@@ -83,3 +83,5 @@ Préserver les garanties de [E-109](E-109-modal-save-errors.md) et d’E-114. Ce
 - 2026-12-28 — Les identifiants proviennent des réponses 201 et des GET. Les agrégats nginx recoupent les volumes et statuts. Les fichiers bruts `quota.log` et `journeys.json` ne figurent pas dans les pièces remises pour relecture. Aucune attribution indépendante des lignes nginx aux identifiants.
 - 2026-12-28 — À la proposition de bloquer le second envoi du même brouillon pendant le premier, tout en permettant de réessayer après refus et de créer volontairement deux sections homonymes, le propriétaire a répondu « Oui, protéger uniquement le brouillon en cours ». Extension de `touches` à [E-129](E-129-section-draft-submit.md) pour confier cette correction à un autre auteur, sur une branche et une PR distinctes après fusion du diagnostic. Aucun changement de comportement dans E-128.
 - 2026-12-28 — Avance rapide vers `96d34a5a305227885696d02569d222f19cb0bedf`. [E-127](E-127-location-button-accessible-name.md) modifie sa fiche, la ligne publique `BottleGroupRow.tsx`, ses traductions française et anglaise et `MenuPublicPage.test.tsx`. Aucun changement de l’éditeur, de la file ou de l’API étudiés. La conclusion reste valable pour les versions mesurées. Aucun nouvel essai applicatif sur cette base pendant la phase de documentation du 28 décembre 2026. Diagnostic en relecture.
+- 2026-12-28 — Intégration de `3471f631bf289aa3775f41d385bffa090c16d403` dans `cade2a5523a00fa8d3baedd300827d6611f57287`. [C-113](C-113-write-lock-waits.md) conserve les réponses propres à la création de section (201 et 400). Le 503 commun peut désormais signaler une écriture refusée sous verrou SQLite externe, sans renvoi automatique. Aucun refus réel de création dans les dix mesures Chromium antérieures sur `c9e25feb`. Le 409 injecté reste un contrôle du client. Les nouvelles fiches C-121 et E-130 portent sur la restauration et l’affichage public.
+- 2026-12-28 — Ciblé documentaire réussi sur `cade2a55`, 11 commandes et 545 tests, sans chemin hors périmètre. Ce contrôle partiel exclut les paquets applicatifs, l’outillage qualité, les constructions multiplateformes, Smoke et Playwright. [PR 472](https://github.com/Lulu300/carta-cocktail/pull/472) ouverte vers `develop`. Clôture du diagnostic seul. La vérification complète du commit final et la CI sont à consigner dans la PR, séparément des mesures historiques. E-129 reste à faire après fusion.
