@@ -1,7 +1,7 @@
 import app from './app';
 import { appVersion, config } from './config';
 import { i18nReady } from './i18n';
-import { configureSqlite, prisma } from './lib/prisma';
+import { configureSqlite, prisma, serveWithoutLockWait } from './lib/prisma';
 import { reportUploadsCheck } from './services/uploadsCheck';
 import { resolveDatabasePath } from './lib/databasePath';
 import { applySessionFloor } from './services/sessionFloor';
@@ -22,6 +22,7 @@ async function main(): Promise<void> {
   await reportUploadsCheck(prisma, { uploadDir: config.uploadDir });
   // After the migrations (AppState exists by now) and before listening. Never throws.
   await reportStartupVersion(prisma, appVersion(), config.releasesDir);
+  await serveWithoutLockWait();
 
   // Express 5 hands listen errors (EADDRINUSE, EACCES) to this callback
   const server = app.listen(config.port, (err?: Error) => {
