@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-101]
-touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/operations.md, docs/plan/tasks/C-121-restore-external-writer.md]
+touches: [backend/src/index.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/serializedAdapter.ts, backend/src/lib/serializedAdapter.test.ts, backend/src/errors.ts, backend/src/middleware/maintenance.ts, backend/src/middleware/errorHandler.ts, backend/src/middleware/errorHandler.test.ts, backend/src/services/apiTokenService.ts, backend/src/services/backupService.ts, backend/src/routes/apiTokens.test.ts, backend/src/routes/writeLocks.test.ts, backend/src/test/databaseLock.ts, backend/src/openapi/document.ts, backend/src/openapi/openapi.test.ts, backend/src/i18n/, frontend/src/queries/queryClient.test.ts, docs/agents/api.md, docs/agents/backend.md, docs/operations.md, docs/plan/tasks/C-121-restore-external-writer.md, docs/plan/tasks/E-130-public-menu-render-storage-denied.md]
 sources: ["14-audit.md §BE-12"]
 branch: feature/C-113-write-lock-waits
-pr:
+pr: 471
 ---
 
 ## Contexte
@@ -285,4 +285,17 @@ Le redémarrage recommandé après restauration et la mesure du verrou bref du 2
 **Avant clôture, sur signal du coordinateur**
 
 - [x] Intégrer la nouvelle base et vérifier le prérequis Python des tests de restauration de C-120 sur la révision intégrée.
-- [ ] Effectuer les contrôles sur pile isolée, ouvrir la PR et consigner la vérification complète et la relecture indépendante sur la tête finale.
+- [x] Effectuer les contrôles ciblés sur pile isolée et ouvrir la PR.
+
+### 2026-12-28 · Validation ciblée et clôture dans la PR #471
+
+Sur `72a68fa1` contre `96d34a5a` après E-127, la compilation locale avec cartes de sources cachées donne 139 973 octets JavaScript gzip sur 140 000. Le backend et les 41 chemins d’E-114 sont inchangés depuis `b573c74f`. Les sondes du 28 restent attribuées à cette révision.
+
+Les deux passages ciblés sur tête propre, avec trois workers frontend, valident la parité Compose et celle des workflows, 3 326 tests backend, 3 014 tests frontend et les deux passages Smoke. Six cas de coexistence de photos sont ignorés sur le volume insensible à la casse.
+
+- Premier passage, 28 commandes sur 29 et 85 tests Playwright sur 86. Sous Chromium public, le titre de la carte manque à l’échéance de 5 s dans le cas configuré pour refuser `setItem`. Le profil mobile passe. Marge minimale de 159 requêtes sur 600.
+- Seconde exécution intégrale à l’identique, 29 commandes sur 29 et 86 tests Playwright sur 86. Marge minimale de 157 sur 600. Ces marges comptent toutes les requêtes de chaque lancement, y compris celles sans réponse. Aucun 429.
+
+**Extension de `touches` autorisée par le coordinateur.** La fiche [E-130](E-130-public-menu-render-storage-denied.md) isole le délai entre la réponse de la carte et son affichage. La trace ne démontre ni sa cause ni un lien avec le verrou SQLite. Aucun délai, test ou code applicatif modifié pour cet incident.
+
+Après la réussite du ciblé et l’ouverture de la PR #471, la fiche passe à `done`. Le rapport de vérification complète, les couvertures et la relecture indépendante du commit final sont à consigner dans la PR avant fusion.
