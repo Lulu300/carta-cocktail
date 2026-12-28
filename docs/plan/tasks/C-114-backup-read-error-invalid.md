@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-108]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/plan/tasks/C-122-restore-migration-read-diagnostic.md]
 sources: []
 branch: fix/C-114-backup-read-error-invalid
-pr:
+pr: 475
 ---
 
 ## Contexte
@@ -30,8 +30,8 @@ Laisser une erreur de lecture du fichier reçu répondre 500, et garder 400 pour
 
 ## Critères d'acceptation
 
-- [ ] Une erreur de lecture du ZIP reçu répond 500, et la base, les photos et les sessions en place sont conservées.
-- [ ] Les archives illisibles, dont les noms en double, gardent 400 `errors.invalidBackup`. Les ZIP valides et les trois plafonds de [C-69](C-69-backup-restore-limits.md) ne changent pas.
+- [x] Une erreur de lecture du ZIP reçu répond 500, et la base, les photos et les sessions en place sont conservées.
+- [x] Les archives illisibles, dont les noms en double, gardent 400 `errors.invalidBackup`. Les ZIP valides et les trois plafonds de [C-69](C-69-backup-restore-limits.md) ne changent pas.
 
 ## Tests à ajouter ou adapter
 
@@ -63,4 +63,15 @@ Le passage lancé à 17 h 26 min 26 s sur ce commit donne 480 succès dans dix f
 
 **Extension de `touches`.** Ajout de [C-122](C-122-restore-migration-read-diagnostic.md) pour isoler le diagnostic du premier appel de `latestAppMigration` dans `validateDatabase`. La lecture du code suggère qu’un échec d’énumération du répertoire des migrations pourrait faire refuser une base saine comme invalide. Aucune reproduction HTTP de cette panne ni modification de cette fonction dans C-114.
 
-La validation complète, la PR et la relecture indépendante de la nouvelle tête restent à faire.
+### 2026-12-28 · Validation ciblée et PR 475
+
+Après relecture locale de `a4ede57c`, les 24 commandes de la validation ciblée passent sur cette tête propre, avec `00eabcfc` pour base. Le backend compte 3 342 succès et six cas ignorés sur le volume insensible à la casse. Les deux passages Smoke et les 86 tests Playwright réussissent.
+
+| Profil | Tests | Requêtes totales | Dont sans réponse | Libres sur 600 | HTTP 429 |
+|---|---:|---:|---:|---:|---:|
+| `chromium-main` | 32 | 441 | 0 | 159 | 0 |
+| `chromium-menus` | 10 | 188 | 0 | 412 | 0 |
+| `chromium-public` | 22 | 345 | 1 | 255 | 0 |
+| `mobile` | 22 | 346 | 2 | 254 | 0 |
+
+La [PR 475](https://github.com/Lulu300/carta-cocktail/pull/475) vers `develop`, label `fix`, porte les résultats de la validation complète et de la CI à actualiser sur la tête finale. Aucune action de mise à niveau. La relecture indépendante de cette tête reste à faire.
