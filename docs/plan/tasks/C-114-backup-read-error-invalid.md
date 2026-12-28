@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [C-108]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, docs/plan/tasks/C-122-restore-migration-read-diagnostic.md]
 sources: []
 branch: fix/C-114-backup-read-error-invalid
 pr:
@@ -51,12 +51,16 @@ Fiche ouverte sur demande du coordinateur. Aucun code écrit.
 
 ### 2026-12-28 · Reproduction HTTP et correction locale
 
-Sur `2b9ed2a2`, les deux tests injectent `EACCES` à la lecture du ZIP reçu après un export valide. La restauration répond 400 en français et en anglais. Le fichier temporaire est déjà supprimé dans les deux cas.
+**Rouge filtré à 17 h 25 min 42 s, avant le commit des tests `2b9ed2a2`.** Après un export valide, les deux cas injectent `EACCES` à la lecture du ZIP reçu. En français et en anglais, le fichier temporaire a disparu et la restauration répond 400 au lieu de 500. L’échec sur le statut interrompt le test avant le contrôle du corps et des données.
 
-Sur `0a84265a`, `openArchive` lit le fichier après le contrôle de taille et avant le `try`. Le constructeur d’`adm-zip` 0.6.1 utilise directement le tampon reçu. Les erreurs d’analyse du ZIP et de sa table d’entrées, dont les doublons, gardent le 400 `errors.invalidBackup`.
+**Vert filtré à 17 h 26 min 13 s, avant le commit du correctif `0a84265a`.** Avec le même filtre, les deux cas obtiennent le 500 générique traduit. Ils vérifient la journalisation de l’erreur, la suppression du ZIP, le cocktail en base, les octets de la photo, la session et le jeton d’API. Aucune copie de secours, aucun plancher de session ni reste de préparation.
 
-Les deux tests obtiennent le 500 générique traduit. Ils vérifient la journalisation de l’erreur, la suppression du ZIP, le cocktail en base, les octets de la photo, la session et le jeton d’API. Aucune copie de secours, aucun plancher de session ni reste de préparation. Les 480 tests de dix suites backend passent, dont les 372 de la route avec les plafonds de C-69 et les verrous DELETE et WAL de C-121. Types, formatage et compilation réussis. Le lint passe seul après un premier échec pendant la suppression d’un dossier temporaire par les tests.
+**Sur le commit propre `0a84265a`.** `openArchive` lit le fichier après le contrôle de taille et avant le `try`. Le constructeur d’`adm-zip` 0.6.1 utilise directement le tampon reçu. Les erreurs d’analyse du ZIP et de sa table d’entrées, dont les doublons, gardent le 400 `errors.invalidBackup`.
 
-**Examen séparé de `validateDatabase`.** La lecture de l’en-tête précède le `try`. À l’intérieur, le `catch` conserve les `BadRequestError` et convertit toute autre erreur en 400, y compris si la lecture du répertoire des migrations échoue. Une panne de lecture du serveur et un contenu SQLite corrompu demanderaient des traitements distincts. Aucune panne injectée à cette étape, aucun changement de cette fonction.
+Le passage lancé à 17 h 26 min 26 s sur ce commit donne 480 succès dans dix fichiers backend, dont 372 dans la route avec les plafonds de C-69 et les verrous DELETE et WAL de C-121. Types, formatage et compilation réussis. Lancé en parallèle de Vitest, le premier lint échoue sur `ENOENT` en parcourant un dossier temporaire `.pre-restore-…`. Le nettoyage concurrent est une explication possible. Relancé seul après Vitest, le lint réussit sans changement de code.
 
-La validation complète, la PR et la relecture indépendante restent à faire.
+### 2026-12-28 · Suites de la relecture locale de `b3e72127`
+
+**Extension de `touches`.** Ajout de [C-122](C-122-restore-migration-read-diagnostic.md) pour isoler le diagnostic du premier appel de `latestAppMigration` dans `validateDatabase`. La lecture du code suggère qu’un échec d’énumération du répertoire des migrations pourrait faire refuser une base saine comme invalide. Aucune reproduction HTTP de cette panne ni modification de cette fonction dans C-114.
+
+La validation complète, la PR et la relecture indépendante de la nouvelle tête restent à faire.
