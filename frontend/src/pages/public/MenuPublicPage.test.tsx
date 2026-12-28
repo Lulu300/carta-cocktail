@@ -3,6 +3,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import i18n from '../../i18n';
+import { AppProviders } from '../../test/appProviders';
 import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import { createTestQueryClient } from '../../test/test-utils';
 import { installIntersectionObserverMock } from '../../test/intersectionObserverMock';
@@ -16,8 +18,10 @@ import {
   buildMenuSection,
   buildSiteSettings,
 } from '../../test/factories';
+import { ADMIN_USER } from '../../test/msw/handlers';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
@@ -25,16 +29,8 @@ import {
 } from '../../test/msw/utils';
 import type { PublicMenu, PublicMenuBottle, PublicMenuCocktail } from '../../types';
 import { axe } from '../../test/axe';
-import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { VIEW_MODE_STORAGE_KEY } from '../../utils/menuViewMode';
 import MenuPublicPage from './MenuPublicPage';
-
-vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: vi.fn(),
-}));
-
-import { useAuth } from '../../contexts/AuthContext';
-import i18n from '../../i18n';
 
 beforeEach(async () => {
   sessionStorage.clear();
@@ -90,17 +86,8 @@ const mojitoMenu = cocktailMenu([
   }),
 ]);
 
-function signIn(isAdmin: boolean) {
-  vi.mocked(useAuth).mockReturnValue({
-    user: isAdmin ? { id: 1, email: 'admin@carta.local' } : null,
-    token: isAdmin ? 'token' : null,
-    login: vi.fn(),
-    logout: vi.fn(),
-    updateSession: vi.fn(),
-    isLoading: false,
-    sessionError: null,
-    retrySession: vi.fn(),
-  });
+function signIn() {
+  localStorage.setItem('token', 'test-token');
 }
 
 /** The next width check answers "narrower than sm", as on a phone. */
@@ -108,14 +95,16 @@ function onPhone() {
   vi.mocked(window.matchMedia).mockReturnValueOnce({ matches: true } as MediaQueryList);
 }
 
-function renderMenu(slug: string) {
+function renderMenu(slug: string, queryClient = createTestQueryClient()) {
   return render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[`/menu/${slug}`]}>
-        <Routes>
-          <Route path="/menu/:slug" element={<MenuPublicPage />} />
-          <Route path="/" element={<p>home page</p>} />
-        </Routes>
+        <AppProviders>
+          <Routes>
+            <Route path="/menu/:slug" element={<MenuPublicPage />} />
+            <Route path="/" element={<p>home page</p>} />
+          </Routes>
+        </AppProviders>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -124,7 +113,6 @@ function renderMenu(slug: string) {
 describe('MenuPublicPage', () => {
   beforeEach(() => {
     installIntersectionObserverMock();
-    signIn(false);
     mockApiResponse('get', '/api/availability/cocktails', {});
   });
 
@@ -175,17 +163,7 @@ describe('MenuPublicPage', () => {
     mockMenu(mojitoMenu);
     mockApiResponse('get', '/api/public/settings', buildSiteSettings({ siteName: 'Chez Lulu' }));
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/menu/cocktails']}>
-          <SiteSettingsProvider>
-            <Routes>
-              <Route path="/menu/:slug" element={<MenuPublicPage />} />
-            </Routes>
-          </SiteSettingsProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderMenu('cocktails', queryClient);
 
     await waitFor(() => expect(document.title).toBe(`${mojitoMenu.name} · Chez Lulu`));
 
@@ -225,12 +203,12 @@ describe('MenuPublicPage', () => {
     });
 
     it('adds the inventory details for a signed-in admin', async () => {
-      signIn(true);
+      signIn();
       mockMenu(suzeMenu);
       renderMenu('aperitifs');
 
       expect(await screen.findByText('B57 (2)')).toBeInTheDocument();
-      expect(screen.getByText('700 ml')).toBeInTheDocument();
+      expect(await screen.findByText('700 ml')).toBeInTheDocument();
       expect(screen.getByText('×2')).toBeInTheDocument();
     });
 
@@ -291,23 +269,82 @@ describe('MenuPublicPage', () => {
       expect(screen.getByText('Apéro maison')).toBeInTheDocument();
     });
 
-    it('lists every location of a bottle in a dialog', async () => {
-      const user = userEvent.setup();
-      mockMenu(
-        bottleMenu(
-          ['Cave', 'Bar', 'Salon', 'Garage'].map((location, index) =>
-            menuBottle(index + 1, { location }),
-          ),
-        ),
-      );
-      renderMenu('aperitifs');
+    describe.each([
+      ['guest', 'fr'],
+      ['guest', 'en'],
+      ['preview', 'fr'],
+      ['preview', 'en'],
+    ])('locations for %s in %s', (viewer, language) => {
+      const preview = viewer === 'preview';
 
-      await user.click(await screen.findByRole('button', { name: 'Voir les 4 emplacements' }));
+      async function renderLocations(locations: (string | null)[]) {
+        await i18n.changeLanguage(language);
+        if (preview) signIn();
+        const menu = bottleMenu(locations.map((location, i) => menuBottle(i + 1, { location })));
+        mockMenu({ ...menu, isPublic: !preview });
+        renderMenu('aperitifs');
+        await screen.findByRole('heading', { name: 'Suze' });
+        if (preview) await screen.findByText(/^(Aperçu|Preview)/);
+      }
 
-      const dialog = screen.getByRole('dialog', { name: 'Suze' });
-      expect(within(dialog).getByText('Garage')).toBeInTheDocument();
-      await user.click(within(dialog).getByRole('button', { name: 'Fermer' }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      it.each([
+        { locations: [null], badges: [] },
+        { locations: ['Cave'], badges: ['Cave'] },
+        { locations: ['Cave', 'Bar'], badges: ['Cave (1)', 'Bar (1)'] },
+        { locations: ['Cave', 'Bar', 'Salon'], badges: ['Cave (1)', 'Bar (1)', 'Salon (1)'] },
+      ])('shows $badges without a detail button', async ({ locations, badges }) => {
+        await renderLocations(locations);
+        expect(screen.queryAllByText(/^(Cave|Bar|Salon)/).map((el) => el.textContent)).toEqual(
+          badges,
+        );
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        { label: '+1', total: 4, extra: [] },
+        { label: '+2', total: 5, extra: ['Bureau'] },
+      ])('opens all $total locations from $label', async ({ label, total, extra }) => {
+        const user = userEvent.setup();
+        const locations = ['Bar', 'Cave', 'Salon', 'Garage', 'Cave', ...extra];
+        await renderLocations(locations);
+
+        const badges = screen.getAllByText(/^(Cave|Bar|Salon|Garage|Bureau)/);
+        expect(badges.map((el) => el.textContent)).toEqual(['Cave (2)', 'Bar (1)', 'Salon (1)']);
+        if (preview) {
+          expect(screen.getByText('700 ml')).toBeVisible();
+          expect(screen.getByText(`×${locations.length}`)).toBeVisible();
+        } else {
+          expect(screen.queryByText(/700 ml|×\d+/)).not.toBeInTheDocument();
+        }
+
+        const name =
+          language === 'fr'
+            ? `${label} – Voir les ${total} emplacements`
+            : `${label} – Show all ${total} locations`;
+        const button = screen.getByRole('button', { name });
+        expect(button.textContent).toBe(label);
+        if (label === '+1') {
+          screen.getByRole('searchbox').focus();
+          await user.tab();
+          expect(button).toHaveFocus();
+          await user.keyboard('{Enter}');
+        } else {
+          await user.click(button);
+        }
+
+        const dialog = within(screen.getByRole('dialog', { name: 'Suze' }));
+        const details = dialog.getAllByRole('listitem');
+        expect(details).toHaveLength(total);
+        ['Cave', 'Bar', 'Salon', 'Garage', ...extra].forEach((location, index) => {
+          const item = within(details[index]!);
+          expect(item.getByText(location)).toBeVisible();
+          expect(item.getByText(index === 0 ? '2' : '1')).toBeVisible();
+        });
+        expect(dialog.queryByText(/700 ml|×\d+/)).not.toBeInTheDocument();
+        const close = language === 'fr' ? 'Fermer' : 'Close';
+        await user.click(dialog.getByRole('button', { name: close }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
     });
   });
 
@@ -692,19 +729,31 @@ describe('MenuPublicPage', () => {
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     });
 
-    it('shows the stock of each cocktail to a signed-in admin only', async () => {
-      signIn(true);
+    it('shows stock without a preview banner on a published menu after sign-in', async () => {
+      signIn();
+      const confirmSession = holdApiResponse('get', '/api/auth/me', ADMIN_USER);
+      const session = captureRequest('get', '/api/auth/me');
       mockApiResponse('get', '/api/availability/cocktails', {
         1: buildAvailability({ cocktailId: 1, maxServings: 4 }),
       });
+      const stock = captureRequest('get', '/api/availability/cocktails');
       mockMenu(mojitoMenu);
-      renderMenu('cocktails');
 
-      expect(await screen.findByText('4 doses')).toBeInTheDocument();
+      try {
+        renderMenu('cocktails');
+        expect(await screen.findByText('Mojito')).toBeVisible();
+        await waitFor(() => expect(session.count()).toBe(1));
+        expect(stock.count()).toBe(0);
+      } finally {
+        confirmSession();
+      }
+
+      expect(await screen.findByText('4 doses')).toBeVisible();
+      expect(screen.queryByText(/^Aperçu/)).not.toBeInTheDocument();
     });
 
     it('tells measured servings from unmeasured stock for a signed-in admin (C-78)', async () => {
-      signIn(true);
+      signIn();
       mockApiResponse('get', '/api/availability/cocktails', {
         1: buildAvailability({ cocktailId: 1, maxServings: 1166 }),
         2: buildAvailability({ cocktailId: 2, maxServings: 999, unlimitedServings: true }),
@@ -717,7 +766,7 @@ describe('MenuPublicPage', () => {
     });
 
     it('tells the signed-in admin that an unpublished menu is a preview (U25)', async () => {
-      signIn(true);
+      signIn();
       mockMenu(cocktailMenu(mojitoMenu.cocktails, { isPublic: false }));
       renderMenu('cocktails');
 
@@ -726,15 +775,6 @@ describe('MenuPublicPage', () => {
           'Aperçu : cette carte n’est pas publiée, les invités ne la voient pas.',
         ),
       ).toBeInTheDocument();
-    });
-
-    it('shows no preview banner on a published menu', async () => {
-      signIn(true);
-      mockMenu(mojitoMenu);
-      renderMenu('cocktails');
-
-      await screen.findByText('Mojito');
-      expect(screen.queryByText(/^Aperçu/)).not.toBeInTheDocument();
     });
 
     it('does not request the stock for a guest', async () => {
@@ -751,7 +791,6 @@ describe('MenuPublicPage', () => {
 describe('MenuPublicPage accessibility', () => {
   beforeEach(() => {
     installIntersectionObserverMock();
-    signIn(false);
   });
 
   afterEach(() => {

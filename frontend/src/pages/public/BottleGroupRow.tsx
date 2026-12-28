@@ -16,45 +16,51 @@ export default function BottleGroupRow({
   onShowLocations,
 }: BottleGroupRowProps) {
   const { t } = useTranslation();
-  const hasStrength = group.alcoholPercentage !== null;
-  const hiddenLocationCount = group.locations.length - MAX_VISIBLE_LOCATIONS;
+  const { alcoholPercentage, count: bottleCount, locations } = group;
+  const hasStrength = alcoholPercentage !== null;
+  const locationCount = locations.length;
+  const moreLabel =
+    locationCount > MAX_VISIBLE_LOCATIONS && `+${locationCount - MAX_VISIBLE_LOCATIONS}`;
 
   return (
     <div className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <h3 className="text-lg font-medium">{group.name}</h3>
-          {showInventory && group.count > 1 && (
+          {showInventory && bottleCount > 1 && (
             <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
-              ×{group.count}
+              ×{bottleCount}
             </span>
           )}
         </div>
         <div className="flex items-center gap-3 mt-1 text-sm text-fg-muted">
-          {hasStrength && <span>{t('units.abv', { value: group.alcoholPercentage })}</span>}
+          {hasStrength && <span>{t('units.abv', { value: alcoholPercentage })}</span>}
           {hasStrength && showInventory && <span aria-hidden="true">•</span>}
           {showInventory && <span>{t('units.ml', { value: group.capacityMl })}</span>}
         </div>
       </div>
-      {group.locations.length > 0 && (
+      {locationCount > 0 && (
         <div className="flex items-center gap-1 flex-wrap justify-end max-w-xs">
-          {group.locations.slice(0, MAX_VISIBLE_LOCATIONS).map((location) => (
+          {locations.slice(0, MAX_VISIBLE_LOCATIONS).map(({ name, count }) => (
             <span
-              key={location.name}
+              key={name}
               className="bg-surface-2 text-fg-muted text-xs px-2 py-0.5 rounded-full"
             >
-              {location.name}
-              {group.count > 1 && ` (${location.count})`}
+              {name}
+              {bottleCount > 1 && ` (${count})`}
             </span>
           ))}
-          {hiddenLocationCount > 0 && (
+          {moreLabel && (
             <button
               type="button"
               onClick={() => onShowLocations(group)}
-              aria-label={t('public.showAllLocations', { count: group.locations.length })}
+              aria-label={t('public.showAllLocations', {
+                label: moreLabel,
+                count: locationCount,
+              })}
               className="text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1"
             >
-              +{hiddenLocationCount}
+              {moreLabel}
             </button>
           )}
         </div>
