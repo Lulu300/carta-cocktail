@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-122, C-98]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/services/backupService.test.ts, docs/operations.md]
 sources: []
-branch:
+branch: fix/C-123-restore-migration-read-denied
 pr:
 ---
 
@@ -50,3 +50,11 @@ Ne modifier ni les permissions ni le contenu du dossier réel. Un dossier absent
 ## Journal
 
 - 2026-12-28 — Accord explicite du propriétaire pour un correctif distinct du diagnostic C-122. Si la première énumération des migrations échoue avec `EACCES` pendant la validation d’une archive saine, répondre 500 avec `errors.serverError` traduit, journaliser le motif précis en interne et laisser l’administrateur réessayer manuellement. Les archives invalides gardent leur 400. Un autre auteur prendra ce correctif après C-98, dans son propre worktree et sa propre PR.
+
+### 2026-12-28 · Correctif local soumis à relecture
+
+Sur `7a0cc702`, les deux tests adaptés de C-122 échouent avant correction. En français et en anglais, le serveur répond 400 avec `errors.invalidBackup` et aucun appel à `console.error`. Après correction, le gestionnaire commun répond 500 avec le seul champ `error` traduit et journalise une fois `Restore validation failed before replacement: access denied listing migrations (EACCES)`, sans reprendre le chemin ni l’exception d’origine.
+
+L’espion relève une seule énumération, sans création du dossier de préparation des photos ni déconnexion de la base active. L’inode, la ligne du cocktail, les octets de la photo, les accès par session et jeton, la liste des copies de secours et l’absence de plancher des sessions restent inchangés. Le ZIP reçu, la base extraite et ses annexes ne subsistent pas. Seul le nouvel import explicite des mêmes octets atteint les deux lectures, restaure le cocktail et sa photo (200) et révoque les anciens accès (401).
+
+Les témoins conservent les refus 400 pour le contenu invalide, le schéma trop récent et les clés étrangères rompues. Le traitement de `EIO`, du dossier absent ou vide, de la lecture du ZIP et des verrous DELETE et WAL reste inchangé. Le guide décrit la reprise manuelle et les précautions si le motif du 500 reste inconnu. Validation complète et publication en attente.
