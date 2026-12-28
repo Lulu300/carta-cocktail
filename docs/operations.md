@@ -344,6 +344,17 @@ Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par 
 
 Après un succès, reconnectez-vous et contrôlez les cartes, les recettes, le stock et les photos avant de relancer vos scripts.
 
+**Violations de clés étrangères (HTTP 400).** Une référence dans la sauvegarde pointe vers un enregistrement absent. La page Paramètres indique le nombre de références rompues. Ce nombre peut dépasser celui des lignes concernées. Carta vérifie uniquement les clés étrangères déclarées dans le schéma de la sauvegarde. Une clé étrangère facultative peut valoir `NULL`. En cas de refus, la base en service, les sessions et les photos restent inchangées.
+
+Conservez le ZIP original intact. Dans un dossier privé et vide, hors des volumes en service, extrayez uniquement `database.db` à partir d’une copie du ZIP. Lancez ces contrôles en lecture seule sur le fichier extrait.
+
+```sh
+sqlite3 -readonly database.db 'PRAGMA integrity_check;'
+sqlite3 -readonly database.db "SELECT count(*) FROM temp.pragma_foreign_key_check(NULL, 'main');"
+```
+
+Le premier contrôle peut renvoyer `ok` même si le second signale des violations. Choisissez une sauvegarde que vous savez saine et pour laquelle les deux contrôles renvoient `ok` et `0`, puis [testez sa restauration sur une installation isolée](#tester-une-restauration). Carta ne répare pas les références rompues lors de la restauration.
+
 **En cas de HTTP 500**, repérez la tentative dans le journal du backend. Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
 
 | Mode effectif | Message du backend |

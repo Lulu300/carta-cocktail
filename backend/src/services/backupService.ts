@@ -21,6 +21,7 @@ import { BadRequestError, ConflictError } from '../errors';
 import { beginSwitch, requireRecovery, withRestore, writesPaused } from './maintenance';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
 import { hasApiTokenTable } from './apiTokenService';
+import { countForeignKeyViolations } from './integrityService';
 import {
   UPLOADS_STAGING_PREFIX,
   UPLOADS_ASIDE_PREFIX,
@@ -211,6 +212,14 @@ function removeSqliteSideFiles(dbPath: string): void {
   }
 }
 
+/** Older backups need only the constraints declared in their own schema. */
+async function requireValidForeignKeys(client: PrismaClient): Promise<void> {
+  const foreignKeyViolations = await countForeignKeyViolations(client);
+  if (foreignKeyViolations) {
+    throw new BadRequestError('errors.backupForeignKeyViolations', { foreignKeyViolations });
+  }
+}
+
 /**
  * Checks that the extracted file is a sound Carta Cocktail database this version
  * can run. Read the photo references here while this database is open.
@@ -234,6 +243,7 @@ async function validateDatabase(dbPath: string) {
     if (schemaVersion && appSchemaVersion && schemaVersion > appSchemaVersion) {
       throw new BadRequestError('errors.backupSchemaTooNew');
     }
+    await requireValidForeignKeys(client);
     return { schemaVersion, originals: new Set(await referencedPhotos(client)) };
   } catch (err) {
     // A file with a valid header can still be unreadable (truncated, encrypted)

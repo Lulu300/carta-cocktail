@@ -15,6 +15,9 @@ import {
   seedRequiredData,
   seedIngredient,
   seedCocktail,
+  seedCategory,
+  seedMenu,
+  addCocktailToMenu,
   prisma,
   request,
   authHeader,
@@ -4204,11 +4207,22 @@ describe('backup and API tokens', () => {
 
   it('should restore a backup made before the table existed', async () => {
     const { header } = await seedApiToken();
+    // The manual audit flags these names, but neither breaks a foreign key.
+    await seedCategory({ name: 'Rum' });
+    await seedCategory({ name: 'RUM' });
+    const menu = await seedMenu();
+    const cocktail = await seedCocktail();
+    const entry = await addCocktailToMenu(menu.id, cocktail.id, { menuSectionId: null });
     const backup = await withDatabaseChanged(await exportBackup(), ['DROP TABLE "ApiToken"']);
+    await prisma.menuCocktail.deleteMany();
+    await prisma.category.deleteMany();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(200);
+    expect(res.body.restartRecommended).toBe(true);
+    expect(await prisma.menuCocktail.findMany()).toEqual([entry]);
+    expect(await prisma.category.count()).toBe(2);
     // Before the restart: "Sign out everywhere" still ends the sessions, without the table
     const session = await currentSessionHeader();
     const logoutAll = await request.post('/api/auth/logout-all').set(session);
@@ -4637,6 +4651,77 @@ describe('backup import validation', () => {
       await backfillImageVariants(prisma);
     },
   );
+
+  it.each([
+    [
+      'en',
+      'Restore refused. Foreign key violations: 3. No data was replaced. Check a copy of the backup as described in docs/operations.md.',
+    ],
+    [
+      'fr',
+      'Restauration refusée. Nombre de violations de clés étrangères : 3. Aucune donnée remplacée. Vérifiez une copie de la sauvegarde en suivant docs/operations.md.',
+    ],
+  ])(
+    'refuses broken foreign keys before switching and accepts a healthy retry (%s)',
+    async (language, error) => {
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      // Two missing parents on one row count separately. Only the extracted copy is damaged.
+      const broken = await withDatabaseChanged(backup, [
+        'PRAGMA foreign_keys = OFF',
+        'INSERT INTO MenuCocktail (menuId, cocktailId) VALUES (91001, 91002)',
+        "INSERT INTO CocktailInstruction (cocktailId, stepNumber, text) VALUES (91003, 1, 'Private recipe')",
+      ]);
+      await withDatabaseFile(
+        new AdmZip(broken).getEntry('database.db')!.getData(),
+        async (client) => {
+          expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([
+            { integrity_check: 'ok' },
+          ]);
+          expect(await client.$queryRaw`PRAGMA foreign_key_check`).toHaveLength(3);
+        },
+      );
+      const expectArchiveRemoved = trackReceivedArchive();
+      const disconnect = vi.spyOn(prisma, '$disconnect');
+
+      const refused = await importBackup(broken, language);
+
+      expect(refused.status).toBe(400);
+      expect(expectContract(ApiError, refused.body)).toEqual({
+        error,
+        details: { foreignKeyViolations: 3 },
+      });
+      expect(disconnect).not.toHaveBeenCalled();
+      expectArchiveRemoved();
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      const restored = await importBackup(backup, language);
+      await backfillImageVariants(prisma);
+      expect(restored.status).toBe(200);
+      expect(await cocktailNames()).toEqual(['Saved']);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+
+  it('detects an orphan before token removal even if a table shadows the SQLite check', async () => {
+    const backup = await withDatabaseChanged(await exportBackup(), [
+      'CREATE TABLE pragma_foreign_key_check (id INTEGER)',
+      'PRAGMA foreign_keys = OFF',
+      `INSERT INTO ApiToken (userId, name, tokenHash, lastFour, scope, expiresAt)
+       VALUES (91001, 'Private name', 'unused', '0000', 'READ_ONLY', 0)`,
+    ]);
+
+    const res = await importBackup(backup);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: en.errors.backupForeignKeyViolations.replace('{{foreignKeyViolations}}', '1'),
+      details: { foreignKeyViolations: 1 },
+    });
+  });
 
   it('skips both enumerations when the migrations folder is missing', async () => {
     await recordMigration(latestAppMigration()!);
