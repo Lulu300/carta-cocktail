@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [C-113]
 touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md]
 sources: []
-branch:
+branch: feature/C-121-restore-external-writer
 pr:
 ---
 
@@ -53,3 +53,15 @@ La première sonde sur macOS avec Prisma 7.10.1 comparait deux délais sur le co
 En DELETE sous verrou maintenu, la base `c64ef279` (5 000 ms) a répondu 200 en 29,1 ms et C-113 `54ba85f7` (0 ms) en 24,3 ms. Sur les deux versions, le chemin désignait déjà un nouvel inode et le serveur lisait les données restaurées avec la nouvelle photo. La session précédente était invalidée. Le tiers lisait encore les anciennes données avant son annulation. Après fermeture et réouverture, le contrôle d’intégrité a réussi. Le remplacement sous verrou sans WAL précède donc C-113.
 
 Le refus en WAL sous verrou maintenu précède aussi C-113. Les résultats différents en cas de libération brève pendant le checkpoint sont consignés dans le Journal de C-113. Aucune écriture tierce testée ici.
+
+### 2026-12-28 · Décision du propriétaire en attente
+
+Les essais sur copies synthétiques ont révélé deux risques graves. En DELETE, une écriture validée par un tiers sur l’ancien fichier manquait à la fois dans la base restaurée et dans la copie `pre-restore`. En WAL, malgré une réponse HTTP 200, la corruption causée par une écriture tierce tardive persistait après réouverture. La relecture indépendante confirme ces constats. Les essais ont élargi la fenêtre de concurrence et ne permettent pas d’en estimer la fréquence en exploitation. Un contrôle ponctuel ne détecte pas un tiers qui intervient entre ce contrôle et le renommage.
+
+**Question transmise au propriétaire.** Dans les deux modes, faut-il réserver au seul backend la base, ses journaux et les photos pendant toute la restauration et la reprise, en fermant aussi les connexions directes inactives et en empêchant leur réouverture ? Quelle portée retenir pour C-121 ?
+
+- Documenter cette consigne et ajouter les tests, sans changer le comportement.
+- En complément, si un écrivain est déjà détectable en DELETE, refuser immédiatement avant tout effet sur les données, les fichiers et les sessions. Faut-il alors conserver le 500 générique avec un diagnostic interne spécifique ou prévoir un 409 dédié, traduit en français et en anglais ? Dans les deux cas, le renvoi serait manuel après libération du verrou.
+- Étudier une restauration hors ligne si l’exclusivité des accès doit être garantie face à un tiers.
+
+**Reprise.** Attendre que la coordination transmette le choix explicite du propriétaire, y compris la réponse à renvoyer si le refus en DELETE est retenu. Consigner ce choix ici avant de reprendre les seuls travaux autorisés. La décision de C-113 sur le checkpoint WAL reste inchangée.
