@@ -4,7 +4,13 @@ import os from 'os';
 import path from 'path';
 import type { PrismaClient } from '../generated/prisma/client';
 import { TEST_DATABASE_PATH } from '../test/testDatabase';
-import { checkpointWal, configureSqlite, createPrismaClient, prisma } from './prisma';
+import {
+  checkpointWal,
+  configureSqlite,
+  createPrismaClient,
+  prisma,
+  serveWithoutLockWait,
+} from './prisma';
 
 // WAL needs a local file system, so these databases live in the OS temp folder
 let tmpDir: string;
@@ -176,16 +182,16 @@ describe('DateTime storage', () => {
 });
 
 describe('prisma client connection', () => {
-  // lib/prisma.ts relies on the 5 s default of better-sqlite3 instead of a
-  // pragma: the check fails if an upgrade of the adapter drops it
-  it('should wait on a locked database', async () => {
-    const client = openClient();
-    const timeouts = await Promise.all(
-      Array.from({ length: 20 }, () => readPragma(client, 'busy_timeout')),
-    );
-
-    for (const timeout of timeouts) {
-      expect(Number(timeout)).toBeGreaterThanOrEqual(5000);
+  it('keeps the driver timeout through startup and for temporary clients only', async () => {
+    try {
+      expect(await readPragma(prisma, 'busy_timeout')).toBe('5000');
+      await serveWithoutLockWait();
+      expect(await readPragma(prisma, 'busy_timeout')).toBe('0');
+      const temporary = openClient();
+      await configureSqlite(temporary, {});
+      expect(await readPragma(temporary, 'busy_timeout')).toBe('5000');
+    } finally {
+      await prisma.$disconnect();
     }
   });
 });

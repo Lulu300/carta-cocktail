@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { onlineManager } from '@tanstack/react-query';
 import { ApiError } from '../services/api';
 import { createQueryClient, shouldRetryQuery } from './queryClient';
@@ -32,6 +32,26 @@ describe('shouldRetryQuery', () => {
 });
 
 describe('createQueryClient', () => {
+  it('sends a refused modification once and still retries a read twice on 503', async () => {
+    const client = createQueryClient();
+    const busy = new ApiError(503, 'Database busy');
+    const write = vi.fn().mockRejectedValue(busy);
+    const read = vi.fn().mockRejectedValue(busy);
+    try {
+      const mutation = client
+        .getMutationCache()
+        .build(client, { mutationFn: write, retryDelay: 0 });
+      await expect(mutation.execute(undefined)).rejects.toBe(busy);
+      expect(write).toHaveBeenCalledOnce();
+      await expect(
+        client.fetchQuery({ queryKey: ['units'], queryFn: read, retryDelay: 0 }),
+      ).rejects.toBe(busy);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      client.clear();
+    }
+  });
+
   it('caches data for 30 seconds, ignores window focus and uses the retry rule', () => {
     const queries = createQueryClient().getDefaultOptions().queries;
     expect(queries?.staleTime).toBe(30_000);

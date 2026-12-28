@@ -43,6 +43,7 @@
     "backupPhotoNameCollision": "Deux noms de photos désignent le même fichier sur ce volume. Aucune donnée remplacée. Restaurez sur un volume qui distingue les deux noms. Consultez docs/operations.md pour la récupération.",
     "backupPhotoPathConflict": "Impossible de garantir la restauration d’une photo au chemin attendu sur ce volume. Aucune donnée remplacée. Consultez docs/operations.md pour plus de détails.",
     "backupSchemaTooNew": "Cette sauvegarde vient d’une version plus récente de Carta Cocktail : mettez l’application à jour avant de la restaurer",
+    "databaseBusy": "La base de données était occupée. Cette modification n’a pas été enregistrée. Réessayez dans un instant.",
     "restoreMaintenance": "Restauration en cours. Cette opération est temporairement indisponible. Réessayez après la restauration.",
     "restoreInProgress": "Une restauration de sauvegarde est déjà en cours : attendez qu’elle se termine, puis rechargez la page et reconnectez-vous (la restauration ferme toutes les sessions)",
     "exportInProgress": "Une sauvegarde est en cours d’export : attendez la fin de son téléchargement, puis relancez la restauration",
