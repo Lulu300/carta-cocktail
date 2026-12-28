@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfirmProvider } from '../../contexts/ConfirmContext';
+import { ConfirmProvider, useConfirm } from '../../contexts/ConfirmContext';
 import i18n from '../../i18n';
 import SettingsPage from '../../pages/admin/SettingsPage';
 import { currentTokenSession } from '../../queries/apiTokens';
@@ -16,7 +16,7 @@ import {
   mockApiResponse,
   mockRateLimited,
 } from '../../test/msw/utils';
-import { act, render, screen, waitFor, within } from '../../test/test-utils';
+import { act, fireEvent, render, screen, waitFor, within } from '../../test/test-utils';
 import { toast } from '../ui/ToastStore';
 import ApiTokenSettings from './ApiTokenSettings';
 
@@ -161,23 +161,41 @@ describe.each([true, false])('storage changed while mounted (removed: %s)', (rem
     },
   );
 
-  it('ignores a confirmation left open across a storage notification', async () => {
-    const user = userEvent.setup();
-    mockApiResponse('get', path, [previous]);
-    const writes = captureRequest('delete', path + '/7');
-    const client = open();
-    await user.click(await screen.findByRole('button', { name: 'Revoke Report' }));
-    changeSession(remove);
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
-    });
-    await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
-    );
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    await reopen(remove);
-    expect(writes.count()).toBe(0);
-  });
+  it.each(['escape', 'confirm'])(
+    'returns focus after a stale confirmation (%s)',
+    async (answer) => {
+      const user = userEvent.setup();
+      mockApiResponse('get', path, [previous]);
+      const writes = captureRequest('delete', path + '/7');
+      const creates = captureRequest('post', path);
+      render(
+        <AppProviders>
+          <ConfirmProvider>
+            <SettingsPage />
+          </ConfirmProvider>
+        </AppProviders>,
+      );
+      const site = await screen.findByLabelText(/Site Name/);
+      await user.clear(site);
+      await user.type(site, 'Unsaved name');
+      await user.click(await screen.findByRole('button', { name: 'Revoke Report' }));
+      changeSession(remove);
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+      });
+      const dialog = screen.getByRole('alertdialog');
+      const button = screen.getByRole('button', { name: 'Reopen API tokens' });
+      expect(button).not.toHaveFocus();
+      if (answer === 'escape') fireEvent(dialog, new Event('cancel', { cancelable: true }));
+      else await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+      await waitFor(() => expect(button).toHaveFocus());
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      await reopen(remove);
+      expect(writes.count()).toBe(0);
+      expect(creates.count()).toBe(0);
+      expect(site).toHaveValue('Unsaved name');
+    },
+  );
 
   it.each(['post', 'delete'] as const)(
     'discards the pending %s response without replay',
@@ -211,6 +229,46 @@ describe.each([true, false])('storage changed while mounted (removed: %s)', (rem
       expect(writes.count()).toBe(1);
     },
   );
+});
+
+function OtherQuestion() {
+  const confirm = useConfirm();
+  return <button onClick={() => void confirm({ title: 'Other question' })}>Ask</button>;
+}
+
+it.each(['field', 'dialog', 'page'])('does not steal focus from another %s', async (target) => {
+  const user = userEvent.setup();
+  mockApiResponse('get', path, [previous]);
+  const view = render(
+    <ConfirmProvider>
+      <OtherQuestion />
+      <input aria-label="Other field" />
+      <ApiTokenSettings />
+    </ConfirmProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Revoke Report' }));
+  changeSession(false);
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
+  const button = screen.getByRole('button', { name: 'Reopen API tokens' });
+  const focus = vi.spyOn(button, 'focus');
+  if (target === 'dialog') {
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Other question' });
+    expect(dialog).toBeVisible();
+    // The replacement still owns focus even while its controls are changing.
+    within(dialog).getByRole('button', { name: 'Confirm' }).blur();
+  } else {
+    fireEvent(screen.getByRole('alertdialog'), new Event('cancel', { cancelable: true }));
+    // Let the answer settle before moving away, but before the next frame.
+    await Promise.resolve();
+    if (target === 'field') screen.getByLabelText('Other field').focus();
+    else view.unmount();
+  }
+  await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(focus).not.toHaveBeenCalled();
+  if (target === 'field') expect(screen.getByLabelText('Other field')).toHaveFocus();
 });
 
 it('drops an already visible secret on storage notification and preserves the other settings', async () => {

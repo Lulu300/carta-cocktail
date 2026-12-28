@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -150,16 +150,17 @@ function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
 export default function ApiTokenSettings() {
   const { t } = useTranslation();
   const { session, signedOut, reopen } = useTokenSession();
+  const reopenButton = useRef<HTMLButtonElement>(null);
   return (
     <section className="bg-surface border border-line rounded-card p-6 mb-8">
       <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
       {session ? (
-        <TokenControls session={session} />
+        <TokenControls session={session} reopenButton={reopenButton} />
       ) : (
         <Alert tone="danger" aria-label={t('settings.apiTokens.title')}>
           <p>{t('settings.apiTokens.sessionChanged')}</p>
           {signedOut && <p>{t('settings.apiTokens.signIn')}</p>}
-          <Button variant="secondary" onClick={reopen}>
+          <Button ref={reopenButton} variant="secondary" onClick={reopen}>
             {t('settings.apiTokens.reopen')}
           </Button>
         </Alert>
@@ -169,7 +170,13 @@ export default function ApiTokenSettings() {
 }
 
 // Unmount the whole draft and one-time secret before adopting a new session.
-function TokenControls({ session }: { session: TokenSession }) {
+function TokenControls({
+  session,
+  reopenButton,
+}: {
+  session: TokenSession;
+  reopenButton: React.RefObject<HTMLButtonElement | null>;
+}) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const tokens = useApiTokens(session);
@@ -205,6 +212,20 @@ function TokenControls({ session }: { session: TokenSession }) {
       confirmLabel: t('settings.apiTokens.revoke'),
       tone: 'danger',
     });
+    // The question outlives its trigger on a session change. Let the native
+    // dialog restore focus first, including when another question replaces it.
+    const fallback = reopenButton.current;
+    if (fallback) {
+      requestAnimationFrame(() => {
+        if (
+          fallback.isConnected &&
+          document.activeElement === document.body &&
+          !document.querySelector('dialog[open]')
+        )
+          fallback.focus();
+      });
+      return;
+    }
     if (!confirmed) return;
     revokeToken.mutate(token.id, {
       onSuccess: () => {
