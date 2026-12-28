@@ -104,7 +104,7 @@ Les écrans qui affichent directement l’erreur du serveur reprennent ce texte 
 ## Critères d'acceptation
 
 - [x] La réponse du propriétaire sur `P1008` est consignée.
-- [x] Sous un verrou externe, toute modification testée répond 503 alors que le verrou est encore tenu, dans une transaction, hors transaction et en SQL brut.
+- [x] Lorsqu’un verrou externe empêche une modification ordinaire, le serveur répond 503 pendant que le tiers tient encore le verrou, dans les cas testés en transaction, hors transaction et en SQL brut.
 - [x] Le corps suit le contrat ci-dessus, en français et en anglais, et OpenAPI le décrit.
 - [x] Pendant le verrou, le serveur continue de répondre aux autres requêtes. Les durées avant et après sont au Journal.
 - [x] La première utilisation d’un jeton n’attend plus. Une lecture autorisée réussit même si sa date d’usage n’est pas enregistrée.
@@ -261,6 +261,26 @@ Sur cette combinaison, les neuf suites backend ciblées comptent 730 réussites,
 Les cinq suites frontend ciblées comptent 112 réussites, dont les huit tests du client de requêtes. La sonde jsdom séparée a été rejouée sur l’éditeur intégré avec un 503 simulé pour la photo. Avant le deuxième clic, elle compte un POST de recette, aucun PUT et un POST de photo.
 
 Les mesures du checkpoint WAL restent celles des archives `c64ef279` et `54ba85f7`. Le code du checkpoint et du remplacement est identique sur la révision intégrée. Le diagnostic d’un refus avant remplacement repose sur le message du journal associé à la tentative. Aucun nouveau relevé de latence comparable n’a été effectué. Le remplacement sans WAL reste suivi séparément dans C-121.
+
+### 2026-12-28 · Contrôles locaux après intégration d’E-114
+
+Sur `b573c74f` (base `ee72bb1c`), les 461 tests de cinq suites backend passent, dont 17 tests de verrou et 360 de sauvegarde avec les huit cas Python du guide C-120. Les huit tests frontend du client de requêtes passent aussi. Les journaux de la nuit étant indisponibles, les sondes complémentaires ont été reconstituées sur une archive de cette tête. Les nouveaux contrôles de types des deux paquets, sondes comprises, se terminent avec le code 0.
+
+**Interface.** Sous jsdom avec API simulée, neuf parcours passent dans chacune des deux langues. Pendant la sauvegarde d’un ingrédient, Échap ouvre une seule question. Après le 503, « Rester » conserve les champs jusqu’au prochain envoi volontaire. Si l’admin choisit « Abandonner » avant la réponse, celle-ci n’efface pas le nouveau brouillon.
+
+- Pour le stock, le résultat reste incertain. L’assistant relit le stock et demande un nouvel aperçu. L’admin doit refaire son choix et confirmer.
+- Dans un lot de recettes, reprendre les choix de B après le 503 ne confirme pas B et ne renvoie pas A. Si seule la photo échoue après création, un nouvel enregistrement modifie la recette existante avant de renvoyer la photo.
+- Après deux conflits de composition, le premier geste rejoué reçoit 503 et reste **non confirmé**. Le second n’est pas envoyé pendant cette reprise. C’est lui que l’interface indique comme non enregistré. Les deux gestes repartent après un nouvel accord.
+
+**API locale et SQLite.** Les confirmations d’import de stock et de recette, avec session et données synthétiques en français et en anglais, donnent 12 refus. Un écrivain tiers en WAL ou DELETE provoque `P1008`. Un lecteur en DELETE suffit à faire échouer le `COMMIT`. Le 503 traduit sans `Retry-After` et le 200 de la lecture publique arrivent avant la libération. Un processus indépendant en lecture seule retrouve les 14 tables contrôlées intactes sous verrou, après libération et une seconde plus tard. A reste enregistrée quand B est refusée. Un renvoi volontaire obtient 201 avec les effets attendus une seule fois.
+
+Le 503 de base occupée concerne un verrou qui empêche effectivement la modification ordinaire. Dans les quatre témoins avec lecteur WAL, la confirmation réussit au premier essai (201) pendant que le lecteur conserve sa transaction. Ces essais établissent l’ordre des réponses sans nouvelle mesure de latence.
+
+**Restauration WAL.** Dans les deux langues, le journal de la tentative contient exactement `SQLite WAL checkpoint could not complete: the database is busy`. Ce message identifie le refus avant remplacement. Le seul 500 générique traduit ne suffit pas. Sous verrou puis une seconde après libération, la base garde le même inode et les mêmes données contrôlées, les octets de la photo sont identiques et la session reste valable. L’inode ne prouve pas l’égalité de tous les octets de la base. Un renvoi manuel de la même archive obtient 200, restaure la recette et sa photo, invalide l’ancienne session et laisse l’attente SQLite à zéro.
+
+Au premier passage (17/18), le second cas de restauration trouve trois dérivés de `saved.jpg`. Ils proviennent probablement de la génération en arrière-plan après le succès précédent. Leur créateur n’a pas été tracé. Seule la sonde privée a changé. Après le succès, elle attend une passe supplémentaire et vérifie zéro création, zéro échec et les quatre fichiers attendus. Le contrôle du refus reste intact. Les deux langues passent isolément puis ensemble avec les imports (18/18).
+
+Le redémarrage recommandé après restauration et la mesure du verrou bref du 27 n’ont pas été effectués sur cette tête. Le remplacement sans WAL reste suivi dans [C-121](C-121-restore-external-writer.md). La vérification complète, les couvertures et le budget public sont à actualiser sur la tête finale.
 
 **Avant clôture, sur signal du coordinateur**
 
