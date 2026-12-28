@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
 sources: []
-branch:
+branch: fix/C-116-folder-before-unmakeable-copy
 pr:
 ---
 
@@ -48,3 +48,19 @@ Le rattrapage s’arrête à la première copie impossible : tenir compte de l�
 ### 2026-12-26 · Découverte pendant C-110
 
 Signalé par la relecture intermédiaire de C-110, puis reproduit par une sonde temporaire. Fiche ouverte à la demande du coordinateur. Aucun code écrit.
+
+### 2026-12-28 · Correction locale et témoins synthétiques
+
+Base `00f4357edba4cb8df5ba68472859e0e0cc0ff6d9`, code et tests `5a815c16ba624d95903f88bab4e60abfe705da30`, Node 26.15.0. Aucune installation ni archive réelle examinée.
+
+**Avant modification du service.** Le JPEG de 400 × 17 000 se décode. Le rattrapage échoue sur le premier WebP manquant, même si celui de 960 px est déjà fourni et qu’il commence donc par celui de 480 px. Pour 960 × 17 000, le premier WebP échoue aussi, mais si son chemin existe, le rattrapage produit le second en 480 × 8 500 et le JPEG. Il saute même un dossier au chemin final. Quatre imports témoins reçoivent à tort 400 sur la base. Avec les sept tests définitifs, un cinquième échec apparaît à la reprise quand seul le dossier au chemin de 960 px reste.
+
+**Coût et choix.** Sur ces deux images, une observation par cas donne 15 à 20 ms pour `canMakeVariants` en échec et 102 à 111 ms pour la copie de 480 px réalisable. Sur 1 200 × 17 000, les deux WebP prennent 383 ms, contre 32 ms pour le décodage seul. Ces durées locales ne prédisent pas celles d’un import complet. Le contrôle réutilise C-110 et ne lit la photo qu’en présence d’un dossier en conflit. Il peut refaire un encodage si plusieurs dossiers occupent des chemins finaux. Ce coût ciblé permet de lever les refus injustifiés sans changer le rattrapage.
+
+**Correction.** `requireRoomForCopies` vérifie les copies manquantes dans l’ordre jusqu’à celle dont le chemin final ou temporaire est occupé. Une copie déjà présente dispense de vérifier son `.partial`. Après un échec au chemin final, les copies suivantes restent à vérifier puisque le rattrapage saute ce dossier. Après un échec sur une copie absente, il s’arrête. Le refus reste antérieur à la bascule dès qu’une source peut faire la copie.
+
+**Résultats locaux.** Les sept cas passent. Les imports acceptés conservent les octets des originaux, homonymes et copies, avec `skippedFiles = 0`. Les refus préservent la base, les photos, la session et le jeton d’API. La reprise sans obstacle au chemin de 480 px produit le WebP attendu. Les tests de la route, du service, des variantes et du partage public donnent 432 réussites, dont les diagnostics C-98, C-114, C-121 et C-123. Un test d’export qui change les permissions d’un fichier est exclu. Couverture limitée à `backupService.ts`, 508/512 lignes et 9/9 lignes modifiées.
+
+Format, contrôle de format, types, lint et compilation backend passent. Le service passe de 1 298 à 1 295 lignes et le fichier de tests de 4 842 à 4 901. Le score ESLint de `requireRoomForCopies` passe de 4 à 9. Aucun nouveau score supérieur à 10.
+
+**Reprise.** Sur signal du coordinateur, vérification ciblée réelle, publication puis vérification complète et relecture indépendante sur la tête à publier. Cette phase locale se limite aux simulations de `verify`, sans pile, banc, navigateur ni Docker. Les critères restent ouverts.
