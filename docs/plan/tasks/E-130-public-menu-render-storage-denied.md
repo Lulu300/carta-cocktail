@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-111]
 touches: [docs/plan/tasks/E-130-public-menu-render-storage-denied.md]
 sources: []
-branch:
+branch: docs/E-130-public-menu-render-storage-denied
 pr:
 ---
 
@@ -45,3 +45,23 @@ Garder le délai de 5 s et les assertions. Les 13,3 s du test entier incluent le
 ## Journal
 
 2026-12-28 · Incident isolé au premier ciblé de la PR #471. Les trois autres variantes de stockage sur ordinateur et les quatre variantes mobiles passent, dont `setItem` en 341 ms sur mobile. Une reprise intégrale inchangée sur le même SHA passe, dont ce cas en 325 ms sur ordinateur. Ces témoins ne prouvent pas la disparition de l’incident.
+
+2026-12-28 · **Délai non reproduit sur les deux versions de l’incident.** Comparaison de A (base `96d34a5a305227885696d02569d222f19cb0bedf`) puis B (tête `72a68fa1b94a424ee629da6426e87743143c3613`), chacune sur une pile isolée neuve avec des données synthétiques. Profil `chromium-public` réduit, sur ordinateur en anglais, un worker Playwright, sans reprise. Les deux préparations et les dix parcours ont réussi dans l’ordre du tableau.
+
+Durées en ms entre l’entrée et le retour de l’assertion de visibilité du titre nommé de niveau 1, immédiatement après le clic. Délai de 5 s et assertions inchangés.
+
+| Cas | Service worker | `localStorage.setItem` | A (ms) | B (ms) |
+|---|---|---|---:|---:|
+| T | Visite neuve, témoin | Refus simulé | 45,9 | 30,7 |
+| F− | Première prise de contrôle | Refus simulé | 81,6 | 80,7 |
+| F+ | Première prise de contrôle | Retour natif | 81,0 | 80,2 |
+| C+ | Page déjà contrôlée | Retour natif | 85,3 | 80,5 |
+| C− | Page déjà contrôlée | Refus simulé | 86,3 | 84,2 |
+
+Dans les deux témoins T, seul le drapeau vérifié après la recette atteste le refus. Son instant, le contrôleur initial, la lecture JSON et le montage du titre restent inconnus. Dans les huit autres cas, le refus ou le retour normal précède le clic. En F, le service worker prend le contrôle une seule fois après le clic, avant l’assertion et la lecture du détail. En C, il contrôle la page dès l’initialisation, sans remplacement observé.
+
+Pour chaque parcours, nginx enregistre un seul GET de détail (200 côté nginx et en amont). Playwright relève un 200 côté worker et côté page via le worker. Ces observations n’ont pas d’identifiant commun. En B/T seulement, les intervalles estimés des 304 de liste et de réglages chevauchent celui du détail dans le journal nginx. Ce chevauchement est compatible avec un succès en 30,7 ms.
+
+Dans les huit cas F et C, la lecture JSON de la réponse de détail réussit, sans indicateur de secours, avec le nom et le slug attendus. Le pilote reçoit ensuite le signal du `h1` connecté au DOM entre 32,1 et 40,2 ms après l’entrée, avant que l’assertion confirme sa visibilité. Il reçoit un battement du minuteur de page durant chaque attente. Le décodage interne, la notification de TanStack Query, le contenu du cache, le commit React et la peinture restent non observés.
+
+La clause prévue si le délai revient n’a pas été déclenchée. Un essai par case, l’ordre fixe, la liste cumulative, la lecture initiale des unités, le précache, l’instrumentation et l’absence des 17 parcours invités précédents empêchent d’isoler un effet de version, de stockage ou de contrôle. Cette sélection ne valide pas le profil complet. Cause et fréquence inconnues, aucun lien établi avec C-113. Aucune correction justifiée à ce stade. Toute correction étayée fera l’objet d’une fiche distincte.
