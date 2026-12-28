@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [C-110]
-touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/services/cocktail/imageVariants.test.ts]
+touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/services/cocktail/imageVariants.test.ts, docs/plan/tasks/C-124-second-root-copy-alias.md]
 sources: []
 branch: fix/C-116-folder-before-unmakeable-copy
 pr:
@@ -82,3 +82,13 @@ Les deux constats sont reproduits sur `6893e81a952c850804bc14e60071649667f2cb7c`
 **Contrôles locaux.** 3 370 tests backend réussis sur 114 fichiers, dont les 396 de la route de sauvegarde avec le test des droits de la photo synthétique, C-98, C-114, C-121 et C-123. Les trois tests du banc de performance sont écartés. La garde de volume ignore six cas de C-117 sur ce disque. Un préchargement local limite à la boucle locale les écoutes sans adresse des tests de démarrage. Couverture backend de 99,61 % des lignes, 96,54 % des branches, 99,53 % des fonctions et 99,12 % des instructions. Les 41 lignes exécutables modifiées depuis la base sont couvertes. Format, types, lint, compilation, plan, guides, liens et diff passent.
 
 **Reprise.** Sur signal du coordinateur, vérifier la base et la tête, lancer la vérification ciblée réelle, publier, puis renouveler la vérification complète et la relecture indépendante sur le SHA à publier. Seules les simulations de `verify` sont autorisées à ce stade. Aucune PR ouverte, critères encore ouverts.
+
+### 2026-12-28 · Arrondi après réduction et suivi distinct
+
+La seconde relecture de `1283286380591c56e522b91846243ed10130e5a6` lève les deux constats précédents. Le commit `9e2ea753e62eb5d35754a44bdc22d49a35cce050` ajoute deux témoins de réduction réelle. Avec le 960 et l’aperçu déjà présents, `canMakeVariants` et le rattrapage concordent. Une photo synthétique de 960 × 32 766 donne un WebP de 480 × 16 383. À 32 767 px de haut, l’arrondi de 16 383,5 dépasse la limite et le rattrapage ne crée aucun fichier. Les octets de la copie de 960 px restent identiques. Aucun code produit ne change.
+
+**Extension de `touches`.** La fiche [C-124](C-124-second-root-copy-alias.md) consigne séparément le risque antérieur de deux alias racine sans dossier. La lecture de la base et de la tête relue confirme l’arrêt au premier alias. La réponse et les octets du scénario restent à établir après C-116. Aucun essai ni correctif de C-124 dans cette phase.
+
+**Contrôles locaux.** Avec un seul worker, les deux témoins seuls prennent 4,16 s pour la commande complète, avec un maximum résident de 637 Mio. Les quatre fichiers de tests de sauvegarde, variantes et partage passent sans exclusion, 448 réussites en 60,23 s sous Vitest. Le maximum résident de la commande complète atteint 1 083 Mio. Format, types, lint et compilation backend passent. La couverture globale indiquée plus haut reste celle de `f64d2aa7`.
+
+**Reprise sur signal du coordinateur.** Les témoins du 480, du JPEG et de la copie partagée retirent déjà les doublures avant de réimporter les deux graphies si le volume les distingue. Vérifier cette coexistence physique sous Linux sur un volume sensible à la casse, avec Node 26, un compte non privilégié et la suite sans filtre ni préchargement. Poursuivre ensuite la validation et la relecture sur la tête à publier. Aucune reprise automatique.
