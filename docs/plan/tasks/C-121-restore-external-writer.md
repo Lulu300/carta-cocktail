@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-113]
-touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/databaseBusy.ts, backend/src/middleware/errorHandler.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md]
+touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/databaseBusy.ts, backend/src/middleware/errorHandler.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md, docs/agents/backend.md]
 sources: []
 branch: feature/C-121-restore-external-writer
 pr:
@@ -68,7 +68,7 @@ Les essais sur copies synthétiques ont révélé deux risques graves. En DELETE
 
 ### 2026-12-28 · Décision du propriétaire et reprise
 
-Le propriétaire confirme l’exclusivité du seul backend sur la base, ses journaux et les photos pendant toute la restauration dans les deux modes, ainsi que le refus immédiat avant tout effet si un écrivain est déjà détectable en DELETE. Sa réponse est « Oui, avec l’erreur actuelle (500), un motif précis dans les journaux et une reprise manuelle. »
+Le propriétaire confirme l’exclusivité du seul backend sur la base, ses journaux et les photos pendant toute la restauration dans les deux modes, ainsi que le refus immédiat avant tout effet sur l’état actif si un écrivain est déjà détectable en DELETE. Sa réponse est « Oui, avec l’erreur actuelle (500), un motif précis dans les journaux et une reprise manuelle. »
 
 La condition de reprise est remplie. Le corps générique traduit du 500 et le refus au checkpoint WAL de C-113 sont conservés. Aucun renvoi automatique.
 
@@ -80,8 +80,16 @@ La condition de reprise est remplie. Le corps générique traduit du 500 et le r
 
 **Déduction et limites.** Les observations sont compatibles avec l’application à la nouvelle base de pages destinées à l’ancienne. Ni le checkpoint WAL ni une réservation d’écriture ponctuelle en DELETE ne protègent contre une connexion inactive ou un accès après le contrôle. Les fenêtres imposées sur macOS ne mesurent ni la fréquence du risque ni le comportement des volumes réseau. Les essais de dommage tardif n’ont pas été rejoués.
 
-**Correction et vérifications.** Sur `1f8e77af`, le test sous verrou obtenait 200 en DELETE au lieu du 500 attendu. Sur `c353877f`, la restauration consulte le mode effectif de SQLite. En DELETE, une connexion temporaire tente immédiatement de réserver l’écriture, annule toute réservation acquise et se ferme avant de poursuivre. Seul un conflit SQLite confirmé à la réservation déclenche le nouveau diagnostic. Le checkpoint WAL garde le sien.
+**Correction et vérifications.** Sur `1f8e77af`, le test sous verrou obtenait 200 en DELETE au lieu du 500 attendu. Sur `c353877f`, la restauration valide l’archive et prépare la base et les photos temporaires avant le contrôle. En mode effectif DELETE, une connexion dédiée tente de réserver l’écriture sans attendre, puis demande l’annulation de la réservation acquise et la fermeture. Seul un conflit SQLite confirmé à la réservation déclenche le nouveau diagnostic, avant le plancher des sessions, la copie de secours, la suppression des journaux actifs et le remplacement des fichiers. Le checkpoint WAL garde le sien.
 
-Les 496 tests de 13 suites backend passent. Avec un processus SQLite distinct, le refus préserve la base, son journal, les photos, les sessions et le plancher des anciennes archives. Après validation ou annulation par le tiers, un nouvel envoi explicite réussit et la copie de secours reflète le résultat de sa transaction. Le [guide d’exploitation](../../operations.md#contrôler-la-restauration-et-reprendre-après-un-refus) détaille les contrôles et la reprise.
+Sur `c353877f`, les 496 tests de 13 suites backend passent. Sous verrou d’un processus distinct, les essais retrouvent après refus le même inode de base, les données contrôlées, le même inode et la même taille du journal observé, les octets de la photo principale et la session valide. En DELETE, le plancher des anciennes archives reste inchangé. Après validation ou annulation par le tiers, un nouvel envoi explicite réussit et la copie de secours reflète le résultat de sa transaction. Le [guide d’exploitation](../../operations.md#contrôler-la-restauration-et-reprendre-après-un-refus) détaille les contrôles et la reprise.
 
 **Notes de version.** Avant de restaurer, réserver la base, ses journaux et les photos au seul backend et vérifier une sauvegarde complète. En cas de 500, identifier le motif avant tout renvoi manuel. Aucun changement de contrat public ni migration. Validation complète et relecture indépendante du correctif à venir.
+
+### 2026-12-28 · Précisions après relecture
+
+**Extension de `touches`.** Le [guide backend](../../agents/backend.md#sqlite-locks) distinguait mal les clients temporaires. Préciser dans `docs/agents/backend.md` le délai de verrou de cinq secondes au plus pour les clients de préparation, le délai nul du contrôle DELETE et les limites communes aux deux modes. L’intégration de `2ce17187` dans `d89bbb1e` apporte uniquement les fiches E-128 et E-129.
+
+**Essai isolé sur `d89bbb1e`.** Sur une seule base synthétique DELETE, après une vraie réservation, l’annulation a été empêchée artificiellement. Avec fermeture effective, un second client à délai nul a pu réserver immédiatement. Lorsque la sonde a aussi empêché la fermeture avant tout appel au pilote, l’erreur de fermeture a masqué celle d’annulation. Le second client a reçu un refus immédiat, puis a pu réserver après la fermeture réelle imposée en fin d’essai.
+
+**Portée.** La libération dépend donc d’une annulation ou d’une fermeture effective. Les deux défaillances ont été injectées. Cet essai ne démontre ni une panne spontanée du pilote ni sa fréquence. Aucun changement de comportement.
