@@ -5,7 +5,7 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-113]
 touches: [backend/src/services/backupService.ts, backend/src/lib/prisma.ts, backend/src/lib/prisma.test.ts, backend/src/lib/databaseBusy.ts, backend/src/middleware/errorHandler.ts, backend/src/routes/backup.test.ts, backend/src/test/databaseLock.ts, docs/operations.md]
@@ -73,3 +73,15 @@ Le propriétaire confirme l’exclusivité du seul backend sur la base, ses jour
 La condition de reprise est remplie. Le corps générique traduit du 500 et le refus au checkpoint WAL de C-113 sont conservés. Aucun renvoi automatique.
 
 **Extension de `touches`.** Extraire de `middleware/errorHandler.ts` vers `lib/databaseBusy.ts` la reconnaissance de l’erreur du pilote SQLite pour la partager avec la restauration sans dépendre de la couche HTTP. Les tests de `lib/prisma.test.ts` vérifient la libération de la réservation et la distinction entre conflit et erreur de nettoyage.
+
+### 2026-12-28 · Bilan pour relecture
+
+**Observations avant correction.** Sur `3471f631`, les 57 essais synthétiques locaux incluent des répétitions. Sans tiers, les deux modes ont restauré l’archive. En DELETE, un écrivain déjà présent pouvait rester sur l’ancien fichier malgré le 200. Lors d’accès tardifs, quatre validations en DELETE manquaient dans les deux fichiers accessibles. Parmi les 48 réponses initiales 200 des deux modes, neuf en WAL ont été suivies d’un échec persistant du contrôle d’intégrité après réouverture. Les neuf refus initiaux ont été suivis d’une restauration manuelle réussie.
+
+**Déduction et limites.** Les observations sont compatibles avec l’application à la nouvelle base de pages destinées à l’ancienne. Ni le checkpoint WAL ni une réservation d’écriture ponctuelle en DELETE ne protègent contre une connexion inactive ou un accès après le contrôle. Les fenêtres imposées sur macOS ne mesurent ni la fréquence du risque ni le comportement des volumes réseau. Les essais de dommage tardif n’ont pas été rejoués.
+
+**Correction et vérifications.** Sur `1f8e77af`, le test sous verrou obtenait 200 en DELETE au lieu du 500 attendu. Sur `c353877f`, la restauration consulte le mode effectif de SQLite. En DELETE, une connexion temporaire tente immédiatement de réserver l’écriture, annule toute réservation acquise et se ferme avant de poursuivre. Seul un conflit SQLite confirmé à la réservation déclenche le nouveau diagnostic. Le checkpoint WAL garde le sien.
+
+Les 496 tests de 13 suites backend passent. Avec un processus SQLite distinct, le refus préserve la base, son journal, les photos, les sessions et le plancher des anciennes archives. Après validation ou annulation par le tiers, un nouvel envoi explicite réussit et la copie de secours reflète le résultat de sa transaction. Le [guide d’exploitation](../../operations.md#contrôler-la-restauration-et-reprendre-après-un-refus) détaille les contrôles et la reprise.
+
+**Notes de version.** Avant de restaurer, réserver la base, ses journaux et les photos au seul backend et vérifier une sauvegarde complète. En cas de 500, identifier le motif avant tout renvoi manuel. Aucun changement de contrat public ni migration. Validation complète et relecture indépendante du correctif à venir.
