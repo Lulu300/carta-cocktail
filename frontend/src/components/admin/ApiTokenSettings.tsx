@@ -23,7 +23,7 @@ import Input from '../ui/Input';
 import Select from '../ui/Select';
 import { buildClaudeCodeCommand, mcpServerUrl } from '../../utils/mcpConnection';
 import ClaudeCodeCommand from './ClaudeCodeCommand';
-import LoadError from './LoadError';
+import { QueryError } from './LoadError';
 
 type Lifetime = (typeof API_TOKEN_LIFETIME_DAYS)[number];
 
@@ -123,7 +123,7 @@ interface ApiTokenListProps {
 
 function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
   const { t } = useTranslation();
-  if (tokens.isError) return <LoadError onRetry={() => void tokens.refetch()} />;
+  if (tokens.isLoadingError) return null;
   if (tokens.isPending) return <p className="text-sm text-fg-muted">{t('common.loading')}</p>;
   if (tokens.data.length === 0) {
     return <p className="text-sm text-fg-muted">{t('settings.apiTokens.empty')}</p>;
@@ -240,6 +240,7 @@ export default function ApiTokenSettings() {
 
       <hr className="border-line my-6" />
 
+      <QueryError query={tokens} />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
     </section>
   );

@@ -5,7 +5,7 @@ import { useCocktails } from '../../../queries/cocktails';
 import Modal from '../../ui/Modal';
 import Spinner from '../../ui/Spinner';
 import { cx, focusRingClasses } from '../../ui/classNames';
-import LoadError from '../LoadError';
+import { QueryError } from '../LoadError';
 import AvailabilityBadge from '../cocktails/AvailabilityBadge';
 
 interface AddCocktailModalProps {
@@ -47,32 +47,37 @@ function CocktailChoices({
         <Spinner />
       </div>
     );
-  if (cocktailsQuery.isError) return <LoadError onRetry={() => cocktailsQuery.refetch()} />;
-
-  const choices = cocktailsQuery.data.filter((cocktail) => !excludedIds.includes(cocktail.id));
-  if (choices.length === 0)
-    return <p className="text-center py-4 text-fg-muted">{t('common.noResults')}</p>;
+  const choices = cocktailsQuery.data?.filter((cocktail) => !excludedIds.includes(cocktail.id));
 
   return (
-    <ul className="max-h-64 overflow-y-auto space-y-2">
-      {choices.map((cocktail) => (
-        <li key={cocktail.id}>
-          <button
-            type="button"
-            onClick={() => onAdd(cocktail)}
-            className={cx(
-              'w-full text-left px-4 py-3 rounded-control bg-surface-2 hover:bg-line flex items-center justify-between gap-3',
-              focusRingClasses,
-            )}
-          >
-            <span>{cocktail.name}</span>
-            <AvailabilityBadge
-              availability={availabilityQuery.data?.[cocktail.id]}
-              loading={availabilityQuery.isFetching}
-            />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <QueryError query={cocktailsQuery} />
+      <QueryError query={availabilityQuery} label={t('cocktails.availabilityFilter.label')} />
+      {choices?.length === 0 && (
+        <p className="text-center py-4 text-fg-muted">{t('common.noResults')}</p>
+      )}
+      {choices && choices.length > 0 && (
+        <ul className="max-h-64 overflow-y-auto space-y-2">
+          {choices.map((cocktail) => (
+            <li key={cocktail.id}>
+              <button
+                type="button"
+                onClick={() => onAdd(cocktail)}
+                className={cx(
+                  'w-full text-left px-4 py-3 rounded-control bg-surface-2 hover:bg-line flex items-center justify-between gap-3',
+                  focusRingClasses,
+                )}
+              >
+                <span>{cocktail.name}</span>
+                <AvailabilityBadge
+                  availability={availabilityQuery.data?.[cocktail.id]}
+                  loading={availabilityQuery.isFetching}
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

@@ -8,6 +8,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { categories as categoriesApi } from '../../services/api';
 import type { CategoryListItem } from '../../types';
 import { qk } from '../../queries/keys';
+import { useCatalogUpdate, useDeleteRecipeSource } from '../../queries/invalidate';
 import { useCategories } from '../../queries/categories';
 import { useCategoryTypes } from '../../queries/categoryTypes';
 import { useShortages } from '../../queries/shortages';
@@ -19,6 +20,7 @@ import IconButton from '../../components/ui/IconButton';
 import SearchInput from '../../components/ui/SearchInput';
 import { cx } from '../../components/ui/classNames';
 import DataTable, { type Column } from '../../components/admin/DataTable';
+import { QueryError } from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import { useEntityForm } from '../../components/admin/useEntityForm';
 import CategoryFormModal from '../../components/admin/categories/CategoryFormModal';
@@ -35,8 +37,10 @@ export default function CategoriesPage() {
   const { categoryTypeLabel } = useCategoryTypeName();
   const confirmDelete = useConfirmDelete();
   const categoriesQuery = useCategories();
-  const categoryTypes = useCategoryTypes().data ?? [];
-  const shortages = useShortages().data;
+  const typesQuery = useCategoryTypes();
+  const categoryTypes = typesQuery.data ?? [];
+  const shortagesQuery = useShortages();
+  const shortages = shortagesQuery.data;
   const shortCategoryIds = useMemo(
     () => new Set((shortages ?? []).map((shortage) => shortage.category.id)),
     [shortages],
@@ -54,7 +58,11 @@ export default function CategoriesPage() {
     formErrorFeedback: 'dialog',
     editingId: categoryForm.editing?.id,
     key: qk.categories,
-    api: categoriesApi,
+    api: {
+      create: categoriesApi.create,
+      update: useCatalogUpdate(categoriesApi.update, qk.categories),
+      delete: useDeleteRecipeSource(categoriesApi.delete),
+    },
     invalidates: refreshedKeys,
     messages: {
       created: 'categories.created',
@@ -157,6 +165,7 @@ export default function CategoriesPage() {
           <IconButton
             icon="edit"
             label={t('common.edit')}
+            disabled={!typesQuery.data}
             onClick={() => categoryForm.open(category)}
           />
           <IconButton
@@ -179,12 +188,15 @@ export default function CategoriesPage() {
             variant="ghost"
             size="sm"
             onClick={() => setShowTypesManager(true)}
+            disabled={!typesQuery.data}
             className="border border-line-strong"
           >
             {t('categoryTypes.manage')}
           </Button>
         </div>
-        <Button onClick={() => categoryForm.open()}>{t('categories.add')}</Button>
+        <Button disabled={!typesQuery.data} onClick={() => categoryForm.open()}>
+          {t('categories.add')}
+        </Button>
       </div>
       <SearchInput
         value={search}
@@ -192,18 +204,23 @@ export default function CategoriesPage() {
         label={t('categories.search')}
         className="max-w-sm mb-4"
       />
-      <DataTable
-        columns={columns}
-        rows={pagination.paginatedItems}
-        getRowKey={(category) => category.id}
-        sort={sort}
-        pagination={pagination}
-        isLoading={categoriesQuery.isPending}
-        isError={categoriesQuery.isError}
-        onRetry={() => categoriesQuery.refetch()}
-        emptyLabel={t('common.noResults')}
-        isFiltered={search.trim() !== ''}
-      />
+      <QueryError query={typesQuery} label={t('categoryTypes.title')} />
+      <QueryError query={shortagesQuery} label={t('nav.shortages')} />
+      {categoriesQuery.isRefetchError && <QueryError query={categoriesQuery} />}
+      <div role={categoriesQuery.isLoadingError ? 'alert' : undefined}>
+        <DataTable
+          columns={columns}
+          rows={pagination.paginatedItems}
+          getRowKey={(category) => category.id}
+          sort={sort}
+          pagination={pagination}
+          isLoading={categoriesQuery.isPending}
+          isError={categoriesQuery.isLoadingError}
+          onRetry={() => categoriesQuery.refetch()}
+          emptyLabel={t('common.noResults')}
+          isFiltered={search.trim() !== ''}
+        />
+      </div>
       <CategoryFormModal
         entityForm={categoryForm}
         categoryTypes={categoryTypes}

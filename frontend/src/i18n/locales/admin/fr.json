@@ -872,6 +872,7 @@
     "noIcon": "Aucune icône"
   },
   "common": {
+    "listRefreshError": "Impossible d’actualiser cette liste. Les dernières données disponibles restent affichées.",
     "dismissError": "Masquer l’erreur",
     "save": "Enregistrer",
     "cancel": "Annuler",

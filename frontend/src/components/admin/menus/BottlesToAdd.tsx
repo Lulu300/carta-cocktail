@@ -7,7 +7,7 @@ import { getBottleSearchText, matchesSearchText } from '../../../utils/cocktailS
 import Card from '../../ui/Card';
 import SearchInput from '../../ui/SearchInput';
 import Spinner from '../../ui/Spinner';
-import LoadError from '../LoadError';
+import { QueryError } from '../LoadError';
 import BottleGroupActionRow from './BottleGroupActionRow';
 import OpenBottlesLink from './OpenBottlesLink';
 import { isAvailableForMenu } from './bottleMenuType';
@@ -50,8 +50,8 @@ export default function BottlesToAdd({ menu, hint, noChoice, onAdd }: BottlesToA
           <Spinner />
         </div>
       )}
-      {bottlesQuery.isError && <LoadError onRetry={() => bottlesQuery.refetch()} />}
-      {bottlesQuery.isSuccess && choices.length === 0 && (
+      <QueryError query={bottlesQuery} />
+      {bottlesQuery.data && choices.length === 0 && (
         <div className="space-y-2 py-4 text-center text-sm text-fg-muted">
           <p>{noChoice}</p>
           <OpenBottlesLink />

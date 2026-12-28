@@ -570,6 +570,19 @@ describe('CocktailsPage', () => {
         window.history.replaceState({}, '', '/');
       });
 
+      it('does not present a missing availability filter as an empty result', async () => {
+        const user = userEvent.setup();
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        mockNetworkError('get', '/api/availability/cocktails');
+        render(<CocktailsPage />);
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        expect(screen.queryByText('No results')).not.toBeInTheDocument();
+        mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
+        await user.click(retry);
+        expect(await screen.findByText('Mojito')).toBeVisible();
+        expect(screen.queryByText('Negroni')).not.toBeInTheDocument();
+      });
+
       it('opens on the filter a link names, such as the dashboard tile', async () => {
         window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
         render(<CocktailsPage />);

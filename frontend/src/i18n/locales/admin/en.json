@@ -872,6 +872,7 @@
     "noIcon": "No icon"
   },
   "common": {
+    "listRefreshError": "Could not refresh this list. Showing the last available data.",
     "dismissError": "Dismiss error",
     "save": "Save",
     "cancel": "Cancel",
