@@ -22,10 +22,12 @@ export type SqliteClientOptions = Omit<Prisma.PrismaClientOptionsWithAdapter, 'a
  * - Prisma 6 stored DateTime columns as Unix milliseconds; the adapter writes
  *   ISO strings by default. Keeping milliseconds keeps every row of a column in
  *   one format, so existing databases still sort and compare dates correctly.
- * - better-sqlite3 waits 5 s on a locked database (its `timeout` option) on its
- *   single connection. URL parameters are ignored.
- * - On that single connection, queries outside a transaction wait for the open
- *   interactive transaction to end, as with Prisma 6 (withSerializedTransactions).
+ * - Startup, seed and temporary clients keep better-sqlite3's 5 s busy timeout.
+ *   The server turns it off before listening and after restore: waiting for
+ *   another process here would block the event loop. URL parameters are ignored.
+ * - Queries outside a transaction (including authentication) still queue behind
+ *   an open transaction. Prisma gives an interactive transaction 2 s to start,
+ *   then 5 s to run (30 s for bottle import). Both failures are P2028, HTTP 500.
  */
 export function createPrismaClient<Options extends SqliteClientOptions = SqliteClientOptions>(
   databaseUrl: string = process.env.DATABASE_URL ?? '',
@@ -53,6 +55,11 @@ export function createPrismaClient<Options extends SqliteClientOptions = SqliteC
  * Keep all client configuration in this file (Prisma upgrades only touch it).
  */
 export const prisma = createPrismaClient();
+
+/** Per connection. Call after the last startup write, including on a restored database. */
+export async function serveWithoutLockWait(): Promise<void> {
+  await prisma.$queryRaw`PRAGMA busy_timeout = 0`;
+}
 
 /**
  * Sets the SQLite journal mode and returns the mode SQLite reports.

@@ -15,12 +15,20 @@
 - Prisma 7 client (`prisma-client` generator), generated into `src/generated/prisma/` by `npm install` (`postinstall`) or `npx prisma generate`. Import models, `Prisma` and `PrismaClient` types from there, never from `@prisma/client`
 - One shared `PrismaClient` (`prisma` in `src/lib/prisma.ts`), also used by the seed, the scripts and the test helpers. Any other client (backup restore, tests on a temporary file) comes from `createPrismaClient(url)`: never call `new PrismaClient` elsewhere
 - Queries outside a transaction wait until the open interactive transaction ends, as with Prisma 6 (`src/lib/serializedAdapter.ts`). Inside a `$transaction(async (tx) => …)` callback, use `tx` only: a call to the shared `prisma` would wait for the transaction itself, until it times out
-- The client talks to SQLite through `@prisma/adapter-better-sqlite3`: one connection, 5 s busy timeout, `DateTime` stored as Unix milliseconds as Prisma 6 did (`timestampFormat: 'unixepoch-ms'`; ISO strings would sort apart from the existing rows)
+- The client talks to SQLite through `@prisma/adapter-better-sqlite3` on one connection. It stores `DateTime` as Unix milliseconds as Prisma 6 did (`timestampFormat: 'unixepoch-ms'`). ISO strings would sort apart from existing rows
 - The CLI reads `.env` through `prisma.config.ts`; `src/lib/prisma.ts` loads `backend/.env` itself. `npm run db:check` sets its own `DATABASE_URL` (Prisma 7 needs a datasource to replay the migrations, and silently finds no difference without one)
 - WAL journal mode, set at startup; `SQLITE_WAL=false` keeps the rollback journal, required when the database sits on a network share (SMB/NFS)
 - Cascading deletes on most relations
 - Unique constraints on slugs, name pairs, menu-entity pairs
 - Seed creates: 1 admin, 3 category types (SPIRIT/SYRUP/SOFT), 18 units, 2 system menus (aperitifs/digestifs), site settings
+
+### SQLite locks
+
+The driver allows up to 5 s for a file lock at startup, during seed and on temporary clients. After startup writes, before listening, and on every reconnect after a restore or rollback, call `serveWithoutLockWait()`. It sets `busy_timeout = 0` on the serving connection. Waiting inside this synchronous driver would freeze every request. SQLite can refuse even a brief conflict, including at COMMIT when a reader holds the rollback journal database. Keep `rollbackIfOpen()` in the adapter so the next request cannot see or commit those changes.
+
+A modification refused with `SQLITE_BUSY` gets [503](api.md#database-errors). A stale WAL snapshot can fail the same way after the other writer commits. The timeout also applies to reads. A reserved writer normally allows them, but an exclusive lock without WAL can make them fail immediately. A WAL checkpoint blocked during restore still fails before the switch. With the rollback journal, that checkpoint cannot detect an external writer. Keep the backend the sole owner of the file.
+
+The server queue is separate. An authentication query arriving during a transaction waits for it without a start deadline. Once authenticated, an interactive transaction can fail to start after 2 s (`maxWait`). A transaction that started can instead expire after 5 s (`timeout`, 30 s for bottle import). Both return P2028 and HTTP 500. A timer or network wait inside the holder lets the start deadline fire. A chain of synchronous SQLite queries can keep the event loop busy past that deadline.
 
 ## Ingredient Source Types
 

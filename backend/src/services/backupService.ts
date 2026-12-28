@@ -9,7 +9,13 @@ import AdmZip from 'adm-zip';
 import type { AppState, PrismaClient } from '../generated/prisma/client';
 import { appVersion, config } from '../config';
 import { PRISMA_DIR, resolveDatabasePath } from '../lib/databasePath';
-import { checkpointWal, configureSqlite, createPrismaClient, prisma } from '../lib/prisma';
+import {
+  checkpointWal,
+  configureSqlite,
+  createPrismaClient,
+  prisma,
+  serveWithoutLockWait,
+} from '../lib/prisma';
 import { BadRequestError, ConflictError } from '../errors';
 import { beginSwitch, requireRecovery, withRestore, writesPaused } from './maintenance';
 import { hasTokenVersionColumn, writeSessionFloor } from './sessionFloor';
@@ -1092,6 +1098,7 @@ function removePreviousUploads(asideDir: string): void {
 async function reconnect(): Promise<void> {
   await prisma.$connect();
   await configureSqlite();
+  await serveWithoutLockWait();
 }
 
 interface RestoreFiles {

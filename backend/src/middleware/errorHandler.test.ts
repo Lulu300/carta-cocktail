@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ConflictError,
+  DatabaseBusyError,
   PayloadTooLargeError,
 } from '../errors';
 
@@ -31,6 +32,7 @@ describe('error classes', () => {
     [new NotFoundError(), 404, 'errors.notFound'],
     [new ConflictError(), 409, 'errors.duplicateEntry'],
     [new PayloadTooLargeError(), 413, 'errors.fileTooLarge'],
+    [new DatabaseBusyError(), 503, 'errors.databaseBusy'],
   ])('%s has its status and default key', (error, status, key) => {
     expect(error).toBeInstanceOf(HttpError);
     expect(error.status).toBe(status);
@@ -59,10 +61,30 @@ describe('toHttpError', () => {
     ['P2003', 'PUT', 400, 'errors.validationError'],
     ['P2003', 'POST', 400, 'errors.validationError'],
     ['P2000', 'POST', 500, 'errors.serverError'],
+    ['P2028', 'PUT', 500, 'errors.serverError'],
+    ['P2010', 'POST', 500, 'errors.serverError'],
   ])('maps Prisma %s on %s to %i %s', (code, method, status, key) => {
-    const httpError = toHttpError(prismaKnownError(code), method);
+    const httpError = toHttpError(prismaKnownError(code), method, method !== 'GET');
     expect(httpError.status).toBe(status);
     expect(httpError.i18nKey).toBe(key);
+  });
+
+  it('does not turn a read-only database or an unrelated raw query failure into a busy refusal', () => {
+    const driver = Object.assign(new Error('database is locked'), {
+      name: 'DriverAdapterError',
+      cause: { kind: 'sqlite', originalCode: 'SQLITE_READONLY' },
+    });
+    const raw = new Prisma.PrismaClientKnownRequestError('SQLITE_BUSY', {
+      code: 'P2010',
+      clientVersion: 'test',
+      meta: { driverAdapterError: driver },
+    });
+    for (const error of [driver, raw, prismaKnownError('P2028')]) {
+      expect(toHttpError(error, 'PUT', true)).toMatchObject({
+        status: 500,
+        i18nKey: 'errors.serverError',
+      });
+    }
   });
 
   it('maps a Prisma validation error (such as a NaN id) to 400', () => {
