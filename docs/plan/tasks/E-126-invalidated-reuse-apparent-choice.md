@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-104]
 touches: [frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/importResolutions.ts, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/components/import/ImportCocktailWizard.tsx]
 sources: []
-branch:
+branch: fix/E-126-invalidated-reuse-apparent-choice
 pr:
 ---
 
@@ -93,3 +93,6 @@ Quand la séparation des destinations invalide une réutilisation, supprimer tou
 - 2026-12-27 — Complément de constat à la suite du deuxième avis intermédiaire d’Astra (relecture portant sur `d579526e`, code `fc197a6f` ; sonde privée Chromium 159 lancée sur la tête documentaire `1d806dcf` / code `fc197a6f`, API simulée, preuves hors dépôt) : séparation des scénarios A (clic sur la seule première occurrence « Maison · Rhum » `#101`, FR/EN × 375 et 1 280 px, `8` `POST`), B (nouveau clic souris sur le bouton actif de « Maison · Sirop », FR/EN × 375 et 1 280 px, `8` `POST`) et C (`Entrée` clavier sur ce même bouton à `1 280 px` en FR et en EN, état d’écran seul sans synthèse ni `POST`). Le scénario A montre le retour du choix automatique (`#201` ou création `700 ml` / `100 %`, sans `explicit` dans `bottleOccurrences`) et le déblocage de Suivant. Aucune modification fonctionnelle engagée.
 - 2026-12-27 — Passage en `status: blocked` et `owner: mixed` conformément à `AGENTS.md` : le coordinateur a saisi le propriétaire pour arbitrer la règle après perte de réutilisation entre (1) exiger un nouveau choix sur la ligne concernée, sans présélection, même après modification d’une autre ligne, et (2) rétablir immédiatement le choix automatique dès la séparation en l’indiquant dans le résumé. Condition de reprise : accord explicite du propriétaire et fusion d’[E-104](E-104-settled-row-red-status.md), pour un travail ultérieur séparé. Aucun travail de code démarré ; E-104 reste `review` / `agent` sans dépendre de cet arbitrage.
 - 2026-12-27 — Le propriétaire retient le nouveau choix explicite sur la ligne invalidée, sans présélection ni déblocage par une autre ligne. E-104 fusionnée, reprise autonome. Ajout du calcul des choix, du réducteur, de l’étape de résolution et de l’assistant à `touches` pour couvrir la persistance du blocage observé dans le scénario A.
+- 2026-12-28 — Sur `0d73b41f`, les tests des scénarios A, B et C échouent pour `matched` et `missing`. Sur `b691f00c`, l’assistant conserve la réutilisation invalidée sans clé de création. Elle reste incomplète et aucune action ne paraît choisie. Le retour de la création source ou une nouvelle correspondance pour la même occurrence ne dispense pas de choisir. Les 507 tests d’import passent, y compris les cas de repli, de préférence en conflit et de substitut perdu.
+- 2026-12-28 — Chromium 159 sans interface, API simulée et données synthétiques, français et anglais à 375 et 1 280 px. Sur chacune des deux révisions, 8 parcours A, 8 B, 8 C et 4 retours au clavier de #202 à #201 dans la liste native. Après séparation, une action paraît choisie dans 28 cas sur 28 avant, aucun après. Dans A, la seule édition de « Maison · Rhum » débloque Suivant 8 fois avant et jamais après. Sur `b691f00c`, les 28 parcours vont jusqu’à la synthèse et à la confirmation simulée après choix sur « Maison · Sirop ». L’occurrence 1 porte toujours `explicit: true`, avec #201 ou la création à 700 ml et 100 %.
+- 2026-12-28 — Limite de la sonde. Le clic Playwright ouvre la liste native, mais les options ne présentent aucune surface cliquable mesurable en mode sans interface. La sélection à la souris d’une option du menu système reste à vérifier. Les essais clavier utilisent la frappe du nom, sans `selectOption`. Aucune écriture réelle. Phase locale en relecture, critères ouverts et PR à renseigner ultérieurement.
