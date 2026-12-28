@@ -29,7 +29,9 @@ import {
 import app from '../app';
 import { configureSqlite, createPrismaClient, serveWithoutLockWait } from '../lib/prisma';
 import { resetRateLimits } from '../middleware/rateLimit';
-import { resolveDatabasePath } from '../lib/databasePath';
+import { PRISMA_DIR, resolveDatabasePath } from '../lib/databasePath';
+import en from '../i18n/en.json';
+import fr from '../i18n/fr.json';
 import { config } from '../config';
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
 import {
@@ -47,6 +49,7 @@ import {
   writeSessionFloor,
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
+import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -2806,6 +2809,34 @@ describe('backup in WAL mode', () => {
   });
 });
 
+/** A refused restore and a successful retry must leave different rows, photos and access. */
+async function exportThenReplaceCocktail() {
+  const saved = await writeStoredPhoto('saved.jpg', await testImage());
+  await seedCocktail({ name: 'Saved', imagePath: 'saved.jpg' });
+  const backup = await exportBackup();
+  await prisma.cocktail.deleteMany();
+  emptyUploadDir();
+  const live = await writeStoredPhoto('live.jpg', await testImage({ width: 100 }));
+  const cocktail = await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+  const session = await currentSessionHeader();
+  const { header: apiToken } = await seedApiToken();
+  const copiesBefore = preRestoreCopies();
+  const inode = fs.statSync(dbPath).ino;
+
+  async function expectLive() {
+    expect(fs.statSync(dbPath).ino).toBe(inode);
+    expect(await prisma.cocktail.findMany()).toEqual([cocktail]);
+    expect(uploadDirContent()).toEqual(['live.jpg']);
+    expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(live);
+    await request.get('/api/auth/me').set(session).expect(200);
+    expect(preRestoreCopies()).toEqual(copiesBefore);
+    expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+    expect(restoreLeftovers()).toEqual([]);
+  }
+
+  return { backup, saved, session, apiToken, copiesBefore, inode, expectLive };
+}
+
 describe('restore and external writers', () => {
   const diagnostics = {
     delete: 'SQLite restore refused before replacement: the DELETE journal database is busy',
@@ -2872,17 +2903,8 @@ describe('restore and external writers', () => {
       vi.stubEnv('SQLITE_WAL', String(journal === 'wal'));
       expect(await configureSqlite()).toBe(journal);
       await serveWithoutLockWait();
-      const saved = await writeStoredPhoto('saved.jpg', await testImage());
-      await seedCocktail({ name: 'Saved', imagePath: 'saved.jpg' });
-      const backup = await exportBackup();
-      await prisma.cocktail.deleteMany();
-      emptyUploadDir();
-      const live = await writeStoredPhoto('live.jpg', await testImage({ width: 100 }));
-      await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
-      const session = await currentSessionHeader();
-      const { header } = await seedApiToken();
-      const copiesBefore = preRestoreCopies();
-      const inode = fs.statSync(dbPath).ino;
+      const { backup, saved, session, apiToken, copiesBefore, inode, expectLive } =
+        await exportThenReplaceCocktail();
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       const restore = () =>
         request
@@ -2890,17 +2912,6 @@ describe('restore and external writers', () => {
           .set(session)
           .set('Accept-Language', 'fr')
           .attach('backup', backup, 'backup.zip');
-
-      async function expectLive() {
-        expect(fs.statSync(dbPath).ino).toBe(inode);
-        expect(preRestoreCopies()).toEqual(copiesBefore);
-        expect(restoreLeftovers()).toEqual([]);
-        expect(await cocktailNames()).toEqual(['Live']);
-        expect(uploadDirContent()).toEqual(['live.jpg']);
-        expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(live);
-        await request.get('/api/auth/me').set(session).expect(200);
-        expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
-      }
 
       await withDatabaseLock({ ingredient: 'Mint', finish }, async () => {
         const sideFile = dbPath + (journal === 'wal' ? '-wal' : '-journal');
@@ -2913,12 +2924,14 @@ describe('restore and external writers', () => {
         expect(fs.statSync(sideFile)).toMatchObject({ ino: before.ino, size: before.size });
         expect(await ingredientNames()).toEqual([]);
         await expectLive();
+        expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       });
 
       const expected = finish === 'commit' ? ['Mint'] : [];
       await expectLive();
+      expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       expect(await ingredientNames()).toEqual(expected);
-      await request.get('/api/units').set(header).expect(200);
+      await request.get('/api/units').set(apiToken).expect(200);
 
       await restore().expect(200);
       await backfillImageVariants(prisma);
@@ -2927,7 +2940,7 @@ describe('restore and external writers', () => {
       expect(fs.statSync(dbPath).ino).not.toBe(inode);
       expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       await request.get('/api/auth/me').set(session).expect(401);
-      await request.get('/api/units').set(header).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
       await prisma.$disconnect();
       expect(await cocktailNames()).toEqual(['Saved']);
       expect(await ingredientNames()).toEqual([]);
@@ -4359,6 +4372,45 @@ describe('backup and the plurals of units (E-69)', () => {
 
 describe('backup import validation', () => {
   const validMetadata = JSON.stringify({ version: 1 });
+  const migrationsDir = path.join(PRISMA_DIR, 'migrations');
+
+  function traceMigrationReads(firstFailure?: Error) {
+    const error = vi.spyOn(console, 'error');
+    const warn = vi.spyOn(console, 'warn');
+    const read = fs.readdirSync;
+    const phases: string[] = [];
+    vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
+      if (dir === migrationsDir) {
+        // Only the second lookup sees the photo staging directory.
+        const staged = read(config.uploadDir).some((name) =>
+          name.startsWith(UPLOADS_STAGING_PREFIX),
+        );
+        phases.push(staged ? 'after staging' : 'before staging');
+        if (firstFailure && phases.length === 1 && !staged) throw firstFailure;
+      }
+      return read(dir, options);
+    });
+
+    return (...expected: string[]) => {
+      expect(phases).toEqual(expected);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    };
+  }
+
+  // Multer gives the received archive a temporary name of 32 hex digits.
+  function isReceivedArchive(file: string): boolean {
+    return /^[0-9a-f]{32}$/.test(path.basename(file));
+  }
+
+  function trackReceivedArchive() {
+    const stat = vi.spyOn(fs, 'statSync');
+    return () => {
+      const received = stat.mock.calls.map(([file]) => String(file)).find(isReceivedArchive);
+      expect(received).toBeDefined();
+      expect(fs.existsSync(received!)).toBe(false);
+    };
+  }
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -4419,6 +4471,24 @@ describe('backup import validation', () => {
         }),
     ],
     [
+      'whose database fails the integrity check',
+      async () => {
+        // Keep all application tables and make integrity_check return a diagnostic row.
+        const backup = await withDatabaseChanged(await exportBackup(), [
+          'CREATE TABLE Checked (value INTEGER CHECK (value > 0))',
+          'PRAGMA ignore_check_constraints = ON',
+          'INSERT INTO Checked VALUES (0)',
+        ]);
+        const bytes = new AdmZip(backup).getEntry('database.db')!.getData();
+        const { result } = await withDatabaseFile(
+          bytes,
+          (client) => client.$queryRaw`PRAGMA integrity_check`,
+        );
+        expect(result).toEqual([{ integrity_check: 'CHECK constraint failed in Checked' }]);
+        return backup;
+      },
+    ],
+    [
       'whose database misses the application tables',
       async () =>
         zipWith({
@@ -4430,13 +4500,16 @@ describe('backup import validation', () => {
     const backup = await buildBackup();
     await seedCocktail({ name: 'Mojito' });
     fs.writeFileSync(path.join(config.uploadDir, 'kept.jpg'), 'kept bytes');
+    const expectReads = traceMigrationReads();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe(
-      'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
-    );
+    expect(res.body).toEqual({
+      error:
+        'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
+    });
+    expectReads();
     expect(await cocktailNames()).toEqual(['Mojito']);
     expect(uploadDirContent()).toEqual(['kept.jpg']);
     expect(restoreLeftovers()).toEqual([]);
@@ -4476,6 +4549,48 @@ describe('backup import validation', () => {
     expect(restoreLeftovers()).toEqual([]);
   });
 
+  it.each([
+    ['en', 'Internal server error'],
+    ['fr', 'Erreur interne du serveur'],
+  ])(
+    'keeps live data and sessions when reading the uploaded ZIP fails (%s)',
+    async (language, message) => {
+      const backup = await exportBackup();
+      const photo = await writeStoredPhoto('live.jpg', await testImage());
+      await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+      const session = await currentSessionHeader();
+      const { header: apiToken } = await seedApiToken();
+      const copiesBefore = preRestoreCopies();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failure = Object.assign(new Error('Cannot read uploaded ZIP'), { code: 'EACCES' });
+      let received: string | undefined;
+      const read = fs.readFileSync;
+      vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+        if (typeof file === 'string' && isReceivedArchive(file)) {
+          received = file;
+          throw failure;
+        }
+        return read(file, options);
+      });
+
+      const res = await importBackup(backup, language);
+
+      expect(received).toBeDefined();
+      expect(fs.existsSync(received!)).toBe(false);
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: message });
+      expect(log).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(await cocktailNames()).toEqual(['Live']);
+      expect(uploadDirContent()).toEqual(['live.jpg']);
+      expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(photo);
+      await request.get('/api/auth/me').set(session).expect(200);
+      await request.get('/api/units').set(apiToken).expect(200);
+      expect(preRestoreCopies()).toEqual(copiesBefore);
+      expect(restoreLeftovers()).toEqual([]);
+      expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+    },
+  );
+
   // Each placeholder has the length of the name it takes: adm-zip cannot write a name twice
   it.each([
     ['uploads/bb.jpg', 'uploads/aa.jpg', 'en', /not a Carta Cocktail backup/],
@@ -4498,19 +4613,14 @@ describe('backup import validation', () => {
       await seedCocktail({ name: 'Live' });
       const copiesBefore = preRestoreCopies();
       const disconnect = vi.spyOn(prisma, '$disconnect');
-      const stat = vi.spyOn(fs, 'statSync');
+      const expectArchiveRemoved = trackReceivedArchive();
 
       const res = await importBackup(backup, language);
 
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: expect.stringMatching(message) });
       expect(disconnect).not.toHaveBeenCalled();
-      // The restore reads the size of the file it received, which multer names with 32 hex digits
-      const received = stat.mock.calls
-        .map(([file]) => String(file))
-        .find((file) => /^[0-9a-f]{32}$/.test(path.basename(file)));
-      expect(received).toBeDefined();
-      expect(fs.existsSync(received!)).toBe(false);
+      expectArchiveRemoved();
       expect(await cocktailNames()).toEqual(['Archived', 'Live']);
       expect(uploadDirContent()).toEqual(['aa.jpg']);
       expect(fs.readFileSync(uploadedFile('aa.jpg'))).toEqual(jpeg);
@@ -4528,16 +4638,85 @@ describe('backup import validation', () => {
     },
   );
 
+  it('skips both enumerations when the migrations folder is missing', async () => {
+    await recordMigration(latestAppMigration()!);
+    const backup = await exportBackup();
+    const exists = fs.existsSync;
+    const checks = vi
+      .spyOn(fs, 'existsSync')
+      .mockImplementation((file) => (file === migrationsDir ? false : exists(file)));
+    const expectReads = traceMigrationReads();
+
+    const res = await importBackup(backup);
+    await backfillImageVariants(prisma);
+
+    expect(checks.mock.calls.filter(([file]) => file === migrationsDir)).toHaveLength(2);
+    expectReads();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      message: en.backup.restored,
+      skippedFiles: 0,
+      restartRecommended: false,
+    });
+  });
+
+  it.each([
+    ['en', en],
+    ['fr', fr],
+  ] as const)(
+    'reports a valid backup as invalid when the first migration read fails (%s)',
+    async (language, messages) => {
+      await recordMigration(latestAppMigration()!);
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+      const failure = Object.assign(new Error('Cannot list migrations'), { code: 'EACCES' });
+      const expectReads = traceMigrationReads(failure);
+      const expectArchiveRemoved = trackReceivedArchive();
+      const open = vi.spyOn(fs, 'openSync');
+      const log = vi.spyOn(console, 'log');
+      const refused = await importBackup(backup, language);
+
+      expectReads('before staging');
+      expect(log).not.toHaveBeenCalled();
+      expect(refused.status).toBe(400);
+      expect(refused.body).toEqual({ error: messages.errors.invalidBackup });
+      expectArchiveRemoved();
+      expect(open).toHaveBeenCalledWith(expect.stringContaining(`${dbPath}.restore-`), 'r');
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      // The same bytes now reach both lookups and replace the live data.
+      const restored = await importBackup(backup, language);
+      await backfillImageVariants(prisma);
+      expectReads('before staging', 'before staging', 'after staging');
+      expect(restored.status).toBe(200);
+      expect(restored.body).toEqual({
+        message: messages.backup.restored,
+        skippedFiles: 0,
+        restartRecommended: false,
+      });
+      expect(await cocktailNames()).toEqual(['Saved']);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(fs.existsSync(uploadedFile('live.jpg'))).toBe(false);
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+
   it('should answer 400 for a backup made by a newer version of the application', async () => {
     await recordMigration('99999999999999_future');
     const backup = await exportBackup();
     await prisma.$executeRawUnsafe('DROP TABLE _prisma_migrations');
     await seedCocktail({ name: 'Mojito' });
+    const expectReads = traceMigrationReads();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/newer version/);
+    expect(res.body).toEqual({ error: en.errors.backupSchemaTooNew });
+    expectReads('before staging');
     expect(await cocktailNames()).toEqual(['Mojito']);
   });
 });
