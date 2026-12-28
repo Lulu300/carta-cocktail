@@ -2502,9 +2502,47 @@ describe('ImportCocktailWizard', () => {
       expect(within(header).getByText(label)).toHaveClass(...badgeClasses);
     };
 
-    async function separateDestinations(mode: 'open' | 'folded' | 'move second' = 'open') {
-      const folded = mode === 'folded';
-      const changeSecond = mode === 'move second';
+    function expectPending(header: HTMLElement) {
+      const second = within(header.parentElement!);
+      expectBadge(header, 'bg-danger', ['bg-danger/10', 'text-danger'], 'Choice required');
+      expect(second.queryByRole('button', { pressed: true })).toBeNull();
+      expect(second.queryByLabelText('Existing entry')).toBeNull();
+      expect(second.queryByLabelText(/Capacity/)).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('1 dependency to resolve');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    }
+
+    async function confirmSecond(existingId: number, first: EntityResolutionAction) {
+      const second = rowOf(/^Maison · Sirop/);
+      if (matched) expect(second.getByLabelText('Existing entry')).toHaveValue(String(existingId));
+      else expect(second.getByLabelText(/Capacity/)).toHaveValue(700);
+      expect(screen.getByRole('status')).toHaveTextContent('All dependencies are resolved');
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+      await goToConfirmationFromResolve();
+      const summary = screen.getByText('Maison · Sirop · Row 2');
+      const creations = first.action === 'create' ? 2 : 1;
+      expect(summary.closest('section')).toHaveTextContent(
+        matched ? 'Existing entities used' : `Entities to create (${creations})`,
+      );
+      if (matched)
+        expect(summary.closest('li')).toHaveTextContent(
+          new RegExp('Maison · Sirop .*#' + existingId + '$'),
+        );
+      await confirmImport();
+      await screen.findByText('Cocktail imported successfully!');
+      expect(confirmations).toHaveLength(1);
+      const expected = matched
+        ? { action: 'use_existing', existingId, explicit: true }
+        : {
+            action: 'create',
+            explicit: true,
+            data: { name: 'Maison', categoryName: 'Sirop', capacityMl: 700, remainingPercent: 100 },
+          };
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({ 0: first, 1: expected });
+      return confirmations[0]!;
+    }
+
+    async function shareCreation(initialMatch = matched) {
       const rhum = buildCategory({ id: 10, name: 'Rhum', type: 'SPIRIT' });
       const sirop = buildCategory({ id: 20, name: 'Sirop', type: 'SYRUP' });
       const maisonRhum = buildBottle({ id: 101, name: 'Maison', category: rhum, categoryId: 10 });
@@ -2519,38 +2557,53 @@ describe('ImportCocktailWizard', () => {
       mockApiResponse(
         'get',
         '/api/bottles',
-        matched ? [maisonRhum, maisonSirop, canneSirop] : [maisonRhum, canneSirop],
+        initialMatch ? [maisonRhum, maisonSirop, canneSirop] : [maisonRhum, canneSirop],
       );
-      answerPreview = () =>
-        HttpResponse.json<ImportPreviewResponse>({
-          cocktail: { name: 'Punch', description: null, tags: [], alreadyExists: false },
-          units: [],
-          categories: [
-            { ref: buildCategoryRef({ name: 'Rhum' }), existingMatch: rhum, status: 'matched' },
-            {
-              ref: buildCategoryRef({ name: 'Sirop', type: 'SYRUP' }),
-              existingMatch: sirop,
-              status: 'matched',
-            },
-          ],
-          bottles: [
-            {
-              ref: buildBottleRef({ key: '0', line: 0, name: 'Maison', categoryName: 'Rhum' }),
-              existingMatch: maisonRhum,
-              status: 'matched',
-            },
-            {
-              ref: buildBottleRef({ key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' }),
-              existingMatch: matched ? maisonSirop : null,
-              status: variant,
-            },
-          ],
-          ingredients: [],
-          negativeQuantities: [],
-        });
+      const preview: ImportPreviewResponse = {
+        cocktail: { name: 'Punch', description: null, tags: [], alreadyExists: false },
+        units: [matchedUnit],
+        categories: [
+          { ref: buildCategoryRef({ name: 'Rhum' }), existingMatch: rhum, status: 'matched' },
+          {
+            ref: buildCategoryRef({ name: 'Sirop', type: 'SYRUP' }),
+            existingMatch: sirop,
+            status: 'matched',
+          },
+        ],
+        bottles: [
+          {
+            ref: buildBottleRef({ key: '0', line: 0, name: 'Maison', categoryName: 'Rhum' }),
+            existingMatch: maisonRhum,
+            status: 'matched',
+          },
+          {
+            ref: buildBottleRef({
+              key: '1',
+              line: 1,
+              name: 'Maison',
+              categoryName: 'Sirop',
+              categoryType: 'SYRUP',
+            }),
+            existingMatch: initialMatch ? maisonSirop : null,
+            status: initialMatch ? 'matched' : 'missing',
+          },
+        ],
+        ingredients: [],
+        negativeQuantities: [],
+      };
+      answerPreview = () => HttpResponse.json(preview);
+      const file = recipe('Punch');
+      file.cocktail.ingredients = [rhum, sirop].map(({ name, type }, position) => ({
+        sourceType: 'BOTTLE',
+        sourceName: 'Maison',
+        sourceDetail: { categoryName: name, categoryType: type, categoryNameTranslations: null },
+        position,
+        quantity: 3,
+        unit,
+      }));
 
       render(<ImportCocktailWizard onClose={vi.fn()} />);
-      uploadJson(recipe('Punch'));
+      uploadJson(file);
       await user.click(await screen.findByRole('button', { name: 'Next' }));
 
       // Reassign Rhum -> Sirop so both Maison occurrences become ambiguous
@@ -2576,6 +2629,13 @@ describe('ImportCocktailWizard', () => {
 
       expectBadge(maison2Header, 'bg-info', ['bg-info/10', 'text-info'], 'Choice made');
       expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+      return { maison1Header, maison2Header, preview, file };
+    }
+
+    async function separateDestinations(mode: 'open' | 'folded' | 'move second' = 'open') {
+      const folded = mode === 'folded';
+      const changeSecond = mode === 'move second';
+      const { maison1Header, maison2Header } = await shareCreation();
 
       if (folded) await user.click(maison2Header);
       expect(maison2Header).toHaveAttribute('aria-expanded', folded ? 'false' : 'true');
@@ -2597,6 +2657,66 @@ describe('ImportCocktailWizard', () => {
         destination,
       };
     }
+
+    async function previewAgain(siropId: number) {
+      const { preview, file } = await shareCreation(true);
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      // The GET cache still knows #201 under #20. Only the new preview knows
+      // whether Sirop now names a different category or just a different bottle.
+      const category = buildCategory({ id: siropId, name: 'Sirop', type: 'SYRUP' });
+      preview.categories[1]!.existingMatch = category;
+      preview.bottles[1] = {
+        ref: preview.bottles[1]!.ref,
+        status: variant,
+        existingMatch: matched ? buildBottle({ id: 301, name: 'Maison', category }) : null,
+      };
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+      const header = await screen.findByRole('button', { name: /^Maison · Sirop/ });
+      if (header.getAttribute('aria-expanded') === 'false') await user.click(header);
+      return { file, header, second: within(header.parentElement!) };
+    }
+
+    it('blocks automatic answers when a new preview separates the shared creation', async () => {
+      const { header, second, file } = await previewAgain(30);
+      const next = screen.getByRole('button', { name: 'Next' });
+      expectPending(header);
+      const source = screen.getByRole('button', { name: /^Maison · Rhum/ });
+      if (source.getAttribute('aria-expanded') === 'false') await user.click(source);
+      const capacity = within(source.parentElement!).getByLabelText(/Capacity/);
+      await user.clear(capacity);
+      await user.type(capacity, '850');
+      expectPending(header);
+      await user.click(next);
+      expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull();
+      expect(confirmations).toHaveLength(0);
+
+      await user.click(second.getByRole('button', { name: matched ? 'Use existing' : 'Create' }));
+      const { recipe: submitted, resolutions } = await confirmSecond(301, {
+        action: 'create',
+        explicit: true,
+        data: { name: 'Maison', categoryName: 'Rhum', capacityMl: 850, remainingPercent: 100 },
+      });
+      expect(submitted).toEqual(file);
+      expect(resolutions.categories).toMatchObject({
+        rhum: { existingId: 20 },
+        sirop: { existingId: 30 },
+      });
+    });
+
+    it('keeps the shared creation when a new preview only changes the match', async () => {
+      const { second } = await previewAgain(20);
+      expect(
+        second.getByRole('button', { name: /Reuse new bottle from/, pressed: true }),
+      ).toBeInTheDocument();
+      await goToConfirmationFromResolve();
+      expect(screen.getByText(/Reuse new bottle from Maison .*Row 1/)).toBeInTheDocument();
+      await confirmImport();
+      await screen.findByText('Cocktail imported successfully!');
+      expect(confirmations[0]!.resolutions.bottleOccurrences).toMatchObject({
+        0: { action: 'create', explicit: true },
+        1: { action: 'reuse_created', createdKey: '0', explicit: true },
+      });
+    });
 
     it('does not silently resume reuse when its own category leaves and returns', async () => {
       const { second, destination } = await separateDestinations('move second');
@@ -2627,22 +2747,13 @@ describe('ImportCocktailWizard', () => {
           await user.click(
             within(maison1Header.parentElement!).getByRole('button', { name: 'Use existing' }),
           );
-          expectBadge(
-            maison2Header,
-            'bg-danger',
-            ['bg-danger/10', 'text-danger'],
-            'Choice required',
-          );
-          expect(screen.getByRole('status')).toHaveTextContent('1 dependency to resolve');
           const next = screen.getByRole('button', { name: 'Next' });
           expect(next).toBeDisabled();
           await user.click(next);
           expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull();
           expect(confirmations).toHaveLength(0);
         }
-        expect(second.queryByRole('button', { pressed: true })).toBeNull();
-        expect(second.queryByLabelText('Existing entry')).toBeNull();
-        expect(second.queryByLabelText(/Capacity/)).toBeNull();
+        expectPending(maison2Header);
 
         const action = second.getByRole('button', { name: matched ? 'Use existing' : 'Create' });
         if (scenario === 'Enter') {
@@ -2652,36 +2763,10 @@ describe('ImportCocktailWizard', () => {
           await user.click(action);
         }
         expect(action).toHaveAttribute('aria-pressed', 'true');
-        if (matched) expect(second.getByLabelText('Existing entry')).toHaveValue('201');
-        else expect(second.getByLabelText(/Capacity/)).toHaveValue(700);
-        expect(screen.getByRole('status')).toHaveTextContent('All dependencies are resolved');
-        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
-        await goToConfirmationFromResolve();
-        const summary = screen.getByText('Maison · Sirop · Row 2');
-        expect(summary.closest('section')).toHaveTextContent(
-          matched ? 'Existing entities used' : 'Entities to create (1)',
-        );
-        if (matched) expect(summary.closest('li')).toHaveTextContent(/Maison · Sirop .*#201/);
-        await confirmImport();
-        expect(await screen.findByText('Cocktail imported successfully!')).toBeInTheDocument();
-        expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
-          0: {
-            action: 'use_existing',
-            existingId: 101,
-            ...(scenario === 'source edit' ? { explicit: true } : {}),
-          },
-          1: matched
-            ? { action: 'use_existing', existingId: 201, explicit: true }
-            : {
-                action: 'create',
-                explicit: true,
-                data: {
-                  name: 'Maison',
-                  categoryName: 'Sirop',
-                  capacityMl: 700,
-                  remainingPercent: 100,
-                },
-              },
+        await confirmSecond(201, {
+          action: 'use_existing',
+          existingId: 101,
+          ...(scenario === 'source edit' ? { explicit: true } : {}),
         });
       },
     );

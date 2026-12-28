@@ -8,7 +8,6 @@ import {
   buildAutoResolutions,
   emptyResolutions,
   IMPORT_ENTITY_TYPES,
-  isPendingReuse,
   type ImportResolutions,
 } from './importResolutions';
 import type { QuantityCorrections } from './quantityCorrections';
@@ -176,22 +175,41 @@ function withChoices(
   return { ...state, resolutions, substitutes };
 }
 
-/** A new match for a missing bottle says nothing about its substitute. Check that
- * choice against the destination stock in recipeBottleChoices instead. */
-function isBottleChoiceCurrent(
-  key: string,
-  choice: EntityResolutionAction,
-  substitutes: ReadonlyMap<string, Bottle | undefined>,
+/** A new stock match says nothing about a substitute or a shared creation.
+ * Keep both ends of a reuse by file reference so recipeBottleChoices can
+ * check the source, order and destinations before accepting any suggestion. */
+function bottleChoiceFilter(
   previous: ImportPreviewResponse,
   preview: ImportPreviewResponse,
-): boolean {
-  if (!choice.explicit) return false;
-  const matchOf = ({ bottles }: ImportPreviewResponse) =>
-    bottles.find((bottle) => bottle.ref.key === key);
-  const before = matchOf(previous);
-  const after = matchOf(preview);
-  if (substitutes.has(key) || isPendingReuse(choice)) return sameContent(before?.ref, after?.ref);
-  return sameContent(before, after);
+  choices: ImportResolutions['bottles'],
+  substitutes: CocktailImportState['substitutes'],
+) {
+  const byKey = ({ bottles }: ImportPreviewResponse) =>
+    new Map(bottles.map((entry) => [entry.ref.key, entry]));
+  const before = byKey(previous);
+  const after = byKey(preview);
+  const sameReference = (key: string) =>
+    after.has(key) && sameContent(before.get(key)?.ref, after.get(key)?.ref);
+  const shared = new Set<string>();
+  for (const [key, choice] of Object.entries(choices)) {
+    if (
+      choice.explicit &&
+      choice.action === 'reuse_created' &&
+      choice.createdKey &&
+      sameReference(key)
+    )
+      shared.add(choice.createdKey);
+  }
+  return (key: string, choice: EntityResolutionAction) => {
+    if (!choice.explicit) return false;
+    if (
+      substitutes.has(key) ||
+      choice.action === 'reuse_created' ||
+      (choice.action === 'create' && shared.has(key))
+    )
+      return sameReference(key);
+    return sameContent(before.get(key), after.get(key));
+  };
 }
 
 /**
@@ -205,11 +223,12 @@ function resolutionsForPreview(
   const resolutions = buildAutoResolutions(preview);
   if (!previous) return resolutions;
   const oldSuggestions = buildAutoResolutions(previous);
+  const keepBottle = bottleChoiceFilter(previous, preview, choices.bottles, substitutes);
   for (const type of IMPORT_ENTITY_TYPES) {
     for (const [key, choice] of Object.entries(choices[type])) {
       const isKept =
         type === 'bottles'
-          ? isBottleChoiceCurrent(key, choice, substitutes, previous, preview)
+          ? keepBottle(key, choice)
           : !sameContent(choice, oldSuggestions[type][key]);
       if (isKept) resolutions[type][key] = choice;
     }
