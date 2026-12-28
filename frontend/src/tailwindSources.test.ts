@@ -90,7 +90,7 @@ describe('Tailwind CSS source detection', () => {
 
       fixtureCss = await buildStylesheet(fixtureRoot, join(fixtureRoot, 'src/index.css'), true);
     } finally {
-      rmSync(fixtureRoot, { recursive: true, force: true });
+      rmSync(fixtureRoot, { recursive: true });
     }
   });
 
