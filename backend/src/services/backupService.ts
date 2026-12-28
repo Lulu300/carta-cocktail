@@ -525,27 +525,24 @@ function isFolder(file: string): boolean {
 }
 
 /**
- * Whether a folder keeps the backfill from writing a copy. It only writes the
- * temporary file of a copy that is not there.
- */
-function isCopyBlocked(dir: string, copy: string): boolean {
-  const file = path.join(dir, copy);
-  return fs.existsSync(file) ? isFolder(file) : isFolder(path.join(dir, partialName(copy)));
-}
-
-/**
  * Refuses a folder where the backfill must be able to write a copy of a photo,
  * legacy and shared copies included, or the temporary file it renames into one.
  */
 async function requireRoomForCopies(dir: string, photos: ReadonlySet<string>): Promise<void> {
   for (const photo of photos) {
-    const blocked = derivedVariantNames(photo).some((copy) => isCopyBlocked(dir, copy));
-    // The backfill makes nothing of a photo it cannot decode, whatever its size
-    if (
-      blocked &&
-      (await canDecodeStoredPhoto(await fs.promises.readFile(path.join(dir, photo))))
-    ) {
-      throw pathConflict();
+    const missing: string[] = [];
+    let content: Buffer | undefined;
+    for (const copy of derivedVariantNames(photo)) {
+      const file = path.join(dir, copy);
+      const present = fs.existsSync(file);
+      if (isFolder(present ? file : path.join(dir, partialName(copy)))) {
+        content ??= await fs.promises.readFile(path.join(dir, photo));
+        if (await canMakeVariants(photo, [...missing, copy], content)) throw pathConflict();
+        // A missing copy that fails stops the backfill. An existing final path,
+        // even a folder, is skipped, so a later copy may still need room.
+        if (!present) break;
+      }
+      if (!present) missing.push(copy);
     }
   }
 }

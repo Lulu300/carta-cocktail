@@ -2564,6 +2564,65 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       },
     );
 
+    it.each([
+      [400, 'old-480.webp', []],
+      [400, '.old-480.webp.partial', ['old-960.webp']],
+      // The 480 px copy would fit, but the missing 960 px copy stops the backfill first.
+      [960, 'old-480.webp', []],
+      [960, '.old-480.webp.partial', []],
+    ] as const)(
+      'restores a %i × 17000 photo with a folder at %s the backfill cannot reach',
+      async (width, folder, present) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        const nested = `${folder}/${copies[1]}`;
+        await legacyPhotoWithoutCopies(await testImage({ width, height: 17000 }));
+        await writeNamesakes([...present, nested]);
+        const files = [original, ...copies, 'old.jpg', ...present, nested];
+        const expected = files.map(readUpload);
+        const archive = await exportBackup();
+        expect(uploadEntries(archive)).not.toContain(`uploads/${copies[1]}`);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status, res.body.error).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(await referencedNames()).toEqual([original, 'old.jpg']);
+        expect(await backfillImageVariants(prisma)).toEqual({ created: 0, failed: 1 });
+        expect(uploadTree()).toEqual(files.slice().sort());
+        expect(files.map(readUpload)).toEqual(expected);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['old-480.webp', 'file'],
+      ['.old-480.webp.partial', 'file'],
+      ['.old-480.webp.partial', 'folder'],
+    ])(
+      'refuses a folder at %s when the backfill skips a %s at the 960 px path',
+      async (folder, kind) => {
+        const { copies } = await modernPhotoWithCopies();
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        // Even a folder at the impossible 960 px copy lets the backfill reach 480 px.
+        const kept = kind === 'file' ? 'old-960.webp' : `old-960.webp/${copies[0]}`;
+        await writeNamesakes([kept]);
+        const existing = readUpload(kept);
+        const archive = await exportBackup();
+        await expectRefused(await withPhotos(archive, [`${folder}/${copies[1]}`]));
+
+        const res = await importBackup(archive);
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        await backfillImageVariants(prisma);
+        expect(readUpload(kept)).toEqual(existing);
+        expect(await sharp(readUpload('old-480.webp')).metadata()).toMatchObject({
+          format: 'webp',
+          width: 480,
+          height: 8500,
+        });
+      },
+    );
+
     it('keeps a folder named like the temporary file of a copy already there', async () => {
       const {
         original,
