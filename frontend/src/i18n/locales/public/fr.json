@@ -48,8 +48,7 @@
     "showWholeMenu": "Afficher toute la carte",
     "sectionNav": "Sections de la carte",
     "viewMode": "Affichage",
-    "showAllLocations_one": "Voir {{count}} emplacement",
-    "showAllLocations_other": "Voir les {{count}} emplacements",
+    "showAllLocations": "{{label}} – Voir les {{count}} emplacements",
     "originalUnit": "Unité originale",
     "convertTo": "Convertir en :",
     "unlimitedServings": "Sans limite de stock"
