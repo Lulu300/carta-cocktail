@@ -4360,6 +4360,11 @@ describe('backup and the plurals of units (E-69)', () => {
 describe('backup import validation', () => {
   const validMetadata = JSON.stringify({ version: 1 });
 
+  // Multer gives the received archive a temporary name of 32 hex digits.
+  function isReceivedArchive(file: string): boolean {
+    return /^[0-9a-f]{32}$/.test(path.basename(file));
+  }
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -4476,6 +4481,48 @@ describe('backup import validation', () => {
     expect(restoreLeftovers()).toEqual([]);
   });
 
+  it.each([
+    ['en', 'Internal server error'],
+    ['fr', 'Erreur interne du serveur'],
+  ])(
+    'keeps live data and sessions when reading the uploaded ZIP fails (%s)',
+    async (language, message) => {
+      const backup = await exportBackup();
+      const photo = await writeStoredPhoto('live.jpg', await testImage());
+      await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+      const session = await currentSessionHeader();
+      const { header: apiToken } = await seedApiToken();
+      const copiesBefore = preRestoreCopies();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failure = Object.assign(new Error('Cannot read uploaded ZIP'), { code: 'EACCES' });
+      let received: string | undefined;
+      const read = fs.readFileSync;
+      vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+        if (typeof file === 'string' && isReceivedArchive(file)) {
+          received = file;
+          throw failure;
+        }
+        return read(file, options);
+      });
+
+      const res = await importBackup(backup, language);
+
+      expect(received).toBeDefined();
+      expect(fs.existsSync(received!)).toBe(false);
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: message });
+      expect(log).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(await cocktailNames()).toEqual(['Live']);
+      expect(uploadDirContent()).toEqual(['live.jpg']);
+      expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(photo);
+      await request.get('/api/auth/me').set(session).expect(200);
+      await request.get('/api/units').set(apiToken).expect(200);
+      expect(preRestoreCopies()).toEqual(copiesBefore);
+      expect(restoreLeftovers()).toEqual([]);
+      expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+    },
+  );
+
   // Each placeholder has the length of the name it takes: adm-zip cannot write a name twice
   it.each([
     ['uploads/bb.jpg', 'uploads/aa.jpg', 'en', /not a Carta Cocktail backup/],
@@ -4505,10 +4552,7 @@ describe('backup import validation', () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: expect.stringMatching(message) });
       expect(disconnect).not.toHaveBeenCalled();
-      // The restore reads the size of the file it received, which multer names with 32 hex digits
-      const received = stat.mock.calls
-        .map(([file]) => String(file))
-        .find((file) => /^[0-9a-f]{32}$/.test(path.basename(file)));
+      const received = stat.mock.calls.map(([file]) => String(file)).find(isReceivedArchive);
       expect(received).toBeDefined();
       expect(fs.existsSync(received!)).toBe(false);
       expect(await cocktailNames()).toEqual(['Archived', 'Live']);
