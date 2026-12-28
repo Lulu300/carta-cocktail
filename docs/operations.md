@@ -344,16 +344,16 @@ Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par 
 
 Après un succès, reconnectez-vous et contrôlez les cartes, les recettes, le stock et les photos avant de relancer vos scripts.
 
-**Foreign key violations (HTTP 400).** A reference in the backup points to a missing record. Settings shows the number of broken references, which can exceed the number of affected rows. Carta checks only foreign keys declared by the backup’s own schema. An optional reference set to `NULL` is valid. The refusal leaves the active database, sessions and photos unchanged.
+**Violations de clés étrangères (HTTP 400).** Une référence dans la sauvegarde pointe vers un enregistrement absent. La page Paramètres indique le nombre de références rompues. Ce nombre peut dépasser celui des lignes concernées. Carta vérifie uniquement les clés étrangères déclarées dans le schéma de la sauvegarde. Une clé étrangère facultative peut valoir `NULL`. En cas de refus, la base en service, les sessions et les photos restent inchangées.
 
-Keep the original ZIP intact. In a private, empty directory, extract only `database.db` from a copy of the ZIP. Run these read-only checks on that file, away from the live volumes.
+Conservez le ZIP original intact. Dans un dossier privé et vide, hors des volumes en service, extrayez uniquement `database.db` à partir d’une copie du ZIP. Lancez ces contrôles en lecture seule sur le fichier extrait.
 
 ```sh
 sqlite3 -readonly database.db 'PRAGMA integrity_check;'
 sqlite3 -readonly database.db "SELECT count(*) FROM temp.pragma_foreign_key_check(NULL, 'main');"
 ```
 
-The first check can return `ok` even when the second returns a nonzero count. Use a known good backup that returns `ok` and `0`, then [test its restore in isolation](#tester-une-restauration). Carta does not repair broken references during restore.
+Le premier contrôle peut renvoyer `ok` même si le second signale des violations. Choisissez une sauvegarde que vous savez saine et pour laquelle les deux contrôles renvoient `ok` et `0`, puis [testez sa restauration sur une installation isolée](#tester-une-restauration). Carta ne répare pas les références rompues lors de la restauration.
 
 **En cas de HTTP 500**, repérez la tentative dans le journal du backend. Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
 
