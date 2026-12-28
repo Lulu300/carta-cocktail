@@ -30,7 +30,7 @@ export const qk = {
   upgradeNotice: ['system', 'upgradeNotice'] as const,
   openApiDocument: ['system', 'openApiDocument'] as const,
   initialSettings: ['initialSettings'] as const,
-  apiTokens: (...view: [] | [string]) => ['apiTokens', ...view] as const,
+  apiTokens: (session: number) => ['apiTokens', session] as const,
 };
 
 export type PublicGuestTarget =

@@ -171,6 +171,9 @@ export function useMenuMutation<Variables, Data = unknown>({
       // No change waits: the server state is the truth again.
       writeState(queryClient, menuId, queue.confirmed);
       menuQueues.delete(menuId);
+      // An uncached retry started during the write can still predate it.
+      // Cancel before invalidating, without yielding to a new gesture.
+      void queryClient.cancelQueries({ queryKey: menuKey, fetchStatus: 'fetching' });
       await queryClient.invalidateQueries({ queryKey: menuKey });
     },
   });

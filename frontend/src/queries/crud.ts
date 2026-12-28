@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  CancelledError,
   useIsMutating,
   useMutation,
   useQueryClient,
@@ -76,6 +77,7 @@ export function useEntityMutation<Variables, Result = unknown>({
       invalidateAfterWrite(invalidates);
     },
     onError: (error) => {
+      if (error instanceof CancelledError) return;
       if (errorFeedback !== 'dialog')
         toast.error(describeMutationError(error, t, inUseHint && t(inUseHint)));
       if (invalidatesOnError) invalidateQueries(invalidatesOnError(error));

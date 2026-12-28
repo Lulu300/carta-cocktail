@@ -931,6 +931,71 @@ describe('MenuBottleEditPage', () => {
     },
   );
 
+  it.each([200, 409])(
+    'replaces an uncached exclusions retry started during a %i edit',
+    async (status) => {
+      const user = userEvent.setup();
+      const queryClient = createQueryClient();
+      const category = { ...gin, name: 'Dry gin' };
+      const release = holdApiResponse('put', '/api/categories/1', category);
+      const put = captureRequest('put', '/api/categories/1');
+      const source = renderHook(() => useCatalogUpdate(categories.update, qk.categories), {
+        queryClient,
+      });
+      const rename = source.result.current(1, { name: category.name });
+      await put.body;
+      source.unmount();
+      storeMenu({}, removedCamparis());
+      const readExclusions = answer.exclusionsRead;
+      answer.exclusionsRead = async () => errorResponse(429, 'Busy');
+      const page = renderPage(queryClient);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      const update = answer.entryUpdate;
+      let settle = () => {};
+      const gate = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+      answer.entryUpdate = async (ids, changes) => {
+        await gate;
+        return status === 200 ? update(ids, changes) : errorResponse(409, 'Conflict');
+      };
+      await user.click(screen.getByRole('button', { name: 'Visible, Hide Lillet' }));
+      await screen.findByRole('button', { name: 'Hidden, Show Lillet' });
+      answer.exclusionsRead = readExclusions;
+      const stale = holdMenuReads('exclusions');
+      await user.click(retry);
+      await waitFor(() => expect(received.exclusionReads).toHaveLength(2));
+      const query = queryClient.getQueryCache().find({ queryKey: qk.menuExclusions(5) })!;
+      const old = query.promise;
+      expect(query.state.data).toBeUndefined();
+      stale.resume();
+      stored.exclusions = [exclusionOf({ ...campari, category })];
+      await act(async () => {
+        release();
+        await rename;
+      });
+      expect(received.exclusionReads).toHaveLength(2);
+      expect(received.menuReads).toHaveLength(1);
+      settle();
+      await waitFor(() => expect(received.menuReads).toHaveLength(2));
+      stale.release();
+      await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
+      await screen.findByText('Campari');
+      expect.soft(rowOf('Campari')).toHaveTextContent(category.name);
+      expect(received.exclusionReads).toHaveLength(3);
+      await expect(old).rejects.toBeInstanceOf(CancelledError);
+      expect(query.state.dataUpdateCount).toBe(1);
+      expect(received.entryUpdates).toHaveLength(1);
+      expect(put.count()).toBe(1);
+      const action = status === 409 ? 'Visible, Hide Lillet' : 'Hidden, Show Lillet';
+      expect(screen.getByRole('button', { name: action })).toBeVisible();
+      page.unmount();
+      renderPage(queryClient);
+      expect(rowOf('Campari')).toHaveTextContent(category.name);
+      expect(received.exclusionReads).toHaveLength(3);
+    },
+  );
+
   it('discards late exclusions after unmount and reads them only on return', async () => {
     const queryClient = createQueryClient();
     const source = renderHook(() => useCatalogUpdate(categories.update, qk.categories), {

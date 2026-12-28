@@ -5,9 +5,12 @@ import i18n from '../../i18n';
 import CategoriesPage from '../../pages/admin/CategoriesPage';
 import CocktailsPage from '../../pages/admin/CocktailsPage';
 import IngredientsPage from '../../pages/admin/IngredientsPage';
+import SettingsPage from '../../pages/admin/SettingsPage';
 import UnitsPage from '../../pages/admin/UnitsPage';
 import { qk } from '../../queries/keys';
+import { currentTokenSession } from '../../queries/apiTokens';
 import { createQueryClient } from '../../queries/queryClient';
+import { AppProviders } from '../../test/appProviders';
 import {
   buildApiToken,
   buildBottle,
@@ -47,7 +50,7 @@ const lists = [
   { path: '/api/cocktails', key: qk.cocktails, row: cocktail, view: choices },
   {
     path: '/api/api-tokens',
-    key: qk.apiTokens(),
+    key: () => qk.apiTokens(currentTokenSession()),
     row: buildApiToken({ name }),
     view: <ApiTokenSettings />,
     empty: 'No API token yet.',
@@ -69,6 +72,28 @@ const lists = [
 ];
 
 const stale = 'Could not refresh this list. Showing the last available data.';
+
+it('identifies the token retry separately from site settings and only reloads that list', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('token', 'synthetic');
+  mockRateLimited('get', '/api/settings', 5);
+  mockRateLimited('get', '/api/api-tokens', 5);
+  const site = captureRequest('get', '/api/settings');
+  render(
+    <AppProviders>
+      <ConfirmProvider>
+        <SettingsPage />
+      </ConfirmProvider>
+    </AppProviders>,
+  );
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+  const retry = screen.getByRole('button', { name: 'Retry', description: 'API tokens' });
+  mockApiResponse('get', '/api/api-tokens', [buildApiToken({ name })]);
+  await user.click(retry);
+  expect(await screen.findByText(name)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('An error occurred');
+  expect(site.count()).toBe(1);
+});
 
 it.each([
   ['en', 'Removed bottles', 'Retry'],
@@ -186,7 +211,9 @@ describe.each(lists)('Admin list %# $path', ({ path, key, view, row, empty = 'No
       const result = await screen.findByText(populated ? name : empty);
       mockRateLimited('get', path, 5);
       const failed = captureRequest('get', path);
-      await act(() => client.invalidateQueries({ queryKey: key }));
+      await act(() =>
+        client.invalidateQueries({ queryKey: typeof key === 'function' ? key() : key }),
+      );
       expect(failed.count()).toBe(1);
       await screen.findByText('Retry');
       expect(result).toBeInTheDocument();

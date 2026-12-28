@@ -119,7 +119,7 @@ export default function UnitsPage() {
       update: useCatalogUpdate(
         unitsApi.update,
         qk.units,
-        (data) => data.conversionFactorToMl !== unitForm.editing?.conversionFactorToMl,
+        (data) => data.conversionFactorToMl !== undefined,
       ),
     },
     invalidates: [qk.availability],
@@ -154,8 +154,15 @@ export default function UnitsPage() {
     event.preventDefault();
     const data = toUnitInput(form);
     const options = { onSuccess: unitForm.close };
-    if (editing) update.mutate({ id: editing.id, data }, options);
-    else create.mutate(data, options);
+    if (!editing) {
+      create.mutate(data, options);
+      return;
+    }
+    // A previous save may already have changed the factor on the server
+    // while the list still shows the old value. Leave it out unless edited.
+    const { conversionFactorToMl, ...rest } = data;
+    const changes = conversionFactorToMl === editing.conversionFactorToMl ? rest : data;
+    update.mutate({ id: editing.id, data: changes }, options);
   };
 
   // A unit in use cannot be deleted: list its recipes instead of a request bound to fail.

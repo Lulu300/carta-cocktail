@@ -622,6 +622,38 @@ describe('CocktailsPage', () => {
         },
       );
 
+      it('paginates known matches and keeps the selected ids when availability recovers', async () => {
+        const user = userEvent.setup();
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        const queryClient = createTestQueryClient();
+        queryClient.setQueryData(qk.availability, { 1: mockAvailabilities[1] });
+        mockCocktails([mojito, { ...negroni, name: 'Mojito II', tags: 'rum' }, spritz]);
+        mockRateLimited('get', '/api/availability/cocktails', 5);
+        render(<CocktailsPage />, { queryClient });
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        await user.type(screen.getByPlaceholderText('Search...'), 'Mojito');
+        await user.click(screen.getByRole('button', { name: 'Filter by tags' }));
+        await user.click(screen.getByRole('checkbox', { name: 'rum' }));
+        await user.keyboard('{Escape}');
+        expect(screen.getByText('Availability is unknown for some cocktails.')).toBeVisible();
+        expect(screen.getByText('1-1 of 1')).toBeVisible();
+        await user.click(screen.getByText('Batch export'));
+        await user.click(screen.getByLabelText('Select all'));
+        expect(screen.getByText(/Export ZIP \(1\)/)).toBeVisible();
+        mockApiResponse('get', '/api/availability/cocktails', {
+          1: mockAvailabilities[1],
+          2: buildAvailability({ cocktailId: 2, maxServings: 5 }),
+          3: buildAvailability({ cocktailId: 3, maxServings: 5 }),
+        });
+        await user.click(retry);
+        expect(await screen.findByText('1-2 of 2')).toBeVisible();
+        expect(screen.getByLabelText('Select all')).not.toBeChecked();
+        expect(screen.getByText(/Export ZIP \(1\)/)).toBeVisible();
+        expect(screen.getByPlaceholderText('Search...')).toHaveValue('Mojito');
+        await user.click(screen.getByText(/Export ZIP \(1\)/));
+        await waitFor(() => expect(exportCocktailsAsZip).toHaveBeenCalledWith([1]));
+      });
+
       it('opens on the filter a link names, such as the dashboard tile', async () => {
         window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
         render(<CocktailsPage />);

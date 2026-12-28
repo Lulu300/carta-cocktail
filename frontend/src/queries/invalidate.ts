@@ -12,7 +12,9 @@ import { qk } from './keys';
 // Invalidation alone can reuse a first request started before the write.
 // Cancel it even if the viewer left. Only active queries will read again.
 function refresh(client: QueryClient, filters: QueryFilters) {
-  void client.cancelQueries({ ...filters, fetchStatus: 'fetching' });
+  // Silent cancellation lets an active fetchQuery caller (stock review)
+  // follow the replacement promise instead of receiving reverted data.
+  void client.cancelQueries({ ...filters, fetchStatus: 'fetching' }, { silent: true });
   void client.invalidateQueries(filters);
 }
 

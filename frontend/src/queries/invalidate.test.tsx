@@ -1,4 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { server } from '../test/msw/server';
 import userEvent from '@testing-library/user-event';
 import { updateMenu, useMenuMutation } from '../components/admin/menus/useMenuMutation';
 import { menus, units } from '../services/api';
@@ -45,7 +47,7 @@ function freshCache() {
   client.setQueryData(qk.publicMenus, []);
   client.setQueryData(qk.publicMenu('summer', 'guest'), old);
   client.setQueryData(qk.publicUnits, []);
-  client.setQueryData(qk.apiTokens('other'), []);
+  client.setQueryData(qk.apiTokens(7), []);
   return client;
 }
 
@@ -55,7 +57,7 @@ function checkUnrelated(client: ReturnType<typeof createQueryClient>) {
     qk.publicMenus,
     qk.publicMenu('summer', 'guest'),
     qk.publicUnits,
-    qk.apiTokens('other'),
+    qk.apiTokens(7),
   ]) {
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   }
@@ -331,12 +333,73 @@ it.each([true, false])(
     await user.clear(field);
     await user.type(field, changed ? '100' : 'Drop');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await write.body).toMatchObject({ conversionFactorToMl: changed ? 100 : 1 });
+    if (changed) expect(await write.body).toMatchObject({ conversionFactorToMl: 100 });
+    else expect(await write.body).not.toHaveProperty('conversionFactorToMl');
     await waitFor(() => expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0));
     expect(reads.map((read) => read.count())).toEqual([Number(changed), 1, 0, 0, 0]);
     expect(result.current).toBe(!changed);
     expect(write.count()).toBe(1);
     checkUnrelated(queryClient);
+  },
+);
+
+it.each([200, 429])(
+  'does not undo a saved conversion when reopening a stale unit after GET %i',
+  async (status) => {
+    const queryClient = freshCache();
+    const user = userEvent.setup();
+    let stored = { ...unit, conversionFactorToMl: 1 };
+    const writes: unknown[] = [];
+    queryClient.setQueryData(qk.units, [stored]);
+    const shortage = () =>
+      buildShortage({ cocktails: [{ ...old, isAvailable: stored.conversionFactorToMl === 1 }] });
+    queryClient.setQueryData(qk.shortages, [shortage()]);
+    server.use(
+      http.put('/api/units/1', async ({ request }) => {
+        const body = (await request.json()) as Partial<typeof stored>;
+        writes.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+      http.get('/api/shortages', () => HttpResponse.json([shortage()])),
+    );
+    const reads = captureRequest('get', '/api/shortages');
+    const finish = holdApiResponse(
+      'get',
+      '/api/units',
+      status === 200 ? [{ ...stored, conversionFactorToMl: 100 }] : { error: 'Busy' },
+      status,
+    );
+    const { result } = renderHook(() => useShortages().data?.[0]?.cocktails[0]?.isAvailable, {
+      queryClient,
+    });
+    renderWithFeedback(<UnitsPage />, { queryClient });
+    const edit = () => user.click(screen.getByRole('button', { name: 'Edit' }));
+    const save = () => user.click(screen.getByRole('button', { name: 'Save' }));
+    await edit();
+    const factor = screen.getByLabelText('Conversion factor (ml)');
+    await user.clear(factor);
+    await user.type(factor, '100');
+    await save();
+    await waitFor(() => expect(result.current).toBe(false));
+    if (status === 429) {
+      finish();
+      await screen.findByRole('button', { name: 'Retry' });
+    }
+    await edit();
+    finish();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    mockApiResponse('get', '/api/units', [{ ...stored, name: 'Drop' }]);
+    const name = screen.getByDisplayValue(unit.name);
+    await user.clear(name);
+    await user.type(name, 'Drop');
+    await save();
+    await screen.findByText('Drop');
+    expect.soft(result.current).toBe(shortage().cocktails[0]?.isAvailable);
+    expect.soft(stored.conversionFactorToMl).toBe(100);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).not.toHaveProperty('conversionFactorToMl');
+    expect(reads.count()).toBe(1);
   },
 );
 

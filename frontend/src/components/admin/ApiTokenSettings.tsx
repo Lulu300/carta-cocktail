@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,7 +10,12 @@ import {
   type ApiTokenScope,
   type CreatedApiToken,
 } from '../../types';
-import { useApiTokens, useCreateApiToken, useRevokeApiToken } from '../../queries/apiTokens';
+import {
+  currentTokenSession,
+  useApiTokens,
+  useCreateApiToken,
+  useRevokeApiToken,
+} from '../../queries/apiTokens';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { formatDate } from '../../utils/dates';
@@ -144,11 +149,10 @@ function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
 export default function ApiTokenSettings() {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  // The client survives sign-out. Keep metadata and late updates local to this view.
-  const view = useId();
-  const tokens = useApiTokens(view);
-  const createToken = useCreateApiToken(view);
-  const revokeToken = useRevokeApiToken(view);
+  const [session] = useState(currentTokenSession);
+  const tokens = useApiTokens(session);
+  const createToken = useCreateApiToken(session);
+  const revokeToken = useRevokeApiToken(session);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);
@@ -242,7 +246,7 @@ export default function ApiTokenSettings() {
 
       <hr className="border-line my-6" />
 
-      <QueryError query={tokens} />
+      <QueryError query={tokens} label={t('settings.apiTokens.title')} />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
     </section>
   );
