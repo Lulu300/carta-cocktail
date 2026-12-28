@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/import/MatchStatus.tsx, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportCreateFields.tsx, frontend/src/components/import/ImportEntityRow.test.tsx]
 sources: []
 branch: fix/E-121-recipe-import-ambiguous-long-names
-pr:
+pr: 479
 ---
 
 ## Contexte
@@ -33,8 +33,8 @@ Hypothèse relevée à la lecture du code pendant la relecture intermédiaire d�
 
 ## Critères d'acceptation
 
-- [ ] À 375 et 1280 px, en français et en anglais, les avis d’ambiguïté, les indices et erreurs de création et les boutons de choix de l’import de recettes affichent en entier un nom de 80 caractères sans espace, sans coupure ni dépassement horizontal.
-- [ ] Les cartes aux noms courts gardent leur mise en page.
+- [x] À 375 et 1280 px, en français et en anglais, les avis d’ambiguïté, les indices et erreurs de création et les boutons de choix de l’import de recettes affichent en entier un nom de 80 caractères sans espace, sans coupure ni dépassement horizontal.
+- [x] Les cartes aux noms courts gardent leur mise en page.
 
 ## Tests à ajouter ou adapter
 
@@ -53,3 +53,5 @@ Mesurer avant et après dans un navigateur. Ajouter un cas de nom long sans espa
 - 2026-12-28 — Sur `cc8a10d1`, ajout de `wrap-anywhere` au paragraphe partagé, au champ du nom de catégorie ou de l’abréviation d’unité et au seul libellé de réutilisation. Les 3 nouveaux tests échouent sur la règle de repli absente avant correction (53 existants réussis). Après correction, 220 tests réussis dans les trois fichiers de la carte et des deux assistants. Aucune modification du calcul des choix, des contrôles génériques, des en-têtes ou des préférences.
 - 2026-12-28 — Rejeu des 224 états sur `cc8a10d1` propre. Les 1 456 textes mesurés tiennent, y compris les deux candidats, les 80 lettres et la référence de ligne. Bouton de réutilisation long de 255 ou 584 px. Géométrie conservée pour les 20 états longs de recettes déjà lisibles, les 88 courts et les 32 états de l’import de bouteilles. L’inspection brute signale 24 écarts sur les boutons courts car le navigateur renvoie deux fois les mêmes rectangles pour le nouveau `span` et son texte. Coordonnées et boîtes identiques après retrait des doublons exacts. Sur les 16 états distincts d’ingrédient ambigu injectés, les 8 coupures longues disparaissent. L’aperçu réel ne produit pas cette ambiguïté.
 - 2026-12-28 — Données synthétiques partielles fournies aux composants, sans serveur applicatif ni confirmation. Seules les boîtes des contrôles natifs monolignes sont visées, leur texte interne peut défiler ou rester tronqué. Lisibilité des titres et listes (E-103) et focus entre étapes (E-87) hors périmètre. Preuves hors dépôt. Relecture du correctif et validation complète encore attendues.
+- 2026-12-28 — Relecture indépendante de `7a69fe83` contre `a554d0aa`. La sonde complémentaire mesure une seule fois le contenu du libellé et conserve la boîte du bouton. Les 84 textes de recette et les 8 textes longs injectés tiennent, les 148 états témoins conservent leur géométrie. Les 16 parcours de réutilisation au clavier et au clic donnent le même choix. Sur les 104 dialogues sombres contrôlés par axe, aucune violation ni résultat incomplet.
+- 2026-12-28 — Après intégration de `83f27f33`, arbre frontend de `42e96eac` identique à celui de `7a69fe83`. Validation ciblée réussie sur `42e96eac` avec 23 commandes, 3 022 tests frontend, deux passages Smoke et 86 exécutions Playwright sur quatre piles. Au moins 158 requêtes libres sur 600 par lancement, aucun HTTP 429. [PR 479](https://github.com/Lulu300/carta-cocktail/pull/479) ouverte pour la validation complète et la relecture de la tête finale.
