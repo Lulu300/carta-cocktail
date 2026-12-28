@@ -127,15 +127,31 @@ export async function readSchemaVersion(client: PrismaClient): Promise<string | 
   return rows[0]?.migration_name ?? null;
 }
 
+class MigrationAccessDenied extends Error {}
+
 /**
  * Newest migration shipped with this version of the application. Migration
  * folders are named `<timestamp>_<name>` (plus the `0_init` baseline), so the
  * alphabetical order is the order in which they apply.
  */
-export function latestAppMigration(migrationsDir: string = MIGRATIONS_DIR): string | null {
+export function latestAppMigration(
+  migrationsDir: string = MIGRATIONS_DIR,
+  { validatingRestore = false } = {},
+): string | null {
   if (!fs.existsSync(migrationsDir)) return null;
-  const migrations = fs
-    .readdirSync(migrationsDir, { withFileTypes: true })
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(migrationsDir, { withFileTypes: true });
+  } catch (error) {
+    if (validatingRestore && (error as NodeJS.ErrnoException)?.code === 'EACCES') {
+      // The filesystem error can contain a private path. Log only the operation and cause.
+      throw new MigrationAccessDenied(
+        'Restore validation failed before replacement: access denied listing migrations (EACCES)',
+      );
+    }
+    throw error;
+  }
+  const migrations = entries
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
@@ -239,7 +255,7 @@ async function validateDatabase(dbPath: string) {
     }
 
     const schemaVersion = await readSchemaVersion(client);
-    const appSchemaVersion = latestAppMigration();
+    const appSchemaVersion = latestAppMigration(MIGRATIONS_DIR, { validatingRestore: true });
     if (schemaVersion && appSchemaVersion && schemaVersion > appSchemaVersion) {
       throw new BadRequestError('errors.backupSchemaTooNew');
     }
@@ -247,7 +263,7 @@ async function validateDatabase(dbPath: string) {
     return { schemaVersion, originals: new Set(await referencedPhotos(client)) };
   } catch (err) {
     // A file with a valid header can still be unreadable (truncated, encrypted)
-    if (err instanceof BadRequestError) throw err;
+    if (err instanceof BadRequestError || err instanceof MigrationAccessDenied) throw err;
     throw new BadRequestError('errors.invalidBackup');
   } finally {
     await client.$disconnect();

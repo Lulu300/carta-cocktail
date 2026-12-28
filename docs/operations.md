@@ -355,7 +355,11 @@ sqlite3 -readonly database.db "SELECT count(*) FROM temp.pragma_foreign_key_chec
 
 Le premier contrôle peut renvoyer `ok` même si le second signale des violations. Choisissez une sauvegarde que vous savez saine et pour laquelle les deux contrôles renvoient `ok` et `0`, puis [testez sa restauration sur une installation isolée](#tester-une-restauration). Carta ne répare pas les références rompues lors de la restauration.
 
-**En cas de HTTP 500**, repérez la tentative dans le journal du backend. Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
+**En cas de HTTP 500**, repérez la tentative dans le journal du backend. Le code HTTP seul ne permet pas de savoir si les données ont été remplacées.
+
+**Accès refusé aux migrations.** Si le journal indique `Restore validation failed before replacement: access denied listing migrations (EACCES)` pour cette tentative, le backend n’a pas pu lire la liste des migrations pendant la validation. Il n’a remplacé ni la base ni les photos et n’a révoqué aucune session ni aucun jeton d’API. Faites rétablir les droits de lecture et de traversée du compte du backend sur le dossier des migrations. Vérifiez que Carta garde l’accès exclusif aux volumes, puis **relancez manuellement l’import du même ZIP**. Le serveur ne réessaie pas automatiquement.
+
+**Base occupée.** Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
 
 | Mode effectif | Message du backend |
 | --- | --- |
