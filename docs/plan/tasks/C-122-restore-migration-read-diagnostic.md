@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-114]
 touches: [backend/src/routes/backup.test.ts, backend/src/services/backupService.test.ts]
 sources: []
-branch:
+branch: feature/C-122-restore-migration-read-diagnostic
 pr:
 ---
 
@@ -51,3 +51,23 @@ Ne modifier ni les permissions ni le contenu du répertoire réel des migrations
 ### 2026-12-28 · Découverte pendant la relecture de C-114
 
 Fiche de diagnostic distincte. Aucune sonde exécutée et aucun changement de comportement.
+
+### 2026-12-28 · Diagnostic HTTP local sur `991b3692`
+
+**Une archive saine reçoit HTTP 400 si la première énumération échoue.** Sur `POST /api/backup/import`, la base extraite est ouverte en lecture. L’espion sur `readdirSync` relève une seule énumération du répertoire des migrations, avant la création du dossier de préparation des photos. Il lève alors `EACCES` dans le premier appel de `latestAppMigration`, celui de `validateDatabase`. Le second appel dans `replaceLiveData` n’est pas atteint. Les autres lectures sont relayées.
+
+Le corps contient uniquement le champ `error` avec la traduction de `errors.invalidBackup`. Aucun appel à `console.error`, `console.warn` ou `console.log` pendant ce refus. Le journal d’accès Morgan est désactivé en test.
+
+- **FR** — Ce fichier n'est pas une sauvegarde de Carta Cocktail : choisissez l'archive ZIP téléchargée avec « Exporter la sauvegarde » depuis cette application
+- **EN** — This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application
+
+**Avant et après le refus**, même inode de la base active, même ligne complète du cocktail `Live`, seule photo `live.jpg` avec les mêmes octets. La session sur `/api/auth/me` et le jeton d’API sur `/api/units` obtiennent toujours 200. La liste des copies de secours ne change pas et le plancher des sessions reste absent. Le ZIP reçu a disparu. Aucune base `.restore-…` ni annexe (`-wal`, `-shm`, `-journal`), aucun dossier `.restore-…` ou `.pre-restore-…` dans les photos.
+
+| Témoin | Énumérations des migrations | Réponse |
+|---|---|---|
+| Même ZIP réimporté sans panne | Deux, avant et après préparation des photos | 200, `message` « Sauvegarde restaurée » ou « Backup restored successfully », `skippedFiles: 0`, `restartRecommended: false`. Retour du cocktail `Saved` et des octets de `saved.jpg`. Les deux anciens accès reçoivent 401. |
+| Répertoire simulé absent | Deux contrôles d’existence, aucune énumération | 200, même corps anglais. Le service renvoie `null` sans énumérer, contre une énumération pour un répertoire vide. |
+| En-tête invalide, intégrité incorrecte ou tables manquantes | Aucune | 400, même champ `error` en anglais. Le témoin d’intégrité garde les tables applicatives et `PRAGMA integrity_check` renvoie `CHECK constraint failed in Checked`. |
+| Schéma trop récent | Une, avant préparation des photos | 400, `errors.backupSchemaTooNew`. Le champ `error` vaut « This backup comes from a newer version of Carta Cocktail: update the application before restoring it ». |
+
+Aucune erreur ni alerte de console pour ces témoins. Sur cette tête propre, 35 tests ciblés réussissent, puis 206 dans neuf fichiers avec les tests voisins, filtres distincts et résultats non cumulables. Le diagnostic reste limité à cette première énumération, avec déconnexion et nettoyage normaux. Aucun changement du produit ni décision sur le statut HTTP.
