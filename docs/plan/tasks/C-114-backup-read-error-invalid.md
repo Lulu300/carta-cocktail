@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-108]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts]
 sources: []
-branch:
+branch: fix/C-114-backup-read-error-invalid
 pr:
 ---
 
@@ -48,3 +48,15 @@ Vu à la lecture, non vérifié : le `catch` de `validateDatabase` traduit lui a
 ### 2026-12-26 · Découverte pendant C-108
 
 Fiche ouverte sur demande du coordinateur. Aucun code écrit.
+
+### 2026-12-28 · Reproduction HTTP et correction locale
+
+Sur `2b9ed2a2`, les deux tests injectent `EACCES` à la lecture du ZIP reçu après un export valide. La restauration répond 400 en français et en anglais. Le fichier temporaire est déjà supprimé dans les deux cas.
+
+Sur `0a84265a`, `openArchive` lit le fichier après le contrôle de taille et avant le `try`. Le constructeur d’`adm-zip` 0.6.1 utilise directement le tampon reçu. Les erreurs d’analyse du ZIP et de sa table d’entrées, dont les doublons, gardent le 400 `errors.invalidBackup`.
+
+Les deux tests obtiennent le 500 générique traduit. Ils vérifient la journalisation de l’erreur, la suppression du ZIP, le cocktail en base, les octets de la photo, la session et le jeton d’API. Aucune copie de secours, aucun plancher de session ni reste de préparation. Les 480 tests de dix suites backend passent, dont les 372 de la route avec les plafonds de C-69 et les verrous DELETE et WAL de C-121. Types, formatage et compilation réussis. Le lint passe seul après un premier échec pendant la suppression d’un dossier temporaire par les tests.
+
+**Examen séparé de `validateDatabase`.** La lecture de l’en-tête précède le `try`. À l’intérieur, le `catch` conserve les `BadRequestError` et convertit toute autre erreur en 400, y compris si la lecture du répertoire des migrations échoue. Une panne de lecture du serveur et un contenu SQLite corrompu demanderaient des traitements distincts. Aucune panne injectée à cette étape, aucun changement de cette fonction.
+
+La validation complète, la PR et la relecture indépendante restent à faire.
