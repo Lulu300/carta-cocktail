@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDiscardChanges } from '../../../hooks/useUnsavedChanges';
 import type { MenuSection } from '../../../types';
@@ -104,7 +104,7 @@ export default function MenuSectionsManager({
           name={newName ?? ''}
           setName={setNewName}
           onCancel={cancel}
-          onSubmit={(name) => mutations.create.mutate(name, { onSuccess: close })}
+          onCreated={close}
         />
       </Modal>
     </Card>
@@ -197,15 +197,32 @@ interface SectionFormProps {
   setName: (name: string) => void;
   mutation: MenuSectionsMutations['create'];
   onCancel: () => void;
-  onSubmit: (name: string) => void;
+  onCreated: () => void;
 }
 
-function SectionForm({ mutation, onCancel, onSubmit, name, setName }: SectionFormProps) {
+function SectionForm({ mutation, onCancel, onCreated, name, setName }: SectionFormProps) {
   const { t } = useTranslation();
+  // Two submits can precede the pending render. Each opening mounts a fresh form.
+  const submitting = useRef(false);
+
+  // The old dismiss button can still receive a click after a retry starts.
+  // Only unmounting may detach the observer from an in-flight submission.
+  const { error, isError, reset } = mutation;
+  const dismissError = () => {
+    if (!submitting.current) reset();
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim()) onSubmit(name.trim());
+    const trimmed = name.trim();
+    if (!trimmed || submitting.current) return;
+    submitting.current = true;
+    mutation.mutate(trimmed, {
+      onSuccess: onCreated,
+      onError: () => {
+        submitting.current = false;
+      },
+    });
   };
 
   return (
@@ -218,7 +235,7 @@ function SectionForm({ mutation, onCancel, onSubmit, name, setName }: SectionFor
           autoFocus
         />
       </Field>
-      <FormError mutation={mutation} />
+      <FormError mutation={{ error, isError, reset: dismissError }} detach={reset} />
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel}>
           {t('common.cancel')}
