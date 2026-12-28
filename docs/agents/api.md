@@ -13,7 +13,7 @@ Use the [units router](../../backend/src/routes/units.ts) as a working example.
 
 ## Database errors
 
-When another program locks SQLite, an API modification fails immediately with 503 and only a translated `error` (`errors.databaseBusy`). There is no `Retry-After` or automatic resend. The admin can try again manually. Keep all requested changes in one transaction, including menu versions, and discard new photo files on failure. Token usage and password rehash are independent, best-effort writes. A failed usage update does not deny access, and a successful one can precede a refused modification.
+When an external SQLite lock prevents an ordinary API write, the server immediately returns HTTP 503 with only a translated `error` (`errors.databaseBusy`). There is no `Retry-After` or automatic resend. The admin can try again manually. Keep all requested changes in one transaction, including menu versions, and discard new photo files on failure. Token usage and password rehash are independent, best-effort writes. A failed usage update does not deny access, and a successful one can precede a refused modification.
 
 The SQLite adapter reports a busy statement as P1008. For raw SQL (P2010) check the nested driver cause. A refused COMMIT can expose the driver error directly. Keep earlier validation, access and conflict errors. Reads retain their own errors even when an exclusive lock blocks them. Restore maintenance shares the OpenAPI 503 component. Backup and health keep their own responses.
 
