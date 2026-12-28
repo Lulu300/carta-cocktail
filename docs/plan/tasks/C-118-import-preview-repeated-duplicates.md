@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-111]
 touches: [docs/plan/tasks/C-118-import-preview-repeated-duplicates.md]
 sources: []
 branch: docs/C-118-import-preview-repeated-duplicates
-pr:
+pr: 470
 ---
 
 ## Contexte
@@ -34,9 +34,9 @@ Limiter le travail au diagnostic et à sa consignation dans cette fiche.
 
 ## Critères d'acceptation
 
-- [ ] Le Journal décrit les stocks, les fichiers et leurs témoins, les comptes par ligne, le poids des répétitions et la dispersion des durées.
-- [ ] Les consommateurs de la liste et les exigences du contrat sont identifiés.
-- [ ] La conclusion motive l’abandon de l’optimisation dans les limites des mesures. Le contrat de l’aperçu et le vérificateur restent inchangés.
+- [x] Le Journal décrit les stocks, les fichiers et leurs témoins, les comptes par ligne, le poids des répétitions et la dispersion des durées.
+- [x] Les consommateurs de la liste et les exigences du contrat sont identifiés.
+- [x] La conclusion motive l’abandon de l’optimisation dans les limites des mesures. Le contrat de l’aperçu et le vérificateur restent inchangés.
 
 ## Tests à ajouter ou adapter
 
@@ -124,3 +124,7 @@ Seul le stock de 36, sans liste répétée, présente des plages disjointes. Le 
 E-114 compare les choix avant l’abandon du brouillon. Après une confirmation incertaine, l’assistant relisait déjà le stock sans utiliser le détail des correspondances.
 
 Les témoins suppriment toutes les correspondances. Ces mesures sur machine partagée incluent le client, la boucle locale et le serveur jusqu’à réception du corps entier. Elles n’isolent pas le coût de la répétition et ne permettent pas de conclure pour le navigateur, le réseau distant ou d’autres stocks. Le poids absolu observé et la dispersion confortent la décision du 27 décembre de conserver la liste complète et d’abandonner seulement l’optimisation sur ce périmètre.
+
+### 2026-12-28 · Clôture du diagnostic
+
+Après validation ciblée de `09baf9ba` et ouverture de la PR #470, le diagnostic passe à `done`. Seule l’optimisation est abandonnée. La PR regroupe les preuves de validation complète et la relecture indépendante requises avant fusion.
