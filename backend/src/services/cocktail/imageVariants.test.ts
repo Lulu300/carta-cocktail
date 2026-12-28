@@ -16,6 +16,7 @@ import { blackPng, testImage, uploadedFile, writeStoredPhoto } from '../../test/
 import { removeSuiteUploadDir } from '../../test/uploadDir';
 import {
   backfillImageVariants,
+  canMakeVariants,
   derivedVariantNames,
   MAX_INPUT_PIXELS,
   previewImageName,
@@ -194,6 +195,44 @@ describe('previewImageName', () => {
       outside.remove();
     }
   });
+});
+
+describe('canMakeVariants', () => {
+  it.each([
+    [16383, true],
+    [16384, false],
+  ] as const)(
+    'checks the upright WebP height of %i against the real backfill',
+    async (height, fits) => {
+      const photo = await testImage({ width: height, height: 40, orientation: 6 });
+      await writeStoredPhoto('old.jpg', photo);
+      await seedCocktail({ imagePath: 'old.jpg' });
+      const [copy] = derivedVariantNames('old.jpg');
+      expect(await canMakeVariants('old.jpg', [copy], photo)).toBe(fits);
+      await backfillImageVariants(prisma);
+      expect(fs.existsSync(uploadedFile(copy))).toBe(fits);
+      if (fits) expect((await storedMetadata(copy)).height).toBe(height);
+    },
+  );
+
+  it.each([
+    [65500, true],
+    [65501, false],
+  ] as const)(
+    'checks the JPEG preview height of %i against the real backfill',
+    async (height, fits) => {
+      const photo = blackPng(8, height);
+      await writeStoredPhoto('old.png', photo);
+      await seedCocktail({ imagePath: 'old.png' });
+      const [large, small, preview] = derivedVariantNames('old.png');
+      for (const name of [large, small])
+        await writeStoredPhoto(name, await testImage({ format: 'webp' }));
+      expect(await canMakeVariants('old.png', [preview], photo)).toBe(fits);
+      await backfillImageVariants(prisma);
+      expect(fs.existsSync(uploadedFile(preview))).toBe(fits);
+      if (fits) expect((await storedMetadata(preview)).height).toBe(height);
+    },
+  );
 });
 
 describe('backfillImageVariants', () => {

@@ -53,6 +53,7 @@ import {
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
 import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
+import { writesPaused } from '../services/maintenance';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -2623,6 +2624,78 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       },
     );
 
+    it.each([
+      ['old-480.webp', 'OLD-480.WEBP', false],
+      ['old-og.jpg', 'OLD-OG.JPG', false],
+      ['old-480.webp', 'OLD-480.WEBP', true],
+      // Exercise coexistence even on a volume that ignores case.
+      ['old-480.webp', 'other-480.webp', false],
+    ] as const)(
+      'rechecks the root alias of %s after restoring a folder (%s, shared: %s)',
+      async (copy, alias, shared) => {
+        const { copies } = await modernPhotoWithCopies();
+        if (shared) {
+          await writeStoredPhoto(
+            'old.png',
+            await testImage({ width: 400, height: 17000, format: 'png' }),
+          );
+          await seedCocktail({ imagePath: 'old.png' });
+        }
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        const other = await writeStoredPhoto(alias, await testImage({ width: 81, format: 'webp' }));
+        const withoutFolder = await exportBackup();
+        const nested = `old-960.webp/${copies[0]}`;
+        await writeNamesakes([nested]);
+        const kept = readUpload(nested);
+        const archive = await exportBackup();
+        fs.unlinkSync(uploadedFile(alias));
+        const withoutAlias = await exportBackup();
+        await backfillImageVariants(prisma);
+        const expected = readUpload(copy);
+        expect(expected).not.toEqual(other);
+
+        const simulated = foldSpelling(alias, copy);
+        const first = await restoreInto(withoutFolder);
+        expect(first.status).toBe(200);
+        expect(readUpload(alias)).toEqual(other);
+        await expectRefused(archive, /Two photo names/);
+
+        vi.restoreAllMocks();
+        const restored = await restoreInto(simulated ? archive : withoutAlias);
+        expect(restored.status).toBe(200);
+        expect(restored.body.skippedFiles).toBe(0);
+        expect(readUpload(nested)).toEqual(kept);
+        expect(readUpload(copy)).toEqual(expected);
+        if (simulated) expect(readUpload(alias)).toEqual(other);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it('rechecks the root alias of a preview only after both impossible WebP paths are occupied', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies(await testImage({ width: 400, height: 17000 }));
+      const alias = 'OLD-OG.JPG';
+      const sent = await writeStoredPhoto(alias, await testImage());
+      await writeNamesakes([`old-960.webp/${copies[0]}`]);
+      const first = await exportBackup();
+      const both = await withPhotos(first, [`old-480.webp/${copies[1]}`]);
+      foldSpelling(alias, 'old-og.jpg');
+
+      expect((await restoreInto(first)).status).toBe(200);
+      expect(readUpload(alias)).toEqual(sent);
+      await expectRefused(both, /Two photo names/);
+    });
+
+    it('reports an existing root alias collision before an invalid folder', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes(['OLD-480.WEBP']);
+      const archive = await withPhotos(await exportBackup(), [`old.jpg/${copies[1]}`]);
+      foldSpelling('OLD-480.WEBP', 'old-480.webp');
+
+      await expectRefused(archive, /Two photo names/);
+    });
+
     it('keeps a folder named like the temporary file of a copy already there', async () => {
       const {
         original,
@@ -4490,6 +4563,59 @@ describe('backup import validation', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each(['temporary folder', 'final folder', 'root alias'])(
+    'keeps live data on a transient encoder failure before a %s and permits retry',
+    async (obstacle) => {
+      const modern = await storeUploadedImage(await testImage());
+      await seedCocktail({ imagePath: modern });
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      const copy = 'saved-480.webp';
+      const alias = copy.toUpperCase();
+      const folder = obstacle === 'final folder' ? copy : `.${copy}.partial`;
+      const name =
+        obstacle === 'root alias' ? alias : `${folder}/${derivedVariantNames(modern)[0]}`;
+      const blocked = withEntries(backup, { [`uploads/${name}`]: 'different bytes' });
+      if (obstacle === 'root alias') foldSpelling(alias, copy);
+      const failure = new Error('Encoder failed on /private/photo');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const expectRemoved = trackReceivedArchive();
+      vi.spyOn(sharp.prototype, 'webp').mockImplementationOnce(() => {
+        throw failure;
+      });
+
+      const refused = await importBackup(blocked);
+      if (refused.status === 200) await backfillImageVariants(prisma);
+      expect(refused.status).toBe(500);
+      expect(refused.body).toEqual({ error: en.errors.serverError });
+      expect(log).toHaveBeenCalledExactlyOnceWith(failure);
+      expectRemoved();
+      expect(writesPaused()).toBe(false);
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      const retry = await importBackup(blocked);
+      expect(retry.status).toBe(400);
+      expect(retry.body.error).toBe(
+        obstacle === 'root alias'
+          ? en.errors.backupPhotoNameCollision
+          : en.errors.backupPhotoPathConflict,
+      );
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+      const restored = await importBackup(backup);
+      expect(restored.status).toBe(200);
+      await backfillImageVariants(prisma);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(await sharp(uploadedFile(copy)).metadata()).toMatchObject({
+        format: 'webp',
+        width: 64,
+      });
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
 
   it('should answer 400 JSON without a file', async () => {
     const res = await request.post('/api/backup/import').set(authHeader());
