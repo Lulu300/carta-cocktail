@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [backend/src/services/backupService.ts, backend/src/services/integrityService.ts, backend/src/routes/backup.ts, backend/src/routes/backup.test.ts, backend/src/i18n/, docs/operations.md, frontend/src/pages/admin/SettingsPage.test.tsx]
 sources: ["14-audit.md §BE-09", "14-audit.md §Accords"]
-branch:
+branch: feature/C-98-restore-foreign-keys
 pr:
 ---
 
@@ -45,3 +45,5 @@ Une valeur métier atypique ou un champ facultatif vide ne suffit pas à prouver
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (BE-09, Accords).
+- 2026-12-28 — Sur une archive synthétique, SQLite renvoyait `ok` au contrôle physique et signalait trois violations sur deux lignes. La route répondait 200 en français et en anglais. Elle répond désormais 400 avant la préparation des photos et des sessions. Seul le nombre de violations accompagne le message traduit.
+- 2026-12-28 — Les tests locaux vérifient le maintien des données, des accès et des photos, le nettoyage et la réussite d’un nouvel import sain. Une archive sans table `ApiToken` conserve une relation facultative nulle et deux noms qui ne diffèrent que par la casse. Le guide décrit le contrôle sur copie. Relecture indépendante et validation complète à venir.

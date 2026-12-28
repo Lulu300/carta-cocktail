@@ -1,4 +1,4 @@
-import { PrismaClient } from '../generated/prisma/client';
+import { Prisma, type PrismaClient } from '../generated/prisma/client';
 import { caseInsensitiveKey } from '../utils/invisibleCharacters';
 
 /**
@@ -16,6 +16,17 @@ import { caseInsensitiveKey } from '../utils/invisibleCharacters';
 
 /** Only raw queries are needed: any client or transaction client fits. */
 export type IntegrityDb = Pick<PrismaClient, '$queryRaw'>;
+
+// Resolve the SQLite function outside the archive's namespace so a table of
+// the same name cannot hide violations. Check every table in the main file.
+const foreignKeyCheck = Prisma.sql`temp.pragma_foreign_key_check(NULL, 'main')`;
+
+/** Restore needs only the count, even for an archive with millions of broken references. */
+export async function countForeignKeyViolations(db: IntegrityDb): Promise<number> {
+  const [row] = await db.$queryRaw<{ violations: bigint }[]>`
+    SELECT COUNT(*) AS violations FROM ${foreignKeyCheck}`;
+  return Number(row.violations);
+}
 
 export interface DuplicateGroup {
   /** The shared key: the name in lower case, composed (NFC). */
@@ -84,7 +95,7 @@ export async function findIntegrityIssues(db: IntegrityDb): Promise<IntegrityIss
     SELECT DISTINCT type FROM Category
     WHERE type NOT IN (SELECT name FROM CategoryType) ORDER BY type`;
   const foreignKeyViolations = await db.$queryRaw<ForeignKeyViolation[]>`
-    SELECT "table", rowid, parent FROM pragma_foreign_key_check`;
+    SELECT "table", rowid, parent FROM ${foreignKeyCheck}`;
 
   return {
     duplicateCategoryNames: duplicateGroups(categoryNames),

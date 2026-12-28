@@ -1109,14 +1109,23 @@ describe('SettingsPage', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('shows the server message when the restore fails', async () => {
-    mockApiError('post', '/api/backup/import', 400, 'Import failed');
+  it('shows the foreign key count and keeps the admin signed in after a refused restore', async () => {
+    const error =
+      'Restore refused. Foreign key violations: 3. No data was replaced. Check a copy of the backup as described in docs/operations.md.';
+    mockApiResponse(
+      'post',
+      '/api/backup/import',
+      { error, details: { foreignKeyViolations: 3 } },
+      400,
+    );
 
     await renderLoadedPage();
-    await selectBackupFileAndClickImport();
-    await answerRestoreDialog('Restore Backup');
+    await runBackupAction('restore');
 
-    expect(await screen.findByText('Import failed')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(error);
+    expect(assignLocation).not.toHaveBeenCalled();
+    expect(localStorage.getItem('token')).toBe('admin-token');
+    expect(restoreButton()).toBeEnabled();
     expect(toast.success).not.toHaveBeenCalled();
   });
 

@@ -344,6 +344,17 @@ Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par 
 
 Après un succès, reconnectez-vous et contrôlez les cartes, les recettes, le stock et les photos avant de relancer vos scripts.
 
+**Foreign key violations (HTTP 400).** A reference in the backup points to a missing record. Settings shows the number of broken references, which can exceed the number of affected rows. Carta checks only foreign keys declared by the backup’s own schema. An optional reference set to `NULL` is valid. The refusal leaves the active database, sessions and photos unchanged.
+
+Keep the original ZIP intact. In a private, empty directory, extract only `database.db` from a copy of the ZIP. Run these read-only checks on that file, away from the live volumes.
+
+```sh
+sqlite3 -readonly database.db 'PRAGMA integrity_check;'
+sqlite3 -readonly database.db "SELECT count(*) FROM temp.pragma_foreign_key_check(NULL, 'main');"
+```
+
+The first check can return `ok` even when the second returns a nonzero count. Use a known good backup that returns `ok` and `0`, then [test its restore in isolation](#tester-une-restauration). Carta does not repair broken references during restore.
+
 **En cas de HTTP 500**, repérez la tentative dans le journal du backend. Ces deux messages identifient un refus immédiat avant tout remplacement de la base ou des photos et avant toute révocation de session par la restauration.
 
 | Mode effectif | Message du backend |
