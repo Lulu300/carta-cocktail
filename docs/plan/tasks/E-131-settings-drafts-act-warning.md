@@ -50,3 +50,4 @@ Les observations ne permettent de conclure ni à une cause, ni à la présence d
 ## Journal
 
 - 2026-12-28 — Découverte distincte consignée à partir des journaux de C-98 sur `5532e5ad` et `4cf29784`. Le test concerné est inchangé dans le diff de C-98.
+- 2026-12-28 — Sur le frontend de E-117 à `0bd1e95b`, une occurrence pour `EmbedMenuSettings` dans le même test au passage groupé de 453 tests sur 17 fichiers, deux processus au maximum. Aucune occurrence au passage complet de 3 107 tests. Ces passages ont réussi. Ni fichier ni test isolé sur cette révision. Aucune cause établie.
