@@ -10,7 +10,7 @@ owner: agent
 depends_on: [C-98]
 touches: [frontend/src/pages/admin/SettingsPage.test.tsx]
 sources: []
-branch: feature/E-131-settings-drafts-act-warning
+branch: fix/E-131-settings-drafts-act-warning
 pr:
 ---
 
@@ -57,6 +57,8 @@ Les observations ne permettent de conclure ni à une cause, ni à la présence d
 | `7a0cc702` avant correction | 0, 1, 0, 0, 1 | 0, 0, 0, 0, 0 |
 | `aa6d3194` après correction | 0, 0, 0, 0, 0 | 0, 0, 0, 0, 0 |
 
-- Au cinquième passage du fichier avant correction, quand `findByDisplayValue` renvoie le champ du nom, les menus sont déjà en cache et le code d’intégration n’est pas encore affiché. React émet l’avertissement pendant la notification TanStack de `menus`, entre le lancement de la relecture des paramètres et la résolution de `read.body`, avant toute saisie. Dans le test isolé correspondant, la notification arrive pendant `user.clear`, sans avertissement. Le deuxième passage du fichier n’était pas instrumenté, son ordre exact reste inconnu.
-- Les relectures des paramètres ont leur propre décalage. Lors du troisième passage isolé, le cache contient déjà l’erreur réseau quand les assertions passent. La notification d’erreur arrive après le retrait des observateurs et le démontage, sans avertissement. Aucun avertissement observé pendant le démontage.
-- Le test attend désormais le code d’intégration avant de relire les paramètres, puis les notifications de chaque relecture dans `act`. Les six passages instrumentés après correction montrent la notification des menus avant la relecture, puis celles du succès et de l’erreur avant la fin de leurs blocs `act` respectifs. Le démontage suit les assertions inchangées sur le cache, l’erreur, le nom vide, l’absence d’icône, les sites saisis et « Code Mode » désactivé. Traces retirées, aucun changement produit.
+- Au cinquième passage du fichier avant correction, quand `findByDisplayValue` renvoie le champ du nom, les menus sont déjà en cache et le code d’intégration n’est pas encore affiché. React émet l’avertissement pendant la notification TanStack de `menus`, après le lancement de la relecture des paramètres et avant la reprise du test après `await read.body`. Le code apparaît avant cette reprise et avant toute saisie. Dans le test isolé correspondant, la notification arrive pendant `user.clear`, sans avertissement.
+- Le deuxième passage du fichier, sans instrumentation, identifie le test et le composant. Il ne permet pas de déterminer quel rappel a déclenché l’avertissement ni de le situer par rapport au démontage. Ces passages ne permettent pas d’estimer la fréquence du problème.
+- Lors du troisième passage isolé avant correction, le cache contient déjà l’erreur réseau quand les assertions passent. La notification d’erreur arrive après le retrait des observateurs et le démontage, sans avertissement.
+- Le test attend désormais le code d’intégration avant de relire les paramètres, puis les notifications des deux relectures dans `act`. Les six passages instrumentés après correction montrent la notification des menus avant la relecture, puis celles du succès et de l’erreur avant la fin de leurs blocs `act` respectifs. Le démontage suit les assertions inchangées sur le cache, l’erreur, le nom vide, l’absence d’icône, les sites saisis et « Code Mode » désactivé. Traces retirées, aucun changement produit.
+- 2026-12-28 — Précisions après relecture, sans nouveau passage. Aucun avertissement observé au démontage dans les traces. Dans chacune des deux sorties de la paire 3 après correction, quatre rappels sans clé apparaissent encore après le constat d’un DOM vide. Impossible de les attribuer à une requête précise. Les sondes des paires 4 et 5 ne consignent alors que les rappels des menus et ne permettent pas de conclure à l’arrêt de toute activité.
