@@ -151,8 +151,10 @@ export async function buildMetadata(client: PrismaClient = prisma): Promise<Back
 }
 
 function openArchive(zipPath: string): AdmZip {
+  // A server-side read failure says nothing about the validity of the archive.
+  const bytes = fs.readFileSync(zipPath);
   try {
-    const zip = new AdmZip(zipPath);
+    const zip = new AdmZip(bytes);
     // The entry table is read on first use: a repeated name or a broken header only throws there
     zip.getEntries();
     return zip;
