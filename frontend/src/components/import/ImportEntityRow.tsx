@@ -256,9 +256,11 @@ export default function ImportEntityRow({
                 selected={choice === 'reuse_created' && resolution?.createdKey === ref.key}
                 onClick={() => onChange({ action: 'reuse_created', createdKey: ref.key })}
               >
-                {t('cocktails.importWizard.reuseBottle', {
-                  name: referenceLabel('bottles', ref, t),
-                })}
+                <span className="wrap-anywhere">
+                  {t('cocktails.importWizard.reuseBottle', {
+                    name: referenceLabel('bottles', ref, t),
+                  })}
+                </span>
               </ChoiceButton>
             ))}
             {allowSkip && (
