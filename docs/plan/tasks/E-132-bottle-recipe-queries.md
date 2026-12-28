@@ -30,7 +30,7 @@ Vérifier les deux scénarios avec un cache encore frais et une première lectur
 
 - [ ] Après accord explicite et suppression de la dernière ligne concernée, la visite immédiate d’Unités montre l’unité inutilisée. Sa suppression reste soumise à confirmation et au contrôle serveur.
 - [ ] Après renommage, liste, recherche, détail de recette et carte affichent le nom actuel sans rechargement manuel.
-- [ ] Annulation, refus ou suppression sans recette touchée ne déclenchent aucune écriture ni relecture d’usages superflue.
+- [ ] Annulation, refus ou suppression sans recette touchée ne déclenchent aucune écriture supplémentaire ni relecture d’usages superflue.
 
 ## Tests à ajouter ou adapter
 
