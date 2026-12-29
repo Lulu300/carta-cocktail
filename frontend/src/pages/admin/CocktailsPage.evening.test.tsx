@@ -321,6 +321,55 @@ describe('Evening simulation', () => {
     expect(status).not.toHaveTextContent('Sour #42');
   });
 
+  it('keeps literal recipe and bottle names distinct from generated markers', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/cocktails', [
+      buildCocktail({ id: 1, name: 'Sour' }),
+      buildCocktail({ id: 2, name: 'Sour' }),
+      buildCocktail({ id: 3, name: 'Sour #1' }),
+    ]);
+    mockApiResponse('get', '/api/availability/cocktails', {});
+    renderWithFeedback(<CocktailsPage />);
+    await screen.findByText('Sour #1');
+    const click = (name: string) => user.click(screen.getByRole('button', { name }));
+    await click(english.title);
+    const labels = ['Sour #1', 'Sour #2', 'Sour #1 #3'];
+    for (const name of labels) {
+      expect(screen.getByRole('heading', { name })).toBeVisible();
+      await user.click(screen.getByRole('checkbox', { name }));
+    }
+    await click('Set glass counts (3)');
+    for (const name of labels)
+      expect(screen.getByRole('spinbutton', { name: 'Glasses of ' + name })).toHaveValue(1);
+    const result: EveningSimulation = {
+      feasible: false,
+      volumes: [
+        bottle,
+        { ...bottle, sourceId: 17 },
+        { ...bottle, sourceId: 29, name: 'Reserva #7' },
+      ],
+      checks: [
+        {
+          cocktailId: 3,
+          cocktailIngredientId: 15,
+          reason: 'unmeasured',
+          bottleId: 29,
+          name: 'Reserva #7',
+          nameTranslations: null,
+          quantity: 1,
+          unit: 'g',
+        },
+      ],
+    };
+    mockApiResponse('post', endpoint, result);
+    await click(english.submit);
+    await screen.findByText(english.warning);
+    const status = within(screen.getByRole('dialog')).getByRole('status');
+    expect(status).toHaveTextContent('Sour #1 #3 · Reserva #7 #29 1 g');
+    for (const name of ['Reserva #7', 'Reserva #17', 'Reserva #7 #29'])
+      expect(within(status).getByText('Bottle · ' + name)).toBeVisible();
+  });
+
   it('distinguishes namesake bottles by id in both volumes and checks', async () => {
     const { user, form, submit } = await openPlanner();
     const result: EveningSimulation = {
