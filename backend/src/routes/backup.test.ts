@@ -54,7 +54,7 @@ import {
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
 import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
-import { writesPaused } from '../services/maintenance';
+import { restoreInProgress, writesPaused } from '../services/maintenance';
 import { publishRestoreCopy } from '../services/restoreCopies';
 import {
   backfillImageVariants,
@@ -4876,6 +4876,9 @@ describe('concurrent backup restores and exports', () => {
       await vi.waitFor(async () => {
         await request.get('/api/health').expect(200);
       });
+      // Health resumes before retention. The disconnected client has no
+      // response left to await, so explicitly drain the restore before teardown.
+      await vi.waitFor(() => expect(restoreInProgress()).toBe(false));
     }
     expect(await cocktailNames()).toEqual(['Recovered']);
     expect(restoreLeftovers()).toEqual([]);
