@@ -19,6 +19,33 @@ const tokens = '/api/api-tokens';
 const previous = buildApiToken({ name: 'Previous list' });
 const fresh = buildApiToken({ name: 'Current list' });
 
+const routes = new Set([
+  tokens,
+  '/api/auth/login',
+  '/api/auth/me',
+  '/api/menus',
+  '/api/public/settings',
+  '/api/settings',
+  '/api/shortages',
+  '/api/system/upgrade-notice',
+  '/api/units',
+]);
+
+function routeLabel(url: string) {
+  const { pathname } = new URL(url);
+  if (routes.has(pathname)) return pathname;
+  if (pathname.startsWith(tokens + '/')) return tokens + '/:id';
+  return 'unexpected';
+}
+
+it('keeps dynamic paths and query parameters out of traffic reports', () => {
+  expect(routeLabel('https://example.test/api/units?page=1')).toBe('/api/units');
+  expect(routeLabel('https://example.test/api/api-tokens/7?force=true')).toBe(
+    '/api/api-tokens/:id',
+  );
+  expect(routeLabel('https://example.test/api/other/item')).toBe('unexpected');
+});
+
 function sessionLabel(value: string | null) {
   if (value === null) return 'guest';
   if (value === 'first') return 'original';
@@ -35,8 +62,8 @@ function observeTraffic() {
     const auth = request.headers.get('authorization');
     const session =
       auth && !auth.startsWith('Bearer ') ? 'unexpected' : sessionLabel(auth?.slice(7) ?? null);
-    const label = `${request.method} ${new URL(request.url).pathname} ${session}`;
-    const call = { label, outcome: 'pending' };
+    const label = `${request.method} ${routeLabel(request.url)} ${session}`;
+    const call = { label, outcome: request.signal.aborted ? 'aborted' : 'pending' };
     calls.set(requestId, call);
     request.signal.addEventListener('abort', () => {
       if (call.outcome === 'pending') call.outcome = 'aborted';
@@ -52,15 +79,17 @@ function observeTraffic() {
     server.events.removeListener('request:start', start);
     server.events.removeListener('response:mocked', finish);
   });
-  return (...expected: string[]) => {
-    const actual = [...calls.values()].map(({ label, outcome }) => `${label} ${outcome}`);
-    expect(actual.sort()).toEqual(expected.sort());
+  const snapshot = () =>
+    [...calls.values()].map(({ label, outcome }) => `${label} ${outcome}`).sort();
+  function traffic(...expected: string[]) {
+    expect(snapshot()).toEqual(expected.sort());
     calls.clear();
-  };
+  }
+  return { snapshot, traffic };
 }
 
 async function openSettings(createToken = false) {
-  const traffic = observeTraffic();
+  const { snapshot, traffic } = observeTraffic();
   const client = createQueryClient();
   const user = userEvent.setup();
   localStorage.setItem('token', 'first');
@@ -158,6 +187,7 @@ async function openSettings(createToken = false) {
     client,
     site,
     user,
+    snapshot,
     traffic,
     provider,
     observers,
@@ -174,6 +204,7 @@ it('reopens only the token list with the replacement after a stale confirmation'
   const reopen = await changeSession(false);
   await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke' }));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  traffic();
   await user.click(reopen);
   expect(await screen.findByText(fresh.name)).toBeVisible();
   expect(screen.queryByText(previous.name)).not.toBeInTheDocument();
@@ -264,14 +295,26 @@ it.each([
   },
 );
 
-it('aborts a replacement read on departure without receiving its held 401', async () => {
-  const { changeSession, user, visitUnits, observers, traffic } = await openSettings();
+it('observes a pending replacement GET at the Units click and an abort before releasing the 401', async () => {
+  const { changeSession, user, visitUnits, observers, snapshot, traffic } = await openSettings();
   const reopen = await changeSession(false);
   const release = holdApiResponse('get', tokens, { error: 'Refused' }, 401);
-  await user.click(reopen);
-  expect(observers(qk.apiTokens(sessionGeneration))).toBe(1);
-  await visitUnits(false);
-  expect(observers(qk.apiTokens(sessionGeneration))).toBe(0);
-  release();
-  traffic('GET /api/api-tokens replacement aborted', 'GET /api/units replacement 200');
+  try {
+    await user.click(reopen);
+    const key = qk.apiTokens(sessionGeneration);
+    expect(observers(key)).toBe(1);
+    const pending = ['GET /api/api-tokens replacement pending'];
+    await waitFor(() => expect(snapshot()).toEqual(pending));
+    // userEvent can yield between initiating the gesture and dispatching the click.
+    const atClick: string[][] = [];
+    screen
+      .getByRole('link', { name: 'Units' })
+      .addEventListener('click', () => atClick.push(snapshot()), { capture: true, once: true });
+    await visitUnits(false);
+    expect(atClick).toEqual([pending]);
+    expect(observers(key)).toBe(0);
+    traffic('GET /api/api-tokens replacement aborted', 'GET /api/units replacement 200');
+  } finally {
+    release();
+  }
 });
