@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/pages/admin/BottlesPage.tsx, frontend/src/queries/invalidate.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/queries/invalidate.test.tsx]
 sources: []
-branch:
+branch: fix/E-132-bottle-recipe-queries
 pr:
 ---
 
@@ -43,3 +43,6 @@ Préserver les brouillons, la file des cartes, le choix des préférences et les
 ## Journal
 
 - 2026-12-28 — Signalement issu de la relecture de E-117. Déduction à confirmer sur une branche dédiée.
+- 2026-12-29 — Sur `8ba2375c` (tests seuls depuis `5966eeb1`), sept échecs et quatre réussites avec MSW. Après le premier DELETE refusé avec impact puis le DELETE forcé accepté, aucun GET des unités à la visite immédiate. Si la première lecture est déjà en cours, elle garde les anciens usages. Après le PUT retenu, avec un cache frais ou une première lecture retardée, la liste et le détail ne sont pas relus. La carte est relue une fois. La recherche retrouve encore « Diplomatico » et ignore « Havana ».
+- 2026-12-29 — Dans `1fa797d1`, la page réutilise les aides de E-117. Seul un impact final avec des recettes modifiées périme les usages des unités. Chaque PUT réussi périme `qk.cocktails` car les recettes embarquent les données de la bouteille, y compris dans les préférences. Les clés inactives attendent la visite. La page cible déjà `qk.menus` et la file conserve sa lecture finale. Aucun changement de contrat, d’import ou de recherche.
+- 2026-12-29 — Sur `1fa797d1` propre, 39 tests ciblés réussis en deux sélections (27 et 12) sous Node 26.15.0, un processus Vitest à la fois. Une seule relecture par clé active concernée. Les tests distinguent la promesse annulée du signal HTTP reçu par MSW. L’unité libérée reste soumise à confirmation et au refus serveur, l’unité partagée conserve son autre recette. Aucun renvoi d’écriture après un 429. Brouillon, choix des préférences et cache invité préservés. ESLint, Prettier et diagnostics TypeScript ciblés réussis sur les quatre fichiers frontend. Restent les vérifications effectives, la mesure du budget public et des requêtes, les parcours isolés, la publication et la relecture indépendante.
