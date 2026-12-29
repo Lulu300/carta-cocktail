@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: todo
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [C-83]
 touches: [frontend/src/components/import/WizardModal.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
-branch:
+branch: fix/E-87-wizard-step-focus
 pr:
 ---
 
@@ -71,3 +71,11 @@ Constat fait pendant [C-83](C-83-recipe-import-bottle-resolution.md). L’assist
 
 - 2026-12-22 — Créée pendant C-83 (PR #389), identifiant réservé par le coordinateur. Sonde jsdom temporaire, non versionnée, avec des résultats identiques sur `75682280` et `45621873`. Aucun navigateur utilisé pour ce constat. La date d’apparition du défaut n’est pas établie : seul le bouton « Refresh matches » vient de C-71, qui n’est pas publiée.
 - 2026-12-23 — Première observation dans un navigateur, par la CI de C-83 sur `f4bee8ab` (run 51177607461, job 158063429203) : `BODY` après la confirmation refusée et après « Refresh matches », puis des arrêts de Tab qui restent dans la fenêtre. La sonde jsdom rejouée sur `1c0f973f` et sur la fusion `2d2a1039` donne les mêmes résultats qu’avant. E-85 est intégrée, son lien est ajouté.
+- 2026-12-29 — **Premier bilan avant correction** sur `37e0b4c0` avec E-126. 140 parcours à la souris et au clavier dans Chromium 1255 sans interface, à 375 × 667 et 1 440 × 900, sur le build local avec API simulée et données synthétiques.
+  - **Recettes.** À l’ouverture, la croix reçoit le focus. Sans navigation pendant les requêtes, les 376 arrivées sur un écran prêt et les 240 relevés pendant les attentes ou envois donnent `BODY` alors que `document.hasFocus() === true`. La fenêtre perd le focus dès le changement d’écran, avant toute nouvelle pression de Tab. Cela inclut le refus puis l’actualisation de C-83 dans les deux ordres d’arrivée des réponses, les retours, les nouveaux essais, la recette suivante, le bilan, le succès simple et le retour automatique aux ingrédients quand le stock invalide le résumé.
+  - **Saisies.** L’actualisation conserve la catégorie choisie et les 800 ml. Dans huit essais, saisir 81, recevoir les bouteilles puis saisir 5 garde le même champ actif sans défilement et envoie 815 ml. Pour chaque scénario, les corps des confirmations interceptées sont identiques entre tailles, modes et sens de navigation.
+  - **Bouteilles.** Depuis [E-112](E-112-bottle-import-recovery.md), les 760 relevés trouvent le focus sur la section nommée, dont le haut reste visible, y compris pendant les attentes, en erreur et à la reprise. Sur le bouton « Suivant » de l’étape des lignes, huit doubles appuis sur Entrée et huit maintiens simulés avec cinq répétitions donnent le focus au résumé avant le deuxième appui ou la première répétition. Aucun POST de confirmation, puis exactement un par parcours après activation volontaire de « Confirmer ». Les 140 fermetures finales des deux assistants rendent le focus à « Importer ».
+  - **Trajets internes.** Sur les écrans prêts après ouverture, les 316 premiers Tab et 316 premiers Maj+Tab restent dans la fenêtre, avec un contour visible. Maj+Tab atteint la croix. Après le refus de C-83, Tab passe par Fermer et Voir le résumé avant Actualiser. Après actualisation, il passe par la catégorie, ses deux actions et la liste avant la ligne de bouteille. La coordination confirme qu’il faut vérifier chaque arrêt des deux sens jusqu’aux contrôles et à la croix, sans intercepter Tab.
+  - **Limite native du document.** Au-delà du dernier contrôle dans le sens parcouru, y compris pendant une attente sans action suivante, Chromium peut quitter le document. Sur 9 428 arrêts incluant les tours complets, 1 492 donnent alors `BODY` avec `document.hasFocus() === false`. Aucun contrôle de la page derrière la fenêtre ne reçoit le focus. Dans les 1 332 cas où la même combinaison est pressée à nouveau, elle ramène le focus dans la fenêtre. Documenter cette limite séparément de la perte de focus à l’arrivée.
+  - **Accessibilité.** À 375 px, 207 contrôles axe sans violation. Le contour clavier de la section des bouteilles reste visible en haut et sur les côtés, même si le bas dépasse la fenêtre. Aucun lecteur d’écran ni téléphone réel utilisé. Les rôles `alert` et `status` observés ne permettent pas de conclure sur les annonces vocales.
+- 2026-12-29 — **En attente du propriétaire.** Quelle cible commune doit recevoir le focus à chaque nouvel écran et à chaque nouvelle recette, la section nommée existante ou un titre d’étape visible ? La coordination a posé la question. La section d’E-112 est recommandée pour réutiliser `StepContent` dans `WizardModal` sans ajouter de titre ni activer une action ou un champ. Un titre aurait un contour plus court, mais il faudrait aussi en prévoir un sur les écrans sans indicateur. E-85 déplace le focus au clavier quand une case disparaît dans le même écran. Ici, la règle doit couvrir aussi la souris et préserver la frappe quand seules les données changent. **Reprise** après réponse explicite du propriétaire et consignation de son choix au Journal, avant toute modification applicative.
