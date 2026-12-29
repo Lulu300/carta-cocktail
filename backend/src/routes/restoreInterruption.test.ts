@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,10 +8,11 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PRISMA_DIR } from '../lib/databasePath';
 import { withBackupArchive } from '../services/backupService';
+import { candidate, verifiedBytes } from '../services/restoreCopyFiles';
 import { getAuthToken, prisma, seedCocktail } from '../test/helpers';
 import { jpegOfSize, uploadedFile, writeStoredPhoto } from '../test/images';
 import { setupRestoreTests } from '../test/restore';
-import type { RestoreState } from '../test/restoreChild';
+import type { Publication, RestoreState } from '../test/restoreChild';
 import { TEST_DATABASE_PATH } from '../test/testDatabase';
 
 setupRestoreTests();
@@ -21,6 +22,13 @@ const database = () => file('private.db');
 const marker = () => database() + '.restore-pending';
 const uploads = () => file('uploads');
 const backup = () => file('backups');
+const keyName = '.carta-restore.key';
+const photoPaths = (state: string) => [
+  'same.jpg',
+  state + '.jpg',
+  'nested%2Fextra.jpg',
+  'nested/extra.jpg',
+];
 
 beforeEach(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carta.')));
@@ -32,8 +40,7 @@ beforeEach(async () => {
       state === 'B' ? saved : Buffer.concat([live, Buffer.alloc(saved.length - live.length)]);
     fs.writeFileSync(file(state + '.jpeg'), image);
     fs.mkdirSync(uploadedFile('nested'), { recursive: true });
-    for (const name of ['same.jpg', 'nested%2Fextra.jpg', 'nested/extra.jpg', state + '.jpg'])
-      await writeStoredPhoto(name, image);
+    for (const name of photoPaths(state)) await writeStoredPhoto(name, image);
     if (state === 'B') {
       await seedCocktail({ name: 'B', imagePath: 'same.jpg' });
       await seedCocktail({ name: 'Nested', imagePath: 'nested%2Fextra.jpg' });
@@ -60,18 +67,70 @@ beforeEach(async () => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function inventory(dir: string) {
-  return fs
+  const entries = fs
     .readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .sort()
     .map((name) => {
       const entry = path.join(dir, name);
       return [
         name,
-        fs.statSync(entry).isDirectory()
-          ? null
-          : createHash('sha256').update(fs.readFileSync(entry)).digest('hex'),
+        fs.statSync(entry).isDirectory() ? null : hash('sha256', fs.readFileSync(entry)),
       ];
     });
+  return hash('sha256', JSON.stringify(entries));
+}
+
+// candidate requires the exact empty marker and receipt directories and
+// a standalone payload without journals. Never print key or receipt data.
+function matchesPublication(dir: string, reference: Publication) {
+  try {
+    const copy = candidate(path.join(dir, 'backups', reference.name));
+    if (!copy?.generation || !verifiedBytes(copy, copy.file)) return false;
+    return (
+      reference.source === reference.payload &&
+      hash('sha256', fs.readFileSync(copy.file)) === reference.payload &&
+      hash('sha256', fs.readFileSync(path.join(dir, keyName))) === reference.key &&
+      hash('sha256', copy.generation.proof.name) === reference.receipt
+    );
+  } catch {
+    return false;
+  }
+}
+
+function expectPublication(reference: Publication | undefined) {
+  if (reference) expect(matchesPublication(root, reference)).toBe(true);
+  else {
+    // Guarded starts also have pre-migration rotation probes.
+    expect(fs.readdirSync(backup()).filter((name) => !name.startsWith('pre-migrate-'))).toEqual([]);
+    for (const name of [keyName, 'publication.json'])
+      expect(fs.lstatSync(file(name), { throwIfNoEntry: false })).toBeUndefined();
+  }
+}
+
+function readPublication(): Publication {
+  expect(fs.existsSync(file('publication.json'))).toBe(true);
+  const reference: Publication = JSON.parse(fs.readFileSync(file('publication.json'), 'utf8'));
+  expectPublication(reference);
+  return reference;
+}
+
+function expectBothPhotoSets() {
+  const folders = fs.readdirSync(uploads());
+  for (const [state, prefix] of [
+    ['A', '.pre-restore-'],
+    ['B', '.restore-'],
+  ]) {
+    const reserved = folders.find((name) => name.startsWith(prefix));
+    expect(reserved).toBeDefined();
+    const photo = fs.readFileSync(file(state + '.jpeg'));
+    for (const name of photoPaths(state)) {
+      const locations = [file('uploads', name), file('uploads', reserved!, name)];
+      const copies = locations.filter(
+        (entry) => fs.existsSync(entry) && fs.readFileSync(entry).equals(photo),
+      );
+      expect(copies.length, state + ' ' + name).toBe(1);
+    }
+  }
 }
 
 function start(mode: string, point: string, extra: NodeJS.ProcessEnv = {}) {
@@ -108,11 +167,11 @@ function start(mode: string, point: string, extra: NodeJS.ProcessEnv = {}) {
         );
   if (run.error) throw run.error;
   const output = run.stdout + run.stderr;
-  expect(output).not.toContain('PRIVATE-SENTINEL');
+  expect(output.includes('PRIVATE-SENTINEL') || output.includes(root)).toBe(false);
   return { ...run, output };
 }
 
-function expectClosed(mode: string) {
+function expectClosed(mode: string, reference: Publication | undefined) {
   expect(fs.readdirSync(marker())).toEqual([]);
   fs.writeFileSync(database() + '.session-floor', '17\n');
   for (const suffix of ['', '-wal', '-shm']) {
@@ -127,6 +186,7 @@ function expectClosed(mode: string) {
     expect(run.status, run.output).toBe(point === 'direct' ? 1 : 2);
     expect(run.output).toContain('Restore recovery required');
     expect(run.output).not.toMatch(/private.db|SQLite journal|API running|\[uploads\]/);
+    expectPublication(reference);
     expect(inventory(root)).toEqual(before);
   }
 }
@@ -134,9 +194,11 @@ function expectClosed(mode: string) {
 function expectOpen(
   mode: string,
   state: RestoreState,
+  reference: Publication,
   options: { siteName?: string; secret?: string } = {},
 ) {
   expect(fs.existsSync(marker())).toBe(false);
+  expectPublication(reference);
   const copies = inventory(backup());
   const run = start(mode, 'restart', {
     JWT_SECRET: options.secret ?? process.env.JWT_SECRET,
@@ -146,6 +208,7 @@ function expectOpen(
   });
   expect(run.status, run.output).toBe(0);
   expect(run.output).toContain('SQLite journal mode: ' + mode);
+  expectPublication(reference);
   expect(inventory(backup())).toEqual(copies);
 }
 
@@ -182,36 +245,17 @@ describe.each(['wal', 'delete'])('%s restore interruption', (mode) => {
         expect(run.status, run.output).toBe(0);
         expect(run.output).toContain('Restore recovery required');
       }
+      const reference = point === 'ambiguous creation' ? undefined : readPublication();
+      if (!reference) expectPublication(undefined);
       const zip = fs.readdirSync(root).find((name) => /^[\da-f]{32}$/.test(name));
       expect(zip).toBeDefined();
       if (errors.includes(point)) expect(fs.statSync(file(zip!)).mode & 0o077).toBe(0);
       expect(fs.readFileSync(file(zip!)).equals(fs.readFileSync(file('input.zip')))).toBe(true);
-      expect(fs.readdirSync(uploads())).toEqual(
-        expect.arrayContaining([
-          expect.stringMatching(/^\.restore-/),
-          expect.stringMatching(/^\.pre-restore-/),
-        ]),
-      );
-      // Both originals survive even when the last move reported an error.
-      const common = fs
-        .readdirSync(uploads(), { recursive: true, encoding: 'utf8' })
-        .filter((name) => path.basename(name) === 'same.jpg');
-      expect(common).toHaveLength(2);
-      for (const state of ['A', 'B']) {
-        const photo = fs.readFileSync(file(state + '.jpeg'));
-        expect(common.some((name) => fs.readFileSync(file('uploads', name)).equals(photo))).toBe(
-          true,
-        );
-      }
+      expectBothPhotoSets();
       if (point === 'rollback journal')
         expect(fs.readFileSync(database() + '-journal', 'utf8')).toBe('unexpected');
-      const generations = fs.readdirSync(backup());
-      if (point === 'ambiguous creation') expect(generations).toEqual([]);
-      else {
-        expect(generations).toHaveLength(1);
-        expect(fs.readdirSync(file('backups', generations[0], 'complete'))).toEqual([]);
-      }
-      expectClosed(mode);
+      expect(fs.readdirSync(backup())).toEqual(reference ? [reference.name] : []);
+      expectClosed(mode, reference);
     },
     30000,
   );
@@ -228,16 +272,43 @@ describe.each(['wal', 'delete'])('%s restore interruption', (mode) => {
         expect(run.signal, run.output).toBe('SIGKILL');
         expect(run.output).toContain('interrupt ' + point);
       } else expect(run.status, run.output).toBe(0);
-      expectOpen(mode, point === 'safe rollback' ? 'A' : 'B', {
+      expectOpen(mode, point === 'safe rollback' ? 'A' : 'B', readPublication(), {
         siteName: point === 'retaining' ? 'Accepted' : 'Test Carta',
       });
     },
     30000,
   );
 
+  it('detects missing or changed recovery files on a disposable duplicate', () => {
+    const run = start(mode, 'before database');
+    expect(run.signal, run.output).toBe('SIGKILL');
+    const reference = readPublication();
+    const duplicate = file('duplicate');
+    fs.cpSync(backup(), path.join(duplicate, 'backups'), { recursive: true });
+    const key = path.join(duplicate, keyName);
+    fs.copyFileSync(file(keyName), key);
+    const payload = path.join(duplicate, 'backups', reference.name, 'copy.db');
+    expect(matchesPublication(duplicate, reference)).toBe(true);
+    fs.writeFileSync(payload + '-wal', '');
+    expect(matchesPublication(duplicate, reference)).toBe(false);
+    fs.unlinkSync(payload + '-wal');
+    fs.unlinkSync(key);
+    expect(matchesPublication(duplicate, reference)).toBe(false);
+    fs.copyFileSync(file(keyName), key);
+    expect(matchesPublication(duplicate, reference)).toBe(true);
+    const bytes = fs.readFileSync(payload);
+    bytes[bytes.length - 1] ^= 1;
+    fs.writeFileSync(payload, bytes);
+    expect(matchesPublication(duplicate, reference)).toBe(false);
+    fs.unlinkSync(payload);
+    expect(matchesPublication(duplicate, reference)).toBe(false);
+    expectPublication(reference);
+  });
+
   it('checks a cold duplicate before lifting its guard and leaves the originals untouched', () => {
     const run = start(mode, 'after database');
     expect(run.signal, run.output).toBe('SIGKILL');
+    const reference = readPublication();
     const original = root;
     const before = inventory(original);
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carta.')));
@@ -259,13 +330,13 @@ describe.each(['wal', 'delete'])('%s restore interruption', (mode) => {
       expect(fs.readFileSync(file('uploads', 'same.jpg')).equals(expected)).toBe(false);
       const staged = fs.readdirSync(uploads()).find((name) => name.startsWith('.restore-'))!;
       const replacement = file('uploads', staged);
-      for (const name of ['same.jpg', 'B.jpg', 'nested%2Fextra.jpg', 'nested/extra.jpg'])
+      for (const name of photoPaths('B'))
         expect(fs.readFileSync(path.join(replacement, name))).toEqual(expected);
       fs.renameSync(uploads(), file('old'));
       fs.renameSync(file('old', staged), uploads());
       fs.rmdirSync(marker());
-      expectOpen(mode, 'B', { secret: 'rotated-for-recovery' });
-      expectOpen(mode, 'B', { secret: 'rotated-for-recovery' });
+      expectOpen(mode, 'B', reference, { secret: 'rotated-for-recovery' });
+      expectOpen(mode, 'B', reference, { secret: 'rotated-for-recovery' });
       expect(inventory(original)).toEqual(before);
     } finally {
       fs.rmSync(root, { recursive: true });

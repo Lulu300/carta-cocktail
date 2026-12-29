@@ -1,6 +1,7 @@
 // Preloaded only by restoreInterruption.test.ts. Run the real startup and
 // interrupt this child synchronously at the requested filesystem boundary.
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -9,8 +10,17 @@ import app from '../app';
 import { config } from '../config';
 import { resolveDatabasePath } from '../lib/databasePath';
 import { prisma } from '../lib/prisma';
+import { candidate, SQLITE_SIDE_FILE_SUFFIXES, verifiedBytes } from '../services/restoreCopyFiles';
+import { MANAGED_SUFFIX } from '../services/restoreCopyProof';
 
 export type RestoreState = 'A' | 'B';
+export interface Publication {
+  name: string;
+  source: string;
+  payload: string;
+  key: string;
+  receipt: string;
+}
 
 const db = resolveDatabasePath();
 const root = path.dirname(db);
@@ -28,6 +38,30 @@ function interrupt(name: string) {
   }
 }
 
+// A is closed and the generation is published. Freeze the reference before
+// even the earliest interruption, without opening either file with SQLite.
+function recordPublication() {
+  const backups = path.join(root, 'backups');
+  const names = fs.readdirSync(backups).filter((name) => name.endsWith(MANAGED_SUFFIX));
+  assert.equal(names.length, 1);
+  const copy = candidate(path.join(backups, names[0]));
+  assert(copy?.generation && verifiedBytes(copy, copy.file));
+  for (const suffix of SQLITE_SIDE_FILE_SUFFIXES)
+    assert(!fs.lstatSync(db + suffix, { throwIfNoEntry: false }));
+  const reference: Publication = {
+    name: names[0],
+    source: hash('sha256', fs.readFileSync(db)),
+    payload: hash('sha256', fs.readFileSync(copy.file)),
+    key: hash('sha256', fs.readFileSync(path.join(root, '.carta-restore.key'))),
+    receipt: hash('sha256', copy.generation.proof.name),
+  };
+  assert(reference.source === reference.payload);
+  fs.writeFileSync(path.join(root, 'publication.json'), JSON.stringify(reference), {
+    flag: 'wx',
+    mode: 0o600,
+  });
+}
+
 function interceptMoves() {
   const mkdir = fs.mkdirSync;
   fs.mkdirSync = ((file, options) => {
@@ -39,7 +73,10 @@ function interceptMoves() {
   fs.renameSync = (from, to) => {
     const source = String(from);
     const target = String(to);
-    if (target === db) interrupt('before database');
+    if (target === db) {
+      recordPublication();
+      interrupt('before database');
+    }
     rename(from, to);
     if (target === db) {
       interrupt('after database');
@@ -70,14 +107,15 @@ function interceptMoves() {
     if (target === db && point === 'rollback journal')
       fs.writeFileSync(db + '-journal', 'unexpected');
   };
-  let first = true;
+  const attempts: string[] = [];
   prisma.$connect = async () => {
     interrupt('before reconnect');
-    if (first && point?.includes('rollback')) {
-      first = false;
+    if (!attempts.length && point?.includes('rollback')) {
+      attempts.push('refused');
       throw failure();
     }
     await connect();
+    attempts.push('connected');
   };
   const remove = fs.rmdirSync;
   fs.rmdirSync = (file) => {
@@ -87,6 +125,7 @@ function interceptMoves() {
     if (file === marker) interrupt('after release');
     if (file === marker && point === 'ambiguous removal') throw failure();
   };
+  return attempts;
 }
 
 async function checkPair(request: ReturnType<typeof supertest>, old: string) {
@@ -119,7 +158,7 @@ async function probe(server: http.Server) {
   const mode = process.env.SQLITE_WAL === 'false' ? 'delete' : 'wal';
   assert.deepEqual(await prisma.$queryRaw`PRAGMA main.journal_mode`, [{ journal_mode: mode }]);
   if (point === 'restart') return checkPair(request, old);
-  interceptMoves();
+  const attempts = interceptMoves();
   if (point === 'retaining') {
     fs.promises.copyFile = async () => {
       assert(!fs.existsSync(marker));
@@ -149,6 +188,7 @@ async function probe(server: http.Server) {
     error: french ? 'Erreur interne du serveur' : 'Internal server error',
   });
   if (point === 'safe rollback') {
+    assert.deepEqual(attempts, ['refused', 'connected']);
     await request.get('/api/health').expect(200);
     return;
   }
