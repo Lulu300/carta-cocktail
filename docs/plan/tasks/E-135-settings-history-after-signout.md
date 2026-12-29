@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/contexts/AuthContext.storage.test.tsx, frontend/src/components/admin/ApiTokenSettings.history.test.tsx]
 sources: []
 branch: feature/E-135-settings-history-after-signout
-pr:
+pr: 491
 ---
 
 ## Contexte
@@ -31,9 +31,9 @@ Sur `0788db66`, en français et en anglais à 375 px, deux essais du retour rapi
 
 ## Critères d'acceptation
 
-- [ ] Les essais distinguent réouverture sur place, retour sans démontage et retour après démontage attesté. Chaque résultat précise la révision, l’ordre des événements et les requêtes reçues, refusées ou annulées.
-- [ ] Les témoins sans retrait, avec remplacement et avec reconnexion distinguent l’état du fournisseur de celui de la section et du client HTTP.
-- [ ] Le bilan documente les limites et toute décision encore nécessaire sans changer la politique de session.
+- [x] Les essais distinguent réouverture sur place, retour sans démontage et retour après démontage attesté. Chaque résultat précise la révision, l’ordre des événements et les requêtes reçues, refusées ou annulées.
+- [x] Les témoins sans retrait, avec remplacement et avec reconnexion distinguent l’état du fournisseur de celui de la section et du client HTTP.
+- [x] Le bilan documente les limites et toute décision encore nécessaire sans changer la politique de session.
 
 ## Tests à ajouter ou adapter
 
@@ -71,3 +71,6 @@ Diagnostic uniquement. Un refus simulé ne démontre aucun droit serveur. Une na
 - Sous Chromium, ce témoin passe par la connexion, l’accueil, le tableau de bord, les paramètres et Unités. Aux sept GET initiaux s’ajoutent `public/menus`, `categories`, `bottles`, `cocktails` et `availability/cocktails`, chacun à 200. Recul de quatre entrées, puis connexion. Un second tableau de bord distinct remplace cette entrée sans appel API supplémentaire. Les deux GET du retour partent dans la fenêtre ouverte juste avant l’avance de trois entrées vers les paramètres, sans montage intermédiaire détecté.
 
 **Limites et arbitrages ultérieurs.** Les observations Chromium s’arrêtent au relevé stabilisé avant fermeture et ne mesurent pas l’état interne du fournisseur ni les observateurs React. Les simulations ne déterminent ni droits serveur, ni quota, ni collecte du cache, ni comportement d’un autre moteur. Pour un éventuel suivi, soumettre au propriétaire le choix entre sortie de l’administration et suspension des lectures après retrait, la revalidation éventuelle d’un remplacement et le sort des brouillons. Aucune décision prise. Politique de session, protections des 401 tardifs et repli en mémoire si le stockage est refusé inchangés.
+
+- 2026-12-29 — Le premier ciblé sur `cc130c5b` a échoué au contrôle final après déplacement de la base. Le ciblé suivant sur `025671c0` après intégration de `2716c807` a réussi. Les mesures Chromium à deux onglets restent celles de `eb51e151`.
+- 2026-12-29 — Après intégration de `75ecfa17`, ciblé réussi sur `c8884979` propre, 23 commandes sur 23. Les huit tests d’historique passent parmi 3 220 tests frontend. Le test du 401 tardif est distinct de la lecture annulée sans statut. Smoke réussi dans les deux configurations et 87 tests Playwright réussis. Les quatre piles principale, menus, publique et mobile ont émis 465, 189, 345 et 344 requêtes, réponses 304 comprises. Chaque départ a reçu une réponse et a été rattaché à une fenêtre. Réserves de 135, 411, 255 et 256 sur 600, aucun 429. Les preuves du contrôle complet du dernier commit seront consignées dans la PR.
