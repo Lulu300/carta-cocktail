@@ -117,6 +117,8 @@ Le propriétaire décide de la publication et autorise chaque tag, y compris un 
 
 ## Décisions validées
 
+Le 29 décembre 2026, après l’accord distinct sur la simulation en lecture seule de F-27, le propriétaire a validé [les douze décisions du modèle de service v7](./stock-service.md#décisions-validées-par-le-propriétaire). Après [F-28](./tasks/F-28-stock-precision-study.md), [F-29](./tasks/F-29-precise-stock-model.md) prépare le stock au dixième de ml et les corrections explicites. [F-30](./tasks/F-30-record-servings.md) ajoute ensuite le service, son annulation et la purge manuelle de l’historique par l’administrateur. Développement autorisé après les prérequis, essais exclusivement sur copie isolée. Cet accord ne permet ni migration du stock réel ni publication.
+
 Les [17 accords du 25 décembre 2026](../review/2026-12-24/14-audit.md#accords-du-propriétaire) complètent l’historique ci-dessous. D-74 observe vingt PR avant les décisions humaines de D-63. Aucun accord ne modifie les protections.
 
 Décisions prises par l'humain le 2026-10-08, complétées le 2026-10-09 et le 2026-10-10 (lignes datées). Chaque tâche concernée les reprend en tête, dans une section « Décisions validées ». Un agent ne les remet pas en cause sans le signaler dans sa PR.
