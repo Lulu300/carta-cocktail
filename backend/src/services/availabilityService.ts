@@ -1,7 +1,8 @@
 import { parallelReads } from './parallelReads';
 import { PrismaClient } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
-import { NotFoundError } from '../errors';
+import { BadRequestError, NotFoundError } from '../errors';
+import type { EveningPlan, EveningSimulation } from '../validation/availability';
 import { parseTranslations, type StoredTranslations } from '../utils/translations';
 
 /** A resource that allows this many servings or fewer is reported as running low. */
@@ -87,7 +88,11 @@ export interface RecipeLine {
   id: number;
   sourceType: string;
   quantity: number;
-  unit: { abbreviation: string; conversionFactorToMl: number | null };
+  unit: {
+    abbreviation: string;
+    abbreviationTranslations?: string | null;
+    conversionFactorToMl: number | null;
+  };
   bottleId: number | null;
   categoryId: number | null;
   ingredientId: number | null;
@@ -164,8 +169,7 @@ interface ResourceDemand {
   requiredMl: number;
 }
 
-interface ResourceUsage {
-  resource: VolumeResource;
+interface ResourceUsage extends ResourceDemand {
   servings: number;
 }
 
@@ -301,9 +305,94 @@ function computeResourceUsages(resolutions: LineResolution[]): Map<string, Resou
     const { resource } = demand;
     const requiredMl = servingDemandMl(demand, demands);
     const servings = Math.floor(resource.availableMl / requiredMl + FLOAT_TOLERANCE);
-    usages.set(key, { resource, servings });
+    usages.set(key, { resource, requiredMl, servings });
   }
   return usages;
+}
+
+type EveningCheck = EveningSimulation['checks'][number];
+
+// Free-form recipe quantities and conversion factors may overflow when scaled or summed.
+// JSON would silently replace the resulting Infinity with null.
+function checkEveningAmount(amount: number): void {
+  if (!Number.isFinite(amount)) throw new BadRequestError('errors.eveningAmountTooLarge');
+}
+
+function checkEveningLine(
+  cocktailId: number,
+  line: RecipeLine,
+  resolution: LineResolution,
+): EveningCheck | null {
+  if (resolution.kind === 'volume' && resolution.requiredMl !== null) return null;
+  const details = {
+    cocktailId,
+    cocktailIngredientId: line.id,
+    quantity: line.quantity,
+    unit: line.unit.abbreviation,
+    abbreviationTranslations: parseTranslations(line.unit.abbreviationTranslations),
+  };
+  if (resolution.kind === 'volume') {
+    const { name, nameTranslations, hasStock, sourceType, sourceId } = resolution.resource;
+    return {
+      ...details,
+      name,
+      nameTranslations,
+      ...(sourceType === 'BOTTLE' && { bottleId: sourceId }),
+      reason: hasStock ? 'unmeasured' : 'noStock',
+    };
+  }
+  if (resolution.kind === 'ingredient') {
+    const { name, nameTranslations, isAvailable } = resolution.ingredient;
+    return {
+      ...details,
+      name,
+      nameTranslations,
+      reason: isAvailable ? 'ingredient' : 'unavailable',
+    };
+  }
+  return { ...details, name: '', nameTranslations: null, reason: 'unknownSource' };
+}
+
+/** Treat the whole evening as one serving so shared resources are compared only after scaling. */
+export function computeEvening(
+  { recipes }: EveningPlan,
+  data: AvailabilityData,
+): EveningSimulation {
+  const resolutions: LineResolution[] = [];
+  const checks: EveningCheck[] = [];
+  for (const { cocktailId, glasses } of recipes) {
+    const recipe = data.recipes.get(cocktailId);
+    if (!recipe) throw new NotFoundError('errors.missingEveningRecipe');
+    if (!recipe.lines.length) checks.push({ cocktailId, reason: 'emptyRecipe' });
+    for (const line of recipe.lines) {
+      const scaled = { ...line, quantity: line.quantity * glasses };
+      checkEveningAmount(scaled.quantity);
+      const resolution = resolveLine(scaled, data.stock);
+      const check = checkEveningLine(cocktailId, scaled, resolution);
+      if (check) checks.push(check);
+      else resolutions.push(resolution);
+    }
+  }
+
+  const usages = computeResourceUsages(resolutions);
+  const volumes = Array.from(usages.values(), ({ resource, requiredMl, servings }) => {
+    checkEveningAmount(requiredMl);
+    const { sourceType, sourceId, name, nameTranslations, availableMl } = resource;
+    // Keep the same floating-point tolerance as the serving count.
+    const missingMl = servings > 0 ? 0 : requiredMl - availableMl;
+    return { sourceType, sourceId, name, nameTranslations, requiredMl, availableMl, missingMl };
+  });
+  return {
+    feasible: checks.length === 0 && volumes.every(({ missingMl }) => missingMl === 0),
+    volumes,
+    checks,
+  };
+}
+
+export async function simulateEvening(plan: EveningPlan): Promise<EveningSimulation> {
+  const ids = plan.recipes.map(({ cocktailId }) => cocktailId);
+  if (new Set(ids).size !== ids.length) throw new BadRequestError('errors.duplicateEveningRecipe');
+  return computeEvening(plan, await loadStock(prisma, ids, { translateUnits: true }));
 }
 
 // A preferred bottle moved to another category keeps its link to the line, for the day it
@@ -485,6 +574,7 @@ export function buildStockSnapshot(
 export async function loadStock(
   db: AvailabilityDb = prisma,
   cocktailIds?: number[],
+  { translateUnits = false } = {},
 ): Promise<AvailabilityData> {
   const [bottles, categories, ingredients, cocktails] = await parallelReads([
     db.bottle.findMany({
@@ -507,7 +597,13 @@ export async function loadStock(
             bottleId: true,
             categoryId: true,
             ingredientId: true,
-            unit: { select: { abbreviation: true, conversionFactorToMl: true } },
+            unit: {
+              select: {
+                abbreviation: true,
+                abbreviationTranslations: translateUnits,
+                conversionFactorToMl: true,
+              },
+            },
             preferredBottles: { select: { bottleId: true } },
           },
           orderBy: { position: 'asc' },

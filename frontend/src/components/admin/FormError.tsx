@@ -20,10 +20,13 @@ export default function FormError({
   mutation,
   detach = mutation.reset,
   fallbackFocus,
+  focusErrorFrom,
 }: {
   mutation: Refusal;
   detach?: () => void;
   fallbackFocus?: RefObject<HTMLButtonElement | null>;
+  /** For a submit button that stays focused while waiting, respect any move since submission. */
+  focusErrorFrom?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation();
   const { error, isError, reset } = mutation;
@@ -37,6 +40,7 @@ export default function FormError({
     // The disabled submit button may have lost focus. Reveal the entire
     // message, including lines below the dismiss button on a narrow phone.
     const reveal = () => {
+      if (focusErrorFrom && document.activeElement !== focusErrorFrom.current) return;
       dismiss.current?.focus({ preventScroll: true });
       dismiss.current?.scrollIntoView?.({ block: 'center' });
     };
@@ -46,7 +50,7 @@ export default function FormError({
     if (!question) return reveal();
     question.addEventListener('close', reveal, { once: true });
     return () => question.removeEventListener('close', reveal);
-  }, [isError, error]);
+  }, [isError, error, focusErrorFrom]);
 
   const acknowledge = () => {
     const submit = dismiss.current?.form?.querySelector<HTMLButtonElement>(
