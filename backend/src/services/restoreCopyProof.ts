@@ -11,18 +11,24 @@ export class RestoreLinkError extends Error {
   }
 }
 
-export function checkPayload(info: fs.BigIntStats, publishing: boolean): void {
+type CopyRole = 'new copy' | 'original' | 'duplicate';
+type PayloadRole = CopyRole | 'source';
+
+export function checkPayload(info: fs.BigIntStats, role: PayloadRole): void {
   if (!info.isFile()) throw new Error('Invalid restore payload.');
-  if (publishing && info.nlink > 1n) throw new RestoreLinkError('new copy');
+  if (info.nlink > 1n) {
+    if (role === 'new copy') throw new RestoreLinkError('new copy');
+    if (role === 'original' || role === 'duplicate') throw new Error('Unexpected restore link.');
+  }
 }
 
 // Bounded memory even for a database larger than the ZIP import limit.
 // Never open a link, directory or device as a payload.
-function digest(file: string, publishing = false): string {
-  checkPayload(fs.lstatSync(file, { bigint: true }), publishing);
+function digest(file: string, role: PayloadRole): string {
+  checkPayload(fs.lstatSync(file, { bigint: true }), role);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    checkPayload(fs.fstatSync(fd, { bigint: true }), publishing);
+    checkPayload(fs.fstatSync(fd, { bigint: true }), role);
     const buffer = Buffer.allocUnsafe(128 * 1024);
     const hash = createHash('sha256');
     for (;;) {
@@ -38,18 +44,18 @@ function digest(file: string, publishing = false): string {
 // Keep this key alongside the database, outside the replaced file, backup
 // exports and session credentials. Only a new publication may create it.
 // The checksum detects partial or damaged records, not a hostile writer.
-function installationKey(folder: string, create: boolean): Buffer {
+function installationKey(folder: string, use: 'create' | 'confirm' | 'retention'): Buffer {
   const file = path.join(path.dirname(path.dirname(folder)), '.carta-restore.key');
   const existing = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
-  if (create && !existing) {
+  if (use === 'create' && !existing) {
     const key = randomBytes(32);
     const bytes = Buffer.concat([key, createHash('sha256').update(key).digest()]);
     fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
   }
-  checkKey(existing ?? fs.lstatSync(file, { bigint: true }));
+  checkKey(existing ?? fs.lstatSync(file, { bigint: true }), use !== 'retention');
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    checkKey(fs.fstatSync(fd, { bigint: true }));
+    checkKey(fs.fstatSync(fd, { bigint: true }), use !== 'retention');
     const bytes = Buffer.alloc(64);
     if (fs.readSync(fd, bytes) !== bytes.length) throw new Error('Incomplete restore identity.');
     const key = bytes.subarray(0, 32);
@@ -61,9 +67,12 @@ function installationKey(folder: string, create: boolean): Buffer {
   }
 }
 
-function checkKey(info: fs.BigIntStats): void {
+function checkKey(info: fs.BigIntStats, publishing: boolean): void {
   if (!info.isFile()) throw new Error('Invalid restore identity.');
-  if (info.nlink > 1n) throw new RestoreLinkError('installation key');
+  if (info.nlink > 1n) {
+    if (publishing) throw new RestoreLinkError('installation key');
+    throw new Error('Unexpected restore link.');
+  }
   if (info.size !== 64n) throw new Error('Invalid restore identity.');
 }
 
@@ -77,11 +86,11 @@ function receipt(folder: string, key: Buffer, id: string, hash: string): string 
 }
 
 export function recordOwnership(folder: string, file: string, source: string): string {
-  const hash = digest(source);
-  if (digest(file, true) !== hash) throw new Error('Restore copy differs from source.');
+  const hash = digest(source, 'source');
+  if (digest(file, 'new copy') !== hash) throw new Error('Restore copy differs from source.');
   const name = receipt(
     folder,
-    installationKey(folder, true),
+    installationKey(folder, 'create'),
     randomBytes(16).toString('hex'),
     hash,
   );
@@ -91,15 +100,9 @@ export function recordOwnership(folder: string, file: string, source: string): s
   return name;
 }
 
-export function ownsPayload(
-  folder: string,
-  name: string,
-  bytes: string,
-  publishing = false,
-): boolean {
+export function ownsPayload(folder: string, name: string, bytes: string, role: CopyRole): boolean {
   const match = PROOF_NAME.exec(name);
-  return (
-    !!match &&
-    name === receipt(folder, installationKey(folder, false), match[1], digest(bytes, publishing))
-  );
+  if (!match) return false;
+  const key = installationKey(folder, role === 'new copy' ? 'confirm' : 'retention');
+  return name === receipt(folder, key, match[1], digest(bytes, role));
 }

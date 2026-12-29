@@ -113,7 +113,7 @@ function generationAt(dir: string): Generation | undefined {
 function copyPayload(dbPath: string, folder: string, file: string): void {
   fs.copyFileSync(dbPath, file, fs.constants.COPYFILE_EXCL);
   const payload = stat(file);
-  checkPayload(payload, true);
+  checkPayload(payload, 'new copy');
   if (!payload.size || payload.size !== stat(dbPath).size || !contents(folder, [PAYLOAD]))
     throw new Error('Incomplete pre-restore copy.');
 }
@@ -151,10 +151,10 @@ function confirmPublication(folder: string, file: string, generation: Generation
   try {
     // The expected receipt binds the closed source hash. Recheck both
     // the key and the payload after the marker, before switching.
-    if (!ownsPayload(folder, generation.proof.name, file, true))
+    if (!ownsPayload(folder, generation.proof.name, file, 'new copy'))
       throw new Error('Invalid pre-restore copy.');
     const payload = stat(file);
-    checkPayload(payload, true);
+    checkPayload(payload, 'new copy');
     return payload;
   } catch (error) {
     if (error instanceof RestoreLinkError) revokeMarker(folder, generation);
@@ -239,7 +239,8 @@ export function unchanged(a: fs.BigIntStats, b: fs.BigIntStats): boolean {
 export function verifiedBytes(copy: RestoreCopy, bytes: string): boolean {
   const generation = copy.generation;
   if (!generation) return true;
-  return ownsPayload(path.dirname(copy.file), generation.proof.name, bytes);
+  const role = bytes === copy.file ? 'original' : 'duplicate';
+  return ownsPayload(path.dirname(copy.file), generation.proof.name, bytes, role);
 }
 
 export function sameCopy(copy: RestoreCopy): boolean {
@@ -266,11 +267,13 @@ function withdraw(folder: string, generation: Generation): void {
 
 // Compare two opened files across marker removal. Some providers change the
 // directory lookup metadata as the marker appears or disappears.
-export function openedIdentity(file: string): fs.BigIntStats {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+export function openedIdentity(copy: RestoreCopy): fs.BigIntStats {
+  const fd = fs.openSync(copy.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     const info = fs.fstatSync(fd, { bigint: true });
-    if (!info.isFile() || info.nlink > 1n) throw new Error('Unexpected restore link.');
+    checkPayload(info, 'original');
+    if (!copy.generation && (info.nlink !== 1n || !unchanged(copy.stat, info)))
+      throw new Error('Unverified historical copy.');
     return info;
   } finally {
     fs.closeSync(fd);
@@ -281,12 +284,12 @@ export function removeCopy(copy: RestoreCopy): void {
   if (!sameCopy(copy) || !verifiedBytes(copy, copy.file))
     throw new Error('Pre-restore copy changed.');
   const folder = path.dirname(copy.file);
+  const before = openedIdentity(copy);
   if (copy.generation) {
-    const before = openedIdentity(copy.file);
     withdraw(folder, copy.generation);
     if (
       !standalone(copy.file, true) ||
-      !unchanged(before, openedIdentity(copy.file)) ||
+      !unchanged(before, openedIdentity(copy)) ||
       !verifiedBytes(copy, copy.file)
     )
       throw new Error('Pre-restore payload changed.');

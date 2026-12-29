@@ -192,6 +192,41 @@ it.each(['normal', 'no removal', 'read only'])(
   },
 );
 
+it.each(['source', 'duplicate', 'key'])(
+  'distinguishes a multiple link count on the %s from a new copy',
+  async (role) => {
+    const stat = fs.lstatSync;
+    const key = path.join(workspace, '.carta-restore.key');
+    for (let i = 1; i <= 10; i++) publish(i);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let observed = false;
+    let retaining = false;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const info = stat(target, options);
+      if (!options?.bigint || !info?.isFile()) return info;
+      const match =
+        role === 'key'
+          ? retaining && target === key
+          : role === 'source'
+            ? target === db
+            : path.basename(path.dirname(String(target))).startsWith('carta-restore-check-');
+      if (match) {
+        Object.assign(info, { nlink: 2n });
+        observed = true;
+      }
+      return info;
+    });
+    const current = publish(11);
+    retaining = true;
+    await retainRestoreCopies(current);
+    expect(observed).toBe(true);
+    expect(list()).toHaveLength(role === 'source' ? 10 : 11);
+    expect(warn.mock.calls).toEqual(
+      role === 'source' ? [] : [['Pre-restore retention failed. Check the backups directory.']],
+    );
+  },
+);
+
 it('keeps multiple links reported by payload descriptors out of the quota', async () => {
   const first = publish(1);
   for (let i = 2; i <= 10; i++) publish(i);
@@ -347,6 +382,90 @@ it('protects a replacement introduced while withdrawing the marker', async () =>
   expect(list()).toEqual(original);
   expect(fs.existsSync(marker)).toBe(false);
   expect(fs.readFileSync(first.file).equals(replacement)).toBe(true);
+});
+
+it.each(['directory', 'receipt', 'next payload'])(
+  'stops withdrawal on an unexpected change to the %s',
+  async (part) => {
+    const first = publish(1);
+    const second = publish(2);
+    for (let i = 3; i < 13; i++) publish(i);
+    const current = publish(13);
+    const folder = path.dirname(first.file);
+    const receipt = path.join(folder, first.generation!.proof.name);
+    const rmdir = fs.rmdirSync;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+      rmdir(target);
+      if (target !== path.join(folder, 'complete')) return;
+      if (part === 'directory')
+        fs.writeFileSync(path.join(folder, 'manual'), 'preserve', { flag: 'wx' });
+      if (part === 'receipt') {
+        fs.renameSync(receipt, path.join(workspace, 'saved'));
+        fs.mkdirSync(receipt);
+      }
+      if (part === 'next payload') fs.writeFileSync(second.file, 'preserve');
+    });
+    await retainRestoreCopies(current);
+    expect(warn.mock.calls).toEqual([
+      ['Pre-restore retention failed. Check the backups directory.'],
+    ]);
+    expect(list()).toHaveLength(part === 'next payload' ? 12 : 13);
+    expect(fs.existsSync(path.join(path.dirname(second.file), 'complete'))).toBe(true);
+    if (part === 'next payload') expect(fs.readFileSync(second.file, 'utf8')).toBe('preserve');
+    else {
+      expect(fs.readFileSync(first.file)).toEqual(fs.readFileSync(db));
+      expect(fs.existsSync(receipt)).toBe(true);
+    }
+  },
+);
+
+it.each(['managed', 'flat'])(
+  'remembers a transient link signal in the %s inventory',
+  async (kind) => {
+    const first = publish(1);
+    const flat = path.join(dir, 'pre-restore-' + stamp(0) + '.db');
+    if (kind === 'flat') {
+      fs.copyFileSync(db, flat);
+      fs.copyFileSync(db, path.join(dir, 'pre-restore-' + stamp(2) + '.db'));
+    }
+    for (let i = 3; i < 13; i++) publish(i);
+    const current = publish(13);
+    const target = kind === 'flat' ? flat : first.file;
+    const stat = fs.lstatSync;
+    let observed = false;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((name, options) => {
+      const info = stat(name, options);
+      if (info && name === target && options?.bigint && !observed) {
+        observed = true;
+        Object.assign(info, { nlink: 2n });
+      }
+      return info;
+    });
+    await retainRestoreCopies(current);
+    expect(observed).toBe(true);
+    expect(fs.readFileSync(target)).toEqual(fs.readFileSync(db));
+  },
+);
+
+it('preserves a flat file with a late multiple link signal on its descriptor', async () => {
+  fs.mkdirSync(dir);
+  const flat = path.join(dir, 'pre-restore-' + stamp(0) + '.db');
+  fs.copyFileSync(db, flat);
+  const inode = fs.lstatSync(flat, { bigint: true }).ino;
+  for (let i = 1; i <= 10; i++) publish(i);
+  const current = publish(11);
+  const fstat = fs.fstatSync;
+  let reads = 0;
+  vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+    const info = fstat(fd, options);
+    if (info.ino === inode && ++reads === 2) Object.assign(info, { nlink: 2n });
+    return info;
+  });
+  await retainRestoreCopies(current);
+  expect(reads).toBe(2);
+  expect(list()).toHaveLength(12);
+  expect(fs.readFileSync(flat)).toEqual(fs.readFileSync(db));
 });
 
 it('preserves unpublished forms without counting them or reusing their names', async () => {
@@ -594,6 +713,14 @@ it('cannot infer an outside alias if the volume hides both link count and change
     return current;
   });
   const masked = candidate(folder)!;
+  expect(() => verifiedBytes(masked, masked.file)).toThrow('Unexpected restore link.');
+  const fstat = fs.fstatSync;
+  vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+    const info = fstat(fd, options);
+    if (info.ino === before.stat.ino)
+      Object.assign(info, { nlink: 1n, ctimeNs: before.stat.ctimeNs });
+    return info;
+  });
   expect(verifiedBytes(masked, masked.file)).toBe(true);
   expect(fs.readFileSync(first.file)).toEqual(fs.readFileSync(db));
 });

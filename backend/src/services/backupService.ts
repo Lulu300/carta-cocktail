@@ -1129,19 +1129,23 @@ function undoUploadsSwap(swap: UploadsSwap): void {
   fs.rmSync(asideDir, { recursive: true, force: true });
 }
 
-/**
- * Deletes the previous upload entries after a successful restore. A failure
- * only leaves a dot folder behind: express.static does not serve it, and the
- * next restore moves it aside and deletes it with the other entries.
- */
-function removePreviousUploads(asideDir: string): void {
+// Only for disposable artifacts after the outcome is known. Cleanup must
+// neither hide the original error nor change a committed restore to a failure.
+// Side files of the live database still require strict removal before a swap.
+export function removeRestoreArtifact(
+  target: string,
+  kind:
+    | 'prepared database'
+    | 'prepared database side file'
+    | 'staged uploads'
+    | 'previous uploads'
+    | 'uploaded ZIP',
+): void {
   try {
-    fs.rmSync(asideDir, { recursive: true, force: true });
-  } catch (err) {
-    console.warn(
-      `Backup restored, but the previous uploads could not be deleted from ${asideDir}:`,
-      err,
-    );
+    const recursive = kind === 'staged uploads' || kind === 'previous uploads';
+    fs.rmSync(target, { recursive, force: true });
+  } catch {
+    console.warn(`Restore cleanup failed for the ${kind}.`);
   }
 }
 
@@ -1265,14 +1269,15 @@ async function replaceLiveData(zipPath: string) {
     const restartRecommended = appSchemaVersion !== null && schemaVersion !== appSchemaVersion;
     result = { skippedFiles, restartRecommended };
   } finally {
-    fs.rmSync(restoredDbPath, { force: true });
-    removeSqliteSideFiles(restoredDbPath);
-    fs.rmSync(uploadsSwap.stagingDir, { recursive: true, force: true });
+    removeRestoreArtifact(restoredDbPath, 'prepared database');
+    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES)
+      removeRestoreArtifact(restoredDbPath + suffix, 'prepared database side file');
+    removeRestoreArtifact(uploadsSwap.stagingDir, 'staged uploads');
   }
 
   // The restore is committed once the client has reconnected: from here on, a
   // failure must not roll it back.
-  removePreviousUploads(uploadsSwap.asideDir);
+  removeRestoreArtifact(uploadsSwap.asideDir, 'previous uploads');
   return { result, copy };
 }
 

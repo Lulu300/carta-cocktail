@@ -3371,6 +3371,202 @@ describe('pre-restore retention', () => {
     });
   });
 
+  it.each(['path', 'descriptor'])('stops at a final proof link signal on the %s', async (via) => {
+    const archive = await exportBackup();
+    const { names, bytes } = populate(archive);
+    const first = publishSynthetic(bytes);
+    const receipt = proof(first);
+    const before = [first, ...names].map(hash);
+    const inode = fs.lstatSync(file(first), { bigint: true }).ino;
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    let reads = 0;
+    function observe(info: fs.BigIntStats) {
+      if (info.ino === inode && !fs.existsSync(marker(first)) && ++reads === 2) info.nlink = 2n;
+    }
+    if (via === 'path')
+      vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+        const info = stat(target, options);
+        if (info && options?.bigint) observe(info as fs.BigIntStats);
+        return info;
+      });
+    else
+      vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+        const info = fstat(fd, options);
+        if (options?.bigint) observe(info as fs.BigIntStats);
+        return info;
+      });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await seedCocktail({ name: 'Previous' });
+    expect((await importBackup(archive)).status).toBe(200);
+    expect(reads).toBe(2);
+    expect
+      .soft(warn.mock.calls)
+      .toEqual([['Pre-restore retention failed. Check the backups directory.']]);
+    expect(await cocktailNames()).toEqual([]);
+    await request.get('/api/health').expect(200);
+    expect(fs.readdirSync(preRestoreDir).sort()).toEqual([first, ...names, generation(500)]);
+    expect(fs.readdirSync(entry(first)).sort()).toEqual(['copy.db', receipt]);
+    expect(fs.readdirSync(path.join(entry(first), receipt))).toEqual([]);
+    expect([first, ...names].map(hash)).toEqual(before);
+    await checkCopy(generation(500), 'Previous');
+  });
+
+  const prepared = dbPath + '.restore-20261229-080000500';
+  const staging = path.join(config.uploadDir, UPLOADS_STAGING_PREFIX + '20261229-080000500');
+  const readOnly = () => Object.assign(new Error('EROFS private storage path'), { code: 'EROFS' });
+
+  function failMarkerChanges(current: string) {
+    const mkdir = fs.mkdirSync;
+    const rmdir = fs.rmdirSync;
+    vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+      if (target === marker(current)) throw readOnly();
+      rmdir(target);
+    });
+    vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+      if (target === path.join(entry(current), 'rejected')) throw readOnly();
+      return mkdir(target, options);
+    });
+  }
+
+  it.each(['installation key', 'new copy'])(
+    'keeps the late %s diagnostic on read-only storage',
+    async (object) => {
+      const archive = await exportBackup();
+      const { names, bytes } = populate(archive);
+      names.unshift(publishSynthetic(bytes));
+      const key = fs.readFileSync(installationKey);
+      const before = names.map(hash);
+      await seedCocktail({ name: 'Previous' });
+      const inode = fs.statSync(dbPath).ino;
+      const current = generation(500);
+      reportMultipleLinks(
+        object === 'new copy' ? file(current) : installationKey,
+        'descriptor',
+        true,
+      );
+      failMarkerChanges(current);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const rm = fs.rmSync;
+      const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (target === prepared || (target === prepared + '-wal' && fs.existsSync(marker(current))))
+          throw readOnly();
+        rm(target, options);
+      });
+      try {
+        const response = await importBackup(archive);
+        expect(response.status).toBe(500);
+        expect(response.body).toEqual({ error: en.errors.serverError });
+        expect
+          .soft(error.mock.calls)
+          .toEqual([
+            [
+              new Error(
+                `Pre-restore copy failed before replacement. Multiple links reported for the ${object}.`,
+              ),
+            ],
+          ]);
+        expect
+          .soft(warn.mock.calls)
+          .toEqual([
+            ['Could not withdraw the pre-restore marker. Isolate the generation.'],
+            ['Restore cleanup failed for the prepared database.'],
+            ['Restore cleanup failed for the prepared database side file.'],
+          ]);
+        const attempted = cleanup.mock.calls.map(([target]) => target);
+        const start = attempted.indexOf(prepared);
+        expect(attempted.slice(start, start + 5)).toEqual([
+          prepared,
+          prepared + '-wal',
+          prepared + '-shm',
+          prepared + '-journal',
+          staging,
+        ]);
+        expect.soft(fs.existsSync(staging)).toBe(false);
+        expect(fs.existsSync(prepared)).toBe(true);
+        expect(fs.statSync(dbPath).ino).toBe(inode);
+        expect(await cocktailNames()).toEqual(['Previous']);
+        await request.get('/api/health').expect(200);
+        expect(writesPaused()).toBe(false);
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, current]);
+        expect(names.map(hash)).toEqual(before);
+        expect(fs.readFileSync(installationKey).equals(key)).toBe(true);
+        expect(fs.existsSync(marker(current))).toBe(true);
+        await checkCopy(current, 'Previous');
+      } finally {
+        cleanup.mockRestore();
+        rm(prepared, { force: true });
+        rm(staging, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('keeps the committed restore and rotation on staging cleanup failure', async () => {
+    const archive = await exportBackup();
+    const { names } = populate(archive);
+    const rm = fs.rmSync;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (target === staging) throw readOnly();
+      rm(target, options);
+    });
+    try {
+      await seedCocktail({ name: 'Previous' });
+      expect((await importBackup(archive)).status).toBe(200);
+      expect(warn.mock.calls).toEqual([['Restore cleanup failed for the staged uploads.']]);
+      expect(await cocktailNames()).toEqual([]);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names.slice(1), generation(500)]);
+      await checkCopy(generation(500), 'Previous');
+    } finally {
+      cleanup.mockRestore();
+      rm(staging, { recursive: true, force: true });
+    }
+  });
+
+  it.each([false, true])(
+    'preserves the import outcome if ZIP cleanup fails (refused: %s)',
+    async (refused) => {
+      const archive = await exportBackup();
+      await seedCocktail({ name: 'Previous' });
+      if (refused) reportMultipleLinks(installationKey, 'path', false);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const rm = fs.rmSync;
+      let upload: string | undefined;
+      const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (
+          path.dirname(String(target)) === os.tmpdir() &&
+          /^[a-f0-9]{32}$/.test(path.basename(String(target)))
+        ) {
+          upload = String(target);
+          throw readOnly();
+        }
+        rm(target, options);
+      });
+      try {
+        const response = await importBackup(archive);
+        expect(upload).toBeDefined();
+        expect(response.status).toBe(refused ? 500 : 200);
+        expect(await cocktailNames()).toEqual(refused ? ['Previous'] : []);
+        expect(warn.mock.calls).toEqual([['Restore cleanup failed for the uploaded ZIP.']]);
+        if (refused) {
+          expect(response.body).toEqual({ error: en.errors.serverError });
+          expect(error.mock.calls).toEqual([
+            [
+              new Error(
+                'Pre-restore copy failed before replacement. Multiple links reported for the installation key.',
+              ),
+            ],
+          ]);
+        } else expect(error).not.toHaveBeenCalled();
+      } finally {
+        cleanup.mockRestore();
+        if (upload) rm(upload, { force: true });
+      }
+    },
+  );
+
   it('keeps live data and permits a retry when the key reports multiple links', async () => {
     await withBackupFile(async (archive) => {
       await seedCocktail({ name: 'Previous' });
@@ -4594,7 +4790,7 @@ describe('backup restore', () => {
       const leftover = uploadDirContent().filter((name) => name.startsWith('.pre-restore-'));
       expect(leftover).toHaveLength(1);
       expect(uploadDirContent().filter((name) => !name.startsWith('.'))).toEqual(['restored.jpg']);
-      expect(warn).toHaveBeenCalled();
+      expect(warn.mock.calls).toEqual([['Restore cleanup failed for the previous uploads.']]);
     } finally {
       spy.mockRestore();
       warn.mockRestore();

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RestoreCopySchemas } from './restoreCopySchemas';
-import { MANAGED_SUFFIX } from './restoreCopyProof';
+import { checkPayload, MANAGED_SUFFIX } from './restoreCopyProof';
 import {
   candidate,
   eligibleName,
@@ -68,7 +68,7 @@ function checkLinkCounts(dir: string): void {
 }
 
 async function inspect(copy: RestoreCopy, schemas: RestoreCopySchemas): Promise<boolean> {
-  const { file, stat } = copy;
+  const { file } = copy;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-restore-check-'));
   const duplicate = path.join(dir, 'copy.db');
   try {
@@ -77,8 +77,9 @@ async function inspect(copy: RestoreCopy, schemas: RestoreCopySchemas): Promise<
       duplicate,
       fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
     );
+    checkPayload(stat(duplicate), 'duplicate');
     fs.chmodSync(duplicate, 0o600);
-    return verifiedBytes(copy, duplicate) && schemas.accepts(duplicate, stat.size);
+    return verifiedBytes(copy, duplicate) && schemas.accepts(duplicate, copy.stat.size);
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
@@ -89,7 +90,12 @@ function eligibleEntries(dir: string): string[] {
   if (names.length <= KEEP) return [];
   if (names.some((name) => !name.endsWith(MANAGED_SUFFIX))) {
     try {
-      if (!names.some((name) => name.endsWith('.db') && candidate(path.join(dir, name))))
+      // Do not reconsider a rejected flat file just because another one
+      // qualified for the volume probe.
+      names = names.filter(
+        (name) => name.endsWith(MANAGED_SUFFIX) || candidate(path.join(dir, name)),
+      );
+      if (!names.some((name) => name.endsWith('.db')))
         throw new Error('No verifiable historical file.');
       checkLinkCounts(dir);
     } catch {
@@ -102,9 +108,10 @@ function eligibleEntries(dir: string): string[] {
 
 // A manual file or incomplete generation can expose an alias even when
 // the server reports one link. Zero means no usable inode, not an alias.
-function visibleAliases(dir: string, device: bigint): Set<bigint> {
+function visibleAliases(dir: string, device: bigint) {
   const seen = new Set<bigint>();
   const aliases = new Set<bigint>();
+  const linked = new Set<string>();
   for (const name of fs.readdirSync(dir)) {
     const entry = path.join(dir, name);
     const root = stat(entry);
@@ -112,23 +119,26 @@ function visibleAliases(dir: string, device: bigint): Set<bigint> {
       root.isDirectory() && name.endsWith('.copy')
         ? fs.lstatSync(path.join(entry, 'copy.db'), { bigint: true, throwIfNoEntry: false })
         : root;
-    if (!info?.isFile() || !info.ino || info.dev !== device) continue;
+    if (!info?.isFile() || info.dev !== device) continue;
+    // A multiple count can disappear on the next lookup, even with no inode.
+    if (info.nlink > 1n) linked.add(entry);
+    if (!info.ino) continue;
     if (seen.has(info.ino)) aliases.add(info.ino);
     seen.add(info.ino);
   }
-  return aliases;
+  return { aliases, linked };
 }
 
 async function validCopies(entries: string[], dir: string, device: bigint): Promise<RestoreCopy[]> {
   const valid = new Map<string, RestoreCopy>();
-  const aliases = visibleAliases(dir, device);
+  const { aliases, linked } = visibleAliases(dir, device);
   const schemas = new RestoreCopySchemas();
   try {
     for (const entry of entries) {
       const copy = candidate(entry);
-      if (!copy || copy.stat.dev !== device) continue;
+      if (!copy || copy.stat.dev !== device || linked.has(entry)) continue;
       if (aliases.has(copy.stat.ino)) throw new Error('Ambiguous pre-restore identity.');
-      openedIdentity(copy.file);
+      openedIdentity(copy);
       if (!(await inspect(copy, schemas))) continue;
       const stem = path.basename(entry).split('.')[0];
       if (valid.has(stem)) throw new Error('Ambiguous pre-restore order.');
