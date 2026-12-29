@@ -53,7 +53,8 @@ Keep the public `GET /api/openapi.json` separate from the admin's `GET /api/open
   `POST /api/auth/logout-all` deletes them all, and so does a backup restore. An export never carries them (deleted
   from the snapshot with `secure_delete`). `SESSION_ONLY_ROUTES` in `app.ts` lists the routes a token may never call,
   whatever its scope (`refuseApiTokens`, 403 `errors.apiTokenSessionOnly`): `/api/api-tokens`,
-  `/api/settings/profile`, `/api/settings/code-mode`, `/api/auth/logout-all` and `/api/backup`. A new route of that kind goes in that list
+  `/api/settings/profile`, `/api/settings/code-mode`, `/api/auth/logout-all`, `/api/availability/evening` and
+  `/api/backup`. A new route of that kind goes in that list
 - The MCP endpoint (`/api/mcp`) sits behind `protocolAuthMiddleware`: same 401 as `authMiddleware`, but a read-only
   token may POST, since every MCP request is a POST; `req.canWrite` tells the endpoint which tools to list
 - `POST /api/auth/login` allows `LOGIN_RATE_LIMIT` failed attempts (default 10) per client IP in 15 minutes, then

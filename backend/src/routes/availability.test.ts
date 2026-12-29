@@ -6,6 +6,7 @@ import {
   seedRequiredData,
   request,
   authHeader,
+  seedApiToken,
   prisma,
   seedCategory,
   seedUnit,
@@ -27,6 +28,211 @@ afterAll(async () => {
 beforeEach(async () => {
   await cleanDatabase();
   await seedRequiredData();
+});
+
+describe('POST /api/availability/evening', () => {
+  const path = '/api/availability/evening';
+  const simulate = (...recipes: { cocktailId: number; glasses: number }[]) =>
+    request.post(path).set(authHeader()).send({ recipes });
+
+  it('requires the admin session, including for a token with write access', async () => {
+    expect((await request.post(path).send({})).status).toBe(401);
+    for (const scope of ['READ_ONLY', 'READ_WRITE'] as const) {
+      const token = await seedApiToken({ scope, name: scope });
+      expect((await request.post(path).set(token.header).send({})).status).toBe(403);
+    }
+  });
+
+  it.each([
+    { recipes: [] },
+    { recipes: [{ cocktailId: 0, glasses: 1 }] },
+    { recipes: [{ cocktailId: '1', glasses: 1 }] },
+    { recipes: [{ cocktailId: 2147483648, glasses: 1 }] },
+    ...[0, -1, 1.5, '2', null, 1000].map((glasses) => ({ recipes: [{ cocktailId: 1, glasses }] })),
+  ])('rejects invalid input %j', async (input) => {
+    const res = await request.post(path).set(authHeader()).send(input);
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toMatch(/^body\.recipes/);
+  });
+
+  it.each([
+    ['en', 'Select each cocktail only once', 'A selected cocktail no longer exists'],
+    ['fr', 'Sélectionnez chaque cocktail une seule fois', 'Un cocktail sélectionné n’existe plus'],
+  ])(
+    'rejects repeated or missing recipes in %s without returning partial results',
+    async (language, duplicate, missing) => {
+      const recipe = await seedCocktailUsing('Sour', (await seedUnit()).id, []);
+      const order = { cocktailId: recipe.id, glasses: 1 };
+      const repeated = await simulate(order, order).set('Accept-Language', language);
+      expect(repeated.status).toBe(400);
+      expect(repeated.body.error).toContain(duplicate);
+      const absent = await simulate(order, { cocktailId: recipe.id + 1, glasses: 1 }).set(
+        'Accept-Language',
+        language,
+      );
+      expect(absent.status).toBe(404);
+      expect(absent.body.error).toContain(missing);
+    },
+  );
+
+  it('rejects a plan over the JSON parser limit without simulating a partial selection', async () => {
+    const recipes = Array.from({ length: 4000 }, (_, index) => ({
+      cocktailId: index + 1,
+      glasses: 1,
+    }));
+    const response = await simulate(...recipes).set('Accept-Language', 'fr');
+    expect(response.status).toBe(413);
+    expect(response.body.error).toContain('Le fichier ou la requête est trop volumineux');
+    expect(response.body).not.toHaveProperty('volumes');
+  });
+
+  it('combines 200 and 120 ml on one bottle without changing the stock between simulations', async () => {
+    const unit = await seedUnit();
+    const bottle = await seedBottle({ capacityMl: 600, remainingPercent: 50 });
+    const source = { sourceType: 'BOTTLE' as const, bottleId: bottle.id };
+    const a = await seedCocktailUsing('A', unit.id, [
+      { ...source, quantity: 2 },
+      { ...source, quantity: 3 },
+    ]);
+    const b = await seedCocktailUsing('B', unit.id, [{ ...source, quantity: 4 }]);
+    const first = { cocktailId: a.id, glasses: 4 };
+    const second = { cocktailId: b.id, glasses: 3 };
+    for (const order of [first, second]) {
+      expect((await simulate(order)).body.feasible).toBe(true);
+      expect(await prisma.bottle.findMany()).toEqual([bottle]);
+    }
+    const combined = await simulate(first, second);
+    expect(combined.status).toBe(200);
+    expect(combined.body).toMatchObject({
+      feasible: false,
+      volumes: [{ sourceId: bottle.id, requiredMl: 320, availableMl: 300, missingMl: 20 }],
+      checks: [],
+    });
+    expect(await prisma.bottle.findMany()).toEqual([bottle]);
+  });
+
+  it.each([
+    [50, 0, 0, 10],
+    [60, 0, 0, 0],
+    [30, 30, 0, 0],
+    [20, 700, 10, 0],
+  ])(
+    'checks 30 ml named and 30 ml generic against %i + %i ml',
+    async (named, other, directGap, totalGap) => {
+      const unit = await seedUnit();
+      const bottle = await seedBottle({ capacityMl: named });
+      const categoryId = bottle.categoryId;
+      if (other) await seedBottle({ categoryId, name: 'Other', capacityMl: other });
+      const a = await seedCocktailUsing('A', unit.id, [
+        { sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 3 },
+      ]);
+      const generic = {
+        sourceType: 'CATEGORY' as const,
+        categoryId,
+        preferredBottleIds: [bottle.id],
+      };
+      const b = await seedCocktailUsing('B', unit.id, [generic, { ...generic, quantity: 2 }]);
+      const before = await prisma.bottle.findMany();
+      const res = await simulate(
+        { cocktailId: a.id, glasses: 1 },
+        { cocktailId: b.id, glasses: 1 },
+      );
+      expect(res.body).toMatchObject({
+        feasible: !directGap && !totalGap,
+        volumes: [
+          { sourceType: 'BOTTLE', requiredMl: 30, availableMl: named, missingMl: directGap },
+          {
+            sourceType: 'CATEGORY',
+            requiredMl: 60,
+            availableMl: named + other,
+            missingMl: totalGap,
+          },
+        ],
+        checks: [],
+      });
+      expect(await prisma.bottle.findMany()).toEqual(before);
+    },
+  );
+
+  it('pools generic requests across recipes even when their preferred bottle is empty', async () => {
+    const unit = await seedUnit();
+    const preferred = await seedBottle({ remainingPercent: 0 });
+    const categoryId = preferred.categoryId;
+    await seedBottle({ categoryId, name: 'Other', capacityMl: 300 });
+    const generic = {
+      sourceType: 'CATEGORY' as const,
+      categoryId,
+      preferredBottleIds: [preferred.id],
+    };
+    const first = await seedCocktailUsing('A', unit.id, [{ ...generic, quantity: 5 }]);
+    const second = await seedCocktailUsing('B', unit.id, [{ ...generic, quantity: 4 }]);
+    const result = await simulate(
+      { cocktailId: first.id, glasses: 4 },
+      { cocktailId: second.id, glasses: 3 },
+    );
+    expect(result.body).toMatchObject({
+      feasible: false,
+      volumes: [{ sourceType: 'CATEGORY', requiredMl: 320, availableMl: 300, missingMl: 20 }],
+      checks: [],
+    });
+  });
+
+  it('returns unit translations and the exact bottle on unmeasured lines', async () => {
+    const unit = await seedUnit({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      abbreviationTranslations: '{"en":"leaf","fr":"feuille"}',
+      conversionFactorToMl: null,
+    });
+    const mint = await seedIngredient({ name: 'Mint' });
+    const bottle = await seedBottle();
+    const recipe = await seedCocktailUsing('Sour', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+      { sourceType: 'BOTTLE', bottleId: bottle.id },
+    ]);
+    const result = await simulate({ cocktailId: recipe.id, glasses: 1 });
+    expect(result.body.checks).toMatchObject([
+      {
+        unit: 'feuille',
+        abbreviationTranslations: { en: 'leaf', fr: 'feuille' },
+        reason: 'ingredient',
+      },
+      { unit: 'feuille', bottleId: bottle.id, reason: 'unmeasured' },
+    ]);
+  });
+
+  it('lists unquantified, orphan and empty recipes even with enough measured stock', async () => {
+    const cl = await seedUnit();
+    const piece = await seedUnit({ name: 'Piece', abbreviation: 'pc', conversionFactorToMl: null });
+    const bottle = await seedBottle();
+    const lime = await seedIngredient({ name: 'Lime' });
+    const a = await seedCocktailUsing('A', cl.id, [
+      { sourceType: 'BOTTLE', bottleId: bottle.id },
+      { sourceType: 'INGREDIENT', ingredientId: lime.id },
+    ]);
+    const b = await seedCocktailUsing('B', piece.id, [
+      { sourceType: 'CATEGORY', categoryId: bottle.categoryId, quantity: 0.5 },
+      { sourceType: 'BOTTLE' },
+    ]);
+    const c = await seedCocktailUsing('C', cl.id, []);
+    const res = await simulate(
+      { cocktailId: a.id, glasses: 2 },
+      { cocktailId: b.id, glasses: 3 },
+      { cocktailId: c.id, glasses: 999 },
+    );
+    expect(res.body).toMatchObject({
+      feasible: false,
+      volumes: [{ requiredMl: 20, missingMl: 0 }],
+      checks: [
+        { cocktailId: a.id, reason: 'ingredient', quantity: 2, unit: 'cl', name: 'Lime' },
+        { cocktailId: b.id, reason: 'unmeasured', quantity: 1.5, unit: 'pc' },
+        { cocktailId: b.id, reason: 'unknownSource', quantity: 3, unit: 'pc' },
+        { cocktailId: c.id, reason: 'emptyRecipe' },
+      ],
+    });
+    expect(await prisma.ingredient.findMany()).toEqual([lime]);
+    expect(await prisma.bottle.findMany()).toEqual([bottle]);
+  });
 });
 
 describe('GET /api/availability/cocktails/:id', () => {
