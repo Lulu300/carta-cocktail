@@ -29,9 +29,9 @@ Le job de la PR 478 sur la fusion de test `dda3e1b2` comptait 119 échecs sur 36
 
 ## Problème constaté
 
-Avec jsdom 31.3.0, le fichier et son flux sont lisibles mais `new Request` lève `Vitest cannot read the bytes of a jsdom Blob` avant l’entrée dans le gestionnaire MSW. Aucun corps reçu ne peut être comparé. Le même échec apparaît sans MSW ni configuration de test du dépôt. Vitest cherche deux anciens modules privés de jsdom puis un symbole propre au Blob. Les deux chemins sont absents et le Blob n’a aucun symbole propre.
+Avec jsdom 31.3.0, le complément de `Blob.prototype.stream` dans `frontend/src/test/setup.ts` permet au harnais de lire le flux du fichier. Dans le témoin autonome sans MSW ni configuration du dépôt, `stream()` est absent et la lecture par `arrayBuffer()` restitue les octets du ZIP témoin. Dans les deux cas, `new Request` lève `Vitest cannot read the bytes of a jsdom Blob`. Dans le harnais, l’échec survient avant l’entrée dans le gestionnaire MSW. Aucun corps reçu ne peut être comparé. Vitest cherche deux anciens modules privés de jsdom puis un symbole propre au Blob. Les deux chemins sont absents et le Blob n’a aucun symbole propre.
 
-Le témoin JSON passe. Aligner tough-cookie en 6.1.1 et undici en 8.14.1 ou actualiser les intercepteurs sur la référence ne provoque pas l’exception. [D-87](D-87-frontend-msw.md) isole la mise à jour de MSW.
+Le témoin JSON passe. À partir de la référence A (jsdom 31.0.1 et MSW 3.0.8), la variante Ac aligne `tough-cookie` sur 6.1.1 et le paquet npm `undici` sur 8.14.1. La variante AcI part de cette référence alignée et change uniquement `@mswjs/interceptors` de 0.45.12 à 0.45.16. Les 369 tests passent sur A, Ac et AcI. La version d’Undici intégrée à Node reste 8.14.1 dans toute la comparaison. [D-87](D-87-frontend-msw.md) isole la mise à jour de MSW.
 
 ## Ce qu'il faut faire
 
