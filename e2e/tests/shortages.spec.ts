@@ -19,6 +19,7 @@ test('printing shows each shortage name and type until the shopping list takes o
   const shelf = page.getByText(location);
   await expect(shelf).toBeVisible();
   const rumCard = page.getByRole('article', { name: rum, exact: true });
+  await expect(rumCard).toHaveCSS('padding-bottom', '24px');
   const bottleLinks = ['Add a bottle', 'See the bottles of this category'].map((name) =>
     rumCard.getByRole('link', { name, exact: true }),
   );
@@ -38,6 +39,7 @@ test('printing shows each shortage name and type until the shopping list takes o
   }
   await expect(shelf).toBeVisible();
   // Print media exposes the styles. Only a paginated PDF shows the actual breaks and ink.
+  await expect(rumCard).toHaveCSS('padding-bottom', '8px');
   await expect(title).toHaveCSS('color', dark);
   await expect(title).toHaveCSS('background-color', light);
   await expect(rumCard.getByRole('listitem').filter({ hasText: location })).toHaveCSS(

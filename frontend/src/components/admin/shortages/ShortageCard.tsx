@@ -107,7 +107,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   return (
     <article
       aria-labelledby={titleId}
-      className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4 print:gap-2"
+      className="bg-surface border border-line rounded-card shadow-card p-6 print:pb-2 flex flex-col gap-4 print:gap-2"
     >
       {/* The print stylesheet hides headers along with the app navigation. */}
       <div className="flex items-start justify-between gap-3">
