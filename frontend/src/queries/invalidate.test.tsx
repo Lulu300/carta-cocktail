@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { CancelledError } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
@@ -27,9 +27,15 @@ import {
   buildUnitListItem,
 } from '../test/factories';
 import { clearToasts, renderWithFeedback } from '../test/feedback';
-import { captureRequest, holdApiResponse, mockApiResponse, mockItemInUse } from '../test/msw/utils';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiError,
+  mockApiResponse,
+  mockItemInUse,
+} from '../test/msw/utils';
 import { act, renderHook, screen, waitFor, within } from '../test/test-utils';
-import type { CocktailDetail, MenuDetail } from '../types';
+import type { Bottle, CocktailDetail, MenuDetail } from '../types';
 import {
   useCocktail,
   useCocktails,
@@ -43,6 +49,7 @@ import { qk } from './keys';
 import { useMenu } from './menus';
 import { useShortages } from './shortages';
 import { createQueryClient } from './queryClient';
+import { useUnits } from './units';
 
 afterEach(clearToasts);
 
@@ -418,6 +425,210 @@ it.each([200, 429])(
     expect(put.count()).toBe(1);
   },
 );
+
+describe('ordinary deletion of a preferred bottle', () => {
+  const removed = buildBottle({ id: 7, name: 'Beefeater' });
+  const kept = buildBottle({ id: 8, name: 'Tanqueray' });
+  const path = '/api/cocktails/1';
+  const detail = qk.cocktail(1);
+
+  function recipeWith(...bottles: Bottle[]) {
+    return buildCocktailDetail({
+      ...old,
+      ingredients: [
+        buildCocktailIngredient({
+          id: 1,
+          position: 0,
+          sourceType: 'CATEGORY',
+          ingredient: null,
+          categoryId: removed.categoryId,
+          category: removed.category,
+          preferredBottles: bottles.map((bottle) => ({
+            id: bottle.id,
+            cocktailIngredientId: 1,
+            bottleId: bottle.id,
+            bottle,
+          })),
+        }),
+      ],
+    });
+  }
+
+  async function askToDelete() {
+    const user = userEvent.setup();
+    const queryClient = freshCache();
+    queryClient.setQueryData(qk.units, [buildUnitListItem({ id: 1, cocktails: [old] })]);
+    const units = captureRequest('get', '/api/units');
+    const usages = renderHook(useUnits, { queryClient });
+    mockApiResponse('get', '/api/bottles', [removed, kept]);
+    mockApiResponse('get', '/api/categories', [
+      buildCategoryListItem({ id: 1, _count: { bottles: 2 } }),
+    ]);
+    const page = renderWithFeedback(<BottlesPage />, { queryClient });
+    const row = (await screen.findByText(removed.name)).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleDescription('Delete the bottle “Beefeater”?');
+    const confirm = () => user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    return { user, queryClient, units, usages, page, confirm, dialog };
+  }
+
+  // The default DELETE returns success with empty impact, even for a preferred bottle.
+  function afterDeletion() {
+    const deleted = captureRequest('delete', '/api/bottles/:id');
+    mockApiResponse('get', '/api/bottles', [kept]);
+    mockApiResponse('get', '/api/categories', [
+      buildCategoryListItem({ id: 1, _count: { bottles: 1 } }),
+    ]);
+    const stock = captureRequest('get', '/api/bottles');
+    return async () => {
+      expect(deleted.count()).toBe(1);
+      expect(await deleted.url).toMatchObject({ pathname: '/api/bottles/7', search: '' });
+      expect(stock.count()).toBe(1);
+    };
+  }
+
+  it.each([
+    { scenario: 'sole preference', remaining: [] },
+    { scenario: 'one of two preferences', remaining: [kept] },
+  ])('renames a recipe immediately after deleting $scenario', async ({ remaining }) => {
+    const { user, queryClient, units, usages, page, confirm } = await askToDelete();
+    const before = recipeWith(removed, ...remaining);
+    const after = recipeWith(...remaining);
+    queryClient.setQueryData(detail, before);
+    queryClient.setQueryData(qk.cocktails, [withoutFields(before, 'menus')]);
+    mockApiResponse('get', '/api/cocktails', [withoutFields(after, 'menus')]);
+    mockApiResponse('get', path, after);
+    const list = captureRequest('get', '/api/cocktails');
+    const reads = captureRequest('get', path);
+    const recipes = renderHook(useCocktails, { queryClient });
+    const checkDeletion = afterDeletion();
+    await confirm();
+    await screen.findByText('Bottle deleted');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(reads.count()).toBe(0);
+    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [kept] });
+    page.unmount();
+
+    const editor = renderWithFeedback(<CocktailForm id={1} />, { queryClient });
+    const name = await screen.findByDisplayValue(old.name);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole('checkbox', { name: removed.name })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: kept.name })).toHaveProperty(
+      'checked',
+      remaining.length > 0,
+    );
+    expect.soft([list.count(), reads.count()]).toEqual([1, 1]);
+    expect.soft(queryClient.getQueryData(qk.cocktails)).toEqual([withoutFields(after, 'menus')]);
+    expect.soft(queryClient.getQueryData(detail)).toEqual(after);
+    await user.clear(name);
+    await user.type(name, renamed.name);
+    // A successful recipe PUT itself refreshes usages. Measure only the bottle deletion.
+    const finish = holdApiResponse('put', path, { ...withoutFields(after, 'menus'), ...renamed });
+    const put = captureRequest('put', path);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect.soft(await put.body).toMatchObject({
+      name: renamed.name,
+      ingredients: [
+        {
+          sourceType: 'CATEGORY',
+          categoryId: 1,
+          unitId: 1,
+          quantity: 2,
+          preferredBottleIds: remaining.map((bottle) => bottle.id),
+        },
+      ],
+    });
+    expect(put.count()).toBe(1);
+    expect(units.count()).toBe(0);
+    expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
+    checkUnrelated(queryClient);
+    await checkDeletion();
+    editor.unmount();
+    recipes.unmount();
+    usages.unmount();
+    finish();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(put.count()).toBe(1);
+  });
+
+  it('supersedes a first detail GET started before the deletion', async () => {
+    const { queryClient, units, confirm } = await askToDelete();
+    const release = holdApiResponse('get', path, recipeWith(removed, kept));
+    const signals: AbortSignal[] = [];
+    server.use(
+      http.get(path, ({ request }) => {
+        signals.push(request.signal);
+      }),
+    );
+    const { result } = renderHook(() => useCocktail(1), { queryClient });
+    await waitFor(() => expect(signals).toHaveLength(1));
+    const first = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+    const after = recipeWith(kept);
+    mockApiResponse('get', path, after);
+    const reads = captureRequest('get', path);
+    const checkDeletion = afterDeletion();
+    await confirm();
+    await screen.findByText('Bottle deleted');
+    release();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect.soft(result.current.data).toEqual(after);
+    expect.soft(reads.count()).toBe(1);
+    expect.soft(signals[0]?.aborted).toBe(true);
+    expect(queryClient.getQueryState(detail)?.dataUpdateCount).toBe(1);
+    expect(units.count()).toBe(0);
+    await checkDeletion();
+    await expect(first).rejects.toBeInstanceOf(CancelledError);
+  });
+
+  it('keeps draft edits and the surviving preference when the detail refresh fails', async () => {
+    const { user, queryClient, units, page, confirm } = await askToDelete();
+    queryClient.setQueryData(detail, recipeWith(removed, kept));
+    const checkDeletion = afterDeletion();
+    await confirm();
+    await screen.findByText('Bottle deleted');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    page.unmount();
+    const release = holdApiResponse('get', path, { error: 'Busy' }, 429);
+    const reads = captureRequest('get', path);
+    const writes = captureRequest('put', path);
+    renderWithFeedback(<CocktailForm id={1} />, { queryClient });
+    await user.type(await screen.findByDisplayValue(old.name), ' draft');
+    release();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect.soft(reads.count()).toBe(1);
+    expect.soft(queryClient.getQueryState(detail)?.status).toBe('error');
+    expect(screen.getByDisplayValue('Original draft')).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: kept.name })).toBeChecked();
+    expect.soft(queryClient.getQueryData(detail)).toEqual(recipeWith(kept));
+    expect(writes.count()).toBe(0);
+    expect(units.count()).toBe(0);
+    await checkDeletion();
+  });
+
+  it.each(['cancel', 'refusal'])('keeps the original preference on %s', async (action) => {
+    const { user, queryClient, units, confirm, dialog } = await askToDelete();
+    const before = recipeWith(removed);
+    queryClient.setQueryData(detail, before);
+    queryClient.setQueryData(qk.cocktails, [withoutFields(before, 'menus')]);
+    mockApiError('delete', '/api/bottles/7', 409, 'Conflict');
+    const deleted = captureRequest('delete', '/api/bottles/:id');
+    if (action === 'cancel')
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    else {
+      await confirm();
+      await screen.findByText('Conflict');
+      expect((await deleted.url).search).toBe('');
+    }
+    expect(deleted.count()).toBe(action === 'cancel' ? 0 : 1);
+    expect(queryClient.getQueryData(detail)).toEqual(before);
+    expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(qk.cocktails)?.isInvalidated).toBe(false);
+    expect(units.count()).toBe(0);
+    checkUnrelated(queryClient);
+  });
+});
 
 const catalogs = [
   {
