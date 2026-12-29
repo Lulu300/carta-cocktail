@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/components/admin/ingredients/useIngredientAvailability.ts, frontend/src/pages/admin/IngredientsPage.test.tsx, frontend/src/pages/admin/ShortagesPage.test.tsx, e2e/tests/availability-warnings.spec.ts]
 sources: []
 branch: fix/E-133-ingredient-shortage-queries
-pr:
+pr: 492
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Préparer une recette réalisable avec un ingrédient disponible et une catégor
 
 ## Critères d'acceptation
 
-- [ ] La bascule individuelle dans chaque sens actualise le badge et l’ordre des recettes concernées dès la visite suivante.
-- [ ] L’action collective et son annulation montrent la disponibilité correcte. Annuler ne remet que les identifiants effectivement modifiés.
-- [ ] Un refus laisse le dernier état confirmé. Une panne de lecture ne renvoie aucune écriture.
+- [x] La bascule individuelle dans chaque sens actualise le badge et l’ordre des recettes concernées dès la visite suivante.
+- [x] L’action collective et son annulation montrent la disponibilité correcte. Annuler ne remet que les identifiants effectivement modifiés.
+- [x] Un refus laisse le dernier état confirmé. Une panne de lecture ne renvoie aucune écriture.
 
 ## Tests à ajouter ou adapter
 
@@ -54,3 +54,4 @@ Garder l’aperçu, la confirmation, les notifications et l’annulation de [E-6
 - 2026-12-29 — Formatage et contrôle TypeScript du paquet E2E réussis avant le commit `4ba701fd`. Parcours non exécuté. La coordination a relevé 188 requêtes sur `chromium-menus` lors du ciblé de E-90 à `e7677603`. Les 18 à 20 requêtes supplémentaires restent une estimation. Après E-90 et E-132, mesurer le profil isolé avec et sans le parcours. La borne de fraîcheur ne permet pas d’attribuer les GET.
 - 2026-12-29 — Fusion locale de la base `2716c807` après E-132. Sur la tête propre `794858eb`, les 23 commandes du ciblé ont réussi. Les 3 229 tests frontend et les deux contrôles Smoke ont réussi, ainsi que les 88 exécutions Playwright, dont quatre exécutions de préparation de session. À 375 px, Apple précède Breeze, puis la coupure de la menthe place Breeze en tête avec l’unique badge « Unavailable ». Une fois la menthe rétablie, Apple revient en tête et aucune recette ne porte de badge. Les deux retours suivent le changement du commutateur dans le même document avant 30 s depuis la navigation initiale. Au premier retour, le contrôle du rendu précède l’attente conditionnelle de disparition du message ciblé, puis la police, le défilement, axe, la largeur et le contraste.
 - 2026-12-29 — Sur `794858eb`, le parcours individuel a pris 6,5 s et généré 19 requêtes, dont 5 de préparation et 14 du navigateur. Les journaux montrent un GET initial des pénuries puis un après chaque PUT précédé de son aperçu, tous en 200. La borne temporelle ne démontre ni la cause des GET ni le rendu dès la première image. Le profil `chromium-menus` totalise 207 départs contre 188 pour chacun des deux passages locaux d’E-132, le ciblé (`5b9d738e`) et le complet (`0d8bafd9`). Sur les quatre piles, au moins 135 requêtes de réserve et aucun 429. Le collectif et son annulation restent vérifiés sous MSW. Le ciblé ne mesure pas la couverture ni le budget du chargement public.
+- 2026-12-29 — PR 492. Après intégration de `c52d5a8a`, les 23 commandes du ciblé ont réussi sur `b57c2e7c`, avec 3 241 tests frontend, deux contrôles Smoke et 88 exécutions Playwright dont quatre exécutions de préparation de session. Le parcours individuel à 375 px confirme les deux changements de badge et d’ordre dans le même document avant 30 s. Il totalise 19 requêtes, dont 5 de préparation et 14 du navigateur. Les trois GET de pénuries ont répondu 200. La durée seule ne permet pas d’en attribuer la cause. Sur 207 départs dans `chromium-menus`, deux sont restés sans réponse dans le parcours distinct de publication de menu. En comptant tous les départs, les quatre piles gardent au moins 134 requêtes de réserve et aucun 429. Le collectif et son annulation restent couverts sous MSW.
