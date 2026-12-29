@@ -2,15 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { PRISMA_DIR } from '../lib/databasePath';
 
-// Stable columns from the baseline help distinguish unrelated SQLite databases.
-const COPY_COLUMNS = {
-  User: ['id', 'email', 'passwordHash'],
-  Cocktail: ['id', 'name', 'imagePath'],
-  Bottle: ['id', 'categoryId', 'capacityMl'],
-  Menu: ['id', 'name', 'slug'],
-};
-export const REQUIRED_TABLES = Object.keys(COPY_COLUMNS);
 export const SQLITE_SIDE_FILE_SUFFIXES = ['-wal', '-shm', '-journal'];
 const KEEP = 10;
 const COPY_NAME = /^pre-restore-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(\d{3})(?:-(\d{6}))?\.db$/;
@@ -114,16 +107,43 @@ function sameFile({ file, stat: expected }: RestoreCopy): boolean {
   );
 }
 
-function hasCartaSchema(db: DatabaseSync): boolean {
-  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
-  return Object.entries(COPY_COLUMNS).every(([table, required]) => {
-    if (!tables.some((row) => row.name === table)) return false;
-    const columns = db.prepare(`PRAGMA table_info("${table}")`).all();
-    return required.every((column) => columns.some((row) => row.name === column));
-  });
+// Compare the columns and relationships shared by all supported schemas.
+// Later migrations add fields and change deletion rules and column order.
+function schemaParts(db: DatabaseSync): Set<string> {
+  const columns = db.prepare(
+    `SELECT name, type, "notnull", pk FROM temp.pragma_table_info(?, 'main')`,
+  );
+  const references = db.prepare(
+    `SELECT "from", "table", "to" FROM temp.pragma_foreign_key_list(?, 'main')`,
+  );
+  const parts = new Set<string>();
+  for (const { name, type } of db.prepare('PRAGMA main.table_list').all()) {
+    if (type !== 'table' || typeof name !== 'string' || name.startsWith('sqlite_')) continue;
+    for (const row of columns.all(name)) parts.add(JSON.stringify([name, row]));
+    for (const row of references.all(name)) parts.add(JSON.stringify([name, row]));
+  }
+  return parts;
 }
 
-function validDatabase(file: string, size: bigint): boolean {
+/** Only the bundled baseline runs here, once per rotation, in a separate empty database. */
+function baselineParts(): string[] {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(fs.readFileSync(path.join(PRISMA_DIR, 'migrations/0_init/migration.sql'), 'utf8'));
+    // A missing or truncated baseline must never relax the deletion criteria.
+    const tables = db
+      .prepare(
+        "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'",
+      )
+      .get();
+    if (tables?.n !== 15) throw new Error('Incomplete restoration baseline.');
+    return [...schemaParts(db)];
+  } finally {
+    db.close();
+  }
+}
+
+function validDatabase(file: string, size: bigint, baseline: string[]): boolean {
   // On Node 26 a readOnly SQLite handle can report "ok" for a failed CHECK.
   // Use query_only on a private duplicate so SQLite can also create WAL files
   // without touching the original or replaying an unrelated journal.
@@ -135,7 +155,10 @@ function validDatabase(file: string, size: bigint): boolean {
     const pages = db.prepare('PRAGMA page_count').get()!.page_count;
     if (BigInt(Number(pageSize) * Number(pages)) !== size) return false;
     if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') return false;
-    return hasCartaSchema(db) && !db.prepare('PRAGMA foreign_key_check').get();
+    const parts = schemaParts(db);
+    return (
+      baseline.every((part) => parts.has(part)) && !db.prepare('PRAGMA foreign_key_check').get()
+    );
   } catch {
     // SQLite errors may contain private data. An unreadable file never counts.
     return false;
@@ -144,7 +167,7 @@ function validDatabase(file: string, size: bigint): boolean {
   }
 }
 
-async function inspect(file: string): Promise<RestoreCopy | undefined> {
+async function inspect(file: string, baseline: string[]): Promise<RestoreCopy | undefined> {
   const stat = standaloneFile(file);
   if (!stat) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-restore-check-'));
@@ -156,7 +179,7 @@ async function inspect(file: string): Promise<RestoreCopy | undefined> {
       fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
     );
     fs.chmodSync(duplicate, 0o600);
-    if (validDatabase(duplicate, stat.size)) return { file, stat };
+    if (validDatabase(duplicate, stat.size, baseline)) return { file, stat };
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
@@ -165,6 +188,7 @@ async function inspect(file: string): Promise<RestoreCopy | undefined> {
 async function validCopies(dir: string): Promise<RestoreCopy[]> {
   const names = fs.readdirSync(dir).filter((name) => copySequence(name) !== undefined);
   if (names.length <= KEEP) return [];
+  const baseline = baselineParts();
   // Strip .db so that the original precedes suffix -000001 in byte order.
   const stems = names
     .map((name) => name.slice(0, -3))
@@ -172,7 +196,7 @@ async function validCopies(dir: string): Promise<RestoreCopy[]> {
     .reverse();
   const valid: RestoreCopy[] = [];
   for (const stem of stems) {
-    const copy = await inspect(path.join(dir, stem + '.db'));
+    const copy = await inspect(path.join(dir, stem + '.db'), baseline);
     if (copy) valid.push(copy);
   }
   if (valid.length !== names.length)

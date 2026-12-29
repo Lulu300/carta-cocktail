@@ -18,11 +18,10 @@ import {
   serveWithoutLockWait,
 } from '../lib/prisma';
 import { BadRequestError, ConflictError } from '../errors';
-import { beginSwitch, requireRecovery, withRestore, writesPaused } from './maintenance';
+import { beginSwitch, requireRecovery, restoreInProgress, withRestore } from './maintenance';
 import {
   fileTimestamp,
   publishRestoreCopy,
-  REQUIRED_TABLES,
   type RestoreCopy,
   retainRestoreCopies,
   SQLITE_SIDE_FILE_SUFFIXES,
@@ -61,6 +60,7 @@ export const BACKUP_FORMAT_VERSION = 1;
 export const MAX_BACKUP_UPLOAD_BYTES = BACKUP_LIMITS.zipBytes;
 
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
+const REQUIRED_TABLES = ['User', 'Cocktail', 'Bottle', 'Menu'];
 // The image types the cocktail upload accepts. Anything else in uploads/ would be
 // served from the admin's origin (an .html or .js file), so it is never restored.
 const RESTORABLE_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -1287,14 +1287,13 @@ async function replaceLiveData(zipPath: string) {
  * backend restarts: every later restore and export gets the 409 until then.
  */
 let exportsInProgress = 0;
-let restoreInProgress = false;
 
 /**
  * Marks an export as running, or refuses it with a 409 while a restore runs.
  * Release the lock after preparation and download, even if the client leaves.
  */
 export function beginExport(): () => void {
-  if (restoreInProgress || writesPaused()) throw new ConflictError('errors.restoreInProgress');
+  if (restoreInProgress()) throw new ConflictError('errors.restoreInProgress');
   exportsInProgress++;
   let ended = false;
   return () => {
@@ -1311,18 +1310,12 @@ export function beginExport(): () => void {
  */
 export async function restoreBackup(zipPath: string): Promise<RestoreResult> {
   if (exportsInProgress > 0) throw new ConflictError('errors.exportInProgress');
-  if (restoreInProgress) throw new ConflictError('errors.restoreInProgress');
-  restoreInProgress = true;
-  try {
-    const { result, copy } = await withRestore(() => replaceLiveData(zipPath));
-    // Reopen ordinary reads and writes before checking older copies, but never
-    // overlap retention with another switch that could need its rollback file.
-    await retainRestoreCopies(copy);
-    // An older backup brings photos without their smaller copies. In the background:
-    // the pages show the photo itself meanwhile. Never rejects.
-    void backfillImageVariants(prisma);
-    return result;
-  } finally {
-    restoreInProgress = false;
-  }
+  const { result } = await withRestore(
+    () => replaceLiveData(zipPath),
+    ({ copy }) => retainRestoreCopies(copy),
+  );
+  // An older backup brings photos without their smaller copies. In the background:
+  // the pages show the photo itself meanwhile. Never rejects.
+  void backfillImageVariants(prisma);
+  return result;
 }

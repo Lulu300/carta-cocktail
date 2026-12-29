@@ -5,6 +5,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { DatabaseSync } from 'node:sqlite';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import type { PrismaClient } from '../generated/prisma/client';
@@ -64,6 +65,7 @@ import {
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
 import { withDatabaseLock } from '../test/databaseLock';
+import { migrationScript } from '../test/migrationReplay';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
@@ -3189,6 +3191,7 @@ describe('restore and external writers', () => {
 describe('pre-restore retention', () => {
   const saved = preRestoreDir + '-saved';
   const file = (name: string) => path.join(preRestoreDir, name);
+  const hash = (name: string) => crypto.hash('sha256', fs.readFileSync(file(name)));
   const nameAt = (ms: number) => `pre-restore-20261229-080000${String(ms).padStart(3, '0')}.db`;
   const now = new Date('2026-12-29T08:00:00.500Z');
 
@@ -3206,8 +3209,8 @@ describe('pre-restore retention', () => {
     if (fs.existsSync(saved)) fs.renameSync(saved, preRestoreDir);
   });
 
-  function populate(zipPath: string, start = 100) {
-    const bytes = new AdmZip(zipPath).getEntry('database.db')!.getData();
+  function populate(archive: string | Buffer, start = 100) {
+    const bytes = new AdmZip(archive).getEntry('database.db')!.getData();
     const names = Array.from({ length: 10 }, (_, i) => nameAt(start + i));
     for (const name of names) fs.writeFileSync(file(name), bytes);
     return { names, bytes };
@@ -3225,7 +3228,6 @@ describe('pre-restore retention', () => {
     await withBackupFile(async (zipPath) => {
       const expected: string[] = [];
       const hashes = new Map<string, string>();
-      const hash = (name: string) => crypto.hash('sha256', fs.readFileSync(file(name)));
       for (let i = 0; i < 12; i++) {
         await seedCocktail({ name: `State ${i}` });
         await restoreBackup(zipPath);
@@ -3239,6 +3241,120 @@ describe('pre-restore retention', () => {
         await checkCopy(expected[i], `State ${i}`);
       }
       expect(await cocktailNames()).toEqual([]);
+    });
+  });
+
+  function initialCopy(name: string, change?: string) {
+    const db = new DatabaseSync(file(name));
+    try {
+      db.exec(migrationScript('0_init'));
+      if (change) db.exec(change);
+      expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+      expect(db.prepare('PRAGMA foreign_key_check').get()).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  }
+
+  it.each([8, 207])('protects the four-table impostor at %i ms without counting it', async (ms) => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const impostor = nameAt(ms);
+      fs.writeFileSync(
+        file(impostor),
+        await sqliteFileWith([
+          'CREATE TABLE User(id, email, passwordHash)',
+          'CREATE TABLE Cocktail(id, name, imagePath)',
+          'CREATE TABLE Bottle(id, categoryId, capacityMl)',
+          'CREATE TABLE Menu(id, name, slug)',
+        ]),
+      );
+      const protectedFiles = [...names.slice(1), impostor];
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  it('keeps damaged baseline schemas out of the quota on both sides of the cutoff', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const changes = [
+        'DROP TABLE SiteSettings',
+        'ALTER TABLE Bottle DROP COLUMN name',
+        // Same columns but no relationship to Cocktail.
+        `DROP TABLE CocktailInstruction;
+         CREATE TABLE CocktailInstruction (
+           id INTEGER NOT NULL PRIMARY KEY, cocktailId INTEGER NOT NULL,
+           stepNumber INTEGER NOT NULL, text TEXT NOT NULL
+         )`,
+      ];
+      for (const start of [10, 210]) {
+        for (const [index, sql] of changes.entries()) {
+          const name = nameAt(start + index);
+          initialCopy(name, sql);
+          protectedFiles.push(name);
+        }
+      }
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  it('preserves every copy when the bundled baseline is incomplete', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const baselinePath = path.join(PRISMA_DIR, 'migrations/0_init/migration.sql');
+      const read = fs.readFileSync;
+      vi.spyOn(fs, 'readFileSync').mockImplementation((source, options) =>
+        source === baselinePath ? 'CREATE TABLE User(id INTEGER);' : read(source, options),
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await restoreBackup(zipPath);
+      expect(warn.mock.calls).toEqual([
+        ['Pre-restore retention failed. Check the backups directory.'],
+      ]);
+      expect(preRestoreCopies().sort()).toEqual([...names, nameAt(500)]);
+      expect(writesPaused()).toBe(false);
+    });
+  });
+
+  it('counts an unsuffixed 0_init copy without migration history until it ages out', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const original = nameAt(99);
+      initialCopy(original);
+      const digest = hash(original);
+      // Eight newer existing copies, plus the next restore, leave one slot.
+      fs.renameSync(file(names[0]), file(nameAt(97)));
+      fs.renameSync(file(names[1]), file(nameAt(98)));
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([original, ...names.slice(2), nameAt(500)]);
+      expect(hash(original)).toBe(digest);
+      vi.setSystemTime(new Date(now.getTime() + 1));
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(2), nameAt(500), nameAt(501)]);
+    });
+  });
+
+  it('refuses a saturated timestamp even if earlier numbers are free', async () => {
+    await withBackupFile(async (zipPath) => {
+      const saturated = 'pre-restore-20261229-080000500-999999.db';
+      fs.writeFileSync(file(saturated), 'unknown');
+      const digest = hash(saturated);
+      await seedCocktail({ name: 'Previous' });
+      await expect(restoreBackup(zipPath)).rejects.toThrow('Pre-restore copy failed');
+      expect(fs.readdirSync(preRestoreDir)).toEqual([saturated]);
+      expect(hash(saturated)).toBe(digest);
+      expect(await cocktailNames()).toEqual(['Previous']);
+      vi.setSystemTime(new Date(now.getTime() + 1));
+      await restoreBackup(zipPath);
+      await checkCopy(nameAt(501), 'Previous');
+      expect(hash(saturated)).toBe(digest);
     });
   });
 
@@ -3441,6 +3557,75 @@ describe('pre-restore retention', () => {
         expect(await cocktailNames()).toEqual([]);
         expect(writesPaused()).toBe(false);
       });
+    },
+  );
+
+  it.each([false, true])(
+    'rejects concurrent backups before authentication throughout retention (deletion fails: %s)',
+    async (fail) => {
+      const stale = await currentSessionHeader();
+      const backup = await exportBackup();
+      const { names } = populate(backup);
+      const checking = gate();
+      const copy = fs.promises.copyFile;
+      vi.spyOn(fs.promises, 'copyFile').mockImplementationOnce(async (...args) => {
+        await checking.wait();
+        return copy(...args);
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      if (fail) {
+        const unlink = fs.unlinkSync;
+        vi.spyOn(fs, 'unlinkSync').mockImplementation((target) => {
+          if (target === file(names[0])) throw new Error('private');
+          unlink(target);
+        });
+      }
+      const restoring = importBackup(backup);
+      try {
+        await Promise.race([
+          checking.held,
+          restoring.then(() => {
+            throw new Error('Retention did not start');
+          }),
+        ]);
+        const fresh = await currentSessionHeader();
+        await request.get('/api/health').expect(200);
+        await request.get('/api/cocktails').set(fresh).expect(200);
+        await request.put('/api/settings').set(fresh).send({ siteName: 'Available' }).expect(200);
+        expect(() => beginExport()).toThrow('errors.restoreInProgress');
+        const auth = vi.spyOn(prisma.user, 'findUnique');
+        const upload = vi.spyOn(fs, 'createWriteStream');
+        for (const [headers, language, message] of [
+          [stale, 'fr', fr.errors.restoreInProgress],
+          [fresh, 'en', en.errors.restoreInProgress],
+        ] as const) {
+          const second = await request
+            .post('/api/backup/import')
+            .set(headers)
+            .set('Accept-Language', language)
+            .attach('backup', backup, 'backup.zip');
+          const download = await request
+            .get('/api/backup/export')
+            .set(headers)
+            .set('Accept-Language', language);
+          for (const response of [second, download]) {
+            expect.soft(response.status).toBe(409);
+            expect.soft(response.body).toEqual({ error: message });
+          }
+        }
+        expect.soft(auth).not.toHaveBeenCalled();
+        expect.soft(upload).not.toHaveBeenCalled();
+      } finally {
+        checking.release();
+        expect((await restoring).status).toBe(200);
+      }
+      expect(warn).toHaveBeenCalledTimes(fail ? 1 : 0);
+      expect(preRestoreCopies()).toHaveLength(fail ? 11 : 10);
+      expect((await prisma.siteSettings.findFirstOrThrow()).siteName).toBe('Available');
+      vi.restoreAllMocks();
+      expect((await requestExport()).status).toBe(200);
+      expect((await importBackup(backup)).status).toBe(200);
+      expect(preRestoreCopies()).toHaveLength(10);
     },
   );
 
@@ -4281,7 +4466,10 @@ describe('concurrent backup restores and exports', () => {
       await unreadExport.closed;
       authentication.release();
       expect((await importBackup(backup)).status).toBe(200);
-      expect(createDir).not.toHaveBeenCalled();
+      // The successful import creates its own staging and validation directories.
+      expect(
+        createDir.mock.calls.map(([prefix]) => path.basename(String(prefix))),
+      ).not.toContainEqual(expect.stringMatching(/^carta-snapshot-/));
     } finally {
       authentication.release();
       unreadExport.stop();
