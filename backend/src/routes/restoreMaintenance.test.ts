@@ -151,7 +151,8 @@ it('includes a disconnected writer in the previous database, never the replaceme
       }
       const copy = fs.readdirSync(dir).find((name) => !before.includes(name));
       expect(copy).toBeDefined();
-      const previous = createPrismaClient(`file:${path.join(dir, copy!)}`);
+      expect(fs.readdirSync(path.join(dir, copy!, 'complete'))).toEqual([]);
+      const previous = createPrismaClient(`file:${path.join(dir, copy!, 'copy.db')}`);
       try {
         expect((await previous.siteSettings.findFirstOrThrow()).siteName).toBe('Accepted');
       } finally {

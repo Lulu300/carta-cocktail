@@ -2,7 +2,7 @@ import { ConflictError, HttpError } from '../errors';
 
 // One backend process owns the SQLite file and uploads. Close admission before
 // taking each snapshot of the work to drain, so new arrivals cannot starve it.
-type Phase = 'open' | 'preparing' | 'switching';
+type Phase = 'open' | 'preparing' | 'switching' | 'retaining';
 let recoveryRequired = false;
 let phase: Phase = 'open';
 const writes = new Set<Promise<void>>();
@@ -20,16 +20,29 @@ function enter(active: Set<Promise<void>>): () => void {
   };
 }
 
-export function writesPaused(): boolean {
+export function restoreInProgress(): boolean {
   return phase !== 'open';
 }
 
-export async function withRestore<T>(restore: () => Promise<T>): Promise<T> {
-  if (writesPaused()) throw new ConflictError('errors.restoreInProgress');
+export function writesPaused(): boolean {
+  return phase === 'preparing' || phase === 'switching';
+}
+
+export async function withRestore<T>(
+  restore: () => Promise<T>,
+  afterReconnect?: (result: T) => Promise<void>,
+): Promise<T> {
+  if (restoreInProgress()) throw new ConflictError('errors.restoreInProgress');
   phase = 'preparing';
   try {
     await Promise.all(writes);
-    return await restore();
+    const result = await restore();
+    // Keep competing backups out while ordinary traffic resumes on the new database.
+    if (afterReconnect && !recoveryRequired) {
+      phase = 'retaining';
+      await afterReconnect(result);
+    }
+    return result;
   } finally {
     if (!recoveryRequired) phase = 'open';
   }
