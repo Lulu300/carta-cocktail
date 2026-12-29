@@ -4,6 +4,7 @@ import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { expectReadable } from '../support/contrast';
 import type { Labels } from '../support/labels';
 import { LANGUAGES, pickLanguage, type Language } from '../support/languages';
+import { expectFitsScreen, expectTextFontLoaded } from '../support/layout';
 import { clickAndSave, expectMenuItem } from '../support/menuEditor';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 812 } });
@@ -217,4 +218,71 @@ test('the stock warnings say why in a readable colour wherever the admin meets t
   await expect(button(hideMenuItem(names.other))).toBeVisible();
   await clickAndSave(page, showMenuItem(recipeName));
   await expect(button(hideMenuItem(recipeName))).toBeVisible();
+});
+
+test('shortages reorder recipes when mint is switched off and back on', async ({
+  page,
+  request,
+  labels,
+}) => {
+  const api = new AdminApi(request);
+  const rum = uniqueName('Rum');
+  const mint = uniqueName('Mint');
+  const control = uniqueName('Apple');
+  const affected = uniqueName('Breeze');
+  const { id: categoryId } = await api.createCategory(rum);
+  // Below the 30% alert threshold, but 140 ml still covers either recipe.
+  await api.createBottle(uniqueName('Reserve'), categoryId, { remainingPercent: 20 });
+  const { id: ingredientId } = await api.createIngredient(mint);
+  const base = { sourceType: 'CATEGORY', categoryId, quantity: 2, unit: 'cl' } as const;
+  await api.createRecipe(control, [base]);
+  await api.createRecipe(affected, [
+    base,
+    { sourceType: 'INGREDIENT', ingredientId, quantity: 1, unit: 'feuille' },
+  ]);
+
+  const navigate = async (path: 'ingredients' | 'shortages') => {
+    await page.getByRole('button', { name: labels.navigationMenu }).click();
+    await page.locator(`aside a[href="/admin/${path}"]`).click();
+  };
+  await page.goto('/admin/shortages');
+  const initialDocument = await page.evaluateHandle(() => document);
+  const card = page.getByRole('article', { name: rum, exact: true });
+  const recipes = card.getByRole('list').filter({ hasText: control });
+  const checkCard = async (available: boolean) => {
+    const order = available ? [control, affected] : [affected, control];
+    await expect(recipes.getByRole('link')).toHaveText(order);
+    const badge = recipes.getByText(labels.cannotBeMade, { exact: true });
+    await expect(badge).toHaveCount(available ? 0 : 1);
+    if (!available) {
+      const first = recipes.getByRole('listitem').first();
+      await expect(first.getByText(labels.cannotBeMade, { exact: true })).toBeVisible();
+    }
+  };
+
+  await checkCard(true);
+  const toggle = page.getByRole('switch', { name: mint, exact: true });
+  for (const available of [false, true]) {
+    await navigate('ingredients');
+    await page.getByRole('searchbox', { name: 'Search ingredients' }).fill(mint);
+    await expect(toggle).toHaveAttribute('aria-checked', String(!available));
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', String(available));
+    await navigate('shortages');
+    await checkCard(available);
+    expect(await initialDocument.evaluate((first) => first === document)).toBe(true);
+    // Even the first read would still be fresh without invalidation.
+    expect(await page.evaluate(() => performance.now())).toBeLessThan(30_000);
+
+    if (!available) {
+      // The fixed notice can cover the last recipe on a narrow screen.
+      const notice = page.locator('[data-toaster] [role="status"] p').filter({ hasText: mint });
+      await expect(notice).toHaveCount(0);
+      await expectTextFontLoaded(page);
+      await recipes.scrollIntoViewIfNeeded();
+      await expectAccessible(page);
+      await expectFitsScreen(page);
+      await expectReadable(recipes, [affected, labels.cannotBeMade, control]);
+    }
+  }
 });
