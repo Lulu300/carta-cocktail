@@ -7,6 +7,7 @@ import { caseInsensitiveKey } from '../../utils/invisibleCharacters';
 import {
   existingRowFor,
   isConflictingPreference,
+  isPendingReuse,
   isResolutionComplete,
   resolutionKey,
   type ExistingRows,
@@ -19,7 +20,7 @@ export type ResolutionChoice = EntityResolutionAction['action'];
 
 /** What a row offers and shows as selected for a referenced entity. */
 export interface EntitySelection {
-  /** Undefined for a conflicting preference until the admin picks an action. */
+  /** Undefined when the admin must pick an action, including after a lost reuse. */
   choice: ResolutionChoice | undefined;
   options: ExistingOption[];
   /** The entity "use existing" starts from; undefined when the admin must pick one. */
@@ -49,8 +50,10 @@ const CHOICE_REQUIRED_PRESENTATION: MatchPresentation = {
   labelKey: 'cocktails.importWizard.chooseBottle',
 };
 
-function manualPick(resolution: EntityResolutionAction | undefined) {
-  return resolution?.explicit && resolution.action === 'use_existing' ? resolution : undefined;
+function manualBottlePick(type: ImportEntityType, resolution: EntityResolutionAction | undefined) {
+  return type === 'bottles' && resolution?.explicit && resolution.action === 'use_existing'
+    ? resolution
+    : undefined;
 }
 
 function isDefaultResolution(
@@ -184,11 +187,13 @@ export function entitySelection(
   hasReadStockSincePreview = false,
   substitute?: ExistingOption,
 ): EntitySelection {
-  const manual = type === 'bottles' && manualPick(resolution);
+  const manual = manualBottlePick(type, resolution);
   const stockOnly = hasReadStockSincePreview && stockReplacesMatches(entity, type, Boolean(manual));
   const options = pickableOptions(entity, type, existingOptions, stockOnly, substitute);
   const suggestedId =
     stockOnly && manual ? manual.existingId : suggestedOption(entity, type, options);
+  if (isPendingReuse(resolution))
+    return { choice: undefined, options, suggestedId, selectedId: '' };
   // A native select falls back to its first option when its value is absent.
   // A manual bottle choice must stay blank until the chosen id is listed.
   if (manual && !options.some(({ id }) => id === manual.existingId))

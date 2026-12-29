@@ -1319,6 +1319,44 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     expectRowStatus(unitHeader, 'warning', 'To create');
   });
 
+  it.each(['matched', 'missing'] as const)(
+    'leaves no action pressed after losing reuse on a %s bottle',
+    async (status) => {
+      const user = userEvent.setup();
+      const matched = status === 'matched';
+      const entity: ImportEntityResolution = {
+        ...missingBottle,
+        status,
+        existingMatch: matched ? rhumBottles[0]! : null,
+      };
+      render(
+        <Harness
+          entity={entity}
+          type="bottles"
+          initial={{ action: 'reuse_created', explicit: true }}
+          existingOptions={rhumBottles}
+        />,
+      );
+      const header = screen.getByRole('button', { name: /^Havana 3/ });
+      if (matched) await user.click(header);
+      expectRowStatus(header, 'danger', 'Choice required');
+      expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+      expect(screen.queryByLabelText('Existing entry')).toBeNull();
+      expect(screen.queryByLabelText(/Capacity/)).toBeNull();
+
+      const action = screen.getByRole('button', { name: matched ? 'Use existing' : 'Create' });
+      await user.click(action);
+      expect(action).toHaveAttribute('aria-pressed', 'true');
+      if (matched) {
+        expect(screen.getByLabelText('Existing entry')).toHaveValue('101');
+        expectRowStatus(header, 'success', 'Match found');
+      } else {
+        expect(screen.getByLabelText(/Capacity/)).toHaveValue(700);
+        expectRowStatus(header, 'warning', 'To create');
+      }
+    },
+  );
+
   it('flags a matched or missing bottle with no effective resolution as choice required', () => {
     const matchedBottle: ImportEntityResolution = {
       ref: { key: '1', line: 1, name: 'Maison', categoryName: 'Sirop' },
