@@ -5,8 +5,8 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation';
-import type { DeleteOptions } from '../services/api';
-import type { DeletionResponse } from '../types';
+import { bottles, type DeleteOptions } from '../services/api';
+import type { CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
 import { qk } from './keys';
 
 // Invalidation alone can reuse a first request started before the write.
@@ -80,6 +80,41 @@ export function useDeleteRecipeSource(
   return async (id: number, options: DeleteOptions) => {
     const result = await remove(id, options);
     if (result.impact.cocktails.length) invalidate([qk.units]);
+    return result;
+  };
+}
+
+// The editor can submit cached values while the replacement GET is pending
+// or after it fails. Only the successful DELETE proves which id is gone.
+function forgetDeletedPreference(client: QueryClient, id: number) {
+  const wasDeleted = (preference: CocktailPreferredBottle) => preference.bottleId === id;
+  client.setQueriesData<CocktailDetail>(
+    { queryKey: qk.cocktails, predicate: ({ queryKey }) => queryKey.length === 2 },
+    (recipe) => {
+      if (!recipe?.ingredients.some((line) => line.preferredBottles.some(wasDeleted)))
+        return undefined;
+      return {
+        ...recipe,
+        ingredients: recipe.ingredients.map((line) => ({
+          ...line,
+          preferredBottles: line.preferredBottles.filter((preference) => !wasDeleted(preference)),
+        })),
+      };
+    },
+  );
+}
+
+export function useDeleteBottle() {
+  const remove = useDeleteRecipeSource(bottles.delete);
+  const client = useQueryClient();
+  return async (id: number, options: DeleteOptions) => {
+    const result = await remove(id, options);
+    // Even an empty impact can hide a removed preference. Forced deletions
+    // already refresh every recipe through useForcedDelete.
+    if (!options.force) {
+      forgetDeletedPreference(client, id);
+      refresh(client, { queryKey: qk.cocktails });
+    }
     return result;
   };
 }
