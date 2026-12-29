@@ -353,7 +353,7 @@
     "usedIn_one": "{{count}} recette",
     "usedIn_other": "{{count}} recettes",
     "unused": "Inutilisée",
-    "showUsage_one": "Voir la recette qui utilise {{name}}",
+    "showUsage_one": "Voir {{count}} recette qui utilise {{name}}",
     "showUsage_other": "Voir les {{count}} recettes qui utilisent {{name}}",
     "usageTitle": "Recettes utilisant {{name}}",
     "cannotDeleteTitle": "Impossible de supprimer {{name}}",
