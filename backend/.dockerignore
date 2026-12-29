@@ -11,6 +11,7 @@ coverage
 **/*.db
 # Keep timestamped directories and completion markers out of development images.
 **/pre-restore-*.copy
+**/.carta-restore.key
 **/*.db-journal
 prisma/prisma
 # Leftovers of interrupted runs, never needed by the image: the test database

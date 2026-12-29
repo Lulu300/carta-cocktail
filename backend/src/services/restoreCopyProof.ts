@@ -1,7 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from '../config';
 
 export const MANAGED_SUFFIX = '.v1.copy';
 export const PROOF_NAME = /^owner-([a-f0-9]{32})-[a-f0-9]{64}$/;
@@ -25,29 +24,37 @@ export function digest(file: string): string {
   }
 }
 
-// One immutable receipt per exclusive reservation. It travels with the
-// generation but cannot authorize a different name, file or set of bytes.
-// Derive a purpose-specific key. Secret rotation leaves old receipts untrusted.
-function receipt(
-  folder: string,
-  dir: fs.BigIntStats,
-  payload: fs.BigIntStats,
-  id: string,
-  hash: string,
-): string {
-  const key = createHmac('sha256', config.jwtSecret).update('carta/pre-restore/v1').digest();
-  const identity = [
-    id,
-    path.basename(folder),
-    dir.ino,
-    dir.birthtimeNs,
-    payload.ino,
-    payload.ctimeNs,
-    payload.size,
-    hash,
-  ];
+// Keep this key alongside the database, outside the replaced file, backup
+// exports and session credentials. Only a new publication may create it.
+// The checksum detects partial or damaged records, not a hostile writer.
+function installationKey(folder: string, create: boolean): Buffer {
+  const file = path.join(path.dirname(path.dirname(folder)), '.carta-restore.key');
+  if (create && !fs.lstatSync(file, { throwIfNoEntry: false })) {
+    const key = randomBytes(32);
+    const bytes = Buffer.concat([key, createHash('sha256').update(key).digest()]);
+    fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
+  }
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.nlink > 1 || info.size !== 64)
+    throw new Error('Invalid restore identity.');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const bytes = Buffer.alloc(64);
+    if (fs.readSync(fd, bytes) !== bytes.length) throw new Error('Incomplete restore identity.');
+    const key = bytes.subarray(0, 32);
+    if (!createHash('sha256').update(key).digest().equals(bytes.subarray(32)))
+      throw new Error('Damaged restore identity.');
+    return key;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Inodes and timestamps may change across mounts even with identical bytes.
+// Authenticate the reserved path and contents independently of those signals.
+function receipt(folder: string, key: Buffer, id: string, hash: string): string {
   const tag = createHmac('sha256', key)
-    .update(JSON.stringify(identity.map(String)))
+    .update(JSON.stringify(['carta/pre-restore/v1', id, path.basename(folder), hash]))
     .digest('hex');
   return `owner-${id}-${tag}`;
 }
@@ -55,15 +62,13 @@ function receipt(
 export function recordOwnership(
   folder: string,
   file: string,
-  payload: fs.BigIntStats,
   source: string,
 ): { name: string; hash: string } {
   const hash = digest(source);
   if (digest(file) !== hash) throw new Error('Restore copy differs from source.');
   const name = receipt(
     folder,
-    fs.lstatSync(folder, { bigint: true }),
-    payload,
+    installationKey(folder, true),
     randomBytes(16).toString('hex'),
     hash,
   );
@@ -73,13 +78,9 @@ export function recordOwnership(
   return { name, hash };
 }
 
-export function ownsPayload(
-  folder: string,
-  dir: fs.BigIntStats,
-  payload: fs.BigIntStats,
-  name: string,
-  bytes: string,
-): boolean {
+export function ownsPayload(folder: string, name: string, bytes: string): boolean {
   const match = PROOF_NAME.exec(name);
-  return !!match && name === receipt(folder, dir, payload, match[1], digest(bytes));
+  return (
+    !!match && name === receipt(folder, installationKey(folder, false), match[1], digest(bytes))
+  );
 }

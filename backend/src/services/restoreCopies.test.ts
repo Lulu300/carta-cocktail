@@ -49,16 +49,182 @@ it('reconstructs ownership after a module restart without a link probe', async (
   expect(link).not.toHaveBeenCalled();
 });
 
-it('preserves generations if the installation secret changes', async () => {
+function changeMetadata(info: fs.BigIntStats, name: string, mode: string, launch: bigint) {
+  if (info.isFile()) info.nlink = 0n;
+  if (mode === 'zero inode') info.ino = 0n;
+  if (mode === 'remounted') info.ino += launch * 100000n;
+  if (mode === 'birth time' && name.endsWith('.v1.copy')) info.birthtimeNs += launch;
+  if (!name.endsWith('/copy.db') || !fs.existsSync(path.join(path.dirname(name), 'complete')))
+    return;
+  if (mode === 'marker inode') info.ino += 100000n;
+  if (mode === 'marker ctime') info.ctimeNs += 1n;
+}
+
+function simulateVolume(mode: string, launch: () => bigint) {
+  const stat = fs.lstatSync;
+  vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+    const value = stat(target, options);
+    if (!value || !options?.bigint || !String(target).startsWith(dir)) return value;
+    changeMetadata(value as fs.BigIntStats, String(target), mode, launch());
+    return value;
+  });
+}
+
+it.each(['JWT renewal', 'remounted', 'zero inode', 'birth time', 'marker inode', 'marker ctime'])(
+  'retains exactly ten states over twelve publications with %s',
+  async (mode) => {
+    const link = denyLinks();
+    let launch = 0n;
+    simulateVolume(mode, () => launch);
+    const copies = [];
+    for (let i = 0; i < 12; i++) {
+      if (i === 10 && mode === 'JWT renewal') {
+        // Restore a verified duplicate while the source is closed. Leave the originals in place.
+        const restored = path.join(workspace, 'verified.db');
+        fs.copyFileSync(copies[4].file, restored, fs.constants.COPYFILE_EXCL);
+        const duplicate = new DatabaseSync(restored);
+        expect(duplicate.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+        duplicate.close();
+        fs.renameSync(restored, db);
+        vi.stubEnv('JWT_SECRET', 'a-different-secret-for-this-test-only');
+      }
+      launch++;
+      vi.resetModules();
+      const service = await import('./restoreCopies');
+      const source = new DatabaseSync(db);
+      source.exec('PRAGMA user_version=' + i);
+      source.close();
+      const current = service.publishRestoreCopy(db, stamp(i));
+      copies.push({ file: current.file, bytes: fs.readFileSync(current.file) });
+      await service.retainRestoreCopies(current);
+      expect
+        .soft(list())
+        .toEqual(copies.slice(-10).map((copy) => path.basename(path.dirname(copy.file))));
+    }
+    for (const copy of copies.slice(-10)) expect(fs.readFileSync(copy.file)).toEqual(copy.bytes);
+    expect(link).not.toHaveBeenCalled();
+  },
+);
+
+it('preserves visible aliases even when the reported link count is zero', async () => {
   const first = publish(1);
-  vi.stubEnv('JWT_SECRET', 'a-different-secret-for-this-test-only');
-  vi.resetModules();
-  const restarted = await import('./restoreCopies');
-  for (let i = 2; i <= 12; i++)
-    await restarted.retainRestoreCopies(restarted.publishRestoreCopy(db, stamp(i)));
-  expect(fs.existsSync(first.file)).toBe(true);
-  expect(list()).toHaveLength(11);
-  expect(list()[1]).toContain(stamp(3));
+  const manual = path.join(dir, 'manual.db');
+  fs.linkSync(first.file, manual);
+  simulateVolume('zero count', () => 0n);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  for (let i = 2; i <= 11; i++) publish(i);
+  const current = publish(12);
+  const names = list();
+  await retainRestoreCopies(current);
+  expect(list()).toEqual(names);
+  expect(warn.mock.calls).toEqual([['Pre-restore retention failed. Check the backups directory.']]);
+  expect(fs.readFileSync(manual)).toEqual(fs.readFileSync(first.file));
+});
+
+it.each(['lost', 'recovered'])(
+  'handles a %s ownership key without adopting unknown copies',
+  async (mode) => {
+    const first = publish(1);
+    const key = path.join(workspace, '.carta-restore.key');
+    expect(fs.statSync(key).mode & 0o777).toBe(0o600);
+    const saved = path.join(workspace, 'saved.key');
+    fs.renameSync(key, saved);
+    if (mode === 'recovered') fs.copyFileSync(saved, key, fs.constants.COPYFILE_EXCL);
+    vi.resetModules();
+    const restarted = await import('./restoreCopies');
+    for (let i = 2; i <= 12; i++)
+      await restarted.retainRestoreCopies(restarted.publishRestoreCopy(db, stamp(i)));
+    expect(fs.existsSync(first.file)).toBe(mode === 'lost');
+    expect(list()).toHaveLength(mode === 'lost' ? 11 : 10);
+    expect(fs.readFileSync(saved).equals(fs.readFileSync(key))).toBe(mode === 'recovered');
+  },
+);
+
+it.each(['short', 'damaged', 'linked', 'symlink', 'occupied'])(
+  'fails safely with a %s ownership key',
+  (mode) => {
+    const key = path.join(workspace, '.carta-restore.key');
+    const other = path.join(workspace, 'other');
+    fs.writeFileSync(other, Buffer.alloc(64));
+    if (mode === 'symlink') fs.symlinkSync(other, key);
+    if (mode === 'linked') fs.linkSync(other, key);
+    if (mode === 'short') fs.writeFileSync(key, Buffer.alloc(4));
+    if (mode === 'damaged') fs.writeFileSync(key, Buffer.alloc(64));
+    if (mode === 'occupied') {
+      const write = fs.writeFileSync;
+      vi.spyOn(fs, 'writeFileSync').mockImplementationOnce((target, data, options) => {
+        expect(target).toBe(key);
+        write(key, Buffer.alloc(64), { flag: 'wx' });
+        write(target, data, options);
+      });
+    }
+    expect(() => publish(1)).toThrow(
+      'Pre-restore copy failed before replacement. Check the backups directory.',
+    );
+    expect(fs.readFileSync(key).equals(Buffer.alloc(mode === 'short' ? 4 : 64))).toBe(true);
+    expect(fs.readdirSync(path.join(dir, list()[0]))).toEqual(['copy.db']);
+  },
+);
+
+it('does not recreate a lost ownership key during retention', async () => {
+  const key = path.join(workspace, '.carta-restore.key');
+  for (let i = 0; i < 10; i++) publish(i);
+  const current = publish(10);
+  const original = list();
+  fs.unlinkSync(key);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  await retainRestoreCopies(current);
+  expect(warn.mock.calls).toEqual([['Pre-restore retention failed. Check the backups directory.']]);
+  expect(fs.existsSync(key)).toBe(false);
+  expect(list()).toEqual(original);
+});
+
+it('protects a replacement introduced while withdrawing the marker', async () => {
+  const first = publish(0);
+  const marker = path.join(path.dirname(first.file), 'complete');
+  for (let i = 1; i < 10; i++) publish(i);
+  const current = publish(10);
+  const original = list();
+  const replacement = Buffer.alloc(fs.statSync(first.file).size, 1);
+  const rmdir = fs.rmdirSync;
+  vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+    rmdir(target);
+    if (target === marker) fs.writeFileSync(first.file, replacement);
+  });
+  await retainRestoreCopies(current);
+  expect(list()).toEqual(original);
+  expect(fs.existsSync(marker)).toBe(false);
+  expect(fs.readFileSync(first.file).equals(replacement)).toBe(true);
+});
+
+it('preserves unpublished forms without counting them or reusing their names', async () => {
+  const first = publish(1);
+  const old = path.join(dir, 'pre-restore-' + stamp(2) + '.copy');
+  fs.mkdirSync(old);
+  fs.mkdirSync(path.join(old, 'complete'));
+  fs.copyFileSync(db, path.join(old, 'copy.db'));
+  const suffixed = path.join(dir, 'pre-restore-' + stamp(3) + '-000002.db');
+  fs.copyFileSync(db, suffixed);
+  const next = publish(3);
+  expect(next.file).toContain('-000003.v1.copy');
+  for (let i = 4; i <= 13; i++) await retainRestoreCopies(publish(i));
+  expect(fs.existsSync(first.file)).toBe(false);
+  expect(list()).toHaveLength(12);
+  expect(fs.readFileSync(suffixed)).toEqual(fs.readFileSync(db));
+  expect(fs.readFileSync(path.join(old, 'copy.db'))).toEqual(fs.readFileSync(db));
+});
+
+it('stops only on a real tie between verified managed and flat copies', async () => {
+  const first = publish(1);
+  fs.copyFileSync(db, path.join(dir, 'pre-restore-' + stamp(1) + '.db'));
+  for (let i = 2; i <= 10; i++) publish(i);
+  const current = publish(11);
+  const names = list();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  await retainRestoreCopies(current);
+  expect(list()).toEqual(names);
+  expect(warn.mock.calls).toEqual([['Pre-restore retention failed. Check the backups directory.']]);
+  expect(fs.readFileSync(first.file)).toEqual(fs.readFileSync(db));
 });
 
 it.each(['unsupported', 'unreliable', 'changed probe', 'changed original'])(

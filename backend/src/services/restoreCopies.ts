@@ -5,7 +5,7 @@ import { RestoreCopySchemas } from './restoreCopySchemas';
 import { MANAGED_SUFFIX } from './restoreCopyProof';
 import {
   candidate,
-  copySequence,
+  eligibleName,
   removeCopy,
   sameCopy,
   stat,
@@ -83,8 +83,8 @@ async function inspect(copy: RestoreCopy, schemas: RestoreCopySchemas): Promise<
   }
 }
 
-function orderedEntries(dir: string): string[] {
-  let names = fs.readdirSync(dir).filter((name) => copySequence(name) !== undefined);
+function eligibleEntries(dir: string): string[] {
+  let names = fs.readdirSync(dir).filter(eligibleName);
   if (names.length <= KEEP) return [];
   if (names.some((name) => !name.endsWith(MANAGED_SUFFIX))) {
     try {
@@ -94,48 +94,61 @@ function orderedEntries(dir: string): string[] {
       names = names.filter((name) => name.endsWith(MANAGED_SUFFIX));
     }
   }
-  // Strip both extensions so that the original precedes suffix -000001.
-  const entries = new Map<string, string>();
-  for (const name of names) {
-    const stem = name.slice(0, name.indexOf('.'));
-    if (entries.has(stem)) throw new Error('Ambiguous pre-restore order.');
-    entries.set(stem, path.join(dir, name));
-  }
-  return [...entries.keys()]
-    .sort()
-    .reverse()
-    .map((stem) => entries.get(stem)!);
+  return names.map((name) => path.join(dir, name));
 }
 
-async function validCopies(entries: string[], device: bigint): Promise<RestoreCopy[]> {
-  const valid: RestoreCopy[] = [];
-  const identities = new Set<bigint>();
+// A manual file or incomplete generation can expose an alias even when
+// the server reports one link. Zero means no usable inode, not an alias.
+function visibleAliases(dir: string, device: bigint): Set<bigint> {
+  const seen = new Set<bigint>();
+  const aliases = new Set<bigint>();
+  for (const name of fs.readdirSync(dir)) {
+    const entry = path.join(dir, name);
+    const root = stat(entry);
+    const info =
+      root.isDirectory() && name.endsWith('.copy')
+        ? fs.lstatSync(path.join(entry, 'copy.db'), { bigint: true, throwIfNoEntry: false })
+        : root;
+    if (!info?.isFile() || !info.ino || info.dev !== device) continue;
+    if (seen.has(info.ino)) aliases.add(info.ino);
+    seen.add(info.ino);
+  }
+  return aliases;
+}
+
+async function validCopies(entries: string[], dir: string, device: bigint): Promise<RestoreCopy[]> {
+  const valid = new Map<string, RestoreCopy>();
+  const aliases = visibleAliases(dir, device);
   const schemas = new RestoreCopySchemas();
   try {
     for (const entry of entries) {
       const copy = candidate(entry);
       if (!copy || copy.stat.dev !== device) continue;
-      // Two supposedly standalone names on this device must never alias.
-      if (identities.has(copy.stat.ino)) throw new Error('Ambiguous pre-restore identity.');
-      identities.add(copy.stat.ino);
-      if (await inspect(copy, schemas)) valid.push(copy);
+      if (aliases.has(copy.stat.ino)) throw new Error('Ambiguous pre-restore identity.');
+      if (!(await inspect(copy, schemas))) continue;
+      const stem = path.basename(entry).split('.')[0];
+      if (valid.has(stem)) throw new Error('Ambiguous pre-restore order.');
+      valid.set(stem, copy);
     }
   } finally {
     schemas.close();
   }
-  if (valid.length !== entries.length)
+  if (valid.size !== entries.length)
     console.warn('Pre-restore retention skipped questionable copies.');
-  return valid;
+  return [...valid.keys()]
+    .sort()
+    .reverse()
+    .map((stem) => valid.get(stem)!);
 }
 
 async function prune(current: RestoreCopy): Promise<void> {
   const dir = path.dirname(path.dirname(current.file));
   if (!stat(dir).isDirectory()) throw new Error('Invalid pre-restore directory.');
-  const entries = orderedEntries(dir);
+  const entries = eligibleEntries(dir);
   if (entries.length <= KEEP) return;
   if (!sameCopy(current)) throw new Error('Unexpected rollback copy.');
   const root = stat(dir);
-  const copies = await validCopies(entries, root.dev);
+  const copies = await validCopies(entries, dir, root.dev);
   if (copies.length <= KEEP) return;
   // A clock reversal or an unexpected change to the rollback source warrants
   // keeping extra copies. Recheck identities before deleting anything.

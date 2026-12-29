@@ -55,6 +55,7 @@ import {
 import { recordStartup } from '../services/upgradeNoticeService';
 import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
 import { writesPaused } from '../services/maintenance';
+import { publishRestoreCopy } from '../services/restoreCopies';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -3248,6 +3249,30 @@ describe('pre-restore retention', () => {
     fs.mkdirSync(marker(name));
   }
 
+  function publishSynthetic(bytes: Buffer) {
+    const source = dbPath + '.synthetic.db';
+    fs.writeFileSync(source, bytes, { flag: 'wx' });
+    try {
+      const copy = publishRestoreCopy(source, '20261229-080000010');
+      return path.basename(path.dirname(copy.file));
+    } finally {
+      fs.unlinkSync(source);
+    }
+  }
+
+  it('keeps the installation ownership key out of exports', async () => {
+    await withBackupFile(async (archive) => {
+      publishSynthetic(new AdmZip(archive).getEntry('database.db')!.getData());
+    });
+    const key = fs.readFileSync(path.join(path.dirname(dbPath), '.carta-restore.key'));
+    await withBackupFile(async (archive) => {
+      for (const entry of new AdmZip(archive).getEntries()) {
+        expect(entry.entryName).not.toContain('.carta-restore.key');
+        expect(entry.getData().includes(key.subarray(0, 32))).toBe(false);
+      }
+    });
+  });
+
   it('reserves across formats and ranks complete generations together with historical files', async () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
@@ -3259,24 +3284,23 @@ describe('pre-restore retention', () => {
       const next = generation(500, '-000003');
       await restoreBackup(zipPath);
       expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
-        [...names.slice(3), nameAt(500), legacy(500, '-000001'), interrupted, next].sort(),
+        [...names.slice(2), nameAt(500), legacy(500, '-000001'), interrupted, next].sort(),
       );
       expect(fs.readFileSync(file(interrupted), 'utf8')).toBe('private');
       expect(fs.existsSync(marker(interrupted))).toBe(false);
     });
   });
 
-  it('never breaks an ambiguous tie between formats by deleting a copy', async () => {
+  it('does not let an unsigned namesake block valid retention', async () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
       makeGeneration(generation(100), bytes);
-      const before = [...names, generation(100)];
+      const before = [...names.slice(1), generation(100)];
       const digests = before.map(hash);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       await restoreBackup(zipPath);
-      expect(warn.mock.calls).toEqual([
-        ['Pre-restore retention failed. Check the backups directory.'],
-      ]);
+      expect(warn.mock.calls).toEqual([['Pre-restore retention skipped questionable copies.']]);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...before, generation(500)].sort());
       expect(before.map(hash)).toEqual(digests);
       expect(fs.readdirSync(marker(generation(100)))).toEqual([]);
     });
@@ -3325,8 +3349,7 @@ describe('pre-restore retention', () => {
     async (failure) => {
       await withBackupFile(async (zipPath) => {
         const { names, bytes } = populate(zipPath);
-        const first = legacy(10);
-        makeGeneration(first, bytes);
+        const first = publishSynthetic(bytes);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const rmdir = fs.rmdirSync;
         const unlink = fs.unlinkSync;
@@ -3364,8 +3387,7 @@ describe('pre-restore retention', () => {
   it('cancels pruning when a generation changes during validation', async () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
-      const first = legacy(10);
-      makeGeneration(first, bytes);
+      const first = publishSynthetic(bytes);
       const copy = fs.promises.copyFile;
       const manual = path.join(entry(first), 'manual.zip');
       vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (source, ...args) => {
@@ -3387,11 +3409,21 @@ describe('pre-restore retention', () => {
       return;
     }
     const stat = fs.lstatSync;
+    const nlink = mode.startsWith('zero') ? 0n : 1n;
     vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
       const value = stat(target, options);
-      if (value?.isFile() && options?.bigint && String(target).startsWith(preRestoreDir)) {
-        const nlink = mode === 'zero count' ? 0n : 1n;
+      if (!value || !options?.bigint || !String(target).startsWith(preRestoreDir)) return value;
+      if (mode === 'zero inode') Object.assign(value, { ino: 0n });
+      if (value.isFile()) {
         Object.assign(value, { nlink: mode === 'missing count' ? undefined : nlink });
+        if (
+          mode === 'marker change' &&
+          fs.existsSync(path.join(path.dirname(String(target)), 'complete'))
+        ) {
+          const current = value as fs.BigIntStats;
+          current.ino += 100000n;
+          current.ctimeNs += 1n;
+        }
       }
       return value;
     });
@@ -3443,48 +3475,54 @@ describe('pre-restore retention', () => {
     },
   );
 
-  it.each(['normal', 'wal', 'unsupported links', 'zero count', 'constant count', 'missing count'])(
-    'physically keeps ten distinct states after twelve successes with %s',
-    async (mode) => {
-      simulateStorage(mode);
-      const journal = mode === 'wal' ? 'wal' : 'delete';
-      vi.stubEnv('SQLITE_WAL', String(mode === 'wal'));
-      try {
-        expect(await configureSqlite()).toBe(journal);
-        await serveWithoutLockWait();
-        await withBackupFile(async (zipPath) => {
-          const expected: string[] = [];
-          const hashes = new Map<string, string>();
-          for (let i = 0; i < 12; i++) {
-            await seedCocktail({ name: `State ${i}` });
-            await restoreBackup(zipPath);
-            const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
-            expected.push(generation(500, suffix));
-            expect(fs.readdirSync(entry(expected[i])).sort()).toEqual([
-              'complete',
-              'copy.db',
-              expect.stringMatching(/^owner-[0-9a-f]{32}-[0-9a-f]{64}$/),
-            ]);
-            expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
-            expect(fs.readdirSync(path.join(entry(expected[i]), proof(expected[i])))).toEqual([]);
-            hashes.set(expected[i], hash(expected[i]));
-            expect.soft(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
-          }
-          for (let i = 2; i < 12; i++) {
-            expect(hash(expected[i])).toBe(hashes.get(expected[i]));
-            await checkCopy(expected[i], `State ${i}`);
-          }
-          expect(await cocktailNames()).toEqual([]);
-          expect(await prisma.$queryRaw`PRAGMA journal_mode`).toEqual([{ journal_mode: journal }]);
-          if (mode === 'unsupported links') expect(fs.linkSync).not.toHaveBeenCalled();
-        });
-      } finally {
-        vi.unstubAllEnvs();
-        await configureSqlite(prisma, {});
-        await serveWithoutLockWait();
-      }
-    },
-  );
+  it.each([
+    'normal',
+    'wal',
+    'unsupported links',
+    'zero count',
+    'constant count',
+    'missing count',
+    'zero inode',
+    'marker change',
+  ])('physically keeps ten distinct states after twelve successes with %s', async (mode) => {
+    simulateStorage(mode);
+    const journal = mode === 'wal' ? 'wal' : 'delete';
+    vi.stubEnv('SQLITE_WAL', String(mode === 'wal'));
+    try {
+      expect(await configureSqlite()).toBe(journal);
+      await serveWithoutLockWait();
+      await withBackupFile(async (zipPath) => {
+        const expected: string[] = [];
+        const hashes = new Map<string, string>();
+        for (let i = 0; i < 12; i++) {
+          await seedCocktail({ name: `State ${i}` });
+          await restoreBackup(zipPath);
+          const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
+          expected.push(generation(500, suffix));
+          expect(fs.readdirSync(entry(expected[i])).sort()).toEqual([
+            'complete',
+            'copy.db',
+            expect.stringMatching(/^owner-[0-9a-f]{32}-[0-9a-f]{64}$/),
+          ]);
+          expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
+          expect(fs.readdirSync(path.join(entry(expected[i]), proof(expected[i])))).toEqual([]);
+          hashes.set(expected[i], hash(expected[i]));
+          expect.soft(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
+        }
+        for (let i = 2; i < 12; i++) {
+          expect(hash(expected[i])).toBe(hashes.get(expected[i]));
+          await checkCopy(expected[i], `State ${i}`);
+        }
+        expect(await cocktailNames()).toEqual([]);
+        expect(await prisma.$queryRaw`PRAGMA journal_mode`).toEqual([{ journal_mode: journal }]);
+        if (mode === 'unsupported links') expect(fs.linkSync).not.toHaveBeenCalled();
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await configureSqlite(prisma, {});
+      await serveWithoutLockWait();
+    }
+  });
 
   const tokenVersion = '20261011120000_user_token_version';
   const beforeToken = migrationNames[migrationNames.indexOf(tokenVersion) - 1];
@@ -3607,6 +3645,58 @@ describe('pre-restore retention', () => {
         `DELETE FROM _prisma_migrations WHERE migration_name = '${migration}'`,
         migration,
       );
+    });
+  });
+
+  describe.each([
+    ['20261124120000_category_type_relation', 'new_Category'],
+    ['20261010173910_schema_integrity', 'new_Bottle'],
+    ['20261010173910_schema_integrity', 'new_CocktailIngredient'],
+    ['20261010173910_schema_integrity', 'new_CocktailPreferredBottle'],
+  ])('pending rebuild %s leaving %s', (migration, table) => {
+    it.each([
+      [8, false],
+      [207, false],
+      [8, true],
+      [207, true],
+    ] as const)(
+      'keeps the residual table outside the quota at %i ms (rolled back: %s)',
+      async (ms, rolledBack) => {
+        const sql = migrationScript(migration);
+        const start = sql.indexOf('\nCREATE TABLE "' + table + '"');
+        expect(start).toBeGreaterThan(0);
+        const create = sql.slice(start, sql.indexOf(';', start) + 1);
+        const history = rolledBack
+          ? `INSERT INTO _prisma_migrations
+          (id, checksum, migration_name, rolled_back_at)
+          VALUES ('attempt', 'test', '${migration}', CURRENT_TIMESTAMP)`
+          : '';
+        await expectOutsideQuota(
+          ms,
+          create + history,
+          migrationNames[migrationNames.indexOf(migration) - 1],
+        );
+      },
+    );
+  });
+
+  it.each([
+    [8, 'CREATE INDEX NEW_CATEGORY ON User(email)'],
+    [207, 'CREATE VIEW new_category AS SELECT * FROM Category'],
+  ] as const)('protects a conflicting rebuild name at %i ms', async (ms, change) => {
+    await expectOutsideQuota(ms, change, tokenVersion);
+  });
+
+  it('accepts conditional indexes and unrelated tables', async () => {
+    await withBackupFile(async (archive) => {
+      const { names } = populate(archive);
+      initialCopy(
+        nameAt(7),
+        'CREATE UNIQUE INDEX Category_name_key ON Category(name); CREATE TABLE new_Other(id)',
+        '0_init',
+      );
+      await restoreBackup(archive);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
     });
   });
 

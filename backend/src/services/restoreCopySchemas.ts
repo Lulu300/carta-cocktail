@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { constants, DatabaseSync } from 'node:sqlite';
 import { listLocalMigrations } from '../bootstrap/migrationState';
 import { PRISMA_DIR } from '../lib/databasePath';
 
@@ -26,17 +26,36 @@ function uniqueGroups(db: DatabaseSync, tables: string[]): Set<string> {
 
 // A pending CREATE or ADD COLUMN can conflict even if the existing object
 // has a different type, definition or case. Compare SQLite names separately.
-function schemaNames(db: DatabaseSync): Set<string> {
+function schemaNames(db: DatabaseSync, includeIndexes = false): Set<string> {
   const rows = db
     .prepare(
       `SELECT lower(name) AS object, NULL AS field FROM main.sqlite_schema
-    WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'
+    WHERE (type IN ('table','view') OR (? AND type='index')) AND name NOT GLOB 'sqlite_*'
     UNION ALL SELECT lower(t.name), lower(c.name) FROM temp.pragma_table_list AS t
     JOIN temp.pragma_table_xinfo(t.name, 'main') AS c
     WHERE t.schema='main' AND t.type='table' AND t.name NOT GLOB 'sqlite_*'`,
     )
-    .all();
+    .all(Number(includeIndexes));
   return new Set(rows.map(({ object, field }) => JSON.stringify([object, field])));
+}
+
+// A rebuild can fail before the final RENAME. SQLite reports the original
+// table name to the authorizer even though it vanishes from the final schema.
+// Observe ALTER TABLE only on our bundled scripts. Conditional index creation
+// does not reserve a table name.
+function applyReference(db: DatabaseSync, sql: string): Set<string> {
+  const altered = new Set<string>();
+  db.setAuthorizer((action, schema, table) => {
+    if (action === constants.SQLITE_ALTER_TABLE && schema === 'main' && table)
+      altered.add(JSON.stringify([table.toLowerCase(), null]));
+    return constants.SQLITE_OK;
+  });
+  try {
+    db.exec(sql);
+  } finally {
+    db.setAuthorizer(null);
+  }
+  return altered;
 }
 
 function schemaParts(db: DatabaseSync, baseline = false): Set<string> {
@@ -101,7 +120,7 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
     if (db.prepare('PRAGMA foreign_key_check').get()) return;
     const count = migrationCount(db, local);
     if (count !== undefined)
-      return { count, parts: schemaParts(db), names: count ? schemaNames(db) : undefined };
+      return { count, parts: schemaParts(db), names: count ? schemaNames(db, true) : undefined };
   } catch {
     // SQLite errors may contain private data. An unreadable file never counts.
   } finally {
@@ -114,7 +133,7 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
 export class RestoreCopySchemas {
   private readonly local = listLocalMigrations(MIGRATIONS);
   private readonly reference = new DatabaseSync(':memory:');
-  private readonly versions: { parts: string[]; names: Set<string> }[] = [];
+  private readonly versions: { parts: string[]; names: Set<string>; altered: Set<string> }[] = [];
 
   accepts(file: string, size: bigint): boolean {
     const copy = inspectDuplicate(file, size, this.local);
@@ -131,8 +150,9 @@ export class RestoreCopySchemas {
       if (!fs.lstatSync(script).isFile()) throw new Error('Invalid restoration reference.');
       const sql = fs.readFileSync(script, 'utf8');
       if (!sql.trim()) throw new Error('Empty restoration reference.');
-      this.reference.exec(sql);
+      const altered = applyReference(this.reference, sql);
       this.versions.push({
+        altered,
         parts: [...schemaParts(this.reference, name === '0_init')],
         names: schemaNames(this.reference),
       });
@@ -145,7 +165,7 @@ export class RestoreCopySchemas {
   private pendingConflict(count: number, names: Set<string>): boolean {
     const applied = this.versions[count - 1].names;
     for (const future of this.versions.slice(count)) {
-      for (const name of future.names) {
+      for (const name of [...future.names, ...future.altered]) {
         if (!applied.has(name) && names.has(name)) return true;
       }
     }

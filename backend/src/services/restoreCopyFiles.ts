@@ -31,6 +31,16 @@ export function copySequence(name: string): number | undefined {
     return Number(sequence ?? 0);
 }
 
+// Private prototypes and manual suffixes still occupy their slot, but only
+// the unsuffixed flat file was ever an automatic historical backup.
+export function eligibleName(name: string): boolean {
+  const sequence = copySequence(name);
+  return (
+    sequence !== undefined &&
+    (name.endsWith(MANAGED_SUFFIX) || (name.endsWith('.db') && sequence === 0))
+  );
+}
+
 function hasJournal(file: string): boolean {
   return SQLITE_SIDE_FILE_SUFFIXES.some((suffix) =>
     fs.lstatSync(file + suffix, { throwIfNoEntry: false }),
@@ -71,7 +81,7 @@ function reserve(dir: string, stamp: string): string {
 interface Generation {
   dir: fs.BigIntStats;
   marker: fs.BigIntStats;
-  proof?: { name: string; stat: fs.BigIntStats };
+  proof: { name: string; stat: fs.BigIntStats };
 }
 
 export interface RestoreCopy {
@@ -88,25 +98,18 @@ function contents(dir: string, expected: string[]): boolean {
 function generationAt(dir: string): Generation | undefined {
   const root = stat(dir);
   if (!root.isDirectory()) return;
-  let proof: Generation['proof'];
-  const expected = [PAYLOAD, MARKER];
-  if (dir.endsWith(MANAGED_SUFFIX)) {
-    const name = fs.readdirSync(dir).find((entry) => PROOF_NAME.test(entry));
-    if (!name) return;
-    const receipt = path.join(dir, name);
-    const info = stat(receipt);
-    if (!info.isDirectory() || !contents(receipt, [])) return;
-    proof = { name, stat: info };
-    expected.push(name);
-  }
-  if (!contents(dir, expected)) return;
+  const name = fs.readdirSync(dir).find((entry) => PROOF_NAME.test(entry));
+  if (!name || !contents(dir, [PAYLOAD, MARKER, name])) return;
+  const receipt = path.join(dir, name);
+  const info = stat(receipt);
+  if (!info.isDirectory() || !contents(receipt, [])) return;
   const marker = path.join(dir, MARKER);
   const completed = stat(marker);
   if (completed.isDirectory() && contents(marker, []))
-    return { dir: root, marker: completed, proof };
+    return { dir: root, marker: completed, proof: { name, stat: info } };
 }
 
-function copyPayload(dbPath: string, folder: string, file: string): fs.BigIntStats {
+function copyPayload(dbPath: string, folder: string, file: string): void {
   fs.copyFileSync(dbPath, file, fs.constants.COPYFILE_EXCL);
   const payload = stat(file);
   if (
@@ -116,8 +119,11 @@ function copyPayload(dbPath: string, folder: string, file: string): fs.BigIntSta
     !contents(folder, [PAYLOAD])
   )
     throw new Error('Incomplete pre-restore copy.');
-  return payload;
 }
+
+// Extra evidence for a same-byte replacement while this backend is running.
+// Never persist or require these inode numbers after a restart.
+const publishedInodes = new Map<string, bigint>();
 
 /** The live database is checkpointed and closed. Only the exclusive creation
  * of the empty marker publishes a generation. Leave ambiguous failures alone. */
@@ -128,14 +134,16 @@ export function publishRestoreCopy(dbPath: string, stamp: string): RestoreCopy {
     if (!stat(dir).isDirectory()) throw new Error('Invalid pre-restore directory.');
     const folder = reserve(dir, stamp);
     const file = path.join(folder, PAYLOAD);
-    const payload = copyPayload(dbPath, folder, file);
-    const expected = recordOwnership(folder, file, payload, dbPath);
+    copyPayload(dbPath, folder, file);
+    const expected = recordOwnership(folder, file, dbPath);
     fs.mkdirSync(path.join(folder, MARKER), 0o700);
     const generation = generationAt(folder);
     // Shares can change inode or ctime between reads of identical bytes.
     // Require equality with the closed source even when metadata looks stable.
-    if (generation?.proof?.name !== expected.name || digest(file) !== expected.hash)
+    if (generation?.proof.name !== expected.name || digest(file) !== expected.hash)
       throw new Error('Invalid pre-restore copy.');
+    const payload = stat(file);
+    publishedInodes.set(file, payload.ino);
     return { file, stat: payload, generation };
   } catch {
     // The HTTP error handler logs the exception. Keep private paths out of it.
@@ -148,7 +156,7 @@ function standalone(file: string, managed: boolean): fs.BigIntStats | undefined 
   if (
     value.isFile() &&
     (value.nlink === 1n || (managed && !(value.nlink > 1n))) &&
-    value.ino &&
+    (managed || value.ino) &&
     value.size > 0n &&
     !hasJournal(file)
   )
@@ -156,12 +164,16 @@ function standalone(file: string, managed: boolean): fs.BigIntStats | undefined 
 }
 
 export function candidate(entry: string): RestoreCopy | undefined {
-  const grouped = entry.endsWith('.copy');
+  if (!eligibleName(path.basename(entry))) return;
+  const grouped = entry.endsWith(MANAGED_SUFFIX);
   const generation = grouped ? generationAt(entry) : undefined;
-  if (grouped && (!generation?.dir.ino || !generation.marker.ino)) return;
+  if (grouped && !generation) return;
   const file = grouped ? path.join(entry, PAYLOAD) : entry;
-  const payload = standalone(file, !!generation?.proof);
-  if (payload) return { file, stat: payload, generation };
+  const payload = standalone(file, grouped);
+  if (!payload) return;
+  const published = publishedInodes.get(file);
+  if (published && payload.ino && published !== payload.ino) return;
+  return { file, stat: payload, generation };
 }
 
 function sameNode(a: fs.BigIntStats, b: fs.BigIntStats): boolean {
@@ -174,21 +186,13 @@ export function unchanged(a: fs.BigIntStats, b: fs.BigIntStats): boolean {
 
 export function verifiedBytes(copy: RestoreCopy, bytes: string): boolean {
   const generation = copy.generation;
-  if (!generation?.proof) return true;
-  return ownsPayload(
-    path.dirname(copy.file),
-    generation.dir,
-    copy.stat,
-    generation.proof.name,
-    bytes,
-  );
+  if (!generation) return true;
+  return ownsPayload(path.dirname(copy.file), generation.proof.name, bytes);
 }
 
 function sameProof(expected: Generation, current: Generation): boolean {
-  if (!expected.proof) return !current.proof;
   return (
-    current.proof?.name === expected.proof.name &&
-    unchanged(expected.proof.stat, current.proof.stat)
+    current.proof.name === expected.proof.name && unchanged(expected.proof.stat, current.proof.stat)
   );
 }
 
@@ -203,7 +207,7 @@ export function sameCopy(copy: RestoreCopy): boolean {
     )
       return false;
   }
-  const payload = standalone(copy.file, !!copy.generation?.proof);
+  const payload = standalone(copy.file, !!copy.generation);
   return !!payload && unchanged(copy.stat, payload);
 }
 
@@ -216,11 +220,24 @@ function withdraw(folder: string, generation: Generation): void {
   if (
     !dir.isDirectory() ||
     !sameNode(generation.dir, dir) ||
-    !contents(folder, proof ? [PAYLOAD, proof.name] : [PAYLOAD])
+    !contents(folder, [PAYLOAD, proof.name])
   )
     throw new Error('Pre-restore directory changed.');
-  if (proof && !unchanged(proof.stat, stat(path.join(folder, proof.name))))
+  if (!unchanged(proof.stat, stat(path.join(folder, proof.name))))
     throw new Error('Pre-restore receipt changed.');
+}
+
+// Compare two opened files across marker removal. Some providers change the
+// directory lookup metadata as the marker appears or disappears.
+function removalIdentity(file: string): fs.BigIntStats {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const info = fs.fstatSync(fd, { bigint: true });
+    if (!info.isFile() || info.nlink > 1n) throw new Error('Unexpected restore link.');
+    return info;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export function removeCopy(copy: RestoreCopy): void {
@@ -228,11 +245,19 @@ export function removeCopy(copy: RestoreCopy): void {
     throw new Error('Pre-restore copy changed.');
   const folder = path.dirname(copy.file);
   if (copy.generation) {
+    const before = removalIdentity(copy.file);
     withdraw(folder, copy.generation);
-    const payload = standalone(copy.file, !!copy.generation.proof);
-    if (!payload || !unchanged(copy.stat, payload)) throw new Error('Pre-restore payload changed.');
+    if (
+      !standalone(copy.file, true) ||
+      !unchanged(before, removalIdentity(copy.file)) ||
+      !verifiedBytes(copy, copy.file)
+    )
+      throw new Error('Pre-restore payload changed.');
   }
   fs.unlinkSync(copy.file);
-  if (copy.generation?.proof) fs.rmdirSync(path.join(folder, copy.generation.proof.name));
-  if (copy.generation) fs.rmdirSync(folder);
+  if (copy.generation) {
+    publishedInodes.delete(copy.file);
+    fs.rmdirSync(path.join(folder, copy.generation.proof.name));
+    fs.rmdirSync(folder);
+  }
 }
