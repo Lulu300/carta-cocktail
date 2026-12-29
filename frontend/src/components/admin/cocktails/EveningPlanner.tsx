@@ -2,16 +2,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEveningSimulation } from '../../../queries/evening';
 import { MAX_EVENING_GLASSES, type CocktailRef } from '../../../types';
+import { isValidGlassCount } from '../../../utils/glassCount';
 import Button from '../../ui/Button';
 import Field from '../../ui/Field';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
 import FormError from '../FormError';
 import EveningResults from './EveningResults';
-
-function validCount(text: string) {
-  return /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_EVENING_GLASSES;
-}
 
 export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[] }) {
   const { t } = useTranslation();
@@ -20,7 +17,8 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
   const [counts, setCounts] = useState<Record<number, string>>({});
   const simulation = useEveningSimulation();
   const orders = selection.map(({ id, name }) => ({ id, name, count: counts[id] ?? '1' }));
-  const ready = orders.length > 0 && orders.every(({ count }) => validCount(count));
+  const ready =
+    orders.length > 0 && orders.every(({ count }) => isValidGlassCount(count, MAX_EVENING_GLASSES));
 
   return (
     <>
@@ -51,7 +49,7 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
                 key={id}
                 label={t('cocktails.evening.glasses', { name })}
                 error={
-                  validCount(count)
+                  isValidGlassCount(count, MAX_EVENING_GLASSES)
                     ? undefined
                     : t('public.invalidGlassCount', { max: MAX_EVENING_GLASSES })
                 }

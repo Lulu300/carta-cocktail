@@ -88,7 +88,11 @@ export interface RecipeLine {
   id: number;
   sourceType: string;
   quantity: number;
-  unit: { abbreviation: string; conversionFactorToMl: number | null };
+  unit: {
+    abbreviation: string;
+    abbreviationTranslations?: string | null;
+    conversionFactorToMl: number | null;
+  };
   bottleId: number | null;
   categoryId: number | null;
   ingredientId: number | null;
@@ -319,16 +323,23 @@ function checkEveningLine(
   line: RecipeLine,
   resolution: LineResolution,
 ): EveningCheck | null {
+  if (resolution.kind === 'volume' && resolution.requiredMl !== null) return null;
   const details = {
     cocktailId,
     cocktailIngredientId: line.id,
     quantity: line.quantity,
     unit: line.unit.abbreviation,
+    abbreviationTranslations: parseTranslations(line.unit.abbreviationTranslations),
   };
   if (resolution.kind === 'volume') {
-    if (resolution.requiredMl !== null) return null;
-    const { name, nameTranslations, hasStock } = resolution.resource;
-    return { ...details, name, nameTranslations, reason: hasStock ? 'unmeasured' : 'noStock' };
+    const { name, nameTranslations, hasStock, sourceType, sourceId } = resolution.resource;
+    return {
+      ...details,
+      name,
+      nameTranslations,
+      ...(sourceType === 'BOTTLE' && { bottleId: sourceId }),
+      reason: hasStock ? 'unmeasured' : 'noStock',
+    };
   }
   if (resolution.kind === 'ingredient') {
     const { name, nameTranslations, isAvailable } = resolution.ingredient;
@@ -381,7 +392,7 @@ export function computeEvening(
 export async function simulateEvening(plan: EveningPlan): Promise<EveningSimulation> {
   const ids = plan.recipes.map(({ cocktailId }) => cocktailId);
   if (new Set(ids).size !== ids.length) throw new BadRequestError('errors.duplicateEveningRecipe');
-  return computeEvening(plan, await loadStock(prisma, ids));
+  return computeEvening(plan, await loadStock(prisma, ids, { translateUnits: true }));
 }
 
 // A preferred bottle moved to another category keeps its link to the line, for the day it
@@ -563,6 +574,7 @@ export function buildStockSnapshot(
 export async function loadStock(
   db: AvailabilityDb = prisma,
   cocktailIds?: number[],
+  { translateUnits = false } = {},
 ): Promise<AvailabilityData> {
   const [bottles, categories, ingredients, cocktails] = await parallelReads([
     db.bottle.findMany({
@@ -585,7 +597,13 @@ export async function loadStock(
             bottleId: true,
             categoryId: true,
             ingredientId: true,
-            unit: { select: { abbreviation: true, conversionFactorToMl: true } },
+            unit: {
+              select: {
+                abbreviation: true,
+                abbreviationTranslations: translateUnits,
+                conversionFactorToMl: true,
+              },
+            },
             preferredBottles: { select: { bottleId: true } },
           },
           orderBy: { position: 'asc' },

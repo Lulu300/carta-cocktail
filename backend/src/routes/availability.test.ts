@@ -75,6 +75,17 @@ describe('POST /api/availability/evening', () => {
     },
   );
 
+  it('rejects a plan over the JSON parser limit without simulating a partial selection', async () => {
+    const recipes = Array.from({ length: 4000 }, (_, index) => ({
+      cocktailId: index + 1,
+      glasses: 1,
+    }));
+    const response = await simulate(...recipes).set('Accept-Language', 'fr');
+    expect(response.status).toBe(413);
+    expect(response.body.error).toContain('Le fichier ou la requête est trop volumineux');
+    expect(response.body).not.toHaveProperty('volumes');
+  });
+
   it('combines 200 and 120 ml on one bottle without changing the stock between simulations', async () => {
     const unit = await seedUnit();
     const bottle = await seedBottle({ capacityMl: 600, remainingPercent: 50 });
@@ -164,6 +175,30 @@ describe('POST /api/availability/evening', () => {
       volumes: [{ sourceType: 'CATEGORY', requiredMl: 320, availableMl: 300, missingMl: 20 }],
       checks: [],
     });
+  });
+
+  it('returns unit translations and the exact bottle on unmeasured lines', async () => {
+    const unit = await seedUnit({
+      name: 'Feuille',
+      abbreviation: 'feuille',
+      abbreviationTranslations: '{"en":"leaf","fr":"feuille"}',
+      conversionFactorToMl: null,
+    });
+    const mint = await seedIngredient({ name: 'Mint' });
+    const bottle = await seedBottle();
+    const recipe = await seedCocktailUsing('Sour', unit.id, [
+      { sourceType: 'INGREDIENT', ingredientId: mint.id },
+      { sourceType: 'BOTTLE', bottleId: bottle.id },
+    ]);
+    const result = await simulate({ cocktailId: recipe.id, glasses: 1 });
+    expect(result.body.checks).toMatchObject([
+      {
+        unit: 'feuille',
+        abbreviationTranslations: { en: 'leaf', fr: 'feuille' },
+        reason: 'ingredient',
+      },
+      { unit: 'feuille', bottleId: bottle.id, reason: 'unmeasured' },
+    ]);
   });
 
   it('lists unquantified, orphan and empty recipes even with enough measured stock', async () => {

@@ -394,6 +394,8 @@ export type EveningSimulation = {
         quantity: number;
         unit: string;
         reason: 'ingredient' | 'unavailable' | 'unknownSource' | 'unmeasured' | 'noStock';
+        abbreviationTranslations?: Record<string, string> | null;
+        bottleId?: number;
       }
   )[];
 };

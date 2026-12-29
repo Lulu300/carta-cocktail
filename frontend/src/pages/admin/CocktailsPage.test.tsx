@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, within, createTestQueryClient } from '../../test/test-utils';
+import { act, screen, waitFor, within, createTestQueryClient } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
@@ -74,6 +74,7 @@ describe('CocktailsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(exportCocktailsAsZip).mockResolvedValue(undefined);
     mockCocktails([mojito, negroni]);
     mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
   });
@@ -382,6 +383,42 @@ describe('CocktailsPage', () => {
     );
   });
 
+  it.each(['success', 'failure'])('keeps an evening open after a late ZIP %s', async (outcome) => {
+    let finish = () => {};
+    const pending = new Promise<void>((resolve, reject) => {
+      finish = () => (outcome === 'success' ? resolve() : reject(new Error('Old ZIP failed')));
+    });
+    vi.mocked(exportCocktailsAsZip).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    const click = (name: string) => user.click(screen.getByRole('button', { name }));
+    await click('Batch export');
+    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+    await click('Export ZIP (1)');
+    expect(exportCocktailsAsZip).toHaveBeenCalledWith([1]);
+    await click('Cancel');
+    await click('Plan an evening');
+    await user.click(screen.getByLabelText('Select all'));
+    await click('Set glass counts (2)');
+    const glasses = (name: string) =>
+      screen.getByRole('spinbutton', { name: 'Glasses of ' + name });
+    await user.clear(glasses('Mojito'));
+    await user.type(glasses('Mojito'), '4');
+    await user.clear(glasses('Negroni'));
+    await user.type(glasses('Negroni'), '3');
+    await act(async () => {
+      finish();
+      await pending.catch(() => {});
+    });
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(glasses('Mojito')).toHaveValue(4);
+    expect(glasses('Negroni')).toHaveValue(3);
+    expect(screen.queryByText('Old ZIP failed')).toBeNull();
+    await click('Close');
+    expect(screen.getByLabelText('Select all')).toBeChecked();
+  });
+
   it('reports a failed batch export in a toast and keeps the selection', async () => {
     const user = userEvent.setup();
     vi.mocked(exportCocktailsAsZip).mockRejectedValue(new Error('Export failed'));
@@ -456,6 +493,7 @@ describe('CocktailsPage', () => {
     await waitFor(() => {
       expect(exportCocktailsAsZip).toHaveBeenCalledWith([2]);
     });
+    expect(await screen.findByRole('button', { name: 'Batch export' })).toBeVisible();
   });
 
   it('lists the stock warnings, among them the category lines without an available preferred bottle', async () => {

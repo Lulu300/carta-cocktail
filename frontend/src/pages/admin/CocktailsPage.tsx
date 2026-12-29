@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePagination } from '../../hooks/usePagination';
@@ -21,6 +21,7 @@ import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
 import CocktailListItem from '../../components/admin/cocktails/CocktailListItem';
 import EveningPlanner from '../../components/admin/cocktails/EveningPlanner';
+import { eveningNames } from '../../components/admin/cocktails/eveningNames';
 import ViewModeToggle, { type ViewMode } from '../../components/admin/cocktails/ViewModeToggle';
 import {
   useCocktailFilters,
@@ -64,9 +65,22 @@ export default function CocktailsPage() {
   const [showImport, setShowImport] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'export' | 'evening' | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const pendingExport = useRef<Promise<void> | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
   const cocktails = useMemo(() => cocktailsQuery.data ?? [], [cocktailsQuery.data]);
+  // Keep the same markers when search or pagination hides a namesake.
+  const labels = useMemo(
+    () =>
+      selectionMode === 'evening'
+        ? eveningNames(new Map(cocktails.map(({ id, name }) => [id, name])))
+        : null,
+    [cocktails, selectionMode],
+  );
+  const forSelection = (cocktail: Cocktail) => {
+    const name = labels?.get(cocktail.id);
+    return name && name !== cocktail.name ? { ...cocktail, name } : cocktail;
+  };
   const filters = useCocktailFilters(cocktails, availabilityQuery.data);
   const { filteredCocktails } = filters;
   const needsAvailability = filters.partialResults && !availabilityQuery.data;
@@ -97,19 +111,25 @@ export default function CocktailsPage() {
   };
 
   const exitSelectionMode = () => {
+    // A ZIP may still finish downloading after the user starts a different selection.
+    pendingExport.current = null;
+    setIsExporting(false);
     setSelectionMode(null);
     selection.clear();
   };
 
   const handleBatchExport = async () => {
+    const job = exportCocktailsAsZip([...selection.selected]);
+    pendingExport.current = job;
     setIsExporting(true);
     try {
-      await exportCocktailsAsZip([...selection.selected]);
-      exitSelectionMode();
+      await job;
+      if (pendingExport.current === job) exitSelectionMode();
     } catch (error) {
-      void reportExportFailure(error);
-    } finally {
+      if (pendingExport.current !== job) return;
+      pendingExport.current = null;
       setIsExporting(false);
+      void reportExportFailure(error);
     }
   };
 
@@ -141,7 +161,7 @@ export default function CocktailsPage() {
           {pagination.paginatedItems.map((cocktail) => (
             <Item
               key={cocktail.id}
-              cocktail={cocktail}
+              cocktail={forSelection(cocktail)}
               availability={availabilityQuery.data?.[cocktail.id]}
               availabilityLoading={availabilityQuery.isFetching}
               selectionMode={selectionMode !== null}
@@ -183,7 +203,9 @@ export default function CocktailsPage() {
               </label>
               {selectionMode === 'evening' ? (
                 <EveningPlanner
-                  cocktails={cocktails.filter(({ id }) => selection.isSelected(id))}
+                  cocktails={cocktails
+                    .filter(({ id }) => selection.isSelected(id))
+                    .map(forSelection)}
                 />
               ) : (
                 <Button

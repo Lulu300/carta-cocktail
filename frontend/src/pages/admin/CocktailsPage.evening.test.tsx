@@ -11,7 +11,7 @@ import {
   mockApiResponse,
   mockNetworkError,
 } from '../../test/msw/utils';
-import { screen, within } from '../../test/test-utils';
+import { createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
 import type { EveningSimulation } from '../../types';
 import CocktailsPage from './CocktailsPage';
 
@@ -58,6 +58,7 @@ const uncertain: EveningSimulation = {
     {
       cocktailId: 1,
       cocktailIngredientId: 9,
+      bottleId: 7,
       name: 'Reserva',
       nameTranslations: null,
       quantity: 3,
@@ -110,6 +111,7 @@ const french = {
 };
 
 async function openPlanner(text = english) {
+  const queryClient = createTestQueryClient();
   await i18n.changeLanguage(text.language);
   const user = userEvent.setup();
   mockApiResponse('get', '/api/cocktails', [
@@ -118,7 +120,7 @@ async function openPlanner(text = english) {
     buildCocktail({ id: 3, name: 'Negroni' }),
   ]);
   mockApiResponse('get', '/api/availability/cocktails', {});
-  renderWithFeedback(<CocktailsPage />);
+  renderWithFeedback(<CocktailsPage />, { queryClient });
   await user.click(screen.getByRole('button', { name: text.title }));
   expect(screen.getByRole('button', { name: `${text.choose} (0)` })).toBeDisabled();
   await user.click(await screen.findByRole('checkbox', { name: 'Mojito' }));
@@ -130,7 +132,7 @@ async function openPlanner(text = english) {
   const first = form.getByRole('spinbutton', { name: `${text.glasses} Daiquiri` });
   const second = form.getByRole('spinbutton', { name: `${text.glasses} Mojito` });
   const submit = form.getByRole('button', { name: text.submit });
-  return { user, dialog, form, first, second, submit };
+  return { user, dialog, form, first, second, submit, queryClient };
 }
 
 describe('Evening simulation', () => {
@@ -226,21 +228,161 @@ describe('Evening simulation', () => {
     expect(form.getByText(french.gap)).toBeVisible();
   });
 
-  it('discards an in-flight response when the counts change and clears results on close', async () => {
-    const { user, form, first, submit } = await openPlanner();
+  it('ignores a response that arrives after the new counts were checked', async () => {
+    const { user, form, first, submit, queryClient } = await openPlanner();
     const release = holdApiResponse('post', endpoint, covered);
     await user.click(submit);
     expect(submit).toBeDisabled();
     await user.clear(first);
     await user.type(first, '4');
-    release();
     mockApiResponse('post', endpoint, shortage);
     await user.click(submit);
     expect(await form.findByText(english.gap)).toBeVisible();
+    expect(queryClient.isMutating()).toBe(1);
+    release();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(form.getByText(english.gap)).toBeVisible();
     expect(form.queryByText(english.covered)).toBeNull();
     await user.click(form.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Set glass counts (2)' }));
     expect(screen.queryByText(english.gap)).toBeNull();
     expect(screen.getByRole('spinbutton', { name: 'Glasses of Daiquiri' })).toHaveValue(4);
+  });
+
+  it('detaches a pending request when reopening with a different selection', async () => {
+    const { user, form, submit, queryClient } = await openPlanner();
+    const release = holdApiResponse('post', endpoint, covered);
+    await user.click(submit);
+    expect(submit).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Negroni' }));
+    await user.click(screen.getByRole('button', { name: 'Set glass counts (2)' }));
+    expect(form.getByRole('spinbutton', { name: 'Glasses of Negroni' })).toHaveValue(1);
+    release();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(form.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('uses the same ids for namesakes in the grid, list, counts and checks', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/cocktails', [
+      buildCocktail({ id: 42, name: 'Sour', description: 'Original' }),
+      buildCocktail({ id: 16, name: 'Sour', description: 'Twist' }),
+    ]);
+    mockApiResponse('get', '/api/availability/cocktails', {});
+    renderWithFeedback(<CocktailsPage />);
+    await screen.findByText('Original');
+    const click = (name: string) => user.click(screen.getByRole('button', { name }));
+    await click('Plan an evening');
+    expect(screen.getByRole('heading', { name: 'Sour #42' })).toBeVisible();
+    await user.click(screen.getByRole('checkbox', { name: 'Sour #42' }));
+    await click('List view');
+    const search = screen.getByPlaceholderText('Search...');
+    await user.type(search, 'Twist');
+    expect(screen.getByRole('heading', { name: 'Sour #16' })).toBeVisible();
+    await user.click(screen.getByRole('checkbox', { name: 'Sour #16' }));
+    await click('Set glass counts (2)');
+    for (const [id, count] of [
+      [42, 4],
+      [16, 3],
+    ]) {
+      const field = screen.getByRole('spinbutton', { name: 'Glasses of Sour #' + id });
+      await user.clear(field);
+      await user.type(field, String(count));
+    }
+    const result: EveningSimulation = {
+      feasible: false,
+      volumes: [],
+      checks: [
+        {
+          cocktailId: 16,
+          cocktailIngredientId: 5,
+          quantity: 3,
+          unit: 'cl',
+          name: '',
+          nameTranslations: null,
+          reason: 'unknownSource',
+        },
+      ],
+    };
+    mockApiResponse('post', endpoint, result);
+    const sent = captureRequest('post', endpoint);
+    await click(english.submit);
+    expect(await sent.body).toEqual({
+      recipes: [
+        { cocktailId: 42, glasses: 4 },
+        { cocktailId: 16, glasses: 3 },
+      ],
+    });
+    await screen.findByText(english.warning);
+    const status = within(screen.getByRole('dialog')).getByRole('status');
+    expect(status).toHaveTextContent('Sour #16 · 3 cl');
+    expect(status).not.toHaveTextContent('Sour #42');
+  });
+
+  it('distinguishes namesake bottles by id in both volumes and checks', async () => {
+    const { user, form, submit } = await openPlanner();
+    const result: EveningSimulation = {
+      feasible: false,
+      volumes: [bottle, { ...bottle, sourceId: 17, availableMl: 310, missingMl: 10 }],
+      checks: [
+        {
+          cocktailId: 2,
+          cocktailIngredientId: 15,
+          name: 'Reserva',
+          nameTranslations: null,
+          quantity: 1,
+          unit: 'g',
+          reason: 'unmeasured',
+          bottleId: 17,
+        },
+      ],
+    };
+    mockApiResponse('post', endpoint, result);
+    await user.click(submit);
+    await form.findByText(english.gap);
+    const status = form.getByRole('status');
+    expect(status).toHaveTextContent('Bottle · Reserva #7');
+    expect(status).toHaveTextContent('Bottle · Reserva #17');
+    expect(status).toHaveTextContent('Mojito · Reserva #17 1 g');
+  });
+
+  it.each([
+    [english, 'Mint 1 leaf'],
+    [french, 'Menthe 1 feuille'],
+  ] as const)('localizes a leaf in $language', async (text, expected) => {
+    const { user, form, submit } = await openPlanner(text);
+    const result: EveningSimulation = {
+      feasible: false,
+      volumes: [],
+      checks: [
+        {
+          cocktailId: 1,
+          cocktailIngredientId: 11,
+          quantity: 1,
+          unit: 'feuille',
+          abbreviationTranslations: { en: 'leaf', fr: 'feuille' },
+          name: 'Menthe',
+          nameTranslations: { en: 'Mint', fr: 'Menthe' },
+          reason: 'ingredient',
+        },
+      ],
+    };
+    mockApiResponse('post', endpoint, result);
+    await user.click(submit);
+    await form.findByText(text.warning);
+    expect(form.getByRole('status')).toHaveTextContent(expected);
+  });
+
+  it('distinguishes required and available quantities for a tiny shortfall', async () => {
+    const { user, form, submit } = await openPlanner(french);
+    mockApiResponse('post', endpoint, {
+      ...shortage,
+      volumes: [{ ...bottle, requiredMl: 30.0004, availableMl: 30, missingMl: 0.0004 }],
+    });
+    await user.click(submit);
+    await form.findByText('Il manque 0,0004 ml');
+    expect(form.getByRole('status')).toHaveTextContent('30,0004 ml nécessaires · 30 ml en stock');
   });
 });

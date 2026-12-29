@@ -101,6 +101,8 @@ const EveningCheck = z.union([
     cocktailIngredientId: Id,
     quantity: z.number(),
     unit: z.string(),
+    abbreviationTranslations: StoredTranslations.optional(),
+    bottleId: Id.optional(),
     reason: z.enum(['unknownSource', 'unmeasured', 'noStock', 'ingredient', 'unavailable']),
   }),
 ]);

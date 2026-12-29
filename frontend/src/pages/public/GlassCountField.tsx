@@ -2,12 +2,9 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Input from '../../components/ui/Input';
 import { cx } from '../../components/ui/classNames';
+import { isValidGlassCount } from '../../utils/glassCount';
 
 const MAX_GLASSES = 999;
-
-function isValidCount(text: string): boolean {
-  return /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_GLASSES;
-}
 
 interface GlassCountFieldProps {
   glasses: number;
@@ -24,11 +21,11 @@ export default function GlassCountField({ glasses, onChange }: GlassCountFieldPr
   const errorId = useId();
   // As typed, so that the field can be emptied before the next number
   const [draft, setDraft] = useState<string | null>(null);
-  const isInvalid = draft !== null && !isValidCount(draft);
+  const isInvalid = draft !== null && !isValidGlassCount(draft, MAX_GLASSES);
 
   const handleChange = (text: string) => {
     setDraft(text);
-    if (isValidCount(text)) onChange(Number(text));
+    if (isValidGlassCount(text, MAX_GLASSES)) onChange(Number(text));
   };
 
   return (
