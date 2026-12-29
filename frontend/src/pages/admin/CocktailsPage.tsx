@@ -20,6 +20,7 @@ import { QueryError } from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
 import CocktailListItem from '../../components/admin/cocktails/CocktailListItem';
+import EveningPlanner from '../../components/admin/cocktails/EveningPlanner';
 import ViewModeToggle, { type ViewMode } from '../../components/admin/cocktails/ViewModeToggle';
 import {
   useCocktailFilters,
@@ -61,7 +62,7 @@ export default function CocktailsPage() {
   const remove = useDeleteCocktail();
   const selection = useSelection<number>();
   const [showImport, setShowImport] = useState(false);
-  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectionMode, setSelectionMode] = useState<'export' | 'evening' | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
@@ -96,7 +97,7 @@ export default function CocktailsPage() {
   };
 
   const exitSelectionMode = () => {
-    setSelectionMode(false);
+    setSelectionMode(null);
     selection.clear();
   };
 
@@ -143,7 +144,7 @@ export default function CocktailsPage() {
               cocktail={cocktail}
               availability={availabilityQuery.data?.[cocktail.id]}
               availabilityLoading={availabilityQuery.isFetching}
-              selectionMode={selectionMode}
+              selectionMode={selectionMode !== null}
               isSelected={selection.isSelected(cocktail.id)}
               onToggle={selection.toggle}
               onDelete={handleDelete}
@@ -180,20 +181,29 @@ export default function CocktailsPage() {
                 />
                 {t('cocktails.selectAll')}
               </label>
-              <Button
-                onClick={handleBatchExport}
-                disabled={selection.selected.size === 0}
-                loading={isExporting}
-              >
-                {t('cocktails.exportZip', { count: selection.selected.size })}
-              </Button>
+              {selectionMode === 'evening' ? (
+                <EveningPlanner
+                  cocktails={cocktails.filter(({ id }) => selection.isSelected(id))}
+                />
+              ) : (
+                <Button
+                  onClick={handleBatchExport}
+                  disabled={selection.selected.size === 0}
+                  loading={isExporting}
+                >
+                  {t('cocktails.exportZip', { count: selection.selected.size })}
+                </Button>
+              )}
               <Button variant="ghost" onClick={exitSelectionMode}>
                 {t('common.cancel')}
               </Button>
             </>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => setSelectionMode(true)}>
+              <Button variant="secondary" onClick={() => setSelectionMode('evening')}>
+                {t('cocktails.evening.title')}
+              </Button>
+              <Button variant="ghost" onClick={() => setSelectionMode('export')}>
                 <Icon name="download" />
                 {t('cocktails.batchExport')}
               </Button>

@@ -69,3 +69,45 @@ export const CocktailAvailability = z.strictObject({
 
 /** Availability of every cocktail, keyed by cocktail id. */
 export const CocktailAvailabilities = z.record(z.string(), CocktailAvailability);
+
+export const MAX_EVENING_GLASSES = 999;
+
+export const EveningPlan = z.object({
+  recipes: z
+    .array(
+      z.object({
+        cocktailId: Id.max(2_147_483_647),
+        glasses: z.number().int().positive().max(MAX_EVENING_GLASSES),
+      }),
+    )
+    .min(1),
+});
+export const eveningRequest = { body: EveningPlan };
+export type EveningPlan = z.output<typeof EveningPlan>;
+
+const EveningVolume = LocalizedName.extend({
+  sourceType: z.enum(['BOTTLE', 'CATEGORY']),
+  sourceId: Id,
+  /** Category totals include the demands on named bottles in that category. */
+  requiredMl: z.number().positive(),
+  availableMl: z.number().nonnegative(),
+  missingMl: z.number().nonnegative(),
+});
+
+const EveningCheck = z.union([
+  z.strictObject({ cocktailId: Id, reason: z.literal('emptyRecipe') }),
+  LocalizedName.extend({
+    cocktailId: Id,
+    cocktailIngredientId: Id,
+    quantity: z.number(),
+    unit: z.string(),
+    reason: z.enum(['unknownSource', 'unmeasured', 'noStock', 'ingredient', 'unavailable']),
+  }),
+]);
+
+export const EveningSimulation = z.strictObject({
+  feasible: z.boolean(),
+  volumes: z.array(EveningVolume),
+  checks: z.array(EveningCheck),
+});
+export type EveningSimulation = z.output<typeof EveningSimulation>;
