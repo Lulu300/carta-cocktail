@@ -417,7 +417,7 @@
       "title": "Simuler une soirée",
       "choose": "Choisir les quantités ({{count}})",
       "explanation": "Indiquez le nombre de verres de chaque cocktail. Cette simulation ne modifie pas le stock.",
-      "glasses": "Verres de {{name}}",
+      "glasses": "Verres pour {{name}}",
       "simulate": "Vérifier le stock",
       "covered": "Le stock suffit pour la soirée.",
       "short": "Le stock ne suffit pas pour la soirée.",

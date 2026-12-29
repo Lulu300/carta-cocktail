@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEveningSimulation } from '../../../queries/evening';
 import { MAX_EVENING_GLASSES, type CocktailRef } from '../../../types';
@@ -7,6 +7,7 @@ import Button from '../../ui/Button';
 import Field from '../../ui/Field';
 import Input from '../../ui/Input';
 import Modal from '../../ui/Modal';
+import Spinner from '../../ui/Spinner';
 import FormError from '../FormError';
 import EveningResults from './EveningResults';
 
@@ -16,6 +17,15 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
   const [selection, setSelection] = useState<CocktailRef[]>([]);
   const [counts, setCounts] = useState<Record<number, string>>({});
   const simulation = useEveningSimulation();
+  const submit = useRef<HTMLButtonElement>(null);
+  // Two submit events can precede the pending render. Editing or closing detaches
+  // the old request and its callbacks so the next plan can run immediately.
+  const submitting = useRef(false);
+  const { reset } = simulation;
+  const detach = useCallback(() => {
+    submitting.current = false;
+    reset();
+  }, [reset]);
   const orders = selection.map(({ id, name }) => ({ id, name, count: counts[id] ?? '1' }));
   const ready =
     orders.length > 0 && orders.every(({ count }) => isValidGlassCount(count, MAX_EVENING_GLASSES));
@@ -36,10 +46,21 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!ready || simulation.isPending) return;
-            simulation.mutate({
-              recipes: orders.map(({ id, count }) => ({ cocktailId: id, glasses: Number(count) })),
-            });
+            if (!ready || submitting.current) return;
+            submitting.current = true;
+            simulation.mutate(
+              {
+                recipes: orders.map(({ id, count }) => ({
+                  cocktailId: id,
+                  glasses: Number(count),
+                })),
+              },
+              {
+                onSettled: () => {
+                  submitting.current = false;
+                },
+              },
+            );
           }}
         >
           <p className="text-small text-fg-muted">{t('cocktails.evening.explanation')}</p>
@@ -64,17 +85,26 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
                   value={count}
                   onClick={(event) => event.currentTarget.select()}
                   onChange={(event) => {
-                    simulation.reset();
+                    detach();
                     setCounts({ ...counts, [id]: event.target.value });
                   }}
                 />
               </Field>
             ))}
           </div>
-          <Button type="submit" disabled={!ready} loading={simulation.isPending}>
+          {/* Native disabling during a request drops keyboard focus and breaks Page Down. */}
+          <Button
+            ref={submit}
+            type="submit"
+            disabled={!ready}
+            aria-busy={simulation.isPending || undefined}
+            aria-disabled={simulation.isPending || undefined}
+            className={simulation.isPending ? 'cursor-wait' : undefined}
+          >
+            {simulation.isPending && <Spinner aria-hidden="true" />}
             {t('cocktails.evening.simulate')}
           </Button>
-          <FormError mutation={simulation} />
+          <FormError mutation={simulation} detach={detach} focusErrorFrom={submit} />
           <div role="status">
             {simulation.isPending && t('common.loading')}
             {simulation.data && <EveningResults result={simulation.data} cocktails={selection} />}

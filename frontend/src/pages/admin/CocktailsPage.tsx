@@ -195,6 +195,7 @@ export default function CocktailsPage() {
               <label className="flex items-center gap-2 text-sm text-fg-muted cursor-pointer">
                 <input
                   type="checkbox"
+                  autoFocus={selectionMode === 'evening'}
                   checked={allFilteredSelected}
                   onChange={(event) => selection.setAll(filteredIds, event.target.checked)}
                   className="size-4 rounded-sm bg-surface-2 border-line-strong accent-accent"

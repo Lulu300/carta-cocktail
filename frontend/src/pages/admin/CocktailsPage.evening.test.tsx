@@ -11,7 +11,7 @@ import {
   mockApiResponse,
   mockNetworkError,
 } from '../../test/msw/utils';
-import { createTestQueryClient, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
 import type { EveningSimulation } from '../../types';
 import CocktailsPage from './CocktailsPage';
 
@@ -97,7 +97,7 @@ const french = {
   language: 'fr',
   title: 'Simuler une soirée',
   choose: 'Choisir les quantités',
-  glasses: 'Verres de',
+  glasses: 'Verres pour',
   submit: 'Vérifier le stock',
   invalid: 'Nombre entier de 1 à 999',
   total: '320 ml nécessaires · 300 ml en stock',
@@ -137,6 +137,84 @@ async function openPlanner(text = english) {
 
 describe('Evening simulation', () => {
   afterEach(clearToasts);
+
+  it('moves keyboard focus to the selection and then to the glass count trigger', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/cocktails', [buildCocktail({ id: 1, name: 'Aurora' })]);
+    mockApiResponse('get', '/api/availability/cocktails', {});
+    renderWithFeedback(<CocktailsPage />);
+    await screen.findByText('Aurora');
+    screen.getByRole('button', { name: english.title }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveFocus();
+    await user.keyboard(' ');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Set glass counts (1)' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('spinbutton', { name: 'Glasses of Aurora' })).toHaveValue(1);
+  });
+
+  it('keeps focus and submits once while waiting, including a direct form submit', async () => {
+    const { user, second, submit, form } = await openPlanner();
+    const release = holdApiResponse('post', endpoint, covered);
+    const requests = captureRequest('post', endpoint);
+    await user.click(second);
+    await user.tab();
+    expect(submit).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await requests.body;
+    expect(submit).toBeEnabled();
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
+    expect(submit).toHaveFocus();
+    await user.keyboard('{Enter} ');
+    const element = submit.closest('form');
+    if (!element) throw new Error('Missing evening form');
+    fireEvent.submit(element);
+    release();
+    expect(await form.findByText(english.covered)).toBeVisible();
+    expect(requests.count()).toBe(1);
+    expect(submit).toHaveFocus();
+    expect(submit).not.toHaveAttribute('aria-busy');
+    expect(submit).not.toHaveAttribute('aria-disabled');
+    mockApiResponse('post', endpoint, shortage);
+    await user.keyboard('{Enter}');
+    expect(await form.findByText(english.gap)).toBeVisible();
+  });
+
+  it('ignores a second submit before the pending state has rendered', async () => {
+    const { submit, form } = await openPlanner();
+    const release = holdApiResponse('post', endpoint, covered);
+    const requests = captureRequest('post', endpoint);
+    const element = submit.closest('form');
+    if (!element) throw new Error('Missing evening form');
+    fireEvent.submit(element);
+    fireEvent.submit(element);
+    await requests.body;
+    release();
+    expect(await form.findByText(english.covered)).toBeVisible();
+    expect(requests.count()).toBe(1);
+  });
+
+  it.each([200, 404])(
+    'preserves a field focused during a pending request on HTTP %i',
+    async (status) => {
+      const { user, form, second, submit } = await openPlanner();
+      const failure = 'A selected cocktail no longer exists.';
+      const release = holdApiResponse(
+        'post',
+        endpoint,
+        status === 200 ? covered : { error: failure },
+        status,
+      );
+      await user.click(submit);
+      await user.tab({ shift: true });
+      expect(second).toHaveFocus();
+      release();
+      expect(await form.findByText(status === 200 ? english.covered : failure)).toBeVisible();
+      expect(second).toHaveFocus();
+    },
+  );
 
   it.each([english, french])(
     'updates counts, shortages and unresolved lines in $language',
@@ -201,11 +279,18 @@ describe('Evening simulation', () => {
       expect(first).toBeInvalid();
       await user.keyboard('{Enter}');
     }
+    const element = submit.closest('form');
+    if (!element) throw new Error('Missing evening form');
+    fireEvent.submit(element);
     expect(sent.count()).toBe(0);
     await user.clear(first);
     await user.type(first, '999');
     await user.click(submit);
     expect(await form.findByText('A selected cocktail no longer exists.')).toBeVisible();
+    expect(sent.count()).toBe(1);
+    expect(form.getByRole('button', { name: 'Dismiss error' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(submit).toHaveFocus();
     expect(first).toHaveValue(999);
     expect(submit).toBeEnabled();
   });
@@ -232,7 +317,7 @@ describe('Evening simulation', () => {
     const { user, form, first, submit, queryClient } = await openPlanner();
     const release = holdApiResponse('post', endpoint, covered);
     await user.click(submit);
-    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute('aria-busy', 'true');
     await user.clear(first);
     await user.type(first, '4');
     mockApiResponse('post', endpoint, shortage);
@@ -249,20 +334,32 @@ describe('Evening simulation', () => {
     expect(screen.getByRole('spinbutton', { name: 'Glasses of Daiquiri' })).toHaveValue(4);
   });
 
-  it('detaches a pending request when reopening with a different selection', async () => {
-    const { user, form, submit, queryClient } = await openPlanner();
-    const release = holdApiResponse('post', endpoint, covered);
-    await user.click(submit);
-    expect(submit).toBeDisabled();
-    await user.click(form.getByRole('button', { name: 'Close' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Negroni' }));
-    await user.click(screen.getByRole('button', { name: 'Set glass counts (2)' }));
-    expect(form.getByRole('spinbutton', { name: 'Glasses of Negroni' })).toHaveValue(1);
-    release();
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(form.getByRole('status')).toBeEmptyDOMElement();
-  });
+  it.each([200, 404])(
+    'detaches a pending HTTP %i response when reopening with a different selection',
+    async (status) => {
+      const { user, form, submit, queryClient } = await openPlanner();
+      const release = holdApiResponse(
+        'post',
+        endpoint,
+        status === 200 ? covered : { error: 'No longer available' },
+        status,
+      );
+      await user.click(submit);
+      expect(submit).toHaveAttribute('aria-busy', 'true');
+      await user.click(form.getByRole('button', { name: 'Close' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Negroni' }));
+      await user.click(screen.getByRole('button', { name: 'Set glass counts (2)' }));
+      const negroni = form.getByRole('spinbutton', { name: 'Glasses of Negroni' });
+      expect(negroni).toHaveValue(1);
+      await user.click(negroni);
+      release();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(form.getByRole('status')).toBeEmptyDOMElement();
+      expect(form.getByRole('alert')).toBeEmptyDOMElement();
+      expect(negroni).toHaveFocus();
+    },
+  );
 
   it('uses the same ids for namesakes in the grid, list, counts and checks', async () => {
     const user = userEvent.setup();
