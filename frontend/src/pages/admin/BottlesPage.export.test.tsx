@@ -147,7 +147,7 @@ describe('export of the bottles shown', () => {
     await user.clear(field);
     expect(exportButton()).toHaveAccessibleName('Export 2 bottles');
     expect(await exportedIds(user)).toEqual([41, 42]);
-    expect(versions).toEqual(Array(6).fill('v1'));
+    await waitFor(() => expect(versions).toEqual(Array(6).fill('v1')));
   });
 
   it('does not export all bottles for a lone combining accent', async () => {
@@ -200,7 +200,7 @@ describe('export of the bottles shown', () => {
     expect(field).toHaveValue('White cre\u0300me');
     expect(window.location.search).toBe('?categoryId=9');
     expect(await exportedIds(user)).toEqual([31]);
-    expect(versions).toEqual(['v1', 'v1']);
+    await waitFor(() => expect(versions).toEqual(['v1', 'v1']));
   });
 
   it('exports the displayed order after accent-insensitive filters and a language switch', async () => {
@@ -232,7 +232,7 @@ describe('export of the bottles shown', () => {
     await user.click(screen.getByRole('button', { name: 'Catégorie' }));
     expect(await displayedBottles(user)).toEqual(linesOf([32, 31, 33], stock));
     expect(await exportedIds(user)).toEqual([32, 31, 33]);
-    expect(versions).toEqual(Array(6).fill('v1'));
+    await waitFor(() => expect(versions).toEqual(Array(6).fill('v1')));
   });
 
   it('orders locations by label while retaining distinct spellings and the original stock order', async () => {
@@ -254,7 +254,7 @@ describe('export of the bottles shown', () => {
     await user.click(suggestions.getByRole('option', { name: 'Étage' }));
     expect(location).toHaveValue('Étage');
     expect(await exportedIds(user)).toEqual([11, 12]);
-    expect(versions).toEqual(['v1', 'v1']);
+    await waitFor(() => expect(versions).toEqual(['v1', 'v1']));
   });
 
   it('exports the whole stock in the order of the page: groups together, then the history', async () => {

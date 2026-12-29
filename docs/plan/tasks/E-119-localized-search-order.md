@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [C-105]
-touches: [frontend/src/utils/cocktailSearch.ts, frontend/src/hooks/useSort.ts, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/ui/CategoryFilterInput.tsx, frontend/src/components/ui/LocationAutocomplete.tsx, frontend/src/components/ui/MultiSelectDropdown.tsx]
+touches: [frontend/src/utils/cocktailSearch.ts, frontend/src/hooks/useSort.ts, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/ui/CategoryFilterInput.tsx, frontend/src/components/ui/LocationAutocomplete.tsx, frontend/src/components/ui/MultiSelectDropdown.tsx, e2e/tests/bottle-export.spec.ts]
 sources: ["14-audit.md §S4"]
 branch: fix/E-119-localized-search-order
 pr:
@@ -64,3 +64,9 @@ Onze des 17 cas ciblés échouent avant correction. Pour « ^ », les deux deman
 Les filtres littéraux retirent désormais les accents combinés à une lettre. Un signe autonome reste significatif, y compris un accent combinant isolé. La fonction `normalize` des cocktails retrouve son implémentation d’origine. Le filtre de catégorie annule le surlignage au changement de langue, sans déplacer le focus ni effacer un choix validé. Le clavier commun reste inchangé.
 
 Les 17 cas passent après correction. Pour le nom, la catégorie et l’emplacement, l’écran et les demandes JSON et CSV retiennent 41 pour « ^ », 42 pour « AB » et les deux après effacement. Le simulateur de C-105 fournit le témoin `v1` et contrôle son retour. Ces essais ne téléchargent ni ne décodent de fichier réel. La mesure du JS public et les essais sur pile isolée restent à faire au créneau autorisé, puis la nouvelle tête doit être relue.
+
+### 2026-12-29 · Préparation des contrôles sur pile après relecture de `fb4f0991`
+
+La capture des demandes JSON et CSV peut précéder l’enregistrement des témoins par le gestionnaire simulé. Aucun échec observé. Les quatre assertions concernées attendent désormais que le gestionnaire ait enregistré deux ou six témoins selon le scénario. Les contrôles de format et d’identifiants restent inchangés.
+
+Extension de `touches` à `e2e/tests/bottle-export.spec.ts` pour contrôler les fichiers au prochain créneau autorisé. Le parcours de C-105 crée « Crème de cacao » et saisit « Creme de cacao » avec le même suffixe unique, sans choisir de suggestion. Il conserve le contrôle de l’URL sans identifiant, des cinq bouteilles dans l’ordre affiché et du nom accentué dans les deux fichiers décodés. Aucun parcours ni appel ajouté. Ce parcours n’a pas été exécuté pendant cette phase locale.
