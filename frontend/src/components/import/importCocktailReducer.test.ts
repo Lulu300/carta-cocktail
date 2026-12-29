@@ -3,6 +3,7 @@ import {
   buildBottle,
   buildBottleRef,
   buildCategory,
+  buildCategoryRef,
   buildIngredientRef,
 } from '../../test/factories';
 import type {
@@ -123,6 +124,160 @@ describe('importCocktailReducer', () => {
       bottles: matchIds.map((id, index) => bottle(String(index), id)),
     });
     const pick: EntityResolutionAction = { action: 'use_existing', existingId: 40, explicit: true };
+
+    describe('refreshing a shared creation', () => {
+      const rhum = buildCategory({ id: 10, name: 'Rhum' });
+      const sirop = buildCategory({ id: 20, name: 'Sirop', type: 'SYRUP' });
+      const stock = {
+        bottles: [],
+        categories: [rhum, sirop],
+        units: [],
+        ingredients: [],
+        categoryTypes: [],
+        hasError: false,
+        areBottlesKnown: false,
+        bottleRead: 'none' as const,
+      };
+      const create = {
+        action: 'create',
+        data: { name: 'Maison', categoryName: 'Rhum', capacityMl: 850, remainingPercent: 100 },
+        explicit: true,
+      } as const;
+      const reuse = { action: 'reuse_created', createdKey: '0', explicit: true } as const;
+      const pending = { action: 'reuse_created', explicit: true };
+
+      function pair(
+        destination = 20,
+        match: number | null = 201,
+        source = 101,
+      ): ImportPreviewResponse {
+        const categories = [rhum, { ...sirop, id: destination }];
+        return {
+          ...preview,
+          categories: categories.map((category) => ({
+            ref: buildCategoryRef({ name: category.name, type: category.type }),
+            existingMatch: category,
+            status: 'matched',
+          })),
+          bottles: categories.map((category, line) => {
+            const id = line === 0 ? source : match;
+            const ref = buildBottleRef({
+              line,
+              key: String(line),
+              name: 'Maison',
+              categoryName: category.name,
+              categoryType: category.type,
+            });
+            return id === null
+              ? { ref, existingMatch: null, status: 'missing' }
+              : {
+                  ref,
+                  existingMatch: buildBottle({ id, name: ref.name, category }),
+                  status: 'matched',
+                };
+          }),
+        };
+      }
+
+      function shared() {
+        const first = pair();
+        const initial = run(loaded('Punch', 'Mojito'), {
+          type: 'PREVIEW_OK',
+          preview: first,
+          readsBeforePreview: 0,
+        });
+        const resolutions = {
+          ...initial.resolutions,
+          categories: {
+            ...initial.resolutions.categories,
+            rhum: { action: 'use_existing' as const, existingId: 20 },
+          },
+          bottles: { 0: create, 1: reuse },
+        };
+        const active = recipeBottleChoices(first, resolutions, stock);
+        expect(active.resolutions.bottles).toEqual({ 0: create, 1: reuse });
+        return run(initial, {
+          type: 'RESOLUTIONS_CHANGED',
+          preview: active.preview,
+          resolutions: active.resolutions,
+        });
+      }
+
+      function updatePreview(after: ImportPreviewResponse, state = shared()) {
+        return run(
+          state,
+          { type: 'PREVIEW_REQUESTED' },
+          { type: 'PREVIEW_OK', preview: after, readsBeforePreview: 0 },
+        );
+      }
+
+      function renew(after: ImportPreviewResponse, state = shared()) {
+        const updated = updatePreview(after, state);
+        return recipeBottleChoices(after, updated.resolutions, stock).resolutions.bottles;
+      }
+
+      it.each([301, null])(
+        'requires a decision if the new preview separates destinations (%s)',
+        (id) => {
+          const after = pair(30, id);
+          const state = updatePreview(after);
+          const bottles = recipeBottleChoices(after, state.resolutions, stock).resolutions.bottles;
+          expect(bottles).toEqual({ 0: create, 1: pending });
+          const edit = run(state, {
+            type: 'RESOLUTIONS_CHANGED',
+            preview: after,
+            resolutions: { ...state.resolutions, bottles: { ...bottles, 0: pick } },
+          });
+          expect(renew(pair(30, 302), edit)['1']).toEqual(pending);
+        },
+      );
+
+      it.each([
+        [101, 301],
+        [102, 201],
+        [102, 301],
+      ] as const)(
+        'keeps reuse and the edited source when only matches change to %i and %i',
+        (source, match) => {
+          expect(renew(pair(20, match, source))).toEqual({ 0: create, 1: reuse });
+        },
+      );
+
+      it('does not reassign the choice to another occurrence under the same key', () => {
+        const after = pair(30, 301, 102);
+        after.bottles[1]!.ref.name = 'Another';
+        after.bottles[1]!.existingMatch!.name = 'Another';
+        const current = renew(after);
+        expect(current['1']).toEqual({ action: 'use_existing', existingId: 301 });
+        // The old reuse no longer protects a creation whose own match changed.
+        expect(current['0']?.explicit).toBeUndefined();
+      });
+
+      it('requires a new choice if the source changes identity, disappears or comes later', () => {
+        const changed = pair();
+        // Still a namesake, but no longer the same file reference.
+        changed.bottles[0]!.ref.name = 'MAISON';
+        expect(renew(changed)).toEqual({ 1: pending });
+        const removed = pair();
+        removed.bottles.shift();
+        expect(renew(removed)['1']).toEqual(pending);
+        const reordered = pair();
+        reordered.bottles.reverse();
+        expect(renew(reordered)['1']).toEqual(pending);
+      });
+
+      it('resets the pair on file replacement and on the next recipe', () => {
+        const state = shared();
+        const automatic = {
+          0: { action: 'use_existing', existingId: 101 },
+          1: { action: 'use_existing', existingId: 201 },
+        };
+        expect(renew(pair(), run(state, { type: 'LOADED', recipes: [recipe('Punch')] }))).toEqual(
+          automatic,
+        );
+        expect(renew(pair(), run(state, { type: 'SKIP' }))).toEqual(automatic);
+      });
+    });
 
     /** In the second recipe of a batch: the choices made, then the preview read again. */
     function refresh(
