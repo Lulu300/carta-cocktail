@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/pages/admin/BottlesPage.tsx, frontend/src/queries/invalidate.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/queries/invalidate.test.tsx, docs/plan/tasks/E-137-deleted-preferred-bottle.md, e2e/tests/catalog.spec.ts, e2e/support/api.ts]
 sources: []
 branch: fix/E-132-bottle-recipe-queries
-pr:
+pr: 489
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Vérifier les deux scénarios avec un cache encore frais et une première lectur
 
 ## Critères d'acceptation
 
-- [ ] Après accord explicite et suppression de la dernière ligne concernée, la visite immédiate d’Unités montre l’unité inutilisée. Sa suppression reste soumise à confirmation et au contrôle serveur.
-- [ ] Après renommage, liste, recherche, détail de recette et carte affichent le nom actuel sans rechargement manuel.
-- [ ] Annulation, refus ou suppression sans recette touchée ne déclenchent aucune écriture supplémentaire ni relecture d’usages superflue.
+- [x] Après accord explicite et suppression de la dernière ligne concernée, la visite immédiate d’Unités montre l’unité inutilisée. Sa suppression reste soumise à confirmation et au contrôle serveur.
+- [x] Après renommage, liste, recherche, détail de recette et carte affichent le nom actuel sans rechargement manuel.
+- [x] Annulation, refus ou suppression sans recette touchée ne déclenchent aucune écriture supplémentaire ni relecture d’usages superflue.
 
 ## Tests à ajouter ou adapter
 
@@ -51,3 +51,5 @@ Préserver les brouillons, la file des cartes, le choix des préférences et les
 - 2026-12-29 — Extension documentaire de `touches` à [E-137](E-137-deleted-preferred-bottle.md) pour isoler l’hypothèse de la préférence invisible après suppression ordinaire. Identifiant libre et aucun doublon actif identifié dans le plan local. Aucun essai ni correctif de ce cas. E-137 attend E-132.
 - 2026-12-29 — Dans `ebae9a02`, les trois succès avec impact sous MSW vérifient en fin de scénario les deux DELETE de la bouteille 1 dans l’ordre, avec le paramètre de forçage uniquement sur le second.
 - 2026-12-29 — Extension de `touches` au [parcours du catalogue](../../../e2e/tests/catalog.spec.ts) et à [AdminApi](../../../e2e/support/api.ts) dans `063528df`. Aucun parcours isolé ne supprimait de bouteille. L’aide crée une unité propre à la seule ligne de la recette. Après le contrôle de la photo, le parcours vérifie l’usage initial, le refus avec impact, l’accord explicite et la disparition de la bouteille, puis le retour à « Unused » dans le même document. L’heure est figée avant l’enregistrement pour éviter une expiration naturelle du cache. Aucune suppression d’unité. Format et vérification TypeScript du paquet e2e réussis. Parcours non exécuté, compatibilité avec l’impression d’E-90 examinée sur pièces uniquement. Mesurer le trafic après intégration de la base.
+- 2026-12-29 — Après intégration d’E-90 et d’E-138, validation ciblée réussie sur `5b9d738e` contre `c130e8be` (PR #489). Les 23 commandes passent, dont 3 208 tests frontend, les deux passages Smoke et les 87 exécutions Playwright. Les contrôles des imports publics et des clés partagées passent. Le parcours du catalogue confirme dans le même document le passage de la recette nommée à « Unused » après accord. Le parcours d’impression passe ensuite malgré la catégorie vide.
+- 2026-12-29 — Sur ce ciblé, 465, 188, 344 et 346 requêtes sur les piles principale, cartes, publique et mobile. Aucun 429, aucune requête sans réponse ni hors fenêtre. Le catalogue passe de 36 appels sur le complet d’E-90 à 44, dont un de préparation et 43 du navigateur. Les journaux normalisés montrent les DELETE 409 puis 200 et le GET des unités 200 après le succès. MSW vérifie les URL exactes. Les mesures du complet seront rattachées à sa propre révision dans la PR.
