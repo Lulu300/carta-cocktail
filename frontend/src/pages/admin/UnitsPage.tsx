@@ -15,6 +15,7 @@ import { useCatalogUpdate } from '../../queries/invalidate';
 import { QueryError } from '../../components/admin/LoadError';
 import { useUnits } from '../../queries/units';
 import { useCrudMutations } from '../../queries/crud';
+import { foldSearchText } from '../../utils/foldSearchText';
 import {
   buildNameTranslations,
   toTranslationForm,
@@ -137,16 +138,16 @@ export default function UnitsPage() {
 
   const filteredUnits = useMemo(() => {
     const units = unitsQuery.data ?? [];
-    const query = search.trim().toLowerCase();
+    const query = foldSearchText(search.trim());
     if (!query) return units;
     return units.filter(
       (unit) =>
-        localize(unit).toLowerCase().includes(query) ||
-        unit.abbreviation.toLowerCase().includes(query),
+        foldSearchText(localize(unit)).includes(query) ||
+        foldSearchText(unit.abbreviation).includes(query),
     );
   }, [unitsQuery.data, search, localize]);
 
-  const sort = useSort<UnitListItem>(filteredUnits);
+  const sort = useSort<UnitListItem>(filteredUnits, undefined, 'asc', { name: localize });
   const pagination = usePagination(sort.sortedItems);
   const save = editing ? update : create;
 
