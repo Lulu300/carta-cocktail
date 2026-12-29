@@ -10,7 +10,7 @@ owner: agent
 depends_on: []
 touches: [frontend/src/index.css, frontend/src/components/admin/shortages/ShortageCard.tsx, e2e/tests/]
 sources: []
-branch: feature/E-90-shortage-card-titles-print
+branch: fix/E-90-shortage-card-titles-print
 pr:
 ---
 
