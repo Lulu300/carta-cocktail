@@ -329,7 +329,7 @@ Dans Paramètres > Sauvegarde & Restauration (Settings > Backup & Restore) :
 
 **Réservez les deux volumes à un seul backend Carta**, avec ou sans WAL. Avant l’export de précaution et l’import, suspendez les scripts et tâches planifiées. Fermez toutes les connexions directes à la base, même inactives. Empêchez les autres programmes de rouvrir la base, ses journaux (`-journal`, `-wal`, `-shm`) ou les photos, y compris automatiquement. Maintenez cette exclusivité pendant toute la restauration, les contrôles et la reprise. Si vous ne pouvez pas l’assurer, reportez l’import.
 
-Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-restore-<date>.db`. Elle ne contient aucune photo. Elle conserve les écritures de Carta terminées depuis l’export, mais peut omettre une écriture validée par un programme externe. Le contrôle des verrous est ponctuel. Un tiers qui intervient ensuite peut perdre ses modifications ou endommager la base restaurée, même si le serveur répond 200.
+Le backend garde [les dix dernières copies valides de la base remplacée](#copies-avant-restauration) dans `/app/data/backups/`. Ces copies ne contiennent aucune photo. Elles conservent les écritures de Carta terminées depuis l’export, mais peuvent omettre une écriture validée par un programme externe. Le contrôle des verrous est ponctuel. Un tiers qui intervient ensuite peut perdre ses modifications ou endommager la base restaurée, même si le serveur répond 200.
 
 - Une fois le ZIP reçu et la restauration engagée, l’API refuse les nouvelles écritures, y compris les photos (HTTP 503). Un outil MCP qui tente de modifier des données renvoie ce code dans son résultat d’erreur. Les opérations déjà acceptées se terminent sur l’ancienne base, même si le client se déconnecte.
 - La carte publique, les lectures de l’admin et les photos restent accessibles pendant la préparation. Cela comprend l’export groupé de cocktails et les aperçus d’import de cocktails et de bouteilles. Les jetons en lecture seule restent limités à GET et HEAD sur l’API REST. Confirmer un import est une écriture.
@@ -339,6 +339,28 @@ Le backend garde une copie de la base remplacée dans `/app/data/backups/pre-res
 - Une sauvegarde dont la base vient d'une version plus récente (migration inconnue de la version installée) est refusée : mettez d'abord l'application à jour. Une sauvegarde d'une version plus ancienne peut demander un redémarrage du backend (quand son schéma est plus ancien ; l'interface l'indique) : voir [UPGRADING › "Restoring a backup from an older version"](../UPGRADING.md#restoring-a-backup-from-an-older-version).
 
 Pour exporter ou restaurer via l'API, utilisez le jeton de session renvoyé par `POST /api/auth/login`. Appelez `GET /api/backup/export` pour l'export et `POST /api/backup/import` (champ multipart `backup`) pour la restauration. Les jetons d'API ne donnent pas accès à ces routes, car la sauvegarde contient le hash du mot de passe admin.
+
+### Copies avant restauration
+
+Avant de remplacer la base, Carta la ferme et la copie dans un répertoire privé `.pre-restore-…` du dossier `backups/`. Une fois la copie terminée et sa taille vérifiée, Carta crée son nom définitif par lien physique puis retire le nom provisoire. Le volume doit autoriser les liens physiques. Un nom déjà pris ou accompagné d’un journal SQLite oblige à en choisir un autre. Aucun fichier existant n’est écrasé.
+
+Après reconnexion réussie, les lectures et écritures ordinaires reprennent. Carta garde les **dix copies valides les plus récentes** et supprime les plus anciennes en commençant par la plus vieille. Le contrôle peut prolonger la requête, surtout sur une grosse base. Les autres imports et exports de sauvegarde restent suspendus jusqu’à la fin du traitement. Une restauration échouée ne lance aucune purge. Une copie déjà publiée reste disponible pour le retour arrière et pourra entrer dans la rotation au prochain succès.
+
+- Les noms réservés sont `pre-restore-AAAAMMJJ-HHMMSSmmm.db` (date et heure UTC jusqu’à la milliseconde), puis, pour le même instant, `-000001` à `-999999` avant `.db`. Ainsi `pre-restore-20261229-080000500-000001.db` suit `pre-restore-20261229-080000500.db`. Le tri utilise la date valide du nom puis le numéro, indépendamment de la date de modification. Les anciens noms sans numéro sont inclus.
+- Au-delà de dix noms reconnus, Carta examine uniquement les fichiers ordinaires sans autre lien physique ni annexe `-wal`, `-shm` ou `-journal`. SQLite contrôle un duplicata à la fois dans un dossier temporaire privé du backend. Prévoyez la place pour la plus grande base et ses fichiers de travail. Aucun journal n’est créé ni rejoué auprès des originaux. La taille doit correspondre aux pages SQLite, `integrity_check` doit répondre `ok` et `foreign_key_check` ne signaler aucune violation. Carta vérifie aussi la présence des tables `User`, `Cocktail`, `Bottle` et `Menu` et de colonnes du schéma initial. Ces contrôles ne prouvent ni l’origine ni l’exhaustivité des données.
+- Les fichiers douteux restent sur place hors quota. Les liens symboliques, dossiers, ZIP, noms non reconnus et [copies avant migration](#mise-à-jour) échappent à cette rotation. **Conservez vos archives manuelles hors du dossier**. Une base Carta renommée exactement comme une copie automatique serait impossible à distinguer de celle-ci.
+
+**En cas d’incident**, vérifiez le journal du backend.
+
+| Message | Suite à donner |
+| --- | --- |
+| `Pre-restore copy failed before replacement. Check the backups directory.` | La tentative a échoué avant le remplacement. Vérifiez la reprise du service, l’espace libre, les droits, la prise en charge des liens physiques et l’absence de lien symbolique pour `backups/` avant de réessayer manuellement. |
+| `Pre-restore retention skipped questionable copies.` | Des candidats restent hors quota. Préservez les originaux avec leurs éventuels journaux. Contrôlez des duplicatas isolés avant tout choix de récupération. |
+| `Pre-restore retention failed. Check the backups directory.` | La restauration a abouti. Ne relancez pas l’import pour nettoyer. Vérifiez les droits, l’horloge et l’accès exclusif au volume. Si la copie en cours sortirait du quota ou si une copie validée a changé, Carta interrompt la purge. |
+
+Une interruption brutale peut laisser des fichiers provisoires. Une purge interrompue peut laisser plus de dix copies. Prévoyez de l’espace pour la prochaine copie entière avant toute suppression automatique. La prochaine restauration réussie réévalue le dossier. Le redémarrage seul ne le nettoie pas.
+
+Pour reprendre, privilégiez une [sauvegarde à froid des deux volumes](#restauration-à-froid-des-volumes) ou un ZIP complet vérifié. Si vous devez examiner une copie `pre-restore`, travaillez sur un duplicata isolé avec les photos correspondantes, contrôlez son intégrité et ses données puis [testez la reprise](#tester-une-restauration). La copie contient les sessions et les empreintes des jetons d’API. Après remise en place manuelle, [changez le secret et révoquez les jetons](#rotation-de-jwt_secret).
 
 ### Contrôler la restauration et reprendre après un refus
 
