@@ -524,28 +524,29 @@ function isFolder(file: string): boolean {
   return fs.existsSync(file) && fs.statSync(file).isDirectory();
 }
 
-/**
- * Whether a folder keeps the backfill from writing a copy. It only writes the
- * temporary file of a copy that is not there.
- */
-function isCopyBlocked(dir: string, copy: string): boolean {
-  const file = path.join(dir, copy);
-  return fs.existsSync(file) ? isFolder(file) : isFolder(path.join(dir, partialName(copy)));
-}
-
-/**
- * Refuses a folder where the backfill must be able to write a copy of a photo,
- * legacy and shared copies included, or the temporary file it renames into one.
- */
-async function requireRoomForCopies(dir: string, photos: ReadonlySet<string>): Promise<void> {
-  for (const photo of photos) {
-    const blocked = derivedVariantNames(photo).some((copy) => isCopyBlocked(dir, copy));
-    // The backfill makes nothing of a photo it cannot decode, whatever its size
-    if (
-      blocked &&
-      (await canDecodeStoredPhoto(await fs.promises.readFile(path.join(dir, photo))))
-    ) {
-      throw pathConflict();
+/** Each obstacle needs all missing copies up to it to be encodable. */
+function* copyObstacles(dir: string, photo: string, rootAliases: ReadonlySet<string>) {
+  const missing: string[] = [];
+  let skippedFolder = false;
+  for (const copy of derivedVariantNames(photo)) {
+    const file = path.join(dir, copy);
+    if (!fs.existsSync(file)) {
+      missing.push(copy);
+      if (isFolder(path.join(dir, partialName(copy)))) {
+        yield { copies: missing, error: pathConflict() };
+        // A missing copy that fails stops the backfill for this photo.
+        return;
+      }
+    } else if (fs.statSync(file).isDirectory()) {
+      yield { copies: [...missing, copy], error: pathConflict() };
+      // The backfill skips an existing final path, even a folder. That can
+      // make a later copy reachable despite an earlier encoding failure.
+      skippedFolder = true;
+    } else if (skippedFolder && rootAliases.has(copy)) {
+      yield {
+        copies: [...missing, copy],
+        error: new BadRequestError('errors.backupPhotoNameCollision'),
+      };
     }
   }
 }
@@ -562,22 +563,26 @@ async function requireFreeCopyNames(
   rootPhotos: ReadonlySet<string>,
   rootOnly: ReadonlySet<string>,
   originals: ReadonlySet<string>,
-): Promise<void> {
+): Promise<Set<string>> {
+  const aliases = new Set<string>();
   const isThere = (name: string) => fs.existsSync(path.join(dir, name));
   // Most archives stop here: no copy they lack has its place taken
   const photos = [...originals].filter((photo) =>
     derivedVariantNames(photo).some((copy) => !rootPhotos.has(copy) && isThere(copy)),
   );
-  if (photos.length === 0) return;
+  if (photos.length === 0) return aliases;
   const others = createNameLookup(
     dir,
     [...rootPhotos].filter((name) => !rootOnly.has(name)),
   );
   for (const photo of photos) {
-    const isTaken = (copy: string) => others.find(copy) !== undefined;
-    const toMake = derivedVariantNames(photo).filter((copy) => isTaken(copy) || !isThere(copy));
+    const copies = derivedVariantNames(photo);
+    for (const copy of copies) {
+      if (others.find(copy) !== undefined) aliases.add(copy);
+    }
+    const toMake = copies.filter((copy) => aliases.has(copy) || !isThere(copy));
     // The backfill makes them in this order and stops at the first it cannot make
-    const upToTaken = toMake.slice(0, toMake.findIndex(isTaken) + 1);
+    const upToTaken = toMake.slice(0, toMake.findIndex((copy) => aliases.has(copy)) + 1);
     if (upToTaken.length === 0) continue;
     const content = await fs.promises.readFile(path.join(dir, photo));
     // When no photo can make the copy, the file may be the only usable image: keep it
@@ -586,6 +591,7 @@ async function requireFreeCopyNames(
     }
   }
   others.remove();
+  return aliases;
 }
 
 /**
@@ -597,10 +603,17 @@ async function putNamesakesBack(
   targetDir: string,
   entries: AdmZip.IZipEntry[],
   originals: ReadonlySet<string>,
+  rootAliases: ReadonlySet<string>,
 ): Promise<void> {
   if (kept.length === 0) return;
   writeToOwnFolders(kept, targetDir, new Set(entries.map((entry) => entry.entryName)));
-  await requireRoomForCopies(targetDir, originals);
+  for (const photo of originals) {
+    let content: Buffer | undefined;
+    for (const { copies, error } of copyObstacles(targetDir, photo, rootAliases)) {
+      content ??= await fs.promises.readFile(path.join(targetDir, photo));
+      if (await canMakeVariants(photo, copies, content)) throw error;
+    }
+  }
 }
 
 /**
@@ -846,9 +859,10 @@ async function extractUploads(
     if (copy && regenerable.has(copy)) kept.push(entry);
     else writeFlat(entry);
   }
-  await requireFreeCopyNames(targetDir, rootPhotos, rootOnly, originals);
+  // Keep the original collision diagnostic ahead of unrelated folder errors.
+  const aliases = await requireFreeCopyNames(targetDir, rootPhotos, rootOnly, originals);
   kept.forEach((entry) => checkNestedDestination(entry.entryName.split('/', 2)[1]));
-  await putNamesakesBack(kept, targetDir, entries, originals);
+  await putNamesakesBack(kept, targetDir, entries, originals, aliases);
   copies.remove();
   return skippedFiles;
 }
