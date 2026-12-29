@@ -118,3 +118,9 @@ Les profils principal, menus, public et Pixel 7 comptent 465, 207, 345 et 346 d�
 Pour la recette seule et les deux entrées du ZIP, le double clic sur Suivant laisse le résumé focalisé sans confirmation supplémentaire. Après refus puis actualisation, chaque arrêt de tabulation vérifié reste dans le dialogue. La relecture API de la seconde recette retrouve le nouvel homonyme et les 800 ml. Les statuts de confirmation des recettes viennent du journal nginx. Pour les bouteilles, le relais vérifie aussi le 400 et le premier 201. Le dernier 201 vient du journal.
 
 Ces parcours ne prouvent pas la fidélité des octets. E-140 suit la perte du nom et du contenu sous jsdom 31.0.1, D-88 l’échec de construction de `Request` sous 31.3.0 même sans MSW. Aucune sonde rejouée. Le complet et la relecture restent à faire sur la tête finale.
+
+### 2026-12-29 · Ciblé après E-137 et E-82 (#502 et #503)
+
+Sur `d9bd4a34` propre contre `008e5c4c`, les 23 commandes passent, dont 3 345 tests frontend, deux passages Smoke et 88 exécutions Playwright. Après `read ETIMEDOUT`, une nouvelle tentative automatique de téléchargement de Chrome aboutit dans la même commande d’installation. Aucun parcours rejoué.
+
+Sur 1 361 départs, nginx consigne ensuite cinq GET en 499 après transmission d’octets, sans réponse amont. Ces relevés n’établissent ni le traitement par l’application ni un lien avec le téléchargement. Aucun 429 réel ni départ hors fenêtre, au moins 134 requêtes en réserve sur 600 par pile. Les 429 d’E-137 sont simulés sous MSW. Le complet et la relecture restent à faire sur la tête finale.
