@@ -1,0 +1,366 @@
+import { onlineManager } from '@tanstack/react-query';
+import { http } from 'msw';
+import { Link } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import BottlesPage from '../pages/admin/BottlesPage';
+import { bottles as bottlesApi } from '../services/api';
+import { storeSessionToken } from '../services/sessionToken';
+import {
+  buildBottle,
+  buildCategoryListItem,
+  buildCocktailIngredient,
+  buildUnit,
+} from '../test/factories';
+import { clearToasts } from '../test/feedback';
+import { getFileInput } from '../test/fileInput';
+import { server } from '../test/msw/server';
+import { captureRequest, holdApiResponse, mockApiError, mockApiResponse } from '../test/msw/utils';
+import { act, screen, waitFor, within } from '../test/test-utils';
+import { button, change, link, openPage, recipe, warned } from '../test/unsavedChanges';
+import type { Bottle } from '../types';
+import { refreshBottleStock } from './bottles';
+import { qk } from './keys';
+import { createQueryClient } from './queryClient';
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+  clearToasts();
+});
+
+const seven = buildBottle({ id: 7, name: 'Beefeater' });
+const eight = buildBottle({ id: 8, name: 'Tanqueray' });
+const nine = buildBottle({ id: 9, name: 'Juniper' });
+const bottles = [seven, eight, nine];
+const stock = '/api/bottles';
+const item = stock + '/7';
+const path = '/api/cocktails/42';
+const impact = { cocktails: [], bottles: [], menus: [] };
+const notice = 'The deleted bottle was removed from your draft’s preferences. You can save now.';
+const box = (bottle: Bottle) => screen.queryByRole('checkbox', { name: bottle.name });
+const nameField = () => screen.getByRole('textbox', { name: /Name/ });
+const description = () => screen.getByRole('textbox', { name: 'Description' });
+
+function drink(...preferences: Bottle[]) {
+  return {
+    ...recipe,
+    ingredients: [
+      buildCocktailIngredient({
+        id: 1,
+        cocktailId: 42,
+        position: 0,
+        sourceType: 'CATEGORY',
+        categoryId: 1,
+        category: seven.category,
+        ingredient: null,
+        preferredBottles: preferences.map((bottle) => ({
+          id: bottle.id === 7 ? 8 : bottle.id === 8 ? 7 : 9,
+          cocktailIngredientId: 1,
+          bottleId: bottle.id,
+          bottle,
+        })),
+      }),
+    ],
+  };
+}
+
+function expected(ids: number[]) {
+  return {
+    name: 'Summer',
+    description: null,
+    ingredients: [
+      { sourceType: 'CATEGORY', categoryId: 1, quantity: 2, unitId: 1, preferredBottleIds: ids },
+    ],
+  };
+}
+
+async function addCategory(user: ReturnType<typeof openPage>) {
+  await user.click(button('+ Add a line'));
+  const source = screen.getAllByRole('combobox', { name: 'Source' }).at(-1)!;
+  await user.selectOptions(source, 'CATEGORY');
+  const row = within(source.closest('li')!);
+  await user.selectOptions(row.getByRole('combobox', { name: 'Category' }), '1');
+  change(row.getByRole('spinbutton', { name: 'Qty' }), '2');
+}
+
+// Keep the real confirmation provider and admin navigation mounted when
+// leaving Bottles before its impact preview has opened the dialog.
+async function duringPreview({ initial = drink(seven, eight), create = false, status = 200 } = {}) {
+  const queryClient = createQueryClient();
+  mockApiResponse('get', stock, bottles);
+  mockApiResponse('get', '/api/categories', [buildCategoryListItem({ id: 1 })]);
+  mockApiResponse('get', '/api/units', [buildUnit({ id: 1, abbreviation: 'cl' })]);
+  const preview = holdApiResponse('get', item + '/deletion-impact', impact);
+  const started = captureRequest('get', item + '/deletion-impact');
+  const release = holdApiResponse(
+    'delete',
+    item,
+    status === 200 ? { message: 'Deleted', deleted: true, impact } : { error: 'Old refusal' },
+    status,
+  );
+  const deleted = captureRequest('delete', item);
+  const sessions: (string | null)[] = [];
+  server.use(
+    http.delete(item, ({ request }) => {
+      sessions.push(request.headers.get('Authorization'));
+    }),
+  );
+  const user = openPage('bottles', {
+    queryClient,
+    drink: initial,
+    bottles: <BottlesPage />,
+    list: (
+      <>
+        <Link to="/admin/cocktails/new">Create recipe</Link>
+        <Link to="/admin/cocktails/42">Edit recipe</Link>
+      </>
+    ),
+  });
+  const row = (await screen.findByText(seven.name)).closest('tr')!;
+  await user.click(within(row).getByRole('button', { name: 'Delete' }));
+  await started.url;
+  await user.click(link('Cocktails'));
+  await user.click(link(create ? 'Create recipe' : 'Edit recipe'));
+  await screen.findByRole('textbox', { name: /Name/ });
+  const confirm = async (session = 'admin-token') => {
+    expect(deleted.count()).toBe(0);
+    preview();
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+    expect((await deleted.url).search).toBe('');
+    expect(sessions).toEqual(['Bearer ' + session]);
+  };
+  const finish = async () => {
+    release();
+    await screen.findByText('Bottle deleted');
+    expect(deleted.count()).toBe(1);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  };
+  return { user, queryClient, confirm, finish, release };
+}
+
+it.each([false, true])(
+  'seeds the created detail after photo upload (later edit: %s)',
+  async (edit) => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const { queryClient, user, confirm, finish } = await duringPreview({
+      initial: drink(eight),
+      create: true,
+    });
+    const { menus, ...created } = drink(seven, eight);
+    mockApiResponse('post', '/api/cocktails', created, 201);
+    const post = captureRequest('post', '/api/cocktails');
+    const uploaded = holdApiResponse('post', path + '/image', {
+      ...created,
+      imagePath: 'spritz.png',
+    });
+    const upload = captureRequest('post', path + '/image');
+    const reads = captureRequest('get', path);
+    mockApiResponse('put', path, { ...drink(eight), name: 'Summer' });
+    const put = captureRequest('put', path);
+    change(nameField(), recipe.name);
+    await addCategory(user);
+    await user.click(box(seven)!);
+    await user.click(box(eight)!);
+    await user.upload(getFileInput(), new File(['image'], 'spritz.png', { type: 'image/png' }));
+    await user.click(button('Save'));
+    await upload.url;
+    expect(await post.body).toMatchObject({ ingredients: [{ preferredBottleIds: [7, 8] }] });
+    await confirm();
+    mockApiResponse('get', stock, [eight, nine]);
+    await finish();
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(box(eight)).toBeChecked();
+    expect(box(seven)).toBeNull();
+    if (edit) change(description(), 'Unsaved');
+    expect(queryClient.getQueryData(qk.cocktail(42))).toBeUndefined();
+    uploaded();
+    await waitFor(() => expect(queryClient.getQueryData(qk.cocktail(42))).toBeDefined());
+    expect
+      .soft(queryClient.getQueryData(qk.cocktail(42)))
+      .toEqual({ ...drink(eight), menus, imagePath: 'spritz.png' });
+    if (edit) {
+      expect(await screen.findByDisplayValue('Unsaved')).toBeVisible();
+      expect(warned()).toBe(true);
+      await user.click(link('Cocktails'));
+      await user.click(button('Leave'));
+    }
+    await user.click(await screen.findByRole('link', { name: 'Edit recipe' }));
+    await screen.findByDisplayValue(recipe.name);
+    expect(description()).toHaveValue('');
+    expect(box(eight)).toBeChecked();
+    expect(box(seven)).toBeNull();
+    expect([post.count(), upload.count(), reads.count(), put.count()]).toEqual([1, 1, 0, 0]);
+    change(nameField(), 'Summer');
+    await user.click(button('Save'));
+    expect.soft(await put.body).toMatchObject(expected([8]));
+    await screen.findByRole('link', { name: 'Edit recipe' });
+    expect(put.count()).toBe(1);
+  },
+);
+
+it.each(['post', 'put'] as const)(
+  'filters a paused %s at dispatch and protects later edits through its response',
+  async (method) => {
+    const create = method === 'post';
+    const { user, queryClient, confirm, finish } = await duringPreview({ create });
+    if (create) {
+      await addCategory(user);
+      await user.click(box(seven)!);
+      await user.click(box(eight)!);
+    }
+    await confirm();
+    change(nameField(), 'Summer');
+    await user.click(box(nine)!);
+    const saved = { ...drink(eight, nine), name: 'Summer' };
+    const url = create ? '/api/cocktails' : path;
+    const resume = holdApiResponse(method, url, saved, create ? 201 : 200);
+    const write = captureRequest(method, url);
+    mockApiResponse('get', stock, [eight, nine]);
+    mockApiResponse('get', path, drink(eight));
+    onlineManager.setOnline(false);
+    await user.click(button('Save'));
+    await waitFor(() =>
+      expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
+    );
+    change(description(), 'Later');
+    expect(write.count()).toBe(0);
+    await finish();
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(write.count()).toBe(0);
+    await act(async () => onlineManager.setOnline(true));
+    expect.soft(await write.body).toMatchObject(expected([8, 9]));
+    await user.click(box(nine)!);
+    mockApiResponse('get', path, saved);
+    resume();
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expect(description()).toHaveValue('Later');
+    expect(nameField()).toHaveValue('Summer');
+    expect(box(nine)).not.toBeChecked();
+    expect(box(eight)).toBeChecked();
+    expect(warned()).toBe(true);
+    change(description(), '');
+    await user.click(box(nine)!);
+    expect(warned()).toBe(false);
+    expect(write.count()).toBe(1);
+  },
+);
+
+it('keeps an explicit new match after an already dispatched PUT returns the old id', async () => {
+  const { user, confirm, finish } = await duringPreview();
+  await confirm();
+  change(nameField(), 'Summer');
+  const resume = holdApiResponse('put', path, { ...drink(seven, eight), name: 'Summer' });
+  const put = captureRequest('put', path);
+  await user.click(button('Save'));
+  expect(await put.body).toMatchObject(expected([7, 8]));
+  mockApiResponse('get', path, drink(eight));
+  const read = captureRequest('get', stock);
+  await finish();
+  expect(read.count()).toBe(1);
+  expect(box(seven)).not.toBeChecked();
+  await user.click(box(seven)!);
+  resume();
+  await screen.findByText('Cocktail updated');
+  expect(put.count()).toBe(1);
+  expect.soft(warned()).toBe(true);
+  expect(box(seven)).toBeChecked();
+  await user.click(box(seven)!);
+  expect(warned()).toBe(false);
+});
+
+it.each([
+  { initial: [eight], add: true, fresh: true, ids: [8, 9] },
+  { initial: [eight], add: false, fresh: false, ids: [8] },
+  { initial: [seven, eight], add: false, fresh: false, ids: [8] },
+  { initial: [seven, eight], add: true, fresh: false, ids: [8, 9] },
+])(
+  'delivers a new session deletion to the original row (case %#, add $add, fresh $fresh)',
+  async ({ initial, add, fresh, ids }) => {
+    const { user, confirm, finish } = await duringPreview({ initial: drink(...initial) });
+    const original = box(eight);
+    // No storage event or editor render needed to detect the new login at dispatch.
+    localStorage.setItem('token', 'replacement');
+    await confirm('replacement');
+    if (add) {
+      change(nameField(), 'Summer');
+      if (!initial.includes(seven)) await user.click(box(seven)!);
+      await user.click(box(nine)!);
+    }
+    if (fresh) mockApiResponse('get', stock, [eight, nine]);
+    else mockApiError('get', stock, 429, 'Busy');
+    mockApiResponse('get', path, drink(eight));
+    mockApiResponse('put', path, { ...drink(...(add ? [eight, nine] : [eight])), name: 'Summer' });
+    const put = captureRequest('put', path);
+    await finish();
+    expect.soft(box(eight)).toBe(original);
+    if (!add) change(nameField(), 'Summer');
+    expect.soft(screen.queryByText(notice) !== null).toBe(add || initial.includes(seven));
+    const stale = box(seven);
+    if (stale instanceof HTMLInputElement && !stale.checked && !stale.disabled)
+      await user.click(stale);
+    expect.soft(stale).toBeNull();
+    expect(put.count()).toBe(0);
+    await user.click(button('Save'));
+    expect.soft(await put.body).toMatchObject(expected(ids));
+    await screen.findByText('Cocktail updated');
+    expect(put.count()).toBe(1);
+  },
+);
+
+it('keeps mounted and newly added rows on the same stock after session replacement', async () => {
+  const { queryClient, user, confirm, finish } = await duringPreview();
+  await confirm();
+  mockApiResponse('get', path, drink(eight));
+  mockApiError('get', stock, 429, 'Busy');
+  await finish();
+  expect(box(seven)).toBeNull();
+  localStorage.setItem('token', 'replacement');
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
+  await addCategory(user);
+  mockApiResponse('get', stock, bottles);
+  await act(async () => {
+    await refreshBottleStock(queryClient);
+  });
+  const offered = screen.getAllByRole('checkbox', { name: seven.name });
+  expect(offered).toHaveLength(2);
+  for (const choice of offered) expect(choice).not.toBeChecked();
+});
+
+it.each([200, 409])(
+  'ignores a late DELETE %i from the previous login while the editor stays mounted',
+  async (status) => {
+    const request = vi.spyOn(bottlesApi, 'delete');
+    const { user, queryClient, confirm, release } = await duringPreview({ status });
+    await confirm();
+    await user.click(box(nine)!);
+    const reads = captureRequest('get', stock);
+    localStorage.setItem('token', 'replacement');
+    release();
+    await waitFor(() =>
+      expect(request.mock.settledResults[0]?.type).toBe(status === 200 ? 'fulfilled' : 'rejected'),
+    );
+    expect.soft(reads.count()).toBe(0);
+    expect.soft(screen.queryByText(status === 200 ? 'Bottle deleted' : 'Old refusal')).toBeNull();
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(seven, eight));
+    expect(box(seven)).toBeChecked();
+    expect(box(nine)).toBeChecked();
+  },
+);
+
+it('keeps a local token rotation in the same login during deletion', async () => {
+  const { confirm, finish } = await duringPreview();
+  await confirm();
+  storeSessionToken('rotated');
+  mockApiResponse('get', path, drink(eight));
+  mockApiError('get', stock, 429, 'Busy');
+  await finish();
+  expect(screen.getByText(notice)).toBeVisible();
+  expect(box(seven)).toBeNull();
+  expect(box(eight)).toBeChecked();
+  expect(warned()).toBe(false);
+});
