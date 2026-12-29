@@ -34,7 +34,7 @@ Passer la seule dépendance directe de développement MSW à `^3.0.13` et vérif
 
 ## Tests à ajouter ou adapter
 
-Rejouer les tests des imports et des erreurs réseau, des réponses différées et des réinitialisations sans modifier les assertions. Comparer les noms et le contenu des fichiers dans le formulaire, la requête et une copie du corps reçu par MSW. Effectuer les comparaisons après la réponse normale du gestionnaire. Retirer la sonde temporaire avant validation. E-140 suit la restitution exacte des noms et des octets.
+Rejouer les tests des imports et des erreurs réseau, des réponses différées et des réinitialisations sans modifier les assertions. Comparer les noms et le contenu des fichiers dans le formulaire et dans une requête construite sans appel de service. Pour les appels de service, inspecter une copie de la requête reçue par MSW et comparer les valeurs après la réponse du gestionnaire. Retirer la sonde temporaire avant validation. E-140 suit la restitution exacte des noms et des octets.
 
 ## Points d'attention
 
@@ -52,10 +52,20 @@ MSW 3.0.13 exige des versions plus récentes de cinq dépendances. Le verrou ré
 
 `@inquirer/confirm` entraîne `@inquirer/core` 12.1.2 et `@inquirer/type` 4.3.2, puis `@inquirer/ansi` 2.1.2 et `@inquirer/figures` 2.1.1 via core. Ce dernier demande désormais directement `fast-string-width@^3.0.2`, déjà résolu en 3.0.2 via `fast-wrap-ansi`. Aucun paquet supplémentaire. Seule différence avec le lot B du diagnostic, `fast-wrap-ansi` reste en 0.2.2, compatible avec `^0.2.0`.
 
-Les deux séries de 369 tests et les sondes ont également précédé le commit. Les neuf fichiers passent sur A et B, y compris les 17 tests des utilitaires MSW, dont les témoins JSON et ZIP. Hors de ce total, la sonde temporaire a donné les mêmes neuf relevés de part et d’autre. Les trois contrôles au formulaire passent. Les six comparaisons du nom et des octets dans Request puis MSW échouent déjà sur la référence. Champ et type restent corrects.
+Les deux séries de 369 tests et les sondes ont également précédé le commit. Les neuf fichiers passent sur A et B, y compris les 17 tests des utilitaires MSW, dont les témoins JSON et ZIP. Hors de ce total, la sonde temporaire a donné les mêmes neuf relevés de part et d’autre. Les trois contrôles au formulaire passent pour le ZIP, le CSV et l’image.
+
+Trois comparaisons portent sur des objets `Request` construits sans appel de service. Pour les trois autres, le gestionnaire MSW de la sonde inspecte un clone de la requête avant de renvoyer la même réponse JSON de succès sur chaque route. Le test compare les valeurs après le retour du service. Les six comparaisons du nom et des octets échouent déjà sur A. Champ et type restent corrects. La sonde ne vérifie ni les schémas de réponse métier ni le passage au gestionnaire suivant.
 
 Le témoin sans MSW distingue deux effets. Vitest ajoute un Blob Node sans troisième argument à FormData. Le nom par défaut devient `blob` avec les deux constructeurs File. Seul File de jsdom remplace aussi le contenu par `[object Blob]`. La sonde a été retirée. E-140 suit cette perte et D-88 reste en attente d’une combinaison compatible.
 
 Sur `54c0c4cb`, les 3 241 tests frontend de 191 fichiers passent avec deux processus Vitest simultanés au maximum. La couverture atteint 99,61 % des lignes, 96,18 % des branches, 99,12 % des fonctions et 99,11 % des instructions. Aucune ligne exécutable modifiée. Les audits, le typage, le lint et le contrôle du format passent. Les constructions de A et de `54c0c4cb` donnent 139 868 octets gzip sur 140 000 et 20 entrées précachées, sans code d’administration. Le contrôle CSS statique pour Safari 16 passe.
 
-Sur `cfa44727`, le complément documentaire laisse les arbres applicatifs inchangés. Le plan, le diff et les liens locaux ont été vérifiés. Pour les URL externes, seule la syntaxe a été contrôlée. Les simulations ciblée et complète n’ont exécuté aucune des commandes prévues. Après la relecture locale, la validation réelle, la PR et la relecture indépendante de la tête finale restent à faire.
+Sur `cfa44727`, le complément documentaire laisse les arbres applicatifs inchangés. Le plan, le diff et les liens locaux ont été vérifiés. Pour les URL externes, seule la syntaxe a été contrôlée. Les simulations ciblée et complète n’ont exécuté aucune des commandes prévues.
+
+### 2026-12-29 · Contrôle ciblé après intégration de C-99
+
+La fusion locale `7e970b66` intègre `291172ee` sans conflit et conserve les deux diffs, modes et objets compris. Les 23 commandes du ciblé passent sur cette tête propre. Le plan est valide et aucun fichier ne sort du périmètre. Les 557 tests Node passent. Vitest exécute les 191 fichiers avec deux workers simultanés au maximum. Les 3 241 succès frontend comprennent les 369 tests des neuf fichiers, dont les 17 des utilitaires MSW. La sonde retirée ne fait pas partie du ciblé.
+
+Les deux contrôles Smoke et les 88 exécutions Playwright passent, dont une connexion de préparation par pile. Chromium principal, menus, public et Pixel 7 utilisent respectivement 469, 207, 346 et 344 requêtes sur 600 par pile. Les 1 366 appels incluent 287 réponses 304. Aucun appel sans réponse ou hors fenêtre, aucun 429. La réserve minimale atteint 131 requêtes. Les messages jsdom et Vite restent visibles, ainsi que l’avertissement de priorité de `FORCE_COLOR` sur `NO_COLOR`. Ces parcours ne vérifient pas la fidélité des octets du harnais suivie dans E-140.
+
+Sur `7e970b66`, les deux audits séparés du verrou frontend ne trouvent aucune alerte. Seul le backend conserve l’alerte modérée de D-86 sur semver 7.8.5. Le ciblé ne mesure ni la couverture ni le budget public. À l’issue du ciblé, le contrôle complet a seulement été simulé. La validation complète et la relecture indépendante restent à effectuer sur la tête finale.
