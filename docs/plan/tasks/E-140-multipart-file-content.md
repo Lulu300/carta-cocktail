@@ -1,0 +1,50 @@
+---
+id: E-140
+title: "Préserver le nom et les octets des fichiers multipart dans les tests frontend"
+phase: E
+lane: frontend
+criticite: moyenne
+effort: M
+status: todo
+owner: agent
+depends_on: []
+touches: [frontend/src/test/setup.ts, frontend/src/test/msw/utils.ts, frontend/src/test/msw/utils.test.ts, frontend/src/components/import/ImportBottlesWizard.test.tsx]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Les journaux de [E-13](E-13-frontend-tests-msw.md) et [E-112](E-112-bottle-import-recovery.md) signalent la perte du contenu des fichiers jsdom. Dans [D-87](D-87-frontend-msw.md), les 369 tests de neuf fichiers passent avec jsdom 31.0.1 et MSW 3.0.8 ou 3.0.13. Le témoin ZIP vérifie le champ et le type. Le test CSV vérifie aussi l’objet ajouté au formulaire.
+
+## Problème constaté
+
+Sur `841ee28d`, sous Node 26.15.0 et Vitest 5.1.2, le fichier ajouté à FormData contient les bons octets. L’adaptation de Vitest crée un Blob Node et l’ajoute au FormData natif. Quand le constructeur File global vient de jsdom, l’entrée prend le nom `blob` et contient les 13 octets du texte `[object Blob]`. Un témoin Node sans MSW reproduit cette conversion.
+
+Le corps de Request puis celui reçu par MSW présentent ce défaut pour le ZIP, le CSV et l’image. Champ et type MIME restent corrects. Les tests actuels peuvent donc passer malgré la perte du contenu.
+
+## Ce qu'il faut faire
+
+1. Reproduire la perte dans Request puis dans MSW avec les vrais services. Capturer les octets d’une copie de la requête avant tout décodage, sans consommer le corps destiné aux gestionnaires suivants.
+2. Corriger le harnais avec le verrou de référence. Préserver la sélection utilisateur, les services, le traitement JSON et la réinitialisation de MSW. Vérifier si le complément conditionnel de `Blob.stream` reste nécessaire.
+3. Adapter les commentaires et les tests pour distinguer la sélection du fichier de sa transmission.
+
+## Critères d'acceptation
+
+- [ ] Pour `backup`, `file` et `image`, nom original, champ, type et octets reçus correspondent au fichier choisi. Le ZIP témoin donne `7a6970`. La marque `efbbbf` du CSV, le zéro et les valeurs non UTF-8 d’une image restent intacts.
+- [ ] Le contrôle échoue si le contenu devient `[object Blob]`, si la marque est retirée ou si deux fichiers homonymes de contenus différents sont confondus.
+- [ ] La capture laisse fonctionner les gestionnaires suivants. Les tests JSON, refus, erreurs réseau, réponses différées et réinitialisations passent sans assouplir les assertions, les délais ou le traitement des avertissements.
+- [ ] Les neuf fichiers de [D-88](D-88-jsdom-vitest-multipart.md) passent. Le code produit et les parcours navigateur restent inchangés.
+
+## Tests à ajouter ou adapter
+
+Dans les tests MSW, couvrir les trois champs avec des fichiers indépendants et comparer les octets exacts sur le chemin du vrai service. Conserver le contrôle de l’objet ajouté au formulaire dans l’assistant de bouteilles et vérifier également le contenu après transmission.
+
+## Points d'attention
+
+Une lecture de texte peut transformer les données binaires. Ne pas reconstruire le contenu reçu à partir du fichier source, simuler les services ou dépendre de l’organisation interne de jsdom. Ce défaut du harnais ne permet aucune conclusion sur les navigateurs réels. D-88 suit séparément une exception avant construction de la requête.
+
+## Journal
+
+- 2026-12-29 — Perte reproduite dès la référence de D-87 avec jsdom 31.0.1. La comparaison des octets reste distincte des assertions suivies.
