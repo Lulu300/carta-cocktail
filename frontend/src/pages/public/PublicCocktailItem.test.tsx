@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import i18n from '../../i18n';
+import { readBraceBlock, readIndexStylesheet } from '../../test/cssBlock';
 import {
   buildAvailability,
   buildCocktailIngredient,
@@ -16,6 +17,10 @@ import {
 } from '../../test/formerAvailabilities';
 import type { CocktailIngredient } from '../../types';
 import PublicCocktailItem from './PublicCocktailItem';
+
+const cardCss = readBraceBlock(readIndexStylesheet(), '@utility cocktail-card {');
+const listCss = readBraceBlock(cardCss, '&.in-list {');
+const gridCss = readBraceBlock(cardCss, '&:not(.in-list) {');
 
 function ingredient(id: number, name: string): CocktailIngredient {
   return buildCocktailIngredient({ id, ingredient: buildIngredient({ id, name }) });
@@ -51,6 +56,13 @@ function renderItem(
 }
 
 describe('PublicCocktailItem', () => {
+  it.each(['list', 'grid'] as const)('lets an unbroken cocktail name wrap in %s view', (view) => {
+    const name = 'Negroni'.padEnd(63, 'a');
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { name } }), view);
+
+    expect(screen.getByRole('heading', { name })).toHaveClass('wrap-anywhere');
+  });
+
   it('writes the ingredients on one line of text, cut with an ellipsis, instead of pills', () => {
     const names = ['Rum', 'Lime', 'Mint', 'Sugar', 'Soda', 'Ice'];
     renderItem(
@@ -135,7 +147,10 @@ describe('PublicCocktailItem', () => {
     const pill = screen.getByText('Currently unavailable');
     expect(pill).toHaveClass('on-media', 'bg-canvas/90', 'text-fg');
     // At the top left of the photo, as on the mock-ups
-    expect(pill.parentElement).toHaveClass('absolute', 'top-3', 'left-3');
+    expect(pill.parentElement?.matches('.cocktail-card > .photo-frame > div')).toBe(true);
+    const overlay = readBraceBlock(cardCss, '& > .photo-frame > div {');
+    expect(overlay).toContain('absolute top-0 inset-x-0');
+    expect(overlay).toContain('p-[min(0.75rem,4vw)]');
   });
 
   it('puts the unavailable pill next to the name in a row, where the thumbnail is too small', () => {
@@ -181,13 +196,46 @@ describe('PublicCocktailItem', () => {
 
     const badges = screen.getByText('No stock limit').parentElement;
     expect(badges).toContainElement(screen.getByText('Currently unavailable'));
-    expect(badges).toHaveClass('flex-wrap');
+    expect(badges?.matches('.cocktail-title > div')).toBe(true);
     expect(badges).not.toHaveClass('shrink-0');
     const nameRow = badges?.parentElement;
     expect(nameRow).toContainElement(
       screen.getByRole('heading', { name: 'Le Grand Voyageur du Bout du Monde' }),
     );
-    expect(nameRow).toHaveClass('flex-wrap');
+    expect(nameRow).toHaveClass('cocktail-title');
+    const wrapping = readBraceBlock(cardCss, '& .cocktail-title,');
+    expect(wrapping).toContain('& .cocktail-title > div');
+    expect(wrapping).toContain('flex-wrap');
+    expect(wrapping).not.toContain('shrink-0');
+    expect(screen.getByRole('link')).toHaveClass('cocktail-card', 'in-list');
+    expect(listCss).toContain('flex-wrap');
+    expect(nameRow?.parentElement).toHaveClass('cocktail-details', 'min-w-0');
+    expect(readBraceBlock(listCss, '& > .cocktail-details {')).toContain('grow basis-40');
+  });
+
+  it('moves the stock badge between views and removes its wrapper when the session ends', () => {
+    const menuCocktail = buildPublicMenuCocktail({ id: 1 });
+    const availability = buildAvailability({ cocktailId: 1, maxServings: 3 });
+    const card = (viewMode: 'grid' | 'list', showAvailability: boolean) => (
+      <MemoryRouter>
+        <PublicCocktailItem
+          menuCocktail={menuCocktail}
+          menuSlug="summer"
+          viewMode={viewMode}
+          showAvailability={showAvailability}
+          availability={availability}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(card('list', true));
+    const link = screen.getByRole('link');
+    expect(link.querySelector('.cocktail-title')).toContainElement(screen.getByText('3 servings'));
+    rerender(card('grid', true));
+    expect(link).not.toHaveClass('in-list');
+    expect(link.querySelector('.photo-frame')).toContainElement(screen.getByText('3 servings'));
+    rerender(card('grid', false));
+    expect(screen.queryByText('3 servings')).not.toBeInTheDocument();
+    expect(link.querySelector('.photo-frame > div, .cocktail-title > div')).toBeNull();
   });
 
   it.each([
@@ -349,7 +397,9 @@ describe('PublicCocktailItem', () => {
     renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { imagePath: 'mojito.webp' } }));
     const photo = screen.getByRole('link', { name: /Mojito/ }).querySelector('img');
 
-    expect(photo?.parentElement).toHaveClass('aspect-[4/3]');
+    expect(photo?.parentElement).toHaveClass('photo-frame');
+    expect(screen.getByRole('link')).not.toHaveClass('in-list');
+    expect(readBraceBlock(gridCss, '& > .photo-frame {')).toContain('aspect-[4/3]');
   });
 
   describe('list view', () => {
@@ -379,7 +429,8 @@ describe('PublicCocktailItem', () => {
       const photo = screen.getByRole('link', { name: /Negroni/ }).querySelector('img');
 
       expect(photo).toHaveAttribute('sizes', '5.5rem');
-      expect(photo?.parentElement).toHaveClass('size-22');
+      expect(photo?.parentElement?.matches('.cocktail-card.in-list > .photo-frame')).toBe(true);
+      expect(readBraceBlock(listCss, '& > .photo-frame {')).toContain('size-22 shrink-0');
     });
 
     it('has no ingredient line for a cocktail without ingredients', () => {
