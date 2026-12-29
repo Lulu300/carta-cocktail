@@ -309,6 +309,47 @@ describe('CategoriesPage', () => {
       expect(within(categoryDialog()).getByText('No alert for this category.')).toBeInTheDocument();
     });
 
+    it.each([
+      {
+        language: 'en',
+        add: 'Add Category',
+        noAlert: 'Stock cannot fall below 0%. No alert for this category.',
+        rule: 'The alert goes off when the last bottle falls below this level.',
+        single: 'Alert when the stock falls below 0.01 bottles: a single bottle at 1%.',
+        pair: 'Alert when the stock falls below 1 bottle: 1 full bottle and a last one at 0%.',
+      },
+      {
+        language: 'fr',
+        add: 'Ajouter une catégorie',
+        noAlert: 'Le stock ne peut pas descendre sous 0 %. Aucune alerte pour cette catégorie.',
+        rule: "L'alerte se déclenche quand la dernière bouteille passe sous ce niveau.",
+        single: 'Alerte quand le stock passe sous 0,01 bouteille : une seule bouteille à 1 %.',
+        pair: 'Alerte quand le stock passe sous 1 bouteille : 1 bouteille pleine et une dernière à 0 %.',
+      },
+    ])(
+      'explains the zero threshold for one bottle in $language',
+      async ({ language, add, noAlert, rule, single, pair }) => {
+        await i18n.changeLanguage(language);
+        const user = userEvent.setup();
+        await renderLoadedPage();
+        await user.click(screen.getByRole('button', { name: add }));
+        const dialog = within(categoryDialog());
+        const stock = dialog.getByRole('spinbutton');
+        const threshold = dialog.getByRole('slider');
+
+        expect(stock).toHaveValue(1);
+        fireEvent.change(threshold, { target: { value: '0' } });
+        expect(threshold).toHaveAccessibleDescription(noAlert);
+
+        fireEvent.change(threshold, { target: { value: '1' } });
+        expect(threshold).toHaveAccessibleDescription(`${rule} ${single}`);
+
+        fireEvent.change(threshold, { target: { value: '0' } });
+        fireEvent.change(stock, { target: { value: '2' } });
+        expect(threshold).toHaveAccessibleDescription(`${rule} ${pair}`);
+      },
+    );
+
     it('creates a category of a custom type, trimmed and upper-cased', async () => {
       const user = userEvent.setup();
       await renderLoadedPage();

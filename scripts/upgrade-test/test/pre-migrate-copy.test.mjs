@@ -42,7 +42,17 @@ function setup(t, count = 3) {
   function command(tool, body) {
     fs.writeFileSync(path.join(root, tool), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o700 });
   }
-  command('node', 'case "$1" in dist/scripts/migration-state.js) echo "$STATE";; *) echo "START $1";; esac');
+  command('node', `
+    if [ "$1" = dist/scripts/migration-state.js ]; then
+      if [ "\${2:-}" = --check-restore ]; then
+        if [ -e "$ROOT/test data.db.restore-pending" ]; then echo BLOCKED; exit 2; fi
+      else
+        echo HISTORY >&2
+        echo "$STATE"
+      fi
+    else
+      echo "START $1"
+    fi`);
   command('npx', 'echo "DEPLOY $*"; if [ -n "$ERROR" ]; then echo "$ERROR"; exit 1; fi');
   command('date', 'if [ -f "$ROOT/waited" ]; then echo "$NEXT"; else echo "$STAMP"; fi');
   // Block the helper on stdin until the test signals its direct child, the entrypoint shell.
@@ -105,6 +115,10 @@ function setup(t, count = 3) {
     });
     if (run.error) throw run.error;
     assert.equal(run.status, status, run.stderr + run.stdout);
+    if (status === 2) {
+      assert.equal(run.stderr, '');
+      assert.equal(run.stdout, 'BLOCKED\n');
+    }
     if (options.ERROR) {
       assert.match(run.stdout, /DEPLOY prisma migrate deploy/);
       assert.doesNotMatch(run.stdout, /START/);
@@ -121,6 +135,27 @@ function setup(t, count = 3) {
 function copy(i, contents = files) {
   return Object.fromEntries(Object.entries(contents).map(([suffix, content]) => [name(i) + suffix, content]));
 }
+
+test('pending restore precedes history, backup rotation, migration, seed and server on every start', t => {
+  const { db, inventory, start } = setup(t, 10);
+  const marker = db + '.restore-pending';
+  fs.mkdirSync(marker);
+  const before = inventory();
+  for (let i = 0; i < 2; i++) {
+    start(11, 2);
+    checkActive(db, files);
+    assert.deepEqual(inventory(), before);
+  }
+  fs.renameSync(db, db + '.offline');
+  start(11, 2);
+  assert.deepEqual(inventory(), before);
+  fs.renameSync(db + '.offline', db);
+  fs.rmdirSync(marker);
+  assert.match(start(11), /Database backed up/);
+  const expected = { ...before, ...copy(11) };
+  for (const file of Object.keys(copy(1))) delete expected[file];
+  assert.deepEqual(inventory(), expected);
+});
 
 test('twelve interrupted backups and a successful retry preserve all three earlier copies', t => {
   const { db, inventory, start } = setup(t);

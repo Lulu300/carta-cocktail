@@ -60,6 +60,7 @@
     "desiredStockHint": "Nombre de bouteilles à garder en réserve. 0 : jamais d'alerte pour cette catégorie.",
     "minimumPercent": "Seuil de la dernière bouteille (%)",
     "minimumPercentHint": "L'alerte se déclenche quand la dernière bouteille passe sous ce niveau.",
+    "zeroThresholdHint": "Le stock ne peut pas descendre sous 0 %.",
     "noAlert": "Aucune alerte pour cette catégorie.",
     "bottleCount": "Bouteilles",
     "shortage": "Pénurie",

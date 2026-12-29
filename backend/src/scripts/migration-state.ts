@@ -9,9 +9,16 @@
  * Exit code: 0, or 2 when the database file is missing or cannot be read.
  */
 import path from 'path';
+import { assertNoPendingRestore } from '../bootstrap/restoreGuard';
 import { PRISMA_DIR, databaseFileExists } from '../lib/databasePath';
 
 async function main(): Promise<number> {
+  // Separate invocation: a history read error normally triggers a backup
+  // and rotation, even when the previous restore needs offline recovery.
+  if (process.argv[2] === '--check-restore') {
+    assertNoPendingRestore();
+    return 0;
+  }
   if (!databaseFileExists()) {
     console.error('Database file not found: set DATABASE_URL=file:/path/to/database.db');
     return 2;

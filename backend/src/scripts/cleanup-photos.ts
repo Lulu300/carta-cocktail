@@ -1,4 +1,5 @@
 import i18next from '../i18n';
+import { assertNoPendingRestore } from '../bootstrap/restoreGuard';
 import { databaseFileExists } from '../lib/databasePath';
 import type { previewCleanup } from '../services/orphanPhotos';
 
@@ -56,6 +57,7 @@ export async function runCleanup(args: string[]): Promise<number> {
       console.error(t('cleanup.paths'));
       return 2;
     }
+    assertNoPendingRestore();
     if (!(await checkSelection(selections, removed))) {
       console.error(t('cleanup.refused'));
       return 1;

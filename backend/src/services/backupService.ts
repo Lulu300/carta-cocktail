@@ -18,7 +18,19 @@ import {
   serveWithoutLockWait,
 } from '../lib/prisma';
 import { BadRequestError, ConflictError } from '../errors';
-import { beginSwitch, requireRecovery, restoreInProgress, withRestore } from './maintenance';
+import {
+  beginSwitch,
+  needsRecovery,
+  requireRecovery,
+  restoreInProgress,
+  withRestore,
+} from './maintenance';
+import {
+  assertNoPendingRestore,
+  markRestorePending,
+  RecoveryRequired,
+} from '../bootstrap/restoreGuard';
+import { sameCopy, verifiedBytes } from './restoreCopyFiles';
 import {
   fileTimestamp,
   publishRestoreCopy,
@@ -353,7 +365,9 @@ async function prepareRestoredDatabase(restoredDbPath: string, live: LiveState):
     // A backup exported by Carta has none, but a database file copied by hand may
     await removeApiTokens(client);
     await turnCodeModeOff(client);
-    return await raiseRestoredTokenVersion(client, live.tokenVersion);
+    const hasVersion = await raiseRestoredTokenVersion(client, live.tokenVersion);
+    await checkpointWal(client);
+    return hasVersion;
   } finally {
     await client.$disconnect();
   }
@@ -1092,55 +1106,68 @@ interface UploadsSwap {
   stagingDir: string;
   /** Previous entries, kept until the restore succeeds. */
   asideDir: string;
-  /** Names moved from stagingDir to uploadDir so far. */
-  movedIn: string[];
+  moves: { source: string; target: string }[];
 }
 
-function moveEntries(
-  fromDir: string,
-  toDir: string,
-  names: string[],
-  onMoved?: (name: string) => void,
-): void {
-  for (const name of names) {
-    fs.renameSync(path.join(fromDir, name), path.join(toDir, name));
-    onMoved?.(name);
+function present(file: string): boolean {
+  return !!fs.lstatSync(file, { throwIfNoEntry: false });
+}
+
+function requirePosition(source: string, target: string): void {
+  try {
+    if (present(source) && !present(target)) return;
+  } catch {
+    // Treat a failed lookup like an unexpected position.
   }
+  throw new RecoveryRequired();
 }
 
-/** Moves the previous entries aside, then the restored files in. */
-function swapUploads(swap: UploadsSwap): void {
-  const { uploadDir, stagingDir, asideDir } = swap;
+/** Only a confirmed no-op may unwind the earlier moves. In particular a
+ * rename can throw after consuming its source, before we record the move. */
+function moveEntry(source: string, target: string): void {
+  requirePosition(source, target);
+  try {
+    fs.renameSync(source, target);
+  } catch {
+    requirePosition(source, target);
+    throw new Error('Restore move refused.');
+  }
+  requirePosition(target, source);
+}
+
+function swapUploads({ uploadDir, stagingDir, asideDir, moves }: UploadsSwap): void {
   const ownFolders = [path.basename(stagingDir), path.basename(asideDir)];
-  fs.mkdirSync(asideDir);
-  const previousEntries = fs.readdirSync(uploadDir).filter((name) => !ownFolders.includes(name));
-  moveEntries(uploadDir, asideDir, previousEntries);
-  moveEntries(stagingDir, uploadDir, fs.readdirSync(stagingDir), (name) => swap.movedIn.push(name));
+  function move(from: string, to: string, name: string) {
+    const source = path.join(from, name);
+    const target = path.join(to, name);
+    moveEntry(source, target);
+    moves.push({ source, target });
+  }
+  for (const name of fs.readdirSync(uploadDir)) {
+    if (!ownFolders.includes(name)) move(uploadDir, asideDir, name);
+  }
+  for (const name of fs.readdirSync(stagingDir)) move(stagingDir, uploadDir, name);
 }
 
-/** Removes the restored files and moves the previous entries back. */
-function undoUploadsSwap(swap: UploadsSwap): void {
-  const { uploadDir, asideDir, movedIn } = swap;
-  for (const name of movedIn) {
-    fs.rmSync(path.join(uploadDir, name), { recursive: true, force: true });
-  }
-  if (!fs.existsSync(asideDir)) return;
-  moveEntries(asideDir, uploadDir, fs.readdirSync(asideDir));
-  fs.rmSync(asideDir, { recursive: true, force: true });
-}
+type RestoreArtifact =
+  | 'prepared database'
+  | 'prepared database side file'
+  | 'staged uploads'
+  | 'previous uploads'
+  | 'uploaded ZIP';
 
 // Only for disposable artifacts after the outcome is known. Cleanup must
 // neither hide the original error nor change a committed restore to a failure.
 // Side files of the live database still require strict removal before a swap.
-export function removeRestoreArtifact(
-  target: string,
-  kind:
-    | 'prepared database'
-    | 'prepared database side file'
-    | 'staged uploads'
-    | 'previous uploads'
-    | 'uploaded ZIP',
-): void {
+export function removeRestoreArtifact(target: string, kind: RestoreArtifact): void {
+  if (kind === 'uploaded ZIP' && needsRecovery(target)) {
+    try {
+      fs.chmodSync(target, 0o600);
+    } catch {
+      console.warn('Restrict access to the temporary restore ZIP before recovery.');
+    }
+    return;
+  }
   try {
     const recursive = kind === 'staged uploads' || kind === 'previous uploads';
     fs.rmSync(target, { recursive, force: true });
@@ -1163,26 +1190,51 @@ interface RestoreFiles {
   uploadsSwap: UploadsSwap;
 }
 
-async function rollback(
-  { dbPath, uploadsSwap }: RestoreFiles,
-  preRestorePath: string,
-): Promise<void> {
-  try {
-    undoUploadsSwap(uploadsSwap);
-  } finally {
-    await prisma.$disconnect();
-    removeSqliteSideFiles(dbPath);
-    fs.copyFileSync(preRestorePath, dbPath);
-    await reconnect();
-  }
+function verifyPreviousDatabase(copy: RestoreCopy, file: string): void {
+  if (
+    !copy.generation ||
+    !sameCopy(copy) ||
+    !verifiedBytes(copy, file) ||
+    SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => present(file + suffix))
+  )
+    throw new RecoveryRequired();
 }
 
-/** No live data access is admitted from the checkpoint through recovery. */
-async function installBackup(
-  files: RestoreFiles,
-  sessionFloor: number | null,
-): Promise<RestoreCopy> {
-  const { dbPath, restoredDbPath, stamp, uploadsSwap } = files;
+function replaceDatabase({ dbPath, restoredDbPath }: RestoreFiles, copy: RestoreCopy): void {
+  try {
+    fs.renameSync(restoredDbPath, dbPath);
+  } catch {
+    try {
+      if (!present(restoredDbPath)) throw new RecoveryRequired();
+      verifyPreviousDatabase(copy, copy.file);
+      verifyPreviousDatabase(copy, dbPath);
+    } catch {
+      throw new RecoveryRequired();
+    }
+    throw new Error('Restore database replacement refused.');
+  }
+  requirePosition(dbPath, restoredDbPath);
+}
+
+async function rollback(
+  { dbPath, restoredDbPath, uploadsSwap }: RestoreFiles,
+  copy: RestoreCopy,
+): Promise<void> {
+  await prisma.$disconnect();
+  verifyPreviousDatabase(copy, copy.file);
+  // Undo incoming entries first, without deleting or overwriting anything.
+  for (const { source, target } of uploadsSwap.moves.reverse()) moveEntry(target, source);
+  // Keep the new database and its own journals together until the old
+  // database is verified and open again. Never open the original copy.
+  moveEntry(dbPath, restoredDbPath);
+  for (const suffix of SQLITE_SIDE_FILE_SUFFIXES) {
+    if (present(dbPath + suffix)) moveEntry(dbPath + suffix, restoredDbPath + suffix);
+  }
+  fs.copyFileSync(copy.file, dbPath, fs.constants.COPYFILE_EXCL);
+  verifyPreviousDatabase(copy, dbPath);
+}
+
+async function closeAdmission(dbPath: string): Promise<void> {
   await beginSwitch();
   // Flush and close before copying: an old WAL must never reach the new file.
   await checkpointWal();
@@ -1191,33 +1243,62 @@ async function installBackup(
   const [mode] = await prisma.$queryRaw<{ journal_mode: string }[]>`PRAGMA main.journal_mode`;
   if (mode.journal_mode === 'delete')
     await checkRestoreWriter(createPrismaClient(`file:${dbPath}`));
-  let rollbackPath: string | undefined;
+}
+
+async function installDatabase(files: RestoreFiles, sessionFloor: number | null) {
+  const { dbPath, stamp } = files;
   try {
     await prisma.$disconnect();
     // Keep the floor even after rollback: one extra sign-out is safer than
     // reviving sessions on a database without a token version column.
     if (sessionFloor !== null) writeSessionFloor(dbPath, sessionFloor);
-    const copy = publishRestoreCopy(dbPath, stamp);
-    removeSqliteSideFiles(dbPath);
-    fs.renameSync(restoredDbPath, dbPath);
-    rollbackPath = copy.file;
-
-    swapUploads(uploadsSwap);
-    await reconnect();
-    return copy;
-  } catch (error) {
-    try {
-      if (rollbackPath) await rollback(files, rollbackPath);
-      else await reconnect();
-    } catch (recoveryError) {
-      requireRecovery();
-      console.error(
-        'Restore recovery failed. Check the database and photos before restarting.',
-        recoveryError,
-      );
-    }
-    throw error;
+  } catch {
+    throw new Error('Restore refused before replacement. Check the connection and session floor.');
   }
+  const copy = publishRestoreCopy(dbPath, stamp);
+  try {
+    removeSqliteSideFiles(dbPath);
+  } catch {
+    throw new Error('Restore refused before replacement. Check SQLite side files.');
+  }
+  replaceDatabase(files, copy);
+  return copy;
+}
+
+// The HTTP handler logs the whole exception, including any nested cause.
+// Keep known refusals but never pass on a raw move or reconnect failure.
+function restoreDiagnostic(error: unknown, rolledBack = false): unknown {
+  if (rolledBack) return new Error('Restore failed. Previous database and photos restored.');
+  if (error instanceof Error && ('path' in error || 'dest' in error))
+    return new Error('Restore preparation failed. Check storage permissions and free space.');
+  return error;
+}
+
+/** No live data access is admitted from the checkpoint through recovery. */
+async function installBackup(
+  files: RestoreFiles,
+  sessionFloor: number | null,
+): Promise<RestoreCopy> {
+  await closeAdmission(files.dbPath);
+  const release = markRestorePending(files.dbPath);
+  let installed: RestoreCopy | undefined;
+  try {
+    installed = await installDatabase(files, sessionFloor);
+    swapUploads(files.uploadsSwap);
+    await reconnect();
+  } catch (error) {
+    if (error instanceof RecoveryRequired) throw error;
+    try {
+      if (installed) await rollback(files, installed);
+      await reconnect();
+    } catch {
+      throw new RecoveryRequired();
+    }
+    release();
+    throw restoreDiagnostic(error, !!installed);
+  }
+  release();
+  return installed;
 }
 
 /**
@@ -1226,7 +1307,8 @@ async function installBackup(
  * Everything that can fail on bad input (archive, database checks, extraction)
  * happens before the live files are touched. The switch itself is short, keeps
  * a copy of the replaced database in `<database folder>/backups/`, and puts the
- * previous database and uploads back if it fails. The restored database comes
+ * previous database and uploads back only if every move is accounted for.
+ * Otherwise the pending marker requires offline recovery. The restored database comes
  * with a raised token version (at the next start for a backup made before
  * v1.11.0): every session, the restoring one included, ends. Every API token is
  * revoked too: the live ones go with the replaced database, and the restored one
@@ -1245,16 +1327,23 @@ async function replaceLiveData(zipPath: string) {
     uploadDir: config.uploadDir,
     stagingDir: path.join(config.uploadDir, `${UPLOADS_STAGING_PREFIX}${stamp}`),
     asideDir: path.join(config.uploadDir, `${UPLOADS_ASIDE_PREFIX}${stamp}`),
-    movedIn: [],
+    moves: [],
   };
 
-  let result: RestoreResult;
-  let copy: RestoreCopy;
+  const cleanup: [string, RestoreArtifact][] = [];
   try {
-    fs.writeFileSync(restoredDbPath, readEntry(databaseEntry));
+    assertNoPendingRestore(dbPath);
+    if (SQLITE_SIDE_FILE_SUFFIXES.some((suffix) => present(restoredDbPath + suffix)))
+      throw new Error('Restore preparation path is occupied.');
+    fs.writeFileSync(restoredDbPath, readEntry(databaseEntry), { flag: 'wx', mode: 0o600 });
+    cleanup.push([restoredDbPath, 'prepared database']);
+    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES)
+      cleanup.push([restoredDbPath + suffix, 'prepared database side file']);
     const { schemaVersion, originals } = await validateDatabase(restoredDbPath);
 
-    fs.mkdirSync(uploadsSwap.stagingDir, { recursive: true });
+    fs.mkdirSync(config.uploadDir, { recursive: true });
+    fs.mkdirSync(uploadsSwap.stagingDir, 0o700);
+    cleanup.push([uploadsSwap.stagingDir, 'staged uploads']);
     const skippedFiles = await extractUploads(zip, uploadsSwap.stagingDir, originals);
 
     // Writes have drained. The live state is stable, so keep serving reads
@@ -1262,23 +1351,21 @@ async function replaceLiveData(zipPath: string) {
     const live = await readLiveState();
     const hasVersion = await prepareRestoredDatabase(restoredDbPath, live);
     const appSchemaVersion = latestAppMigration();
-    copy = await installBackup(
+    fs.mkdirSync(uploadsSwap.asideDir, 0o700);
+    cleanup.push([uploadsSwap.asideDir, 'previous uploads']);
+    const copy = await installBackup(
       { dbPath, restoredDbPath, stamp, uploadsSwap },
       hasVersion ? null : live.tokenVersion,
     );
     const restartRecommended = appSchemaVersion !== null && schemaVersion !== appSchemaVersion;
-    result = { skippedFiles, restartRecommended };
+    return { result: { skippedFiles, restartRecommended }, copy };
+  } catch (error) {
+    if (error instanceof RecoveryRequired) requireRecovery(zipPath);
+    throw restoreDiagnostic(error);
   } finally {
-    removeRestoreArtifact(restoredDbPath, 'prepared database');
-    for (const suffix of SQLITE_SIDE_FILE_SUFFIXES)
-      removeRestoreArtifact(restoredDbPath + suffix, 'prepared database side file');
-    removeRestoreArtifact(uploadsSwap.stagingDir, 'staged uploads');
+    if (!needsRecovery(zipPath))
+      for (const [file, kind] of cleanup) removeRestoreArtifact(file, kind);
   }
-
-  // The restore is committed once the client has reconnected: from here on, a
-  // failure must not roll it back.
-  removeRestoreArtifact(uploadsSwap.asideDir, 'previous uploads');
-  return { result, copy };
 }
 
 /**
