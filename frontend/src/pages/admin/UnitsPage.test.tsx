@@ -515,12 +515,12 @@ describe('UnitsPage accessibility', () => {
     ['en', 1, '1 recipe', /^Show .*Piece$/, 'Recipes using Piece'],
     ['en', 2, '2 recipes', /^Show .*Piece$/, 'Recipes using Piece'],
   ] as const)(
-    'keeps the usage label and dialog after a refused refresh in %s with %i recipe(s)',
+    'keeps the usage label and dialog after a refused refresh (%s, count %i)',
     async (language, count, label, name, title) => {
       await i18n.changeLanguage(language);
       const user = userEvent.setup();
       const queryClient = createTestQueryClient();
-      const unit = { ...piece, nameTranslations: { fr: 'Pièce' } };
+      const unit = { ...piece, nameTranslations: { fr: 'Pièce', en: 'Piece' } };
       mockApiResponse('get', '/api/units', [
         { ...unit, cocktails: piece.cocktails.slice(0, count) },
       ]);
@@ -530,13 +530,13 @@ describe('UnitsPage accessibility', () => {
         const button = await screen.findByRole('button', { name });
         expect(button).toBeVisible();
         expect(button.textContent).toBe(label);
-        expect.soft(button).toHaveAccessibleName(expect.stringContaining(label));
+        expect.soft(button).toHaveAccessibleName(expect.stringContaining(` ${label} `));
         await user.click(button);
         const usage = screen.getByRole('dialog', { name: title });
         expect(within(usage).getAllByRole('link')).toHaveLength(count);
         expect(within(usage).getByRole('link', { name: 'Mojito' })).toBeVisible();
 
-        // jsdom simulates Escape via cancel. Native focus restoration needs a browser.
+        // Simulate Escape's cancel event. Only a browser restores focus natively.
         fireEvent(usage, new Event('cancel', { cancelable: true }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(button).toHaveFocus();
