@@ -180,6 +180,7 @@ describe('coverage of the routes', () => {
     expect(find('POST /api/mcp')).toMatchObject({ access: 'admin', rateLimited: true });
     // SESSION_ONLY_ROUTES of app.ts: refuseApiTokens runs in front of them
     for (const key of [
+      'POST /api/availability/evening',
       'GET /api/api-tokens',
       'POST /api/api-tokens',
       'DELETE /api/api-tokens/{id}',
@@ -270,6 +271,7 @@ describe('the OpenAPI documents', () => {
     });
     // Reserved to the session: any API token gets 403, reads included
     for (const [path, method] of [
+      ['/api/availability/evening', 'post'],
       ['/api/api-tokens', 'get'],
       ['/api/backup/export', 'get'],
       ['/api/settings/profile', 'put'],

@@ -183,6 +183,7 @@ describe('search', () => {
       '/api/settings/profile',
       '/api/settings/code-mode',
       '/api/auth/logout-all',
+      '/api/availability/evening',
       '/api/backup/export',
       '/api/public/',
       '/api/auth/login',
@@ -481,6 +482,7 @@ describe('execute against hostile code', () => {
       { method: 'PUT', path: '/api/settings/profile', body: { email: 'thief@example.com' } },
       { method: 'PUT', path: '/api/settings/code-mode', body: { enabled: false } },
       { method: 'POST', path: '/api/auth/logout-all' },
+      { method: 'POST', path: '/api/availability/evening' },
       { method: 'GET', path: '/api/backup/export' },
       { method: 'POST', path: '/api/backup/import' },
     ];
