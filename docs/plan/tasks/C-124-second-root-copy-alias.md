@@ -10,7 +10,7 @@ owner: agent
 depends_on: [C-116]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts]
 sources: []
-branch: feature/C-124-second-root-copy-alias
+branch: fix/C-124-second-root-copy-alias
 pr:
 ---
 
