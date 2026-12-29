@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import {
+  act,
+  createTestQueryClient,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { axe } from '../../test/axe';
 import { buildUnitListItem } from '../../test/factories';
@@ -10,8 +17,10 @@ import {
   mockApiPending,
   mockApiResponse,
   mockNetworkError,
+  mockRateLimited,
   mockValidationError,
 } from '../../test/msw/utils';
+import { qk } from '../../queries/keys';
 import i18n from '../../i18n';
 import UnitsPage from './UnitsPage';
 
@@ -500,6 +509,56 @@ describe('UnitsPage', () => {
 });
 
 describe('UnitsPage accessibility', () => {
+  it.each([
+    ['fr', 1, '1 recette', /^Voir .*Pièce$/, 'Recettes utilisant Pièce'],
+    ['fr', 2, '2 recettes', /^Voir .*Pièce$/, 'Recettes utilisant Pièce'],
+    ['en', 1, '1 recipe', /^Show .*Piece$/, 'Recipes using Piece'],
+    ['en', 2, '2 recipes', /^Show .*Piece$/, 'Recipes using Piece'],
+  ] as const)(
+    'keeps the usage label and dialog after a refused refresh in %s with %i recipe(s)',
+    async (language, count, label, name, title) => {
+      await i18n.changeLanguage(language);
+      const user = userEvent.setup();
+      const queryClient = createTestQueryClient();
+      const unit = { ...piece, nameTranslations: { fr: 'Pièce' } };
+      mockApiResponse('get', '/api/units', [
+        { ...unit, cocktails: piece.cocktails.slice(0, count) },
+      ]);
+      renderWithFeedback(<UnitsPage />, { queryClient });
+
+      async function checkUsage() {
+        const button = await screen.findByRole('button', { name });
+        expect(button).toBeVisible();
+        expect(button.textContent).toBe(label);
+        expect.soft(button).toHaveAccessibleName(expect.stringContaining(label));
+        await user.click(button);
+        const usage = screen.getByRole('dialog', { name: title });
+        expect(within(usage).getAllByRole('link')).toHaveLength(count);
+        expect(within(usage).getByRole('link', { name: 'Mojito' })).toBeVisible();
+
+        // jsdom simulates Escape via cancel. Native focus restoration needs a browser.
+        fireEvent(usage, new Event('cancel', { cancelable: true }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(button).toHaveFocus();
+      }
+
+      await checkUsage();
+      mockRateLimited('get', '/api/units', 1);
+      await act(() => queryClient.refetchQueries({ queryKey: qk.units }));
+      const retry = await screen.findByRole('button', {
+        name: language === 'fr' ? 'Réessayer' : 'Retry',
+      });
+      await checkUsage();
+
+      mockApiResponse('get', '/api/units', [{ ...unit, cocktails: [] }]);
+      await user.click(retry);
+      const unused = await screen.findByRole('cell', {
+        name: language === 'fr' ? 'Inutilisée' : 'Unused',
+      });
+      expect(within(unused).queryByRole('button')).not.toBeInTheDocument();
+    },
+  );
+
   it('has no serious accessibility violation with the form modal open', async () => {
     const user = userEvent.setup();
     const { container } = renderPage();
