@@ -900,6 +900,13 @@ describe('BottlesPage', () => {
       };
     }
 
+    function expectForcedBottleDeletion(requests: URL[]) {
+      expect(requests.map(({ pathname, search }) => pathname + search)).toEqual([
+        '/api/bottles/1',
+        '/api/bottles/1?force=true',
+      ]);
+    }
+
     it('refreshes cached unit usages on the next visit after a forced bottle deletion', async () => {
       const user = userEvent.setup();
       const queryClient = createQueryClient();
@@ -913,7 +920,6 @@ describe('BottlesPage', () => {
       await screen.findByText('Bottle deleted: 1 cocktail changed.');
       await waitFor(() => expect(reloaded.count()).toBe(1));
       page.unmount();
-      expect(requests.map((url) => url.search)).toEqual(['', '?force=true']);
       expect(reads.count()).toBe(0);
       renderWithFeedback(<UnitsPage />, { queryClient });
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -938,6 +944,7 @@ describe('BottlesPage', () => {
       await screen.findByText(/Change the unit of these recipe lines first/);
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(deletions.map((url) => url.search)).toEqual(['']);
+      expectForcedBottleDeletion(requests);
     });
 
     it('replaces an outstanding first usage read after a forced bottle deletion', async () => {
@@ -960,12 +967,12 @@ describe('BottlesPage', () => {
       await screen.findByText('Bottle deleted: 1 cocktail changed.');
       finish();
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expect(requests.map((url) => url.search)).toEqual(['', '?force=true']);
       expect(reads.count()).toBe(1);
       await expect(first).rejects.toBeInstanceOf(CancelledError);
       expect(signals[0]?.aborted).toBe(true);
       expect(queryClient.getQueryState(qk.units)?.dataUpdateCount).toBe(1);
       await waitFor(() => expect(result.current.data).toEqual([dash, spoon]));
+      expectForcedBottleDeletion(requests);
     });
 
     it('deletes a bottle after confirmation and refreshes everything that shows bottles', async () => {
@@ -1116,7 +1123,7 @@ describe('BottlesPage', () => {
       await user.click(retry);
       await screen.findByText('Unused');
       expect(reads.count()).toBe(1);
-      expect(requests.map((url) => url.search)).toEqual(['', '?force=true']);
+      expectForcedBottleDeletion(requests);
     });
 
     it('keeps a bottle in use when the forced deletion is cancelled', async () => {
