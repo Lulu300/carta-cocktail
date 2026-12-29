@@ -79,10 +79,12 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
   request,
   browser,
 }) => {
-  const bottleName = uniqueName('Campari');
+  // Search matches both fields. Even a base-36 suffix must not match "Suze".
+  const otherName = (prefix: string) => uniqueName(prefix).replaceAll('suze', 'su-ze');
+  const bottleName = otherName('Campari');
+  const categoryName = otherName('Bitter');
   const menuName = uniqueName('Summer aperitif');
   const api = new AdminApi(request);
-  const categoryName = uniqueName('Bitter');
   const category = await api.createCategory(categoryName);
   // Almost empty: its level takes the warning colour, and guests still see the bottle
   await api.createBottle(bottleName, category.id, { isApero: true, remainingPercent: 10 });
