@@ -3,27 +3,31 @@ import type { BottleGroupEntry } from './useMenuFilter';
 
 const MAX_VISIBLE_LOCATIONS = 3;
 
-// The count can sit above a shorter strip of locations when the inventory wraps.
-// Measure only boxes whose sizes are independent of the count's line break.
-function fitCount(locations: HTMLDivElement | null) {
-  if (!locations || !window.ResizeObserver) return;
-  const info = locations.previousElementSibling as HTMLDivElement;
-  const [title, details] = info.children;
-  const [name, count] = title?.children ?? [];
-  if (!name || !count || !details) return;
+// Try natural word breaks before stacking. The count can sit above a location
+// and several locations can leave gaps, so compare the individual boxes.
+function fitLocations(row: HTMLDivElement | null) {
+  if (!row || !window.ResizeObserver) return;
+  const [info, locations] = row.children;
+  if (!info || !locations) return;
+  const labels = info.querySelectorAll('h3, span');
   const observer = new ResizeObserver(() => {
-    count.classList.toggle(
-      'above-locations',
-      locations.offsetLeft > info.offsetLeft &&
-        details.clientHeight > Math.max(locations.clientHeight, name.clientHeight),
-    );
+    row.classList.add('compact');
+    const end = locations.getBoundingClientRect().right;
+    for (const label of labels) {
+      const box = label.getBoundingClientRect();
+      for (const badge of locations.children) {
+        const { left, top, bottom } = badge.getBoundingClientRect();
+        if (box.right > end || (box.right > left && box.top < bottom && box.bottom > top)) {
+          row.classList.remove('compact');
+          return;
+        }
+      }
+    }
   });
-  observer.observe(name);
-  observer.observe(details);
-  observer.observe(locations);
+  for (const item of [row, locations, ...labels]) observer.observe(item);
   return () => {
     observer.disconnect();
-    count.classList.remove('above-locations');
+    row.classList.remove('compact');
   };
 }
 
@@ -48,10 +52,11 @@ export default function BottleGroupRow({
     locationCount > MAX_VISIBLE_LOCATIONS && `+${locationCount - MAX_VISIBLE_LOCATIONS}`;
 
   return (
-    <div className="bottle-row">
+    // Reconnect on render as the inventory labels can change with the session.
+    <div className="bottle-row" ref={(row) => fitLocations(row)}>
       <div>
         <div>
-          <h3 className="min-w-0 text-lg font-medium wrap-break-word">{group.name}</h3>
+          <h3>{group.name}</h3>
           {showCount && <span>×{bottleCount}</span>}
         </div>
         <div>
@@ -61,7 +66,7 @@ export default function BottleGroupRow({
         </div>
       </div>
       {locationCount > 0 && (
-        <div ref={showCount ? fitCount : undefined}>
+        <div>
           {locations.slice(0, MAX_VISIBLE_LOCATIONS).map(({ name, count }) => (
             <span key={name}>
               {name}

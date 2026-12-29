@@ -264,16 +264,19 @@ describe('MenuPublicPage', () => {
       );
       renderMenu('aperitifs');
 
-      expect(await screen.findByRole('heading', { level: 3, name })).toHaveClass(
-        'min-w-0',
-        'wrap-break-word',
-      );
+      const title = await screen.findByRole('heading', { level: 3, name });
+      expect(title.closest('.bottle-row')).toBeInTheDocument();
+      const row = readBraceBlock(readIndexStylesheet(), '@utility bottle-row {');
+      const heading = readBraceBlock(row, '& h3 {');
+      expect(heading).toContain('min-w-0');
+      expect(heading).toContain('wrap-break-word');
+      expect(readBraceBlock(row, '&.compact {')).toContain('min-width: min-content');
       expect(await screen.findByText('×2')).toBeInTheDocument();
       expect(screen.getByText('Cave (1)')).toBeInTheDocument();
       expect(screen.getByText('Bar (1)')).toBeInTheDocument();
     });
 
-    it('lets the count sit above the locations only while the inventory leaves room', async () => {
+    it('tries natural word breaks and moves locations below overlapping labels on resize', async () => {
       const observe = vi.fn();
       const disconnect = vi.fn();
       let resize: () => void;
@@ -288,7 +291,7 @@ describe('MenuPublicPage', () => {
         },
       );
       signIn();
-      const name = 'Diplomático';
+      const name = 'Vieille Réserve spéciale';
       mockMenu(
         bottleMenu(
           ['Cave', 'Bar', 'Salon'].map((location, i) => menuBottle(i + 1, { name, location })),
@@ -297,27 +300,56 @@ describe('MenuPublicPage', () => {
       const { unmount } = renderMenu('aperitifs');
       const count = await screen.findByText('×3');
       const title = screen.getByRole('heading', { name });
-      const details = screen.getByText('700 ml').parentElement!;
-      const locations = screen.getByText('Cave (1)').parentElement!;
-      for (const box of [title, details, locations]) expect(observe).toHaveBeenCalledWith(box);
+      const row = title.closest('.bottle-row')!;
+      const capacity = screen.getByText('700 ml');
+      const cave = screen.getByText('Cave (1)');
+      const locations = cave.parentElement!;
+      for (const box of [row, title, count, capacity, locations]) {
+        expect(observe).toHaveBeenCalledWith(box);
+      }
 
-      // The title fits. The strength and capacity take two lines, the locations just one.
-      Object.defineProperty(title, 'clientHeight', { value: 28 });
-      Object.defineProperty(details, 'clientHeight', { value: 40 });
-      Object.defineProperty(locations, 'clientHeight', { value: 20, configurable: true });
-      Object.defineProperty(locations, 'offsetLeft', { value: 138, configurable: true });
+      // At 375px the name wraps to three lines beside the count and the inventory takes two.
+      const place = (node: Element, ...rect: [number, number, number, number]) =>
+        vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(new DOMRect(...rect));
+      place(locations, 138, 70, 187, 20);
+      place(cave, 138, 70, 62, 20);
+      place(title, 16, 16, 72, 84);
+      place(count, 96, 48, 32, 20);
+      place(capacity, 93, 104, 33, 40);
       resize!();
-      expect(count).toHaveClass('above-locations');
+      expect(row).toHaveClass('compact');
 
-      Object.defineProperty(locations, 'clientHeight', { value: 44 });
+      // One title line, two inventory lines. The count clears one line of locations by 2px.
+      place(title, 16, 16, 102, 28);
+      place(count, 126, 20, 32, 20);
+      place(capacity, 93, 48, 33, 40);
+      place(locations, 138, 42, 187, 20);
+      place(cave, 138, 42, 62, 20);
       resize!();
-      expect(count).not.toHaveClass('above-locations');
-      Object.defineProperty(locations, 'offsetLeft', { value: 0 });
-      Object.defineProperty(locations, 'clientHeight', { value: 20 });
+      expect(row).toHaveClass('compact');
+
+      // A two-line badge intersects the count by 6px, even though it is shorter than the details.
+      place(locations, 138, 34, 320, 36);
+      place(cave, 138, 34, 320, 36);
       resize!();
-      expect(count).not.toHaveClass('above-locations');
+      expect(row).not.toHaveClass('compact');
+      place(locations, 180, 34, 320, 36);
+      place(cave, 180, 34, 320, 36);
+      resize!();
+      expect(row).toHaveClass('compact');
+
+      // Even above all badges, a long word must not escape the card.
+      place(locations, 138, 48, 187, 20);
+      place(cave, 138, 48, 62, 20);
+      place(title, 16, 16, 650, 28);
+      resize!();
+      expect(row).not.toHaveClass('compact');
+      place(title, 16, 16, 102, 28);
+      resize!();
+      expect(row).toHaveClass('compact');
       unmount();
       expect(disconnect).toHaveBeenCalled();
+      expect(row).not.toHaveClass('compact');
     });
 
     it('finds "Apéro" when typing "apero"', async () => {

@@ -296,24 +296,34 @@
   }
 }
 
-/* Keep locations beside the details until a word or the inventory needs more room. */
+/* Use the whole row for the name and inventory when the locations cannot fit beside them. */
 @utility bottle-row {
   @apply flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6;
 
-  & > div:first-child {
-    @apply min-w-0 grow;
-    flex-basis: min-content;
+  & h3 {
+    @apply min-w-0 text-lg font-medium wrap-break-word;
+  }
+
+  &.compact {
+    @apply flex-nowrap;
 
     & > div:first-child {
-      @apply flex flex-wrap items-center gap-2;
+      @apply flex-1;
+    }
+
+    & h3 {
+      min-width: min-content;
+    }
+  }
+
+  & > div:first-child {
+    @apply min-w-0 w-full;
+
+    & > div:first-child {
+      @apply flex items-center gap-2;
 
       & > span {
         @apply font-semibold tabular-nums;
-      }
-
-      /* With space above the locations, the count need not fit in the name column. */
-      & > .above-locations {
-        margin-inline-end: -100%;
       }
     }
 
