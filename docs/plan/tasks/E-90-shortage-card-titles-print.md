@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
 touches: [frontend/src/index.css, frontend/src/components/admin/shortages/ShortageCard.tsx, e2e/tests/]
 sources: []
-branch:
+branch: feature/E-90-shortage-card-titles-print
 pr:
 ---
 
@@ -59,3 +59,6 @@ Seul Chromium a été observé. Aucune impression sur papier n'a été faite.
 ## Journal
 
 - 2026-12-23 — Créée pendant E-84 (PR #395), identifiant réservé par le coordinateur.
+- 2026-12-29 — Sur `0a199536`, la règle `@media print` de `index.css` (lignes 533 à 536) masque aussi le `header` des cartes. Remplacement de ce seul conteneur par un `div`, avec les mêmes classes. L’article reste nommé par son h2 et les deux h3 restent sans région, comme dans E-84. Aucun changement de la feuille d’impression ni du portail de la liste.
+- 2026-12-29 — Parcours Playwright préparés en média `print` pour deux catégories de types différents, la liste valide puis invalide et l’habillage de la recette dans le parcours existant. L’arbre de départ est identique à celui de `f89ebb2e` (PR #483). Maximum observé sur `chromium-main` avant ajout, 444 appels sur 600 par lancement, annulations comprises. Coût supplémentaire estimé à sept appels, à mesurer sur pile isolée.
+- 2026-12-29 — Phase locale sous Node 26.15.0. Formatage des deux paquets, typage E2E et lint du composant réussis. Premier passage Vitest, 31/32, délai dépassé pendant le chargement dans le test du lien filtré vers les bouteilles. Sans changement, 32/32 puis 57/57 avec la liste des courses. Reste à comparer le rendu écran, le média `print` et les PDF avant et après en français et en anglais à 375 et 1024 px, puis à vérifier les quotas et à lancer les validations ciblée et complète.
