@@ -250,6 +250,10 @@ function TokenControls({
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              // Retry moves focus here while Enter can still be held down.
+              if (e.key === 'Enter' && e.repeat && !e.nativeEvent.isComposing) e.preventDefault();
+            }}
             maxLength={MAX_API_TOKEN_NAME_LENGTH}
             required
           />

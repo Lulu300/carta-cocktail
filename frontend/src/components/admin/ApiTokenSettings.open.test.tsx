@@ -246,12 +246,48 @@ function OtherQuestion() {
 }
 
 describe('keyboard retry', () => {
-  async function retryFromName(user: ReturnType<typeof userEvent.setup>) {
+  async function retryFromName(user: ReturnType<typeof userEvent.setup>, keys = '{Enter}') {
     const retry = screen.getByRole('button', { name: 'Retry', description: 'API tokens' });
     for (let i = 0; i < 4; i++) await user.tab();
     expect(retry).toHaveFocus();
-    await user.keyboard('{Enter}');
+    await user.keyboard(keys);
   }
+
+  it('does not create on held Enter but accepts a new press after release', async () => {
+    const user = userEvent.setup();
+    mockRateLimited('get', path, 5);
+    open();
+    await screen.findByRole('button', { name: 'Retry' });
+    const name = screen.getByLabelText(/Token name/);
+    await user.type(name, 'Draft');
+    const finish = holdApiResponse('get', path, []);
+    const reads = captureRequest('get', path);
+    const creates = captureRequest('post', path);
+    await retryFromName(user, '{Enter>2/}');
+    await reads.body;
+    finish();
+    await screen.findByText('No API token yet.');
+    expect(creates.count()).toBe(0);
+    expect(reads.count()).toBe(1);
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Draft');
+    expect(screen.queryByLabelText('New token') === null).toBe(true);
+
+    mockApiResponse('get', path, [next]);
+    const refresh = captureRequest('get', path);
+    await user.keyboard('{Enter}');
+    await screen.findByLabelText('New token');
+    await screen.findByText(next.name);
+    expect(creates.count()).toBe(1);
+    expect(refresh.count()).toBe(1);
+  });
+
+  it('leaves repeated edits and composition to the name field', async () => {
+    open();
+    const name = await screen.findByLabelText(/Token name/);
+    expect(fireEvent.keyDown(name, { key: 'Backspace', repeat: true })).toBe(true);
+    expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true, isComposing: true })).toBe(true);
+  });
 
   it('returns to the new draft on immediate success after reopening', async () => {
     const user = userEvent.setup();
