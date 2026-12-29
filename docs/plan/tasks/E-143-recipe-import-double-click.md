@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: haute
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-87]
 touches: [frontend/src/components/import/ImportStepConfirm.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
 branch: fix/E-143-recipe-import-double-click
-pr:
+pr: 501
 ---
 
 ## Contexte
@@ -32,9 +32,9 @@ Empêcher le second clic du même geste de valider la recette. Conserver la conf
 
 ## Critères d'acceptation
 
-- [ ] Le double clic sur « Suivant » laisse le résumé actif sans POST de confirmation.
-- [ ] Une action volontaire sur « Confirmer l’import » envoie une seule fois les choix affichés, à la souris comme au clavier.
-- [ ] Ces garanties restent valables pour une recette simple et pour chaque recette d’un lot.
+- [x] Le double clic sur « Suivant » laisse le résumé actif sans POST de confirmation.
+- [x] Une action volontaire sur « Confirmer l’import » envoie une seule fois les choix affichés, à la souris comme au clavier.
+- [x] Ces garanties restent valables pour une recette simple et pour chaque recette d’un lot.
 
 ## Tests à ajouter ou adapter
 
@@ -55,3 +55,4 @@ Comparer le double clic aux mêmes coordonnées à un clic simple suivi d’une 
   - **Gestes.** Dans Chromium sur ordinateur, à 375 × 667 puis à la largeur initiale, le double clic sur « Suivant » laisse le résumé nommé visible et focalisé sans nouveau POST de confirmation pour le JSON et les deux recettes du ZIP. Les décisions ont lieu à la largeur initiale. Les cibles et compteurs de clic viennent des simulations à 375 et 1 440 px. Dans ces essais, après Entrée répétée sur « Suivant », Entrée ou Espace sur « Confirmer l’import » envoie une fois. La sélection native de texte observée lors d’E-87 n’a pas été remesurée.
   - **Recettes sur pile.** Un POST de confirmation pour le JSON (201), trois pour le ZIP (201, 400, 201). Après actualisation de la deuxième recette, Entrée répétée sur « Suivant » laisse le total à deux. Entrée sur « Confirmer l’import » le porte à trois. Les deux GET authentifiés répondent 200. Celui du JSON retrouve la bouteille, les catégories, les quantités 3, 1 et 2 et les deux préférences sur la seule deuxième ligne. Celui de la deuxième recette du ZIP retrouve le nouvel homonyme, la catégorie choisie et la réserve de 800 ml. Pour la première, seuls le corps envoyé, le 201 et la progression sont vérifiés, sans GET individuel.
   - **Bouteilles et marges.** À 375 × 812, E-112 vérifie un refus puis un double clic volontaire sur « Confirmer l’import ». Le relais reçoit le 201 avant de couper la réponse au navigateur. La reprise impose un nouvel aperçu. Quatre aperçus, trois confirmations et cinq lectures du stock terminées en 200, une avant le refus et quatre après la perte, dont la dernière après confirmation. Le JSON, le ZIP et E-112 coûtent 19, 32 et 27 appels. Sur les piles `chromium-main`, `chromium-menus`, `chromium-public` et `mobile`, il reste respectivement 134, 395, 255 et 255 appels sur 600. Les journaux nginx ne montrent aucun 429 ni aucune requête sans réponse ou hors fenêtre.
+- 2026-12-29 — **PR #501 après intégration de #500.** Sur `18b6cd1b` face à `b1f210bc`, les 23 commandes du ciblé passent, dont 557 tests Node, 3 333 tests frontend, deux passages Smoke et 88 exécutions Playwright. Le JSON, le ZIP et la reprise E-112 passent avec respectivement 19, 32 et 27 appels. Les deux GET de recettes portent toujours sur le JSON et la deuxième entrée du ZIP. Les quatre profils ci-dessus gardent 134, 395, 253 et 256 appels libres sur 600, sans 429 ni requête hors fenêtre. Le total du profil public inclut un GET de menu sans réponse dans le parcours hors ligne. La PR accueillera les résultats du complet et la relecture indépendante de la tête définitive.
