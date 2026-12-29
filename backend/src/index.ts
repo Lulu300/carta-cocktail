@@ -1,19 +1,22 @@
-import app from './app';
+import { assertNoPendingRestore } from './bootstrap/restoreGuard';
 import { appVersion, config } from './config';
 import { i18nReady } from './i18n';
-import { configureSqlite, prisma, serveWithoutLockWait } from './lib/prisma';
-import { reportUploadsCheck } from './services/uploadsCheck';
 import { resolveDatabasePath } from './lib/databasePath';
-import { applySessionFloor } from './services/sessionFloor';
 import { configureServerTimeouts } from './serverTimeouts';
-import { reportStartupVersion } from './services/upgradeNoticeService';
-import { backfillImageVariants } from './services/cocktail/imageVariants';
 
 // In-flight requests get this long to finish before the process is killed
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main(): Promise<void> {
+  assertNoPendingRestore();
   await i18nReady;
+  // Loading the application also constructs the shared Prisma client.
+  const { default: app } = await import('./app');
+  const { configureSqlite, prisma, serveWithoutLockWait } = await import('./lib/prisma');
+  const { reportUploadsCheck } = await import('./services/uploadsCheck');
+  const { applySessionFloor } = await import('./services/sessionFloor');
+  const { reportStartupVersion } = await import('./services/upgradeNoticeService');
+  const { backfillImageVariants } = await import('./services/cocktail/imageVariants');
   const journalMode = await configureSqlite();
   console.log(`SQLite journal mode: ${journalMode}`);
   // The entrypoint has run the migrations: the tokenVersion column exists by now

@@ -326,6 +326,9 @@ apply_migrations() {
   fi
 }
 
+exit_if_stop_requested "the restore check"
+node dist/scripts/migration-state.js --check-restore
+exit_if_stop_requested "checking the data folders"
 require_writable "$DB_DIR" "$DB_DIR" "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm" "$BACKUP_DIR"
 require_writable "$UPLOAD_DIR" "$UPLOAD_DIR"
 require_writable_upload_dirs || exit 1
