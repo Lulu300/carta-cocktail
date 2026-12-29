@@ -47,6 +47,24 @@ async function expectCompactBottleGroup(page: Page) {
   }
 }
 
+// Chromium reports undelivered resize notifications on window, not as page exceptions.
+async function expectStableSearch(page: Page, otherBottle: string) {
+  const errors = await page.evaluateHandle(() => {
+    const messages: string[] = [];
+    window.addEventListener('error', ({ message }) => {
+      if (message.includes('ResizeObserver')) messages.push(message);
+    });
+    return messages;
+  });
+  const search = page.getByRole('searchbox');
+  await search.fill('Suze');
+  await expect(page.getByText(otherBottle)).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Suze' })).toBeVisible();
+  await search.clear();
+  await expect(page.getByText(otherBottle)).toBeVisible();
+  expect(await errors.jsonValue()).toEqual([]);
+}
+
 test('the admin composes a personal aperitifs menu from bottles, and a guest reads it', async ({
   page,
   request,
@@ -111,5 +129,6 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
   await guestPage.goto(`/menu/${toSlug(menuName)}`);
   await expect(guestPage.getByText(bottleName)).toBeVisible();
   await expectCompactBottleGroup(guestPage);
+  await expectStableSearch(guestPage, bottleName);
   await guest.close();
 });

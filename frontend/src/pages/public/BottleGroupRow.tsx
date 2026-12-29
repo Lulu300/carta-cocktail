@@ -10,7 +10,7 @@ function fitLocations(row: HTMLDivElement | null) {
   const [info, locations] = row.children;
   if (!info || !locations) return;
   const labels = info.querySelectorAll('h3, span');
-  const observer = new ResizeObserver(() => {
+  const fit = () => {
     row.classList.add('compact');
     const end = locations.getBoundingClientRect().right;
     for (const label of labels) {
@@ -23,9 +23,25 @@ function fitLocations(row: HTMLDivElement | null) {
         }
       }
     }
+  };
+  const observe = () => {
+    for (const item of [row, locations, ...labels]) observer.observe(item);
+  };
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    const previous = row.className;
+    fit();
+    // A layout switch resizes the observed boxes. Resume after this delivery
+    // so the browser never has to notify the same row twice in one frame.
+    if (row.className !== previous) {
+      observer.disconnect();
+      frame = requestAnimationFrame(observe);
+    }
   });
-  for (const item of [row, locations, ...labels]) observer.observe(item);
+  fit();
+  observe();
   return () => {
+    cancelAnimationFrame(frame);
     observer.disconnect();
     row.classList.remove('compact');
   };

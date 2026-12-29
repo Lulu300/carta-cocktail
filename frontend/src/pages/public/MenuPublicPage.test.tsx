@@ -304,9 +304,22 @@ describe('MenuPublicPage', () => {
       const capacity = screen.getByText('700 ml');
       const cave = screen.getByText('Cave (1)');
       const locations = cave.parentElement!;
+      // Initial layout is synchronous, before any resize notification.
+      expect(row).toHaveClass('compact');
       for (const box of [row, title, count, capacity, locations]) {
         expect(observe).toHaveBeenCalledWith(box);
       }
+      const request = vi.fn<typeof requestAnimationFrame>().mockReturnValue(1);
+      const nextFrame = () => {
+        expect(request).toHaveBeenCalledOnce();
+        request.mock.calls[0]![0](0);
+        request.mockClear();
+      };
+      const cancel = vi.fn();
+      vi.stubGlobal('requestAnimationFrame', request);
+      vi.stubGlobal('cancelAnimationFrame', cancel);
+      disconnect.mockClear();
+      observe.mockClear();
 
       // At 375px the name wraps to three lines beside the count and the inventory takes two.
       const place = (node: Element, ...rect: [number, number, number, number]) =>
@@ -327,16 +340,24 @@ describe('MenuPublicPage', () => {
       place(cave, 138, 42, 62, 20);
       resize!();
       expect(row).toHaveClass('compact');
+      expect(disconnect).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
 
       // A two-line badge intersects the count by 6px, even though it is shorter than the details.
       place(locations, 138, 34, 320, 36);
       place(cave, 138, 34, 320, 36);
       resize!();
       expect(row).not.toHaveClass('compact');
+      // Switching layout changes the row height. Don't observe it again in the same frame.
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(observe).not.toHaveBeenCalled();
+      nextFrame();
+      expect(observe).toHaveBeenCalledWith(row);
       place(locations, 180, 34, 320, 36);
       place(cave, 180, 34, 320, 36);
       resize!();
       expect(row).toHaveClass('compact');
+      nextFrame();
 
       // Even above all badges, a long word must not escape the card.
       place(locations, 138, 48, 187, 20);
@@ -344,10 +365,13 @@ describe('MenuPublicPage', () => {
       place(title, 16, 16, 650, 28);
       resize!();
       expect(row).not.toHaveClass('compact');
+      nextFrame();
       place(title, 16, 16, 102, 28);
       resize!();
       expect(row).toHaveClass('compact');
+      disconnect.mockClear();
       unmount();
+      expect(cancel).toHaveBeenCalledWith(1);
       expect(disconnect).toHaveBeenCalled();
       expect(row).not.toHaveClass('compact');
     });
