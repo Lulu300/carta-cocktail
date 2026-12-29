@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/pages/public/PublicCocktailItem.tsx, frontend/src/pages/public/PublicCocktailItem.test.tsx, frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
+branch: fix/E-96-menu-names-cut
 pr:
 ---
 
@@ -73,3 +73,6 @@ Un nom de 63 lettres sans espace est coupé par la carte de sa catégorie, à 37
 
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
 - 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.
+- 2026-12-29 — Sur `c130e8be`, en liste à 375 px et 200 %, la carte coupe « Negroni » de 46 px, « Pamplemousse Fizz » de 151 px et le badge de 66 px en anglais et 76 px en français. À 375 px et 100 %, un mot de 63 lettres perd 330 px en liste, 236 px en grille et 320 px en bouteille. À 320 px et 200 %, le cadre de la photo coupe aussi les 5,5 derniers pixels de la pastille française sous le stock administrateur.
+- 2026-12-29 — Sur `08ae8df4`, le texte passe sous la vignette si moins de 10 rem restent à côté. Les noms acceptent une coupure dans un mot, les emplacements peuvent passer sous la bouteille et la marge des pastilles sur photo est plafonnée. Les ellipses des descriptions et ingrédients restent en place. Chromium isolé sur les deux builds avec réponses synthétiques, français et anglais, clair et sombre, invité et administrateur, avec et sans photo, liste, grille et bouteilles, à 320, 375 et 1 280 px, texte à 100 et 200 %. Aucune coupure sur les 2 496 éléments contrôlés après correction. Les 924 mesures des témoins ordinaires à 100 % restent identiques. Hors périmètre, le lien du tableau de bord dans l’en-tête public dépasse toujours de 18 px à 320 px et 200 % en session administrateur, sans débordement du contenu principal. Signalé au coordinateur.
+- 2026-12-29 — JavaScript public de 139 867 à 139 890 octets gzip, marge de 110 octets. Les deux précaches de 20 fichiers passent le contrôle officiel. 288 tests Vitest et 27 tests du contrôle de budget réussis. Le parcours à 375 px vérifie le titre du cocktail en liste à 100 et 200 % sans nouvelle navigation ni appel API attendu. Le profil menus d’E-90 comptait 190 requêtes sur 600 en local et 184 sur Linux. Validation sur pile isolée, vérification complète et relecture indépendante à venir.
