@@ -149,6 +149,26 @@ describe('MenusPage', () => {
     expect(await screen.findByText('No results')).toBeInTheDocument();
   });
 
+  it('ignores accents in menu names and slugs without dropping punctuation', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', '/api/menus', [
+      buildMenuOverview({ id: 8, name: 'Été', slug: 'summer' }),
+      buildMenuOverview({ id: 9, name: 'Summer', slug: 'ete-2026' }),
+      digestifs,
+    ]);
+    renderPage();
+    await screen.findByText('Été');
+    const search = screen.getByRole('searchbox');
+    await user.type(search, 'e\u0301TE');
+    expect(screen.getByText('Été')).toBeInTheDocument();
+    expect(screen.getByText('Summer')).toBeInTheDocument();
+    expect(screen.queryByText('/menu/digestifs')).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, '-');
+    expect(screen.queryByText('Été')).not.toBeInTheDocument();
+    expect(screen.getByText('Summer')).toBeInTheDocument();
+  });
+
   it('filters the menus by name or slug', async () => {
     const user = userEvent.setup();
     await renderLoadedPage();
