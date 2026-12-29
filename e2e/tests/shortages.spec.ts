@@ -19,6 +19,10 @@ test('printing shows each shortage name and type until the shopping list takes o
   const shelf = page.getByText(location);
   await expect(shelf).toBeVisible();
   const rumCard = page.getByRole('article', { name: rum, exact: true });
+  const bottleLinks = ['Add a bottle', 'See the bottles of this category'].map((name) =>
+    rumCard.getByRole('link', { name, exact: true }),
+  );
+  for (const link of bottleLinks) await expect(link).toHaveCSS('min-height', '44px');
   const title = rumCard.getByRole('heading', { level: 2 });
   const dark = await rumCard.evaluate((card) => getComputedStyle(card).backgroundColor);
   const light = await title.evaluate((heading) => getComputedStyle(heading).color);
@@ -40,10 +44,12 @@ test('printing shows each shortage name and type until the shopping list takes o
     'break-inside',
     'avoid',
   );
-  await expect(rumCard.getByRole('heading', { name: /bottles of this category/i })).toHaveCSS(
-    'break-after',
-    'avoid',
-  );
+  for (const link of bottleLinks) await expect(link).toHaveCSS('min-height', '0px');
+  for (const name of [/bottles of this category/i, /cocktails that use it/i]) {
+    const heading = rumCard.getByRole('heading', { level: 3, name });
+    await expect(heading).toHaveCSS('break-inside', 'avoid');
+    await expect(heading).toHaveCSS('break-after', 'avoid');
+  }
 
   await page.emulateMedia({ media: 'screen' });
   await page.getByRole('button', { name: 'Shopping list' }).click();

@@ -12,7 +12,8 @@ import { missingBottles } from './missingBottles';
 import { useStockWording } from './useStockWording';
 
 const LINK_CLASSES =
-  'inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
+  'inline-flex min-h-11 print:min-h-0 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
+const SECTION_HEADING_CLASSES = 'eyebrow print:break-inside-avoid print:break-after-avoid';
 
 function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
   const { t } = useTranslation();
@@ -65,7 +66,7 @@ function ShortageCocktailList({ cocktails }: { cocktails: ShortageCocktail[] }) 
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 py-2.5">
       {cocktails.map((cocktail) => (
-        <li key={cocktail.id} className="flex items-center gap-2">
+        <li key={cocktail.id} className="flex items-center gap-2 print:break-inside-avoid">
           <Link
             to={`/admin/cocktails/${cocktail.id}`}
             className="font-medium text-fg underline-offset-4 hover:underline"
@@ -106,7 +107,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   return (
     <article
       aria-labelledby={titleId}
-      className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4"
+      className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4 print:gap-2"
     >
       {/* The print stylesheet hides headers along with the app navigation. */}
       <div className="flex items-start justify-between gap-3">
@@ -157,7 +158,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       {/* Not regions: cards with the same totals, or the same translated name, would give
           landmarks the same name. The headings are enough to reach each part. */}
       <div className="border-t border-line pt-4">
-        <h3 className="eyebrow print:break-inside-avoid print:break-after-avoid">
+        <h3 className={SECTION_HEADING_CLASSES}>
           {t('shortages.bottlesTitle', { total: bottles.length })}
         </h3>
         <ShortageBottleList bottles={bottles} />
@@ -173,7 +174,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       </div>
 
       <div className="border-t border-line pt-4">
-        <h3 className="eyebrow">{t('shortages.cocktailsTitle', { total: cocktails.length })}</h3>
+        <h3 className={SECTION_HEADING_CLASSES}>
+          {t('shortages.cocktailsTitle', { total: cocktails.length })}
+        </h3>
         <ShortageCocktailList cocktails={cocktails} />
       </div>
     </article>
