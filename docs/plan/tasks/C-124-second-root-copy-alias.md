@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [C-116]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts]
 sources: []
-branch:
+branch: feature/C-124-second-root-copy-alias
 pr:
 ---
 
@@ -52,3 +52,30 @@ Tester la collision sur un volume réellement insensible. Sur volume distinctif,
 ### 2026-12-28 · Signalement pendant la seconde relecture de C-116
 
 Le coordinateur a confirmé l’arrêt au premier alias par lecture des deux révisions. Scénario non exécuté, aucun correctif engagé. Reprise après intégration de C-116.
+
+### 2026-12-29 · Reproduction et correction locales
+
+**Mesure physique sur le Mac.** Node 26.15.0, SQLite de test et images synthétiques. Le volume confond chacune des deux paires de noms. Les fichiers suivis de chaque copie privée ont été comparés aux objets Git de sa révision. Pour chaque ordre, la sonde a rejoué les mêmes octets du ZIP sur les quatre révisions. L’export contient `metadata.json`, `database.db`, `uploads/old.jpg` (JPEG de 960 × 17 000), `uploads/OLD-960.WEBP` et `uploads/OLD-480.WEBP`. Seul ce dernier fichier manque dans la copie de reprise. L’export initial reste intact.
+
+| Révision | 960 puis 480 | 480 puis 960 | Reprise dans les deux ordres |
+| --- | --- | --- | --- |
+| `00f4357edba4cb8df5ba68472859e0e0cc0ff6d9` | 200 | 200 | 200 |
+| `1283286380591c56e522b91846243ed10130e5a6` | 200 | 200 | 200 |
+| `dda7bbbf51ed7138728c97cdb2fc9e022c1a7dcf` | 200 | 200 | 200 |
+| `e4ed17716943474c7c6cac8e1b7a6e25bf0cc660` | 400 | 400 | 200 |
+
+Avant correction, dès la réponse et après rattrapage, les chemins exacts donnent les octets étrangers des deux alias. La recette active est remplacée et ses anciens accès reçoivent 401. Tous les imports acceptés indiquent `skippedFiles = 0`. À la reprise, le premier fichier garde ses octets. Le 480 absent à la réponse est ensuite recréé en WebP de 480 × 8 500.
+
+| Contenu | Octets | SHA-256 |
+| --- | ---: | --- |
+| `OLD-960.WEBP` | 86 | `f774ae942d57bac5d5d9619cfb5c3b14cb574d05968a8f04af41ef671f8dac06` |
+| `OLD-480.WEBP` | 88 | `91933118c12cdc1c9c8a3a8212962809619cba1c315e7ed225396cd3bc8dfd70` |
+| `old-480.webp` recréé | 7 350 | `a73d2703ba00b5ba9c287f21b152539b7e2116df20d0dc755a450cce20e397ff` |
+
+**Correction.** Pour chaque alias racine sans rôle propre, `requireFreeCopyNames` demande à `canMakeVariants` de produire les copies précédentes réellement absentes puis la copie occupée. Le rattrapage saute les chemins précédents occupés, même si leur encodage aurait échoué. Le contrôle lit la source une fois par photo concernée et peut la décoder à nouveau pour un alias suivant. Il garde les alias pour le contrôle des dossiers de C-116. Les deux refus donnent `errors.backupPhotoNameCollision` avant bascule. Recette et photos actives intactes, intégrité SQLite vérifiée, session et jeton à 200, aucune copie préalable ajoutée ni préparation restante. La reprise sur la même instance réussit.
+
+**Tests.** Les quatre nouveaux scénarios recevaient 200 au lieu de 400 sur la base. Après deux dépassements du délai local et un nouvel essai isolé en dépassement, les deux cas concernés passent avec un délai de commande allongé. Après formatage, les 13 cas ciblés de `backup.test.ts` passent ensemble avec les délais habituels et un seul worker. Ils couvrent aussi l’aperçu JPEG après deux WebP impossibles, les chemins manquants, un original prioritaire, un fichier aplati, les dossiers, le partage et une panne d’encodage.
+
+**Limite et reprise.** La collision de casse est physique sur ce Mac. Avec deux noms distincts en `other-`, `foldSpelling` simule les deux rapprochements, puis les doublures sont retirées. Les fichiers coexistent réellement. Sans le 960 exact, aucune copie n’est produite. Avec lui, le 480 attendu et l’aperçu apparaissent à côté des deux fichiers conservés. Le même contrôle sans doublures pour les deux casses reste à exécuter sur un volume Linux sensible. Critères ouverts, aucune PR. Sur signal du coordinateur, poursuivre les contrôles au-delà des simulations de `verify`, puis la publication et la relecture indépendante.
+
+**Notes de version.** Sur un volume qui confond les noms, une restauration jusque-là acceptée peut recevoir HTTP 400 si un second fichier racine occupe la place d’une miniature que le rattrapage peut recréer.
