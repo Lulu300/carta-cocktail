@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { render, renderHook, screen, waitFor, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
+import { http } from 'msw';
 import i18n from '../../i18n';
 import { qk } from '../../queries/keys';
 import { createQueryClient } from '../../queries/queryClient';
@@ -9,10 +10,15 @@ import { axe } from '../../test/axe';
 import {
   buildCategoryType,
   buildIngredientListItem,
+  buildMenuSummary,
+  buildPublicCocktail,
+  buildPublicMenu,
   buildShortage,
   buildShortageBottle,
+  buildUnit,
 } from '../../test/factories';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import { server } from '../../test/msw/server';
 import {
   captureRequest,
   holdApiResponse,
@@ -184,13 +190,14 @@ describe('ingredient availability in shortages', () => {
       const { queryClient, change, write } = await prepare(action, available);
       const after = action === 'undo' ? !available : available;
       const previous = after ? vodka : bothAvailable;
+      const menu = { id: 1, name: 'Summer', slug: 'summer' };
       const guests = [
-        qk.publicMenus,
-        qk.publicUnits,
-        qk.publicMenu('summer', 'guest'),
-        qk.publicCocktail(mule.id, 'guest'),
-      ];
-      for (const key of guests) queryClient.setQueryData(key, []);
+        [qk.publicMenus, [buildMenuSummary(menu)]],
+        [qk.publicUnits, [buildUnit()]],
+        [qk.publicMenu(menu.slug, 'guest'), buildPublicMenu(menu)],
+        [qk.publicCocktail(mule.id, 'guest'), buildPublicCocktail(mule)],
+      ] as const;
+      for (const [key, data] of guests) queryClient.setQueryData(key, structuredClone(data));
       queryClient.setQueryData(qk.availability, {});
       mockShortages([previous]);
       const release =
@@ -217,18 +224,65 @@ describe('ingredient availability in shortages', () => {
       expect.soft(refresh.count()).toBe(1);
       expect(write.count()).toBe(1);
       expect(queryClient.getQueryState(qk.availability)?.isInvalidated).toBe(true);
-      for (const key of guests) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      for (const [key, data] of guests) {
+        const state = queryClient.getQueryState(key);
+        expect(state?.data).toEqual(data);
+        expect(state?.dataUpdateCount).toBe(1);
+        expect(state?.isInvalidated).toBe(false);
+      }
       await waitFor(() => expectRecipes(after));
     });
+  });
+
+  it('abandons the first read on unmount and reads once on return after a switch', async () => {
+    const { queryClient, change, write } = await prepare('switch', false);
+    const release = holdApiResponse('get', shortagesPath, [bothAvailable]);
+    const signals: AbortSignal[] = [];
+    server.use(
+      http.get(shortagesPath, ({ request }) => {
+        signals.push(request.signal);
+      }),
+    );
+    const visit = render(<ShortagesPage />, { queryClient });
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]!.aborted).toBe(false);
+    visit.unmount();
+    // The last observer left before the write, so the switch did not cause this abort.
+    expect(signals[0]!.aborted).toBe(true);
+    const state = () => queryClient.getQueryState(qk.shortages);
+    expect(state()).toMatchObject({
+      fetchStatus: 'idle',
+      dataUpdateCount: 0,
+      isInvalidated: false,
+    });
+
+    mockShortages([vodka]);
+    const reads = captureRequest('get', shortagesPath);
+    await change();
+    expect(state()).toMatchObject({ fetchStatus: 'idle', dataUpdateCount: 0, isInvalidated: true });
+    expect(reads.count()).toBe(0);
+    render(<ShortagesPage />, { queryClient });
+    await screen.findByRole('article', { name: 'Vodka' });
+    release();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(state()).toMatchObject({ data: [vodka], dataUpdateCount: 1, isInvalidated: false });
+    expectRecipes(false);
+    expect(reads.count()).toBe(1);
+    expect(write.count()).toBe(1);
   });
 
   it('keeps the last confirmed recipes after a refused switch', async () => {
     mockApiError('put', switchPath, 409, 'Conflict');
     const { queryClient, change, write } = await prepare('switch', false);
     queryClient.setQueryData(qk.shortages, [bothAvailable]);
+    const confirmed = queryClient.getQueryState(qk.shortages);
     const reads = captureRequest('get', shortagesPath);
     await change();
+    expect(queryClient.getQueryCache().find({ queryKey: qk.shortages })?.isStale()).toBe(false);
+    expect(queryClient.getQueryState(qk.shortages)).toEqual(confirmed);
     renderWithFeedback(<ShortagesPage />, { queryClient });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryState(qk.shortages)).toEqual(confirmed);
     expect(screen.getByRole('alert')).toHaveTextContent('Conflict');
     expectRecipes(true);
     expect(reads.count()).toBe(0);
