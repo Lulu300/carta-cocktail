@@ -15,7 +15,7 @@ import { qk } from '../../queries/keys';
 import { useMenus } from '../../queries/menus';
 import { useCrudMutations } from '../../queries/crud';
 import { getBadgeClasses } from '../../utils/colors';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import { isBottleMenu } from '../../utils/menuType';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';

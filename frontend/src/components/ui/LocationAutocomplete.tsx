@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import ClearButton from './ClearButton';
 import ComboboxListbox from './ComboboxListbox';
 import Input from './Input';

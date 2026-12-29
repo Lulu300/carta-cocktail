@@ -8,7 +8,7 @@ import type { Ingredient, IngredientListItem } from '../../types';
 import { qk } from '../../queries/keys';
 import { useCatalogUpdate, useDeleteRecipeSource } from '../../queries/invalidate';
 import { useIngredients } from '../../queries/ingredients';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { useIngredientAvailability } from '../../components/admin/ingredients/useIngredientAvailability';
 import {

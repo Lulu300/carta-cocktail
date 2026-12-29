@@ -15,7 +15,7 @@ import { useCatalogUpdate } from '../../queries/invalidate';
 import { QueryError } from '../../components/admin/LoadError';
 import { useUnits } from '../../queries/units';
 import { useCrudMutations } from '../../queries/crud';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import {
   buildNameTranslations,
   toTranslationForm,

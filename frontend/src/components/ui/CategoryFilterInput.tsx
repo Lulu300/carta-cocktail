@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useTextCompare } from '../../hooks/useSort';
 import type { Category } from '../../types';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import ClearButton from './ClearButton';
 import ComboboxListbox from './ComboboxListbox';
 import Input from './Input';

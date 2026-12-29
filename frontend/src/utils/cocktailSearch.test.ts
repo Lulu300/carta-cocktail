@@ -3,7 +3,6 @@ import { buildCocktail, buildCocktailIngredient, buildIngredient } from '../test
 import type { Cocktail } from '../types';
 import {
   buildSearchText,
-  foldSearchText,
   matchesCocktailSearch,
   matchesSearchText,
   normalize,
@@ -76,22 +75,6 @@ describe('matchesCocktailSearch', () => {
 
     expect(matchesCocktailSearch(item, 'mojito tiki', localize)).toBe(true);
     expect(matchesCocktailSearch(item, 'citron', localize)).toBe(false);
-  });
-});
-
-describe('foldSearchText', () => {
-  it('folds accents on letters, including decomposed and stacked marks', () => {
-    expect(foldSearchText('CRÈME Cre\u0300me e\u0301\u0302')).toBe('creme creme e');
-  });
-
-  it.each(['^', '`', '´', '\u0301', '-', '.'])('preserves the literal sign %s', (sign) => {
-    expect(foldSearchText(sign)).toBe(sign);
-    expect(foldSearchText('A ' + sign + 'B')).toBe('a ' + sign + 'b');
-  });
-
-  it('distinguishes A^B from AB', () => {
-    expect(foldSearchText('A^B')).toBe('a^b');
-    expect(foldSearchText('AB')).toBe('ab');
   });
 });
 

@@ -14,7 +14,7 @@ import { useCategoryTypes } from '../../queries/categoryTypes';
 import { useShortages } from '../../queries/shortages';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { getBadgeClasses } from '../../utils/colors';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import IconButton from '../../components/ui/IconButton';

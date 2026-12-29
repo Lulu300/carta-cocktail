@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import { useTextCompare } from '../../../hooks/useSort';
 import type { Bottle, Category } from '../../../types';
-import { foldSearchText } from '../../../utils/cocktailSearch';
+import { foldSearchText } from '../../../utils/foldSearchText';
 import { readCategoryFilter, useReplaceBottleQuery, withCategoryFilter } from './bottleLinks';
 
 /** A bottle with its category name in the current language, so the table can sort on it. */

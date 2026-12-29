@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTextCompare } from '../../hooks/useSort';
-import { foldSearchText } from '../../utils/cocktailSearch';
+import { foldSearchText } from '../../utils/foldSearchText';
 import { cx } from './classNames';
 import { controlClasses } from './fieldContext';
 import Icon from './Icon';
