@@ -245,6 +245,7 @@ describe('ImportCocktailWizard', () => {
     expect(stay).toHaveFocus();
     await admin.click(stay);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expectStepFocus('Check the ingredients');
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 

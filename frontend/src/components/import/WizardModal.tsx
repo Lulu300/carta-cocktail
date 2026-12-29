@@ -20,6 +20,20 @@ interface WizardModalProps extends StepContentProps {
   ref?: Ref<HTMLDialogElement>;
 }
 
+// A response can replace the screen behind a discard question. Let the question
+// keep focus, then take over only from the browser's fallback or the header cross.
+function focusStep(node: HTMLElement, dialog: HTMLDialogElement) {
+  const focus = () => node.focus({ preventScroll: true });
+  const question = document.activeElement?.closest('dialog[open][role="alertdialog"]');
+  if (!question) return focus();
+  const afterQuestion = () => {
+    const active = document.activeElement;
+    if (active === document.body || active === dialog.querySelector('button')) focus();
+  };
+  question.addEventListener('close', afterQuestion, { once: true });
+  return () => question.removeEventListener('close', afterQuestion);
+}
+
 // Modal mounts its body after showModal(). Keep the same dialog open and focus
 // the step, never the action that replaces Next.
 function StepContent({ screenId, stepLabel, children }: StepContentProps) {
@@ -28,17 +42,17 @@ function StepContent({ screenId, stepLabel, children }: StepContentProps) {
     const node = content.current;
     const dialog = node?.closest('dialog');
     if (!node || !dialog) return;
-    // A request can finish while the admin is deciding whether to discard the file.
-    if (!document.activeElement?.closest('dialog[open][role="alertdialog"]')) {
-      node.focus({ preventScroll: true });
-    }
+    const cancelFocus = focusStep(node, dialog);
     dialog.scrollTop = 0;
     // Keep the focused step when a second press lands where the old footer was.
     const keepStepFocus = (event: MouseEvent) => {
       if (event.detail > 1 && document.activeElement === node) event.preventDefault();
     };
     dialog.addEventListener('mousedown', keepStepFocus);
-    return () => dialog.removeEventListener('mousedown', keepStepFocus);
+    return () => {
+      cancelFocus?.();
+      dialog.removeEventListener('mousedown', keepStepFocus);
+    };
   }, [screenId]);
   return (
     <section ref={content} aria-label={stepLabel} tabIndex={-1}>
