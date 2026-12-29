@@ -9,6 +9,7 @@ import { BadRequestError, PayloadTooLargeError } from '../errors';
 import {
   MAX_BACKUP_UPLOAD_BYTES,
   beginExport,
+  removeRestoreArtifact,
   withBackupArchive,
   restoreBackup,
 } from '../services/backupService';
@@ -110,7 +111,7 @@ router.post(
       const { skippedFiles, restartRecommended } = await restoreBackup(req.file.path);
       res.json({ message: req.t('backup.restored'), skippedFiles, restartRecommended });
     } finally {
-      fs.rmSync(req.file.path, { force: true });
+      removeRestoreArtifact(req.file.path, 'uploaded ZIP');
     }
   },
 );

@@ -79,6 +79,10 @@ describe('matchesCocktailSearch', () => {
 });
 
 describe('normalize', () => {
+  it('keeps the original cocktail handling of standalone diacritics', () => {
+    expect(normalize('A^B A`B A´B \u0301')).toBe('ab ab ab');
+  });
+
   it('drops accents, case and punctuation', () => {
     expect(normalize('Apéro-Spritz !')).toBe('apero spritz');
     expect(normalize('  Crème de Cassis  ')).toBe('creme de cassis');

@@ -65,7 +65,8 @@ test('a typed category exports the bottles shown, in their order, and nothing el
   labels,
 }) => {
   const api = new AdminApi(request);
-  const categoryName = uniqueName('Amaro');
+  const flavor = uniqueName('cacao');
+  const categoryName = `Crème de ${flavor}`;
   const category = await api.createCategory(categoryName);
   const other = await api.createCategory(uniqueName('Outside'));
   // Characters the CSV must quote
@@ -80,8 +81,8 @@ test('a typed category exports the bottles shown, in their order, and nothing el
   await api.createBottle(uniqueName('Elsewhere'), other.id);
 
   await page.goto('/admin/bottles');
-  // Typed and never picked in the list: the export once took the whole stock then
-  await page.getByRole('combobox', { name: labels.filterByCategory }).fill(categoryName);
+  // Type without the accent and never pick a suggestion: the files must keep the stored name.
+  await page.getByRole('combobox', { name: labels.filterByCategory }).fill(`Creme de ${flavor}`);
   await page.keyboard.press('Escape');
   await expect(exportButton(page, labels, 5)).toBeVisible();
   expect(new URL(page.url()).search).toBe('');

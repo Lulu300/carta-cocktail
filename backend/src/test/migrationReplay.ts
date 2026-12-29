@@ -13,6 +13,18 @@ type Row = Record<string, unknown>;
 
 const MIGRATIONS_DIR = path.resolve(__dirname, '../../prisma/migrations');
 
+// The table as `prisma migrate deploy` creates it in SQLite
+export const MIGRATIONS_TABLE = `CREATE TABLE "_prisma_migrations" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "checksum" TEXT NOT NULL,
+  "finished_at" DATETIME,
+  "migration_name" TEXT NOT NULL,
+  "logs" TEXT,
+  "rolled_back_at" DATETIME,
+  "started_at" DATETIME NOT NULL DEFAULT current_timestamp,
+  "applied_steps_count" INTEGER UNSIGNED NOT NULL DEFAULT 0
+)`;
+
 export function migrationScript(name: string): string {
   return fs.readFileSync(path.join(MIGRATIONS_DIR, name, 'migration.sql'), 'utf8');
 }

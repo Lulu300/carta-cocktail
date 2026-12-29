@@ -10,6 +10,46 @@ const options = [
 ];
 
 describe('MultiSelectDropdown', () => {
+  it('keeps literal signs in tag searches and restores options on clear', async () => {
+    const user = userEvent.setup();
+    const tags = ['A`B', 'AB'].map((label) => ({ label, value: label }));
+    render(
+      <MultiSelectDropdown
+        options={tags}
+        selected={[]}
+        onChange={vi.fn()}
+        placeholder="Pick one"
+      />,
+    );
+    await user.click(screen.getByRole('button'));
+    const search = screen.getByRole('searchbox');
+    await user.type(search, '`');
+    expect(screen.getByRole('checkbox')).toHaveAccessibleName('A`B');
+    await user.clear(search);
+    await user.type(search, '\u0301');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.clear(search);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  });
+
+  it('matches accents in labels and selects the original value', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <MultiSelectDropdown
+        options={[...options, { value: 'été', label: 'Été' }]}
+        selected={[]}
+        onChange={onChange}
+        placeholder="Pick one"
+      />,
+    );
+    await user.click(screen.getByRole('button'));
+    expect(screen.getAllByRole('checkbox')[2]).toHaveAccessibleName('Été');
+    await user.keyboard('e\u0301TE');
+    await user.click(screen.getByRole('checkbox'));
+    expect(onChange).toHaveBeenCalledWith(['été']);
+  });
+
   it('shows placeholder when nothing selected', () => {
     render(
       <MultiSelectDropdown

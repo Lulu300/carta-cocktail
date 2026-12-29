@@ -1,5 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useTextCompare } from '../../hooks/useSort';
+import { foldSearchText } from '../../utils/foldSearchText';
 import { cx } from './classNames';
 import { controlClasses } from './fieldContext';
 import Icon from './Icon';
@@ -30,6 +32,7 @@ export default function MultiSelectDropdown({
   className = '',
 }: MultiSelectDropdownProps) {
   const { t } = useTranslation();
+  const compareText = useTextCompare();
   const [filterText, setFilterText] = useState('');
   const { isOpen, panelId, containerRef, handleKeyDown, triggerProps } = useDisclosure(
     useCallback(() => setFilterText(''), []),
@@ -39,9 +42,13 @@ export default function MultiSelectDropdown({
     onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   };
 
-  const visibleOptions = options.filter(
-    (opt) => !filterText || opt.label.toLowerCase().includes(filterText.toLowerCase()),
-  );
+  const visibleOptions = useMemo(() => {
+    if (!isOpen) return [];
+    const query = foldSearchText(filterText.trim());
+    return options
+      .filter((opt) => !query || foldSearchText(opt.label).includes(query))
+      .sort((a, b) => compareText(a.label, b.label));
+  }, [isOpen, filterText, options, compareText]);
 
   return (
     <div ref={containerRef} onKeyDown={handleKeyDown} className={`relative ${className}`}>
