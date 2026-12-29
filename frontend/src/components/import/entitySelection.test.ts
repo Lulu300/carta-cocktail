@@ -26,6 +26,25 @@ const ambiguous: ImportEntityResolution = {
 };
 
 describe('entitySelection', () => {
+  it.each([matched, missing])(
+    'clears only the displayed choice after lost reuse ($status)',
+    (entity) => {
+      const lost = { action: 'reuse_created', explicit: true } as const;
+      const automatic =
+        entity.status === 'matched'
+          ? { action: 'use_existing' as const, existingId: maison.id }
+          : { action: 'create' as const };
+      const initial = entitySelection(entity, 'bottles', stock, automatic);
+      expect(initial.choice).toBe(automatic.action);
+      expect(initial.selectedId).toBe(automatic.existingId ?? '');
+      expect(entitySelection(entity, 'bottles', stock, lost)).toEqual({
+        ...initial,
+        choice: undefined,
+        selectedId: '',
+      });
+    },
+  );
+
   it.each<[string, ImportEntityResolution, ImportEntityType, object]>([
     ['uses the match', matched, 'bottles', { choice: 'use_existing', suggestedId: 2 }],
     ['creates a missing entity', missing, 'ingredients', { choice: 'create', suggestedId: 1 }],

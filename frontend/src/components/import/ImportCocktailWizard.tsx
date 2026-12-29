@@ -143,8 +143,8 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
 
   // Remember confirmed losses even while waiting for a response or showing an error.
   // Only an idle summary can be interrupted. A pending one shows the submitted choices.
-  if (active?.lostSubstitutes) {
-    const bottles = { ...state.resolutions.bottles, ...active.lostSubstitutes };
+  if (active?.invalidated) {
+    const bottles = { ...state.resolutions.bottles, ...active.invalidated };
     dispatch({
       type: 'RESOLUTIONS_CHANGED',
       resolutions: { ...state.resolutions, bottles },
