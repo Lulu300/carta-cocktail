@@ -299,23 +299,31 @@ it.each([200, 400])(
   },
 );
 
+async function prepareWrite(method: 'post' | 'put', status = 200, twice = false) {
+  const create = method === 'post';
+  const page = await duringPreview({ create, status, twice });
+  if (create) {
+    await addCategory(page.user);
+    await page.user.click(box(seven)!);
+    await page.user.click(box(eight)!);
+  }
+  await page.confirm();
+  if (twice) await page.confirmSecond();
+  change(nameField(), 'Summer');
+  await page.user.click(box(nine)!);
+  const url = create ? '/api/cocktails' : path;
+  const saved = { ...drink(eight, nine), name: 'Summer' };
+  const resume = holdApiResponse(method, url, saved, create ? 201 : 200);
+  const write = captureRequest(method, url);
+  const other = captureRequest(create ? 'put' : 'post', create ? path : '/api/cocktails');
+  return { ...page, saved, resume, write, other };
+}
+
 it.each(['post', 'put'] as const)(
   'filters a paused %s at dispatch and protects later edits through its response',
   async (method) => {
-    const create = method === 'post';
-    const { user, queryClient, confirm, finish, draft } = await duringPreview({ create });
-    if (create) {
-      await addCategory(user);
-      await user.click(box(seven)!);
-      await user.click(box(eight)!);
-    }
-    await confirm();
-    change(nameField(), 'Summer');
-    await user.click(box(nine)!);
-    const saved = { ...drink(eight, nine), name: 'Summer' };
-    const url = create ? '/api/cocktails' : path;
-    const resume = holdApiResponse(method, url, saved, create ? 201 : 200);
-    const write = captureRequest(method, url);
+    const { user, queryClient, finish, draft, saved, resume, write, other } =
+      await prepareWrite(method);
     mockApiResponse('get', stock, [eight, nine]);
     mockApiResponse('get', path, drink(eight));
     onlineManager.setOnline(false);
@@ -347,7 +355,7 @@ it.each(['post', 'put'] as const)(
     change(description(), '');
     await user.click(box(nine)!);
     expect(warned()).toBe(false);
-    expect(write.count()).toBe(1);
+    expect([write.count(), other.count()]).toEqual([1, 0]);
   },
 );
 
@@ -393,24 +401,12 @@ it.each([
 ] as const)(
   'resumes one paused $method after leaving the editor (case %#)',
   async ({ method, status, twice, leaveFirst, ids }) => {
-    const create = method === 'post';
-    const { user, queryClient, confirm, confirmSecond, finish, finishSecond } = await duringPreview(
-      { create, status, twice },
+    const { user, queryClient, finish, finishSecond, resume, write, other } = await prepareWrite(
+      method,
+      status,
+      twice,
     );
-    if (create) {
-      await addCategory(user);
-      await user.click(box(seven)!);
-      await user.click(box(eight)!);
-    }
-    await confirm();
-    if (twice) await confirmSecond();
-    change(nameField(), 'Summer');
     change(description(), 'Validated');
-    await user.click(box(nine)!);
-    const url = create ? '/api/cocktails' : path;
-    const resume = holdApiResponse(method, url, drink(nine), create ? 201 : 200);
-    const write = captureRequest(method, url);
-    const other = captureRequest(create ? 'put' : 'post', create ? path : '/api/cocktails');
     const store = bottleDeletions(queryClient);
     const active = observeSubscriptions(store);
     onlineManager.setOnline(false);
@@ -425,12 +421,16 @@ it.each([
     await screen.findByRole('link', { name: 'Edit recipe' });
     expect(screen.queryByRole('textbox', { name: /Name/ })).toBeNull();
     expect(paused()).toBe(true);
+    expect(active()).toBe(1);
     if (leaveFirst) await finish();
     if (status === 200) {
+      // The import refresh can issue a real GET while mutations are paused.
       mockApiResponse('get', stock, [eight, nine]);
+      const read = captureRequest('get', stock);
       await act(async () => {
         await refreshBottleStock(queryClient);
       });
+      expect(read.count()).toBe(1);
       expect([...store.getSnapshot()]).toEqual([]);
     }
     if (twice) await finishSecond();

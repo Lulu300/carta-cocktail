@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import i18n from '../i18n';
 import { FALLBACK_LANGUAGE } from '../utils/localization';
-import { clearSessionToken, readSessionToken } from './sessionToken';
+import { clearSessionToken, readSessionToken, sessionGeneration } from './sessionToken';
 
 const API_BASE = '/api';
 const LOGIN_URL = '/auth/login';
@@ -59,12 +59,22 @@ function buildHeaders(init: RequestInit, token: string | null): Record<string, s
   return headers;
 }
 
-function handleUnauthorized(url: string, requestToken: string | null): void {
+// A rejected request may have ended this login or used an already superseded
+// token. Only the former explains the redirect, until the next session starts.
+const expirations = new WeakMap<ApiError, number>();
+
+export function endedCurrentSession(error: ApiError): boolean {
+  readSessionToken();
+  return expirations.get(error) === sessionGeneration;
+}
+
+function handleUnauthorized(url: string, requestToken: string | null, error: ApiError): void {
   // A 401 on login means wrong credentials, and without a token there is no session to end.
   if (requestToken === null || url === LOGIN_URL) return;
   // A late 401 for a request sent with an older token must not end the newer session.
   if (readSessionToken() !== requestToken) return;
   clearSessionToken(requestToken);
+  expirations.set(error, sessionGeneration);
   unauthorizedHandler?.();
 }
 
@@ -117,10 +127,9 @@ export async function send(
   const body = await readErrorBody(res);
   // A request abandoned while its error body was read is not a rejected session, and not an error to show.
   if (init.signal?.aborted) throw init.signal.reason;
-  if (res.status === 401) {
-    handleUnauthorized(url, token);
-  }
-  throw new ApiError(res.status, errorMessage(res.status, body), body, readRetryAfter(res));
+  const error = new ApiError(res.status, errorMessage(res.status, body), body, readRetryAfter(res));
+  if (res.status === 401) handleUnauthorized(url, token, error);
+  throw error;
 }
 
 export async function request<T>(

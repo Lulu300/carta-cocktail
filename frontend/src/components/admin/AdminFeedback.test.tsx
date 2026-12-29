@@ -24,6 +24,7 @@ import {
 import { bottles } from '../../services/api';
 import { storeSessionToken } from '../../services/sessionToken';
 import { bottleDeletions } from '../../queries/bottles';
+import i18n from '../../i18n';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -109,9 +110,15 @@ describe('AdminFeedback', () => {
 });
 
 describe.each([false, true])('Bottle deletion expiry (forced: %s)', (forced) => {
-  it.each(['current', 'replacement', 'rotation'])(
+  it.each(['current', 'replacement', 'rotation', 'french'])(
     'only explains the 401 that ended the login (%s)',
     async (mode) => {
+      const french = mode === 'french';
+      if (french) await i18n.changeLanguage('fr');
+      const expired = french
+        ? 'Votre session a expiré ou n’est plus valide : reconnectez-vous'
+        : SESSION_EXPIRED;
+      const label = i18n.t('common.delete');
       const user = userEvent.setup();
       const client = createTestQueryClient();
       const changed = vi.fn();
@@ -128,19 +135,21 @@ describe.each([false, true])('Bottle deletion expiry (forced: %s)', (forced) => 
       mockApiResponse('get', item + '/deletion-impact', impact);
       renderRealApp('/admin/bottles', client);
       const row = (await screen.findByText('Beefeater')).closest('tr')!;
-      await user.click(within(row).getByRole('button', { name: 'Delete' }));
+      await user.click(within(row).getByRole('button', { name: label }));
       let dialog = within(await screen.findByRole('alertdialog'));
       if (forced) {
         const attempts = mockItemInUse(item, impact);
-        await user.click(dialog.getByRole('button', { name: 'Delete' }));
-        dialog = within(await screen.findByRole('alertdialog', { name: /anyway/ }));
+        await user.click(dialog.getByRole('button', { name: label }));
+        dialog = within(await screen.findByRole('alertdialog', { name: /anyway|quand même/ }));
         await user.click(dialog.getByRole('checkbox'));
         expect(attempts.map((url) => url.search)).toEqual(['']);
       }
-      const release = holdApiResponse('delete', item, { error: SESSION_EXPIRED }, 401);
+      const release = holdApiResponse('delete', item, { error: expired }, 401);
       const request = captureRequest('delete', item);
       const stock = captureRequest('get', '/api/bottles');
-      await user.click(dialog.getByRole('button', { name: forced ? 'Delete anyway' : 'Delete' }));
+      await user.click(
+        dialog.getByRole('button', { name: forced ? i18n.t('deletion.forced.confirm') : label }),
+      );
       expect((await request.url).search).toBe(forced ? '?force=true' : '');
       if (mode === 'replacement') localStorage.setItem('token', 'replacement');
       if (mode === 'rotation') storeSessionToken('rotation');
@@ -150,22 +159,22 @@ describe.each([false, true])('Bottle deletion expiry (forced: %s)', (forced) => 
       expect(stock.count()).toBe(0);
       expect(changed).not.toHaveBeenCalled();
       stop();
-      expect(screen.queryByText(/Bottle deleted/)).toBeNull();
-      if (mode !== 'current') {
+      expect(screen.queryByText(/Bottle deleted|Bouteille supprimée/)).toBeNull();
+      if (mode === 'replacement' || mode === 'rotation') {
         expect(localStorage.getItem('token')).toBe(mode);
         expect(screen.getByText('Beefeater')).toBeVisible();
-        expect(screen.queryByText(SESSION_EXPIRED)).toBeNull();
+        expect(screen.queryByText(expired)).toBeNull();
         return;
       }
-      await screen.findByRole('heading', { name: 'Login' });
+      await screen.findByRole('heading', { name: i18n.t('auth.login') });
       expect(localStorage.getItem('token')).toBeNull();
-      expect.soft(screen.queryAllByText(SESSION_EXPIRED)).toHaveLength(1);
+      expect(screen.getAllByText(expired)).toHaveLength(1);
       mockApiResponse('post', '/api/auth/login', { token: 'fresh-token', user: ADMIN_USER });
       await user.type(screen.getByLabelText('Email'), ADMIN_USER.email);
-      await user.type(screen.getByLabelText('Password'), 'password123');
-      await user.click(screen.getByRole('button', { name: 'Sign In' }));
+      await user.type(screen.getByLabelText(i18n.t('auth.password')), 'password123');
+      await user.click(screen.getByRole('button', { name: i18n.t('auth.loginButton') }));
       await screen.findByText('Beefeater');
-      expect(screen.queryByText(SESSION_EXPIRED)).toBeNull();
+      expect(screen.queryByText(expired)).toBeNull();
     },
   );
 });

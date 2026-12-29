@@ -68,13 +68,32 @@ interface SavedRecipe {
   deleted: ReadonlySet<number>;
 }
 
+// A paused mutation survives leaving the editor. Its own listener lasts only
+// until dispatch. A mounted editor still tracks the response and image upload.
+function trackSubmission(deletions: ReturnType<typeof useBottleDeletions>) {
+  const { generation } = deletions;
+  const deleted = new Set<number>();
+  const record = (id?: number) => {
+    if (id !== undefined && generation === deletions.generation) deleted.add(id);
+  };
+  let unsubscribe: (() => void) | undefined = deletions.subscribe(record);
+  function stop() {
+    unsubscribe?.();
+    unsubscribe = undefined;
+  }
+  function afterDispatch(id: number) {
+    if (!unsubscribe) record(id);
+  }
+  return { deleted, afterDispatch, stop };
+}
+
 function useRecipeForm(values: CocktailFormValues | undefined) {
   const deletions = useBottleDeletions();
   const [savedValues, setSavedValues] = useState<CocktailFormValues>();
   const [completed, setCompleted] = useState<SavedRecipe>();
   const [removals, setRemovals] = useState(0);
   const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
-  const submission = useRef<Set<number> | null>(null);
+  const submission = useRef<ReturnType<typeof trackSubmission> | null>(null);
   const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
     resolver: zodResolver(cocktailFormSchema),
     defaultValues: values ?? EMPTY_COCKTAIL_FORM,
@@ -85,7 +104,7 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     () =>
       deletions.subscribe((id) => {
         if (id === undefined) return;
-        submission.current?.add(id);
+        submission.current?.afterDispatch(id);
         const deleted = new Set([id]);
         const current = getValues();
         const updated = withoutDeletedPreferences(current, deleted);
@@ -142,16 +161,21 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     if (submission.current) return;
     // Validation is asynchronous. Keep confirmations for this submission
     // even if a fresh stock read has already replaced the old choices.
-    const deleted = new Set<number>();
     const sent = structuredClone(getValues());
-    submission.current = deleted;
+    const pending = trackSubmission(deletions);
+    const { deleted } = pending;
+    submission.current = pending;
     let saved: Cocktail | undefined;
     try {
       await form.handleSubmit(async (valid) => {
-        const data = () => toCocktailInput(withoutDeletedPreferences(valid, deleted));
+        const data = () => {
+          pending.stop();
+          return toCocktailInput(withoutDeletedPreferences(valid, deleted));
+        };
         saved = await save({ data, deleted, sent });
       })(event);
     } finally {
+      pending.stop();
       if (saved) setCompleted({ saved, deleted });
       else submission.current = null;
     }

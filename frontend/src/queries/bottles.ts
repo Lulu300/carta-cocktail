@@ -36,7 +36,6 @@ export async function refreshBottleStock(client: QueryClient) {
 function createDeletions(client: QueryClient) {
   const listeners = new Set<(deletedId?: number) => void>();
   const cache = client.getQueryCache();
-  let generation = sessionGeneration;
   let excluded = new Set<number>();
   let stop: (() => void) | undefined;
 
@@ -49,15 +48,8 @@ function createDeletions(client: QueryClient) {
     listeners.forEach((notify) => notify());
   }
 
-  // The client and mounted fields can outlive a login. Keep subscribers
-  // together and discard only the old login's stock exclusions.
-  function syncSession() {
-    readSessionToken();
-    if (generation === sessionGeneration) return;
-    generation = sessionGeneration;
-    if (excluded.size) replaceExclusions(new Set());
-  }
-
+  // The client may retain the same stale list across logins. A token
+  // replacement does not renew the stock or make old choices safe.
   function watchStock() {
     const stock = cache.find({ queryKey: qk.bottles });
     if (!stock) return;
@@ -77,16 +69,13 @@ function createDeletions(client: QueryClient) {
 
   return {
     get generation() {
-      return generation;
+      readSessionToken();
+      return sessionGeneration;
     },
-    syncSession,
     subscribe(notify: (deletedId?: number) => void) {
-      syncSession();
-      if (!listeners.size) window.addEventListener('storage', syncSession);
       listeners.add(notify);
       return () => {
         listeners.delete(notify);
-        if (!listeners.size) window.removeEventListener('storage', syncSession);
       };
     },
     getSnapshot: (): ReadonlySet<number> => excluded,
@@ -104,7 +93,7 @@ function createDeletions(client: QueryClient) {
 
 const deletions = new WeakMap<QueryClient, ReturnType<typeof createDeletions>>();
 
-function storeFor(client: QueryClient) {
+export function bottleDeletions(client: QueryClient) {
   let current = deletions.get(client);
   if (!current) {
     current = createDeletions(client);
@@ -113,12 +102,6 @@ function storeFor(client: QueryClient) {
   return current;
 }
 
-export function bottleDeletions(client: QueryClient) {
-  const store = storeFor(client);
-  store.syncSession();
-  return store;
-}
-
 export function useBottleDeletions() {
-  return storeFor(useQueryClient());
+  return bottleDeletions(useQueryClient());
 }

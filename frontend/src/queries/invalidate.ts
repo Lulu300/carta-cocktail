@@ -6,7 +6,8 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation';
-import { bottles, type DeleteOptions } from '../services/api';
+import { ApiError, bottles, type DeleteOptions } from '../services/api';
+import { endedCurrentSession } from '../services/http';
 import type { Cocktail, CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
 import { bottleDeletions } from './bottles';
 import { qk } from './keys';
@@ -119,10 +120,16 @@ export function useDeleteBottle() {
   return useDeleteRecipeSource(async (id, options) => {
     const deletions = bottleDeletions(client);
     const { generation } = deletions;
-    // Neither feedback nor invalidations belong to the next login.
-    const result = await bottles.delete(id, options).finally(() => {
-      if (generation !== bottleDeletions(client).generation) throw new CancelledError();
+    const result = await bottles.delete(id, options).catch((error: unknown) => {
+      // The 401 that ended the login must still explain the redirect on /login.
+      const current =
+        error instanceof ApiError && error.status === 401
+          ? endedCurrentSession(error)
+          : generation === deletions.generation;
+      if (!current) throw new CancelledError();
+      throw error;
     });
+    if (generation !== deletions.generation) throw new CancelledError();
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
     if (!options.force && result.deleted) {
