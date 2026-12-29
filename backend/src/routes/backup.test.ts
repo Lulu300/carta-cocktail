@@ -3418,6 +3418,30 @@ describe('pre-restore retention', () => {
 
   const prepared = dbPath + '.restore-20261229-080000500';
   const staging = path.join(config.uploadDir, UPLOADS_STAGING_PREFIX + '20261229-080000500');
+  const aside = path.join(config.uploadDir, '.pre-restore-20261229-080000500');
+
+  it.each([
+    ['database', prepared],
+    ['journal', prepared + '-wal'],
+    ['staging', staging],
+    ['reserve', aside],
+  ])('leaves the occupied %s path intact', async (_kind, occupied) => {
+    const archive = await exportBackup();
+    const directory = occupied === staging || occupied === aside;
+    if (directory) fs.mkdirSync(occupied);
+    const sentinel = directory ? path.join(occupied, 'private.jpg') : occupied;
+    fs.writeFileSync(sentinel, 'secret');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await importBackup(archive)).status).toBe(500);
+      expect(fs.readFileSync(sentinel, 'utf8')).toBe('secret');
+      expect(String(log.mock.calls)).not.toContain(occupied);
+      expect(fs.readdirSync(preRestoreDir)).toEqual([]);
+      await request.get('/api/health').expect(200);
+    } finally {
+      fs.rmSync(occupied, { recursive: directory });
+    }
+  });
   const readOnly = () => Object.assign(new Error('EROFS private storage path'), { code: 'EROFS' });
 
   function failMarkerChanges(current: string) {
@@ -4346,7 +4370,7 @@ describe('pre-restore retention', () => {
       fs.writeFileSync(journal, 'private');
       await seedCocktail({ name: 'Previous' });
       vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
-      await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
+      await expect(restoreBackup(zipPath)).rejects.toThrow('Previous database and photos restored');
       expect(fs.readFileSync(journal, 'utf8')).toBe('private');
       expect(fs.existsSync(file(nameAt(500)))).toBe(false);
       await checkCopy(generation(500, '-000001'), 'Previous');
@@ -4473,7 +4497,7 @@ describe('pre-restore retention', () => {
       const { names } = populate(zipPath);
       await seedCocktail({ name: 'Previous' });
       vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
-      await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
+      await expect(restoreBackup(zipPath)).rejects.toThrow('Previous database and photos restored');
       expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
       await checkCopy(generation(500), 'Previous');
       expect(await cocktailNames()).toEqual(['Previous']);
@@ -4561,6 +4585,7 @@ describe('pre-restore retention', () => {
           }),
         ]);
         const fresh = await currentSessionHeader();
+        expect(fs.existsSync(dbPath + '.restore-pending')).toBe(false);
         await request.get('/api/health').expect(200);
         await request.get('/api/cocktails').set(fresh).expect(200);
         await request.put('/api/settings').set(fresh).send({ siteName: 'Available' }).expect(200);
