@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/i18n/locales/admin/fr.json, frontend/src/pages/admin/UnitsPage.test.tsx]
 sources: []
-branch:
+branch: fix/E-134-unit-usage-accessible-name
 pr:
 ---
 
@@ -43,3 +43,6 @@ Conserver le compteur visible et le garde-fou de suppression de [E-67](E-67-inve
 ## Journal
 
 - 2026-12-29 — Suivi distinct de [E-117](E-117-admin-related-queries.md). Observation sous Chromium sans fenêtre, API simulée et axe 4.14.1 sur `0788db66`. Sur `17151eba`, même écart après refus de rafraîchissement. Aucun essai vocal.
+- 2026-12-29 — Sur `96940adb`, avec les traductions réelles et les deux noms d’unité explicites, le singulier français échoue au chargement et après un 429 simulé. Le bouton affiche « 1 recette » et son nom calculé sous jsdom est « Voir la recette qui utilise Pièce ». Le pluriel français et les deux témoins anglais passent.
+- 2026-12-29 — Dans `15d02c02`, seul le message français `units.showUsage_one` change en production. Le nom devient « Voir 1 recette qui utilise Pièce ». Les quatre cas et six tests existants sur les usages et la suppression passent avec un seul processus Vitest. Le dialogue, ses liens, le focus du bouton après l’événement `cancel` et la cellule sans bouton après reprise à zéro sont contrôlés sous jsdom. Formatage du frontend et lint du fichier de tests réussis.
+- 2026-12-29 — Restent la comparaison des deux builds à 375 px sous Chromium avec axe, le retour natif du focus par Échap, la mesure du budget public et les vérifications effectives. Aucun essai avec lecteur d’écran.
