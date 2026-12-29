@@ -489,68 +489,76 @@ describe('ordinary deletion of a preferred bottle', () => {
   }
 
   it.each([
-    { scenario: 'sole preference', remaining: [] },
-    { scenario: 'one of two preferences', remaining: [kept] },
-  ])('renames a recipe immediately after deleting $scenario', async ({ remaining }) => {
-    const { user, queryClient, units, usages, page, confirm } = await askToDelete();
-    const before = recipeWith(removed, ...remaining);
-    const after = recipeWith(...remaining);
-    queryClient.setQueryData(detail, before);
-    queryClient.setQueryData(qk.cocktails, [withoutFields(before, 'menus')]);
-    mockApiResponse('get', '/api/cocktails', [withoutFields(after, 'menus')]);
-    mockApiResponse('get', path, after);
-    const list = captureRequest('get', '/api/cocktails');
-    const reads = captureRequest('get', path);
-    const recipes = renderHook(useCocktails, { queryClient });
-    const checkDeletion = afterDeletion();
-    await confirm();
-    await screen.findByText('Bottle deleted');
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(reads.count()).toBe(0);
-    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [kept] });
-    page.unmount();
+    { scenario: 'the sole preference', remaining: [], status: 200 },
+    { scenario: 'one of two preferences', remaining: [kept], status: 200 },
+    { scenario: 'one of two preferences', remaining: [kept], status: 429 },
+  ])(
+    'renames a recipe immediately after deleting $scenario (detail GET $status)',
+    async ({ remaining, status }) => {
+      const { user, queryClient, units, usages, page, confirm } = await askToDelete();
+      const before = recipeWith(removed, ...remaining);
+      const after = recipeWith(...remaining);
+      queryClient.setQueryData(detail, before);
+      queryClient.setQueryData(qk.cocktails, [withoutFields(before, 'menus')]);
+      mockApiResponse('get', '/api/cocktails', [withoutFields(after, 'menus')]);
+      mockApiResponse('get', path, status === 200 ? after : { error: 'Busy' }, status);
+      const list = captureRequest('get', '/api/cocktails');
+      const reads = captureRequest('get', path);
+      const recipes = renderHook(useCocktails, { queryClient });
+      const checkDeletion = afterDeletion();
+      expect(list.count()).toBe(0);
+      await confirm();
+      await screen.findByText('Bottle deleted');
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads.count()).toBe(0);
+      expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [kept] });
+      page.unmount();
 
-    const editor = renderWithFeedback(<CocktailForm id={1} />, { queryClient });
-    const name = await screen.findByDisplayValue(old.name);
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(screen.queryByRole('checkbox', { name: removed.name })).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: kept.name })).toHaveProperty(
-      'checked',
-      remaining.length > 0,
-    );
-    expect.soft([list.count(), reads.count()]).toEqual([1, 1]);
-    expect.soft(queryClient.getQueryData(qk.cocktails)).toEqual([withoutFields(after, 'menus')]);
-    expect.soft(queryClient.getQueryData(detail)).toEqual(after);
-    await user.clear(name);
-    await user.type(name, renamed.name);
-    // A successful recipe PUT itself refreshes usages. Measure only the bottle deletion.
-    const finish = holdApiResponse('put', path, { ...withoutFields(after, 'menus'), ...renamed });
-    const put = captureRequest('put', path);
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect.soft(await put.body).toMatchObject({
-      name: renamed.name,
-      ingredients: [
-        {
-          sourceType: 'CATEGORY',
-          categoryId: 1,
-          unitId: 1,
-          quantity: 2,
-          preferredBottleIds: remaining.map((bottle) => bottle.id),
-        },
-      ],
-    });
-    expect(put.count()).toBe(1);
-    expect(units.count()).toBe(0);
-    expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
-    checkUnrelated(queryClient);
-    await checkDeletion();
-    editor.unmount();
-    recipes.unmount();
-    usages.unmount();
-    finish();
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(put.count()).toBe(1);
-  });
+      const editor = renderWithFeedback(<CocktailForm id={1} />, { queryClient });
+      const name = await screen.findByDisplayValue(old.name);
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByRole('checkbox', { name: removed.name })).not.toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: kept.name })).toHaveProperty(
+        'checked',
+        remaining.length > 0,
+      );
+      expect.soft([list.count(), reads.count()]).toEqual([1, 1]);
+      expect
+        .soft(queryClient.getQueryState(detail)?.status)
+        .toBe(status === 200 ? 'success' : 'error');
+      expect.soft(queryClient.getQueryData(qk.cocktails)).toEqual([withoutFields(after, 'menus')]);
+      expect.soft(queryClient.getQueryData(detail)).toEqual(after);
+      await user.clear(name);
+      await user.type(name, renamed.name);
+      // A successful recipe PUT itself refreshes usages. Measure only the bottle deletion.
+      const finish = holdApiResponse('put', path, { ...withoutFields(after, 'menus'), ...renamed });
+      const put = captureRequest('put', path);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect.soft(await put.body).toMatchObject({
+        name: renamed.name,
+        ingredients: [
+          {
+            sourceType: 'CATEGORY',
+            categoryId: 1,
+            unitId: 1,
+            quantity: 2,
+            preferredBottleIds: remaining.map((bottle) => bottle.id),
+          },
+        ],
+      });
+      expect(put.count()).toBe(1);
+      expect(units.count()).toBe(0);
+      expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
+      checkUnrelated(queryClient);
+      await checkDeletion();
+      editor.unmount();
+      recipes.unmount();
+      usages.unmount();
+      finish();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(put.count()).toBe(1);
+    },
+  );
 
   it('supersedes a first detail GET started before the deletion', async () => {
     const { queryClient, units, confirm } = await askToDelete();
@@ -582,26 +590,34 @@ describe('ordinary deletion of a preferred bottle', () => {
     await expect(first).rejects.toBeInstanceOf(CancelledError);
   });
 
-  it('keeps draft edits and the surviving preference when the detail refresh fails', async () => {
+  it('keeps draft edits and a changed preference across the detail refresh', async () => {
     const { user, queryClient, units, page, confirm } = await askToDelete();
     queryClient.setQueryData(detail, recipeWith(removed, kept));
+    const unrelated = buildCocktailDetail({ id: 2 });
+    queryClient.setQueryData(qk.cocktail(2), unrelated);
+    const inactive = captureRequest('get', '/api/cocktails/2');
     const checkDeletion = afterDeletion();
     await confirm();
     await screen.findByText('Bottle deleted');
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     page.unmount();
-    const release = holdApiResponse('get', path, { error: 'Busy' }, 429);
+    const after = { ...recipeWith(kept), notes: 'Updated notes' };
+    const release = holdApiResponse('get', path, after);
     const reads = captureRequest('get', path);
     const writes = captureRequest('put', path);
     renderWithFeedback(<CocktailForm id={1} />, { queryClient });
     await user.type(await screen.findByDisplayValue(old.name), ' draft');
+    const preference = screen.getByRole('checkbox', { name: kept.name });
+    expect(preference).toBeChecked();
+    await user.click(preference);
     release();
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect.soft(reads.count()).toBe(1);
-    expect.soft(queryClient.getQueryState(detail)?.status).toBe('error');
+    await screen.findByDisplayValue(after.notes);
+    expect(reads.count()).toBe(1);
     expect(screen.getByDisplayValue('Original draft')).toBeVisible();
-    expect(screen.getByRole('checkbox', { name: kept.name })).toBeChecked();
-    expect.soft(queryClient.getQueryData(detail)).toEqual(recipeWith(kept));
+    expect(screen.getByRole('checkbox', { name: kept.name })).not.toBeChecked();
+    expect(queryClient.getQueryData(detail)).toEqual(after);
+    expect(inactive.count()).toBe(0);
+    expect(queryClient.getQueryState(qk.cocktail(2))?.dataUpdateCount).toBe(1);
     expect(writes.count()).toBe(0);
     expect(units.count()).toBe(0);
     await checkDeletion();
