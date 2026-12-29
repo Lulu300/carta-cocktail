@@ -8,6 +8,7 @@ import type { Ingredient, IngredientListItem } from '../../types';
 import { qk } from '../../queries/keys';
 import { useCatalogUpdate, useDeleteRecipeSource } from '../../queries/invalidate';
 import { useIngredients } from '../../queries/ingredients';
+import { foldSearchText } from '../../utils/cocktailSearch';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { useIngredientAvailability } from '../../components/admin/ingredients/useIngredientAvailability';
 import {
@@ -106,15 +107,17 @@ export default function IngredientsPage() {
   const isFiltered = filter !== 'all' || search.trim() !== '';
 
   const filteredIngredients = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = foldSearchText(search.trim());
     return (ingredients ?? []).filter(
       (ingredient) =>
         matchesAvailability(ingredient, filter) &&
-        localize(ingredient).toLowerCase().includes(query),
+        (!query || foldSearchText(localize(ingredient)).includes(query)),
     );
   }, [ingredients, filter, search, localize]);
 
-  const { sortedItems } = useSort<IngredientListItem>(filteredIngredients, 'name');
+  const { sortedItems } = useSort<IngredientListItem>(filteredIngredients, 'name', 'asc', {
+    name: localize,
+  });
   const pagination = usePagination(sortedItems);
   const save = editing ? update : create;
 

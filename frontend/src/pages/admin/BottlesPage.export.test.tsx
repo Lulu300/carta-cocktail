@@ -87,11 +87,11 @@ const typeCategory = (user: User, text: string) =>
  */
 async function displayedBottles(user: User): Promise<string[]> {
   for (const toggle of screen.queryAllByRole('button', { expanded: false })) {
-    if (/×|history/i.test(toggle.textContent)) await user.click(toggle);
+    if (/×|history|historique/i.test(toggle.textContent)) await user.click(toggle);
   }
   return screen.getAllByRole('row').flatMap((row) => {
     // The headers and the row of a group have no such button
-    if (!within(row).queryByRole('button', { name: 'Edit' })) return [];
+    if (!within(row).queryByRole('button', { name: /^(Edit|Modifier)$/ })) return [];
     const cells = within(row).getAllByRole('cell');
     const name = cells[0]!.textContent.replace('└', '').trim();
     // The history has no column for the place
@@ -107,6 +107,68 @@ const linesOf = (ids: number[], stock: Bottle[]) =>
   });
 
 describe('export of the bottles shown', () => {
+  it('exports the displayed order after accent-insensitive filters and a language switch', async () => {
+    const user = userEvent.setup();
+    const mint = buildCategoryListItem({
+      id: 8,
+      name: 'Mint',
+      nameTranslations: { en: 'Mint crème', fr: 'Crème de menthe' },
+    });
+    const cocoa = buildCategoryListItem({
+      id: 9,
+      name: 'Cocoa',
+      nameTranslations: { en: 'White cre\u0300me', fr: 'Crème de cacao' },
+    });
+    const bottle = { name: 'Café', location: 'Étage', category: mint };
+    const stock = [
+      buildBottle({ ...bottle, id: 31, category: cocoa }),
+      buildBottle({ ...bottle, id: 32, name: 'Cafe\u0301 noir' }),
+      buildBottle({ ...bottle, id: 33, name: 'Café vide', remainingPercent: 0 }),
+      buildBottle({ ...bottle, id: 34, location: null }),
+      buildBottle({ ...bottle, id: 35, category: gin }),
+      buildBottle({ ...bottle, id: 36, name: 'Thé' }),
+    ];
+    mockApiResponse('get', '/api/bottles', stock);
+    mockApiResponse('get', '/api/categories', [cocoa, mint, gin]);
+    await renderStock();
+    await user.type(screen.getByRole('searchbox'), 'CAFE');
+    await typeCategory(user, 'cReM');
+    await user.type(screen.getByRole('combobox', { name: 'Filter by location' }), 'E\u0301TA');
+    await user.click(screen.getByRole('button', { name: 'Category' }));
+    expect(exportButton()).toHaveAccessibleName('Export 3 bottles');
+    expect(await displayedBottles(user)).toEqual(linesOf([32, 31, 33], stock));
+    expect(await exportedIds(user)).toEqual([32, 31, 33]);
+
+    await act(() => i18n.changeLanguage('fr'));
+    expect(exportButton()).toHaveTextContent('3');
+    expect(await displayedBottles(user)).toEqual(linesOf([31, 32, 33], stock));
+    expect(await exportedIds(user)).toEqual([31, 32, 33]);
+    await user.click(screen.getByRole('button', { name: 'Catégorie' }));
+    expect(await displayedBottles(user)).toEqual(linesOf([32, 31, 33], stock));
+    expect(await exportedIds(user)).toEqual([32, 31, 33]);
+  });
+
+  it('orders locations by label while retaining distinct spellings and the original stock order', async () => {
+    const user = userEvent.setup();
+    const stock = ['Zinc', 'Étage', 'etage', 'Bar'].map((location, index) =>
+      buildBottle({ id: 10 + index, name: location, location, category: rum }),
+    );
+    mockApiResponse('get', '/api/bottles', stock);
+    await renderStock();
+    const location = screen.getByRole('combobox', { name: 'Filter by location' });
+    await user.click(location);
+    const suggestions = within(screen.getByRole('listbox'));
+    expect(suggestions.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Bar',
+      'Étage',
+      'etage',
+      'Zinc',
+    ]);
+    await user.click(suggestions.getByRole('option', { name: 'Étage' }));
+    expect(location).toHaveValue('Étage');
+    expect(await exportedIds(user)).toEqual([11, 12]);
+  });
+
   it('exports the whole stock in the order of the page: groups together, then the history', async () => {
     const user = userEvent.setup();
     await renderStock();

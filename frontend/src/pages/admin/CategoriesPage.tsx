@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
@@ -14,6 +14,7 @@ import { useCategoryTypes } from '../../queries/categoryTypes';
 import { useShortages } from '../../queries/shortages';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { getBadgeClasses } from '../../utils/colors';
+import { foldSearchText } from '../../utils/cocktailSearch';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import IconButton from '../../components/ui/IconButton';
@@ -74,13 +75,20 @@ export default function CategoriesPage() {
   const [search, setSearch] = useState('');
 
   const filteredCategories = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (categoriesQuery.data ?? []).filter((category) =>
-      localize(category).toLowerCase().includes(query),
-    );
+    const query = foldSearchText(search.trim());
+    const categories = categoriesQuery.data ?? [];
+    if (!query) return categories;
+    return categories.filter((category) => foldSearchText(localize(category)).includes(query));
   }, [categoriesQuery.data, search, localize]);
 
-  const sort = useSort<CategoryListItem>(filteredCategories);
+  const typeLabel = useCallback(
+    (category: CategoryListItem) => categoryTypeLabel(category.type, category.categoryType),
+    [categoryTypeLabel],
+  );
+  const sort = useSort<CategoryListItem>(filteredCategories, undefined, 'asc', {
+    name: localize,
+    type: typeLabel,
+  });
   const pagination = usePagination(sort.sortedItems);
 
   const handleSubmit = (data: CategoryInput) => {
@@ -128,7 +136,7 @@ export default function CategoriesPage() {
             getBadgeClasses(category.categoryType?.color),
           )}
         >
-          {categoryTypeLabel(category.type, category.categoryType)}
+          {typeLabel(category)}
         </span>
       ),
     },

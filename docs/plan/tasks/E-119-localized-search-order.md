@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-105]
 touches: [frontend/src/utils/cocktailSearch.ts, frontend/src/hooks/useSort.ts, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/ui/CategoryFilterInput.tsx, frontend/src/components/ui/LocationAutocomplete.tsx, frontend/src/components/ui/MultiSelectDropdown.tsx]
 sources: ["14-audit.md §S4"]
-branch:
+branch: fix/E-119-localized-search-order
 pr:
 ---
 
@@ -42,3 +42,17 @@ La recherche ne change ni les valeurs persistées ni l’unicité ni les règles
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (S4).
+
+### 2026-12-29 · Correction locale
+
+Sur `5966eeb1`, 15 témoins échouent. « CrEm » manque « Crème », les colonnes affichent « Whipped cream » avant « Peel » et le filtre combiné ne laisse aucune bouteille à exporter au lieu de trois.
+
+Les listes et sélecteurs partagent la décomposition Unicode, le retrait des accents et la mise en minuscules de la recherche des cocktails. Le filtre reste une recherche partielle dans chaque champ affiché. Les points des abréviations et les tirets des adresses restent significatifs. Les suggestions gardent leurs valeurs et une catégorie choisie filtre toujours par identifiant.
+
+Le tri utilise la langue active et les libellés affichés. Les égalités conservent l’ordre initial, les valeurs absentes restent à la fin dans les deux sens et les nombres gardent leur comparaison numérique. L’ordre sans tri choisi, le regroupement et l’historique des bouteilles sont inchangés. Aucun changement de stockage, d’unicité, de résolution d’import ou de contrat.
+
+Contrôle de C-105 avec l’API simulée. Pour « CAFE », « cReM » et « ÉTA » décomposé, le compteur indique trois bouteilles. L’écran et les requêtes JSON et CSV donnent les identifiants 32, 31, 33 en anglais, puis 31, 32, 33 en français et 32, 31, 33 en ordre décroissant. La bouteille vide reste la dernière.
+
+Node 26.15.0, locale système suédoise, un seul processus de test à la fois. Les 78 cas ciblés passent dans huit fichiers, ainsi que le formatage, ESLint et les diagnostics TypeScript ciblés sur les 17 fichiers frontend modifiés. Les autres fichiers de tests de pages en cours de modification restent intacts.
+
+Reprise au créneau autorisé pour mesurer le JavaScript initial public au seuil inchangé, vérifier les fichiers exportés sur pile isolée, lancer les validations réelles puis ouvrir la PR et demander la relecture. Le chargement de l’administration reste différé.

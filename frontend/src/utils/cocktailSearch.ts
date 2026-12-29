@@ -4,12 +4,17 @@ type NamedEntity = { name: string; nameTranslations?: Record<string, string> | n
 
 export type LocalizeName = (entity: NamedEntity) => string;
 
-/** Lower case, without accents or punctuation: "Apéro-Spritz!" becomes "apero spritz". */
-export function normalize(value: string): string {
+/** Keep punctuation for literal filters such as a menu address or a unit abbreviation. */
+export function foldSearchText(value: string): string {
   return value
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
+    .toLowerCase();
+}
+
+/** Lower case, without accents or punctuation: "Apéro-Spritz!" becomes "apero spritz". */
+export function normalize(value: string): string {
+  return foldSearchText(value)
     .replace(/[^\p{Letter}\p{Number}]+/gu, ' ')
     .trim();
 }

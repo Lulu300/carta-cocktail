@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSort } from '../../hooks/useSort';
@@ -15,6 +15,7 @@ import { qk } from '../../queries/keys';
 import { useMenus } from '../../queries/menus';
 import { useCrudMutations } from '../../queries/crud';
 import { getBadgeClasses } from '../../utils/colors';
+import { foldSearchText } from '../../utils/cocktailSearch';
 import { isBottleMenu } from '../../utils/menuType';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -100,13 +101,17 @@ export default function MenusPage() {
   const [search, setSearch] = useState('');
 
   const filteredMenus = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (menusQuery.data ?? []).filter(
-      (menu) => menu.name.toLowerCase().includes(query) || menu.slug.toLowerCase().includes(query),
+    const query = foldSearchText(search.trim());
+    const menus = menusQuery.data ?? [];
+    if (!query) return menus;
+    return menus.filter(
+      (menu) =>
+        foldSearchText(menu.name).includes(query) || foldSearchText(menu.slug).includes(query),
     );
   }, [menusQuery.data, search]);
 
-  const sort = useSort<MenuOverview>(filteredMenus);
+  const typeLabel = useCallback((menu: MenuOverview) => t(TYPE_BADGES[menu.type].labelKey), [t]);
+  const sort = useSort<MenuOverview>(filteredMenus, undefined, 'asc', { type: typeLabel });
   const pagination = usePagination(sort.sortedItems);
 
   // A new menu is empty: its editor opens at once.
@@ -164,7 +169,7 @@ export default function MenusPage() {
             getBadgeClasses(TYPE_BADGES[menu.type].color),
           )}
         >
-          {t(TYPE_BADGES[menu.type].labelKey)}
+          {typeLabel(menu)}
         </span>
       ),
     },

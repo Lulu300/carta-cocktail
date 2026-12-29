@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { foldSearchText } from '../../utils/cocktailSearch';
 import ClearButton from './ClearButton';
 import ComboboxListbox from './ComboboxListbox';
 import Input from './Input';
@@ -28,9 +29,9 @@ export default function LocationAutocomplete({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
-    if (!value) return locations;
-    const lower = value.toLowerCase();
-    return locations.filter((loc) => loc.toLowerCase().includes(lower));
+    const query = foldSearchText(value.trim());
+    if (!query) return locations;
+    return locations.filter((loc) => foldSearchText(loc).includes(query));
   }, [value, locations]);
 
   const isListShown = open && filtered.length > 0;

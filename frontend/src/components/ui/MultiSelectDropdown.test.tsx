@@ -10,6 +10,24 @@ const options = [
 ];
 
 describe('MultiSelectDropdown', () => {
+  it('matches accents in labels and selects the original value', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <MultiSelectDropdown
+        options={[...options, { value: 'été', label: 'Été' }]}
+        selected={[]}
+        onChange={onChange}
+        placeholder="Pick one"
+      />,
+    );
+    await user.click(screen.getByRole('button'));
+    expect(screen.getAllByRole('checkbox')[2]).toHaveAccessibleName('Été');
+    await user.keyboard('e\u0301TE');
+    await user.click(screen.getByRole('checkbox'));
+    expect(onChange).toHaveBeenCalledWith(['été']);
+  });
+
   it('shows placeholder when nothing selected', () => {
     render(
       <MultiSelectDropdown

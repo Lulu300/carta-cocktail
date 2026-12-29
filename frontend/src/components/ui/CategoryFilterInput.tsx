@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
+import { useTextCompare } from '../../hooks/useSort';
 import type { Category } from '../../types';
+import { foldSearchText } from '../../utils/cocktailSearch';
 import ClearButton from './ClearButton';
 import ComboboxListbox from './ComboboxListbox';
 import Input from './Input';
@@ -30,13 +32,18 @@ export default function CategoryFilterInput({
 }: CategoryFilterInputProps) {
   const { t } = useTranslation();
   const localize = useLocalizedName();
+  const compareText = useTextCompare();
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const matchingCategories = value.trim()
-    ? categories.filter((c) => localize(c).toLowerCase().includes(value.toLowerCase()))
-    : [];
-  const isListShown = focused && matchingCategories.length > 0 && selectedId === null;
+  const matchingCategories = useMemo(() => {
+    const query = foldSearchText(value.trim());
+    if (!query || selectedId !== null) return [];
+    return categories
+      .filter((c) => foldSearchText(localize(c)).includes(query))
+      .sort((a, b) => compareText(localize(a), localize(b)));
+  }, [categories, value, selectedId, localize, compareText]);
+  const isListShown = focused && matchingCategories.length > 0;
 
   const handleTextChange = (text: string) => {
     onChange(text, null);
