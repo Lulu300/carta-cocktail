@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { publicGuestQueryForPath, type PublicGuestTarget } from '../queries/keys';
+import { publicGuestQueryForPath, type PublicGuestTarget } from '../queries/publicKeys';
 
 // Message types and synthetic response headers emitted by src/pwa/publicApiPlugin.ts.
 export const PUBLIC_FALLBACK_MESSAGE = 'carta:public-fallback';

@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { availability as availabilityApi } from '../services/http';
 import type { CocktailAvailability } from '../types';
-import { qk } from './keys';
+import { availabilityKey } from './publicKeys';
 
 // A module of its own: the public menu reads it, and must not load the mutations of
 // queries/cocktails.ts (useMutation and the deletion messages) with it.
@@ -16,7 +16,7 @@ export function useCocktailsAvailability({
   enabled = true,
 }: AvailabilityQueryOptions = {}): UseQueryResult<Record<number, CocktailAvailability>, Error> {
   return useQuery({
-    queryKey: qk.availability,
+    queryKey: availabilityKey,
     queryFn: ({ signal }) => availabilityApi.getAllCocktails(signal),
     enabled,
   });
