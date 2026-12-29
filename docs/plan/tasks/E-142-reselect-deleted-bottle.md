@@ -1,0 +1,83 @@
+---
+id: E-142
+title: "Retirer une bouteille supprimée des préférences du brouillon et empêcher son retour"
+phase: E
+lane: frontend
+criticite: moyenne
+effort: M
+status: todo
+owner: agent
+depends_on: [E-137]
+touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Après le succès d’un DELETE ordinaire, [E-137](E-137-deleted-preferred-bottle.md) retire la bouteille des préférences du détail en cache. Ce détail initialise les préférences de l’[éditeur](../../../frontend/src/components/admin/cocktails/CocktailEditor.tsx). Les [cases du formulaire](../../../frontend/src/components/admin/cocktails/IngredientRowFields.tsx) dépendent du [stock](../../../frontend/src/queries/bottles.ts), lu séparément. Le PUT reprend les valeurs du [formulaire](../../../frontend/src/components/admin/cocktails/cocktailFormSchema.ts). Une préférence peut donc être absente du détail et rester dans le brouillon ou y revenir.
+
+## Problème constaté
+
+Deux diagnostics temporaires sous Vitest et MSW utilisent le cache de l’application et le formulaire réel sur données synthétiques. La ligne de catégorie préfère les bouteilles 7 et 8. Le lien d’identifiant 8 vise la bouteille 7 et le lien 7 vise la bouteille 8. Les tableaux indiquent les identifiants de bouteilles.
+
+### La 7 est recochée après le succès du DELETE
+
+Sur `5f97240e`, le DELETE de la 7 sans forçage réussit avec un impact vide. À la réouverture de la recette, le GET du détail répond 200 avec la seule préférence 8. Tant que le stock reste ancien, la 8 est cochée et la 7 est proposée décochée.
+
+Dans chaque paire, le seul geste supplémentaire est de recocher la 7 pendant que sa case est disponible, avant de changer le nom. Le tableau donne les identifiants `preferredBottleIds` capturés dans le PUT.
+
+| Relecture du stock | Case 7 à la sauvegarde après le clic | Renommage seul | Clic sur 7 puis renommage |
+|---|---|---|---|
+| Réponse encore en attente | Cochée | `[8]` | `[8, 7]` |
+| Réponse 200 sans 7 reçue après le clic et avant la sauvegarde | Disparue | `[8]` | `[8, 7]` |
+| Réponses 429 sur Bouteilles puis à la réouverture | Cochée | `[8]` | `[8, 7]` |
+
+Le détail en cache contient toujours `[8]`. Quand le stock frais arrive, la case 7 disparaît mais le formulaire soumet encore le choix ajouté au brouillon.
+
+### La 9 est cochée pendant que le DELETE de la 7 est en attente
+
+Sur `d4e3b7e0`, la sonde quitte Bouteilles après le départ de l’unique DELETE sans paramètre et avant sa réponse. Elle ouvre la recette dans le même client. Le GET du détail répond 200 avec `[7, 8]`. Les cases 7 et 8 sont cochées, la 9 disponible est décochée. La sonde change le nom de `Original` en `Summer` et, dans une variante sur deux, coche la 9. Elle libère ensuite la réponse du DELETE. Aucun clic sur la 7 dans l’éditeur, aucun changement de case après la réponse.
+
+| DELETE simulé | Saisie avant la réponse | Stock après | Détail en cache après | Cases cochées après | PUT observé |
+|---|---|---|---|---|---|
+| 200, impact vide | Nom seul | `[8, 9]` | `[8]` | 8 | `[8]` |
+| 200, impact vide | Nom et ajout de 9 | `[8, 9]` | `[8]` | 8 et 9 | `[7, 8, 9]` |
+| 409, refus | Nom seul | `[7, 8, 9]` | `[7, 8]` | 7 et 8 | `[7, 8]` |
+| 409, refus | Nom et ajout de 9 | `[7, 8, 9]` | `[7, 8]` | 7, 8 et 9 | `[7, 8, 9]` |
+
+Après succès, les GET du stock et du détail répondent 200. La case 7 disparaît et seul le lien 7 vers la bouteille 8 reste en cache. Le PUT contient encore l’identifiant de la bouteille 7 après ajout de la 9 avant la réponse du DELETE. Empêcher de recocher la 7 après succès ne suffit donc pas. Après refus, aucune de ces relectures ne part. Les quatre PUT conservent le nouveau nom, la catégorie 1, la quantité 2, l’unité 1 et les choix valides.
+
+Dans les deux diagnostics, la capture s’arrête au corps du PUT. Le 409 concerne exclusivement le DELETE. Aucune réponse de sauvegarde, aucun rejet réel ni aucune persistance serveur n’ont été observés.
+
+## Ce qu'il faut faire
+
+Après confirmation du succès du DELETE ordinaire dans ce client, retirer uniquement la préférence de la bouteille supprimée du brouillon concerné et de la valeur envoyée. Empêcher sa réintroduction depuis un stock périmé. Signaler le retrait par un avis accessible en français et en anglais. Laisser l’administrateur enregistrer sans confirmation supplémentaire. Ne déclencher aucun enregistrement automatique.
+
+## Critères d'acceptation
+
+- [ ] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
+- [ ] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
+- [ ] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
+- [ ] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
+
+## Tests à ajouter ou adapter
+
+Reprendre le groupe de suppression ordinaire de [invalidate.test.tsx](../../../frontend/src/queries/invalidate.test.tsx). Charger les deux bouteilles et amorcer le détail avec les deux préférences. Confirmer le DELETE sans paramètre, quitter Bouteilles et rouvrir le formulaire dans les 30 secondes. Contrôler les GET du stock après la suppression et au remontage, ainsi que le détail correct. Dans le diagnostic, quitter Bouteilles annule la relecture encore en attente. Le formulaire en lance une nouvelle. Dans le cas des 429, les deux lectures ont chacune reçu une réponse.
+
+Ne cliquer sur la case de la 7 que si elle est visible, activée et décochée. Comparer les cases visibles, le brouillon, le détail en cache et le corps du PUT pour chaque paire. Vérifier également la conservation d’une autre saisie.
+
+Rejouer les quatre variantes avec la 9 dans la même catégorie. Retenir la réponse du DELETE jusqu’à la fin des saisies. Vérifier le départ de la requête avant le démontage, les identifiants croisés des liens et des bouteilles, les relectures et les cases après la réponse. Après 200, exiger `[8]` pour le nom seul et `[8, 9]` après ajout de la 9. Après 409, exiger respectivement `[7, 8]` et `[7, 8, 9]`. Comparer les tableaux complets pour détecter un identifiant invisible en trop.
+
+Vérifier en français et en anglais le contenu et l’annonce accessible du retrait, l’absence de PUT avant le geste d’enregistrement puis un seul PUT sans nouvelle confirmation. Contrôler le nom et les valeurs de la ligne. Vérifier l’absence de faux avis et la conservation des saisies après refus ou annulation, ainsi qu’en cas de stock incomplet ou de lecture en erreur sans suppression confirmée.
+
+## Points d'attention
+
+Seul le succès du DELETE ordinaire dans ce client établit ici la suppression. Ne rien déduire d’une absence dans le stock, d’une indisponibilité, d’un changement de catégorie, d’une erreur de lecture ou d’un impact vide. Garder les préférées vides ou [déplacées](E-83-show-moved-preference.md) visibles et décochables. Ne pas modifier le couple liste et version du stock partagé avec les imports et les exports. Le contrat d’écriture suivi par [C-102](C-102-recipe-write-conflicts.md) reste hors périmètre.
+
+## Journal
+
+- 2026-12-29 — Constat issu de la relecture d’E-137. Six variantes sur données synthétiques avec un ajout temporaire à `5f97240ea1dc9c9c46302ad32540cb8e6fb568d2`, retiré après le diagnostic. Les 429 simulés concernent le stock. Aucun essai navigateur ou serveur pour ces trois paires.
+- 2026-12-29 — Sur `d4e3b7e0509fd83a748643b4521a528627641cbe` propre contre `37e0b4c00f3e579bfa8ced3d8ba7c27aa53870b3`, 648 tests Vitest réussis dans 16 fichiers. Diagnostic MSW distinct sur cette même révision avec quatre variantes temporaires retirées ensuite. La sonde vérifiait la conservation des valeurs valides. La capture du PUT a révélé la 7 en trop quand la 9 était cochée avant le succès du DELETE. Aucun essai sur pile pour ces variantes.
+- 2026-12-29 — Décision du propriétaire pour le brouillon déjà modifié avant le retour du DELETE. « Retirer seulement la bouteille supprimée, afficher un avis et permettre d’enregistrer ». Extension de `touches` à `CocktailEditor.tsx` pour traiter le champ déjà modifié sans réinitialiser les autres saisies, et à `frontend/src/i18n/locales/admin/fr.json` et `en.json` pour l’avis accessible dans les deux langues. Correction à réaliser dans E-142 après E-137.
