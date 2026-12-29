@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { usePagination } from '../../hooks/usePagination';
@@ -20,6 +20,8 @@ import { QueryError } from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
 import CocktailListItem from '../../components/admin/cocktails/CocktailListItem';
+import EveningPlanner from '../../components/admin/cocktails/EveningPlanner';
+import { eveningNames } from '../../components/admin/cocktails/eveningNames';
 import ViewModeToggle, { type ViewMode } from '../../components/admin/cocktails/ViewModeToggle';
 import {
   useCocktailFilters,
@@ -61,11 +63,25 @@ export default function CocktailsPage() {
   const remove = useDeleteCocktail();
   const selection = useSelection<number>();
   const [showImport, setShowImport] = useState(false);
-  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectionMode, setSelectionMode] = useState<'export' | 'evening' | null>(null);
+  const [cancelledMode, setCancelledMode] = useState<typeof selectionMode>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const pendingExport = useRef<Promise<void> | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
   const cocktails = useMemo(() => cocktailsQuery.data ?? [], [cocktailsQuery.data]);
+  // Keep the same markers when search or pagination hides a namesake.
+  const labels = useMemo(
+    () =>
+      selectionMode === 'evening'
+        ? eveningNames(new Map(cocktails.map(({ id, name }) => [id, name])))
+        : null,
+    [cocktails, selectionMode],
+  );
+  const forSelection = (cocktail: Cocktail) => {
+    const name = labels?.get(cocktail.id);
+    return name && name !== cocktail.name ? { ...cocktail, name } : cocktail;
+  };
   const filters = useCocktailFilters(cocktails, availabilityQuery.data);
   const { filteredCocktails } = filters;
   const needsAvailability = filters.partialResults && !availabilityQuery.data;
@@ -95,20 +111,28 @@ export default function CocktailsPage() {
     invalidateQueries(IMPORT_KEYS);
   };
 
-  const exitSelectionMode = () => {
-    setSelectionMode(false);
+  const exitSelectionMode = (cancelled: typeof selectionMode = null) => {
+    // A ZIP may still finish downloading after the user starts a different selection.
+    pendingExport.current = null;
+    setIsExporting(false);
+    // Only an explicit cancellation returns focus. A ZIP can finish while the user is elsewhere.
+    setCancelledMode(cancelled);
+    setSelectionMode(null);
     selection.clear();
   };
 
   const handleBatchExport = async () => {
+    const job = exportCocktailsAsZip([...selection.selected]);
+    pendingExport.current = job;
     setIsExporting(true);
     try {
-      await exportCocktailsAsZip([...selection.selected]);
-      exitSelectionMode();
+      await job;
+      if (pendingExport.current === job) exitSelectionMode();
     } catch (error) {
-      void reportExportFailure(error);
-    } finally {
+      if (pendingExport.current !== job) return;
+      pendingExport.current = null;
       setIsExporting(false);
+      void reportExportFailure(error);
     }
   };
 
@@ -140,10 +164,10 @@ export default function CocktailsPage() {
           {pagination.paginatedItems.map((cocktail) => (
             <Item
               key={cocktail.id}
-              cocktail={cocktail}
+              cocktail={forSelection(cocktail)}
               availability={availabilityQuery.data?.[cocktail.id]}
               availabilityLoading={availabilityQuery.isFetching}
-              selectionMode={selectionMode}
+              selectionMode={selectionMode !== null}
               isSelected={selection.isSelected(cocktail.id)}
               onToggle={selection.toggle}
               onDelete={handleDelete}
@@ -174,26 +198,48 @@ export default function CocktailsPage() {
               <label className="flex items-center gap-2 text-sm text-fg-muted cursor-pointer">
                 <input
                   type="checkbox"
+                  autoFocus={selectionMode === 'evening'}
                   checked={allFilteredSelected}
                   onChange={(event) => selection.setAll(filteredIds, event.target.checked)}
                   className="size-4 rounded-sm bg-surface-2 border-line-strong accent-accent"
                 />
                 {t('cocktails.selectAll')}
               </label>
-              <Button
-                onClick={handleBatchExport}
-                disabled={selection.selected.size === 0}
-                loading={isExporting}
-              >
-                {t('cocktails.exportZip', { count: selection.selected.size })}
-              </Button>
-              <Button variant="ghost" onClick={exitSelectionMode}>
+              {selectionMode === 'evening' ? (
+                <EveningPlanner
+                  cocktails={cocktails
+                    .filter(({ id }) => selection.isSelected(id))
+                    .map(forSelection)}
+                />
+              ) : (
+                <Button
+                  onClick={handleBatchExport}
+                  disabled={selection.selected.size === 0}
+                  loading={isExporting}
+                >
+                  {t('cocktails.exportZip', { count: selection.selected.size })}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => exitSelectionMode(selectionMode)}>
                 {t('common.cancel')}
               </Button>
             </>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => setSelectionMode(true)}>
+              <Button
+                variant="secondary"
+                autoFocus={cancelledMode === 'evening'}
+                onClick={() => setSelectionMode('evening')}
+              >
+                {t('cocktails.evening.title')}
+              </Button>
+              {/* Mount a fresh trigger instead of reusing the ZIP button at this position. */}
+              <Button
+                key="batch-export"
+                variant="ghost"
+                autoFocus={cancelledMode === 'export'}
+                onClick={() => setSelectionMode('export')}
+              >
                 <Icon name="download" />
                 {t('cocktails.batchExport')}
               </Button>
