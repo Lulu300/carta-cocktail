@@ -16,6 +16,7 @@ import { blackPng, testImage, uploadedFile, writeStoredPhoto } from '../../test/
 import { removeSuiteUploadDir } from '../../test/uploadDir';
 import {
   backfillImageVariants,
+  canMakeVariants,
   derivedVariantNames,
   MAX_INPUT_PIXELS,
   previewImageName,
@@ -194,6 +195,73 @@ describe('previewImageName', () => {
       outside.remove();
     }
   });
+});
+
+describe('canMakeVariants', () => {
+  it.each([
+    [16383, true],
+    [16384, false],
+  ] as const)(
+    'checks the upright WebP height of %i against the real backfill',
+    async (height, fits) => {
+      const photo = await testImage({ width: height, height: 40, orientation: 6 });
+      await writeStoredPhoto('old.jpg', photo);
+      await seedCocktail({ imagePath: 'old.jpg' });
+      const [copy] = derivedVariantNames('old.jpg');
+      expect(await canMakeVariants('old.jpg', [copy], photo)).toBe(fits);
+      await backfillImageVariants(prisma);
+      expect(fs.existsSync(uploadedFile(copy))).toBe(fits);
+      if (fits) expect((await storedMetadata(copy)).height).toBe(height);
+    },
+  );
+
+  it.each([
+    [32766, true],
+    [32767, false],
+  ] as const)(
+    'checks the rounded WebP height after reducing 960 × %i to 480 px',
+    async (height, fits) => {
+      const photo = await writeStoredPhoto('old.png', blackPng(960, height));
+      await seedCocktail({ imagePath: 'old.png' });
+      const [large, small, preview] = derivedVariantNames('old.png');
+      const kept = await writeStoredPhoto(large, await testImage({ format: 'webp' }));
+      // Only the 480 px copy is missing. A height of 16383.5 rounds beyond WebP's limit.
+      await writeStoredPhoto(preview, await testImage());
+      const possible = await canMakeVariants('old.png', [small], photo);
+      const result = await backfillImageVariants(prisma);
+
+      expect(possible).toBe(fits);
+      expect(result).toEqual(fits ? { created: 1, failed: 0 } : { created: 0, failed: 1 });
+      expect(fs.readFileSync(uploadedFile(large))).toEqual(kept);
+      expect(fs.existsSync(uploadedFile(small))).toBe(possible);
+      if (fits) {
+        expect(await storedMetadata(small)).toMatchObject({
+          format: 'webp',
+          width: 480,
+          height: 16383,
+        });
+      }
+    },
+  );
+
+  it.each([
+    [65500, true],
+    [65501, false],
+  ] as const)(
+    'checks the JPEG preview height of %i against the real backfill',
+    async (height, fits) => {
+      const photo = blackPng(8, height);
+      await writeStoredPhoto('old.png', photo);
+      await seedCocktail({ imagePath: 'old.png' });
+      const [large, small, preview] = derivedVariantNames('old.png');
+      for (const name of [large, small])
+        await writeStoredPhoto(name, await testImage({ format: 'webp' }));
+      expect(await canMakeVariants('old.png', [preview], photo)).toBe(fits);
+      await backfillImageVariants(prisma);
+      expect(fs.existsSync(uploadedFile(preview))).toBe(fits);
+      if (fits) expect((await storedMetadata(preview)).height).toBe(height);
+    },
+  );
 });
 
 describe('backfillImageVariants', () => {

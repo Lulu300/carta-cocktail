@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import fs from 'node:fs';
 import AdmZip from 'adm-zip';
 import type { Response } from 'supertest';
 import {
@@ -8,6 +9,7 @@ import {
   seedRequiredData,
   request,
   authHeader,
+  prisma,
   seedCategory,
   seedCocktail,
   seedUnit,
@@ -15,6 +17,7 @@ import {
 } from '../test/helpers';
 import { messageAt, placeholders, type Messages } from '../test/messages';
 import { MAX_ACTIVE_API_TOKENS } from '../services/apiTokenService';
+import { withBackupArchive } from '../services/backupService';
 import { MAX_EXPORT_SELECTION } from '../services/bottleExport';
 import { MAX_EMBED_ORIGINS } from '../services/embedOrigins';
 import { MAX_ZIP_ENTRY_BYTES } from '../utils/bottlesImport';
@@ -67,6 +70,24 @@ function importRecipe(step: 'preview' | 'confirm', body: object, language: Langu
 
 /** Each case makes the real code throw the error of one message that has placeholders. */
 const CASES: Record<string, (language: Language) => Promise<Response>> = {
+  'errors.backupForeignKeyViolations': async (language) => {
+    await prisma.$executeRaw`PRAGMA foreign_keys = OFF`;
+    try {
+      await seedCategory({ type: 'MISSING' });
+    } finally {
+      await prisma.$executeRaw`PRAGMA foreign_keys = ON`;
+    }
+    let archive!: Buffer;
+    await withBackupArchive(new AbortController().signal, async (file) => {
+      archive = fs.readFileSync(file);
+    });
+    await prisma.category.deleteMany();
+    return request
+      .post('/api/backup/import')
+      .set(authHeader())
+      .set('Accept-Language', language)
+      .attach('backup', archive, 'backup.zip');
+  },
   'errors.backupMissingPhotos': async (language) => {
     await seedCocktail({ imagePath: 'missing.jpg' });
     return request.get('/api/backup/export').set(authHeader()).set('Accept-Language', language);

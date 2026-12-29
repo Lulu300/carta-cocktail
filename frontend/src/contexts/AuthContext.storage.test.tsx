@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { http } from 'msw';
 import { authSession, publicReadApi } from '../services/http';
+import { sessionGeneration } from '../services/sessionToken';
 import { ADMIN_USER } from '../test/msw/handlers';
 import { server } from '../test/msw/server';
 import { captureRequest, holdApiResponse, mockApiError } from '../test/msw/utils';
@@ -67,8 +68,14 @@ it.each(['property', 'getItem', 'setItem'])(
     expect(result.current.user).toEqual(ADMIN_USER);
     expect(result.current.token === 'test-token').toBe(true);
     await expectMenuRequest('test-token');
+    const first = sessionGeneration;
+    // Even an identical login response starts a new session in this document.
+    await act(() => result.current.login(ADMIN_USER.email, 'password'));
+    expect(sessionGeneration).not.toBe(first);
+    const second = sessionGeneration;
     act(() => result.current.updateSession(ADMIN_USER, 'renewed'));
     await expectMenuRequest('renewed');
+    expect(sessionGeneration).toBe(second);
     expect(storage.getItem('token') === (failure === 'setItem' ? null : 'hidden')).toBe(true);
 
     act(() => result.current.logout());

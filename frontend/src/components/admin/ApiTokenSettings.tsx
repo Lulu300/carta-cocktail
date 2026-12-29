@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,7 +10,13 @@ import {
   type ApiTokenScope,
   type CreatedApiToken,
 } from '../../types';
-import { useApiTokens, useCreateApiToken, useRevokeApiToken } from '../../queries/apiTokens';
+import {
+  type TokenSession,
+  useTokenSession,
+  useApiTokens,
+  useCreateApiToken,
+  useRevokeApiToken,
+} from '../../queries/apiTokens';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { formatDate } from '../../utils/dates';
@@ -23,7 +29,7 @@ import Input from '../ui/Input';
 import Select from '../ui/Select';
 import { buildClaudeCodeCommand, mcpServerUrl } from '../../utils/mcpConnection';
 import ClaudeCodeCommand from './ClaudeCodeCommand';
-import LoadError from './LoadError';
+import { QueryError } from './LoadError';
 
 type Lifetime = (typeof API_TOKEN_LIFETIME_DAYS)[number];
 
@@ -123,7 +129,7 @@ interface ApiTokenListProps {
 
 function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
   const { t } = useTranslation();
-  if (tokens.isError) return <LoadError onRetry={() => void tokens.refetch()} />;
+  if (tokens.isLoadingError) return null;
   if (tokens.isPending) return <p className="text-sm text-fg-muted">{t('common.loading')}</p>;
   if (tokens.data.length === 0) {
     return <p className="text-sm text-fg-muted">{t('settings.apiTokens.empty')}</p>;
@@ -143,10 +149,39 @@ function ApiTokenList({ tokens, onRevoke }: ApiTokenListProps) {
  */
 export default function ApiTokenSettings() {
   const { t } = useTranslation();
+  const { session, signedOut, reopen } = useTokenSession();
+  const reopenButton = useRef<HTMLButtonElement>(null);
+  return (
+    <section className="bg-surface border border-line rounded-card p-6 mb-8">
+      <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
+      {session ? (
+        <TokenControls session={session} reopenButton={reopenButton} />
+      ) : (
+        <Alert tone="danger" aria-label={t('settings.apiTokens.title')}>
+          <p>{t('settings.apiTokens.sessionChanged')}</p>
+          {signedOut && <p>{t('settings.apiTokens.signIn')}</p>}
+          <Button ref={reopenButton} variant="secondary" onClick={reopen}>
+            {t('settings.apiTokens.reopen')}
+          </Button>
+        </Alert>
+      )}
+    </section>
+  );
+}
+
+// Unmount the whole draft and one-time secret before adopting a new session.
+function TokenControls({
+  session,
+  reopenButton,
+}: {
+  session: TokenSession;
+  reopenButton: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const { t } = useTranslation();
   const confirm = useConfirm();
-  const tokens = useApiTokens();
-  const createToken = useCreateApiToken();
-  const revokeToken = useRevokeApiToken();
+  const tokens = useApiTokens(session);
+  const createToken = useCreateApiToken(session);
+  const revokeToken = useRevokeApiToken(session);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);
@@ -177,6 +212,20 @@ export default function ApiTokenSettings() {
       confirmLabel: t('settings.apiTokens.revoke'),
       tone: 'danger',
     });
+    // The question outlives its trigger on a session change. Let the native
+    // dialog restore focus first, including when another question replaces it.
+    const fallback = reopenButton.current;
+    if (fallback) {
+      requestAnimationFrame(() => {
+        if (
+          fallback.isConnected &&
+          document.activeElement === document.body &&
+          !document.querySelector('dialog[open]')
+        )
+          fallback.focus();
+      });
+      return;
+    }
     if (!confirmed) return;
     revokeToken.mutate(token.id, {
       onSuccess: () => {
@@ -186,8 +235,7 @@ export default function ApiTokenSettings() {
   };
 
   return (
-    <section className="bg-surface border border-line rounded-card p-6 mb-8">
-      <h2 className="text-lg font-semibold text-fg mb-2">{t('settings.apiTokens.title')}</h2>
+    <>
       <p className="text-sm text-fg-muted mb-4">{t('settings.apiTokens.description')}</p>
 
       <form onSubmit={handleCreate} className="space-y-4">
@@ -240,7 +288,8 @@ export default function ApiTokenSettings() {
 
       <hr className="border-line my-6" />
 
+      <QueryError query={tokens} label={t('settings.apiTokens.title')} />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
-    </section>
+    </>
   );
 }

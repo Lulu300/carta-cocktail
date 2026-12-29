@@ -6,6 +6,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { ingredients as ingredientsApi } from '../../services/api';
 import type { Ingredient, IngredientListItem } from '../../types';
 import { qk } from '../../queries/keys';
+import { useCatalogUpdate, useDeleteRecipeSource } from '../../queries/invalidate';
 import { useIngredients } from '../../queries/ingredients';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
 import { useIngredientAvailability } from '../../components/admin/ingredients/useIngredientAvailability';
@@ -25,7 +26,7 @@ import Pagination from '../../components/ui/Pagination';
 import SearchInput from '../../components/ui/SearchInput';
 import Skeleton from '../../components/ui/Skeleton';
 import { cx } from '../../components/ui/classNames';
-import LoadError from '../../components/admin/LoadError';
+import { QueryError } from '../../components/admin/LoadError';
 import TranslationFields from '../../components/admin/TranslationFields';
 import FormError from '../../components/admin/FormError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
@@ -86,7 +87,11 @@ export default function IngredientsPage() {
     formErrorFeedback: 'dialog',
     editingId: ingredientForm.editing?.id,
     key: qk.ingredients,
-    api: ingredientsApi,
+    api: {
+      create: ingredientsApi.create,
+      update: useCatalogUpdate(ingredientsApi.update, qk.ingredients),
+      delete: useDeleteRecipeSource(ingredientsApi.delete),
+    },
     invalidates: [qk.availability],
     messages: {
       created: 'ingredients.created',
@@ -146,7 +151,7 @@ export default function IngredientsPage() {
         </>
       );
     }
-    if (ingredientsQuery.isError) return <LoadError onRetry={() => ingredientsQuery.refetch()} />;
+    if (ingredientsQuery.isLoadingError) return null;
     if (filteredIngredients.length === 0) {
       return <div className="text-center py-12 text-fg-muted">{t('common.noResults')}</div>;
     }
@@ -278,15 +283,16 @@ export default function IngredientsPage() {
               )}
             >
               {t(`ingredients.filter.${status}`)}
-              {status !== 'all' && <span className="ml-1.5 text-xs">({countFor(status)})</span>}
+              {ingredients && status !== 'all' && (
+                <span className="ml-1.5 text-xs">({countFor(status)})</span>
+              )}
             </button>
           ))}
         </div>
       </div>
 
-      <LiveResultCount
-        count={ingredientsQuery.isSuccess && isFiltered ? filteredIngredients.length : null}
-      />
+      <QueryError query={ingredientsQuery} />
+      <LiveResultCount count={ingredients && isFiltered ? filteredIngredients.length : null} />
       {renderContent()}
 
       <Modal
