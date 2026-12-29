@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: review
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/i18n/locales/admin/fr.json, frontend/src/pages/admin/UnitsPage.test.tsx]
@@ -45,4 +45,6 @@ Conserver le compteur visible et le garde-fou de suppression de [E-67](E-67-inve
 - 2026-12-29 — Suivi distinct de [E-117](E-117-admin-related-queries.md). Observation sous Chromium sans fenêtre, API simulée et axe 4.14.1 sur `0788db66`. Sur `17151eba`, même écart après refus de rafraîchissement. Aucun essai vocal.
 - 2026-12-29 — Sur `96940adb`, avec les traductions réelles et les deux noms d’unité explicites, le singulier français échoue au chargement et après un 429 simulé. Le bouton affiche « 1 recette » et son nom calculé sous jsdom est « Voir la recette qui utilise Pièce ». Le pluriel français et les deux témoins anglais passent.
 - 2026-12-29 — Dans `15d02c02`, seul le message français `units.showUsage_one` change en production. Le nom devient « Voir 1 recette qui utilise Pièce ». Les quatre cas et six tests existants sur les usages et la suppression passent avec un seul processus Vitest. Le dialogue, ses liens, le focus du bouton après l’événement `cancel` et la cellule sans bouton après reprise à zéro sont contrôlés sous jsdom. Formatage du frontend et lint du fichier de tests réussis.
-- 2026-12-29 — Restent la comparaison des deux builds à 375 px sous Chromium avec axe, le retour natif du focus par Échap, la mesure du budget public et les vérifications effectives. Aucun essai avec lecteur d’écran.
+- 2026-12-29 — Chromium 159.0.8154.6 à 375 × 812 px, axe 4.14.1 et API simulée. Sur `96940adb`, le nom calculé omet le chiffre de « 1 recette » au chargement et après le 429. Axe attribue les deux violations de `label-content-name-mismatch` au bouton lui-même. Les six témoins passent. Sur `15d02c02`, le nom « Voir 1 recette qui utilise Pièce » inclut le texte visible et les huit contrôles passent. JavaScript initial de 139 991 puis 139 999 octets gzip, précache validé de 20 fichiers sur chaque build.
+- 2026-12-29 — Sur ces deux révisions, Entrée ouvre le dialogue avec les liens attendus et Échap restitue le focus visible au même bouton dans les 16 observations. Aucun débordement horizontal du document ni rognage détecté. La suppression d’une unité utilisée affiche l’aide sans DELETE. À la reprise sans recette, les huit parcours ferment le dialogue et retirent le bouton. Le focus revient au document, puis Tab atteint un bouton visible. Par révision, 16 observations de contraste de la page restent indéterminées, sans attribution à ce bouton. Aucun essai avec lecteur d’écran ni mesure de quota réel.
+- 2026-12-29 — Fusion locale de `c130e8be` avec [E-138](E-138-public-query-keys.md) et [E-90](E-90-shortage-card-titles-print.md) dans `07360801`. Les diffs des deux apports sont identiques avant et après intégration. Sur ce commit propre, une construction avec cartes de sources cachées sous Node 26.15.0 donne 139 867 octets gzip pour les six scripts initiaux, soit 133 octets de marge. Le contrôle officiel valide le précache de 20 fichiers. Aucun nouveau passage en navigateur sur cette fusion. Restent les vérifications effectives et la relecture de la tête finale.
