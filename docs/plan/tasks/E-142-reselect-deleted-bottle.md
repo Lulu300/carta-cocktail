@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [E-137]
-touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
+touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/queries/bottles.test.tsx, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
-branch:
+branch: feature/E-142-reselect-deleted-bottle
 pr:
 ---
 
@@ -81,3 +81,6 @@ Seul le succès du DELETE ordinaire dans ce client établit ici la suppression. 
 - 2026-12-29 — Constat issu de la relecture d’E-137. Six variantes sur données synthétiques avec un ajout temporaire à `5f97240ea1dc9c9c46302ad32540cb8e6fb568d2`, retiré après le diagnostic. Les 429 simulés concernent le stock. Aucun essai navigateur ou serveur pour ces trois paires.
 - 2026-12-29 — Sur `d4e3b7e0509fd83a748643b4521a528627641cbe` propre contre `37e0b4c00f3e579bfa8ced3d8ba7c27aa53870b3`, 648 tests Vitest réussis dans 16 fichiers. Diagnostic MSW distinct sur cette même révision avec quatre variantes temporaires retirées ensuite. La sonde vérifiait la conservation des valeurs valides. La capture du PUT a révélé la 7 en trop quand la 9 était cochée avant le succès du DELETE. Aucun essai sur pile pour ces variantes.
 - 2026-12-29 — Décision du propriétaire pour le brouillon déjà modifié avant le retour du DELETE. « Retirer seulement la bouteille supprimée, afficher un avis et permettre d’enregistrer ». Extension de `touches` à `CocktailEditor.tsx` pour traiter le champ déjà modifié sans réinitialiser les autres saisies, et à `frontend/src/i18n/locales/admin/fr.json` et `en.json` pour l’avis accessible dans les deux langues. Correction à réaliser dans E-142 après E-137.
+- 2026-12-29 — Tests seuls sur `ee1b34fc` depuis `008e5c4c` après #503. Les huit témoins d’E-137 passent. Sous MSW, le renommage seul envoie bien `[8]`. Dans les trois paires, recocher la 7 donne `[8, 7]` dans le brouillon et le PUT. L’ajout de la 9 avant le succès donne `[7, 8, 9]` et le focus revient au corps de page. Les deux refus conservent les choix.
+- 2026-12-29 — Sur `5a8801e5`, le succès ordinaire de la session retire la préférence de chaque ligne concernée, y compris pendant la validation. Un avis de statut français ou anglais signale le retrait effectif. Un GET commencé après la confirmation doit réussir pour renouveler les choix. Aucun changement de la liste et de sa version partagées. Ajout du test associé [bottles.test.tsx](../../../frontend/src/queries/bottles.test.tsx) à `touches` après contrôle des tâches actives, pour isoler les lectures concurrentes, les changements de session et le signal de lecture de l’import.
+- 2026-12-29 — Les six variantes de stock périmé gardent `[8]`. Avec ou sans ajout de 9, le PUT volontaire unique contient respectivement `[8, 9]` ou `[8]` après succès, `[7, 8, 9]` ou `[7, 8]` après refus. Deux retraits avant le même rendu ont révélé un retour du focus au corps de page. Le repli ignore désormais les deux cases et rejoint l’unité si nécessaire. Sous Node 26, les 3 368 tests frontend passent dans 195 fichiers, avec 121 lignes modifiées couvertes sur 121. Types, lint, format, compilation et contrôle CSS réussis. Chargement public de 139,85 ko gzip sur 140. Contrôles locaux sur données synthétiques, sans mesure de persistance. Vérification réelle du workflow, parcours sur piles, publication et relecture indépendante à venir.
