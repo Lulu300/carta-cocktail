@@ -12,7 +12,8 @@ import { missingBottles } from './missingBottles';
 import { useStockWording } from './useStockWording';
 
 const LINK_CLASSES =
-  'inline-flex min-h-11 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
+  'inline-flex min-h-11 print:min-h-0 items-center gap-1.5 text-small font-medium text-fg underline-offset-4 hover:underline';
+const SECTION_HEADING_CLASSES = 'eyebrow print:break-inside-avoid print:break-after-avoid';
 
 function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
   const { t } = useTranslation();
@@ -24,7 +25,7 @@ function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
   ].filter(Boolean);
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 print:break-inside-avoid">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Link
@@ -65,7 +66,7 @@ function ShortageCocktailList({ cocktails }: { cocktails: ShortageCocktail[] }) 
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 py-2.5">
       {cocktails.map((cocktail) => (
-        <li key={cocktail.id} className="flex items-center gap-2">
+        <li key={cocktail.id} className="flex items-center gap-2 print:break-inside-avoid">
           <Link
             to={`/admin/cocktails/${cocktail.id}`}
             className="font-medium text-fg underline-offset-4 hover:underline"
@@ -106,10 +107,15 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
   return (
     <article
       aria-labelledby={titleId}
-      className="bg-surface border border-line rounded-card shadow-card p-6 flex flex-col gap-4"
+      className="bg-surface border border-line rounded-card shadow-card p-6 print:pb-2 flex flex-col gap-4 print:gap-2"
     >
-      <header className="flex items-start justify-between gap-3">
-        <h2 id={titleId} className="min-w-0 break-words font-serif text-card font-semibold text-fg">
+      {/* The print stylesheet hides headers along with the app navigation. */}
+      <div className="flex items-start justify-between gap-3">
+        {/* Reverse the card colors so the ink stays dark even when backgrounds are omitted. */}
+        <h2
+          id={titleId}
+          className="min-w-0 break-words font-serif text-card font-semibold text-fg print:bg-fg print:text-surface print:px-1"
+        >
           {localize(category)}
         </h2>
         <span
@@ -117,7 +123,7 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
         >
           {categoryTypeLabel(category.type, category.categoryType)}
         </span>
-      </header>
+      </div>
 
       <div className="space-y-2">
         <p className="text-body text-fg-soft">
@@ -152,7 +158,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       {/* Not regions: cards with the same totals, or the same translated name, would give
           landmarks the same name. The headings are enough to reach each part. */}
       <div className="border-t border-line pt-4">
-        <h3 className="eyebrow">{t('shortages.bottlesTitle', { total: bottles.length })}</h3>
+        <h3 className={SECTION_HEADING_CLASSES}>
+          {t('shortages.bottlesTitle', { total: bottles.length })}
+        </h3>
         <ShortageBottleList bottles={bottles} />
         <div className="mt-1 flex flex-wrap gap-x-6">
           <Link to={newBottlePath(category.id)} className={LINK_CLASSES}>
@@ -166,7 +174,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       </div>
 
       <div className="border-t border-line pt-4">
-        <h3 className="eyebrow">{t('shortages.cocktailsTitle', { total: cocktails.length })}</h3>
+        <h3 className={SECTION_HEADING_CLASSES}>
+          {t('shortages.cocktailsTitle', { total: cocktails.length })}
+        </h3>
         <ShortageCocktailList cocktails={cocktails} />
       </div>
     </article>

@@ -167,6 +167,7 @@ describe('public bundle', () => {
         '/src/components/layout/PublicLayout.tsx',
         '/src/components/ui/Toaster.tsx',
         '/src/services/http.ts',
+        '/src/queries/publicKeys.ts',
       ]),
     );
     expect(files).not.toContain('/src/pages/auth/LoginPage.tsx');
@@ -174,6 +175,7 @@ describe('public bundle', () => {
     expect(files).not.toContain('/src/components/admin/AdminFeedback.tsx');
     expect(files).not.toContain('/src/services/api.ts');
     expect(files).not.toContain('/src/services/importErrors.ts');
+    expect(files).not.toContain('/src/queries/keys.ts');
     expect(files).not.toContain('/src/utils/downloadBlob.ts');
     expect(files).not.toContain('/src/contexts/ConfirmContext.tsx');
     expect(files).not.toContain('/src/components/ui/ConfirmDialog.tsx');

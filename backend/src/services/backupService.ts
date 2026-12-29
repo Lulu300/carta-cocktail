@@ -576,18 +576,21 @@ async function requireFreeCopyNames(
     [...rootPhotos].filter((name) => !rootOnly.has(name)),
   );
   for (const photo of photos) {
-    const copies = derivedVariantNames(photo);
-    for (const copy of copies) {
-      if (others.find(copy) !== undefined) aliases.add(copy);
-    }
-    const toMake = copies.filter((copy) => aliases.has(copy) || !isThere(copy));
-    // The backfill makes them in this order and stops at the first it cannot make
-    const upToTaken = toMake.slice(0, toMake.findIndex((copy) => aliases.has(copy)) + 1);
-    if (upToTaken.length === 0) continue;
-    const content = await fs.promises.readFile(path.join(dir, photo));
-    // When no photo can make the copy, the file may be the only usable image: keep it
-    if (await canMakeVariants(photo, upToTaken, content)) {
-      throw new BadRequestError('errors.backupPhotoNameCollision');
+    const missing: string[] = [];
+    let content: Buffer | undefined;
+    for (const copy of derivedVariantNames(photo)) {
+      if (!isThere(copy)) {
+        missing.push(copy);
+        continue;
+      }
+      if (others.find(copy) === undefined) continue;
+      aliases.add(copy);
+      content ??= await fs.promises.readFile(path.join(dir, photo));
+      // Test each alias as if only it were removed. The backfill skips earlier
+      // occupied paths, even when it could never encode those copies itself.
+      if (await canMakeVariants(photo, [...missing, copy], content)) {
+        throw new BadRequestError('errors.backupPhotoNameCollision');
+      }
     }
   }
   others.remove();
