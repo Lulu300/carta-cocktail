@@ -29,6 +29,23 @@ function getCombobox() {
 }
 
 describe('LocationAutocomplete', () => {
+  it('matches accents without rewriting a location', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <LocationAutocomplete
+        value=" ETA "
+        locations={['E\u0301tage', 'Bar']}
+        label="Location"
+        placeholder="Filter by location"
+        onChange={onChange}
+      />,
+    );
+    await user.click(getCombobox());
+    await user.click(screen.getByRole('option'));
+    expect(onChange).toHaveBeenCalledWith('E\u0301tage');
+  });
+
   it('is a combobox that lists every location on focus', async () => {
     const user = userEvent.setup();
     render(<Harness />);

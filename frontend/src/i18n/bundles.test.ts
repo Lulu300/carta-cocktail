@@ -177,6 +177,7 @@ describe('public bundle', () => {
     expect(files).not.toContain('/src/services/importErrors.ts');
     expect(files).not.toContain('/src/queries/keys.ts');
     expect(files).not.toContain('/src/utils/downloadBlob.ts');
+    expect(files).not.toContain('/src/utils/foldSearchText.ts');
     expect(files).not.toContain('/src/contexts/ConfirmContext.tsx');
     expect(files).not.toContain('/src/components/ui/ConfirmDialog.tsx');
     expect(files).not.toContain('/src/i18n/admin.ts');

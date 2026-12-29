@@ -38,6 +38,31 @@ function getCombobox() {
 }
 
 describe('CategoryFilterInput', () => {
+  it('matches accents and orders suggestions by the displayed name without changing the selection', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <CategoryFilterInput
+        categories={[
+          buildCategory({ id: 1, name: 'A', nameTranslations: { en: 'White crème' } }),
+          buildCategory({ id: 2, name: 'Z', nameTranslations: { en: 'Mint cre\u0300me' } }),
+        ]}
+        value=" CREm "
+        selectedId={null}
+        onChange={onChange}
+        label="Category"
+        placeholder="Filter by category"
+      />,
+    );
+    await user.click(getCombobox());
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Mint cre\u0300me',
+      'White crème',
+    ]);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('Mint cre\u0300me', 2);
+  });
+
   it('suggests the matching categories once something is typed', async () => {
     const user = userEvent.setup();
     render(<Harness />);
