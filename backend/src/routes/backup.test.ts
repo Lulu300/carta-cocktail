@@ -284,13 +284,20 @@ function uploadEntries(backup: Buffer): string[] {
 
 function preRestoreCopies(): string[] {
   if (!fs.existsSync(preRestoreDir)) return [];
-  return fs.readdirSync(preRestoreDir).filter((name) => /^pre-restore-.*\.db$/.test(name));
+  return fs
+    .readdirSync(preRestoreDir)
+    .filter(
+      (name) =>
+        /^pre-restore-.*\.db$/.test(name) ||
+        (name.endsWith('.copy') && fs.existsSync(path.join(preRestoreDir, name, 'complete'))),
+    );
 }
 
 async function withNewCopy<T>(copiesBefore: string[], read: (client: PrismaClient) => Promise<T>) {
   const added = preRestoreCopies().filter((name) => !copiesBefore.includes(name));
   expect(added).toHaveLength(1);
-  const client = createPrismaClient(`file:${path.join(preRestoreDir, added[0])}`);
+  expect(added[0]).toMatch(/\.copy$/);
+  const client = createPrismaClient(`file:${path.join(preRestoreDir, added[0], 'copy.db')}`);
   try {
     expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([{ integrity_check: 'ok' }]);
     return await read(client);
@@ -323,7 +330,8 @@ afterAll(async () => {
   await configureSqlite(prisma, { SQLITE_WAL: 'false' });
   await teardownTestDatabase();
   for (const name of preRestoreCopies()) {
-    if (!preRestoreCopiesBefore.includes(name)) fs.rmSync(path.join(preRestoreDir, name));
+    if (!preRestoreCopiesBefore.includes(name))
+      fs.rmSync(path.join(preRestoreDir, name), { recursive: true });
   }
   if (fs.existsSync(preRestoreDir) && fs.readdirSync(preRestoreDir).length === 0)
     fs.rmdirSync(preRestoreDir);
@@ -3193,9 +3201,13 @@ describe('restore and external writers', () => {
 
 describe('pre-restore retention', () => {
   const saved = preRestoreDir + '-saved';
-  const file = (name: string) => path.join(preRestoreDir, name);
+  const entry = (name: string) => path.join(preRestoreDir, name);
+  const file = (name: string) =>
+    name.endsWith('.copy') ? path.join(entry(name), 'copy.db') : entry(name);
   const hash = (name: string) => crypto.hash('sha256', fs.readFileSync(file(name)));
   const nameAt = (ms: number) => `pre-restore-20261229-080000${String(ms).padStart(3, '0')}.db`;
+  const generation = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.copy';
+  const marker = (name: string) => path.join(entry(name), 'complete');
   const now = new Date('2026-12-29T08:00:00.500Z');
 
   beforeEach(() => {
@@ -3227,6 +3239,142 @@ describe('pre-restore retention', () => {
     expect(result.map((row) => row.name)).toEqual([cocktail]);
   }
 
+  function makeGeneration(name: string, bytes: Buffer) {
+    fs.mkdirSync(entry(name));
+    fs.writeFileSync(file(name), bytes, { flag: 'wx' });
+    fs.mkdirSync(marker(name));
+  }
+
+  it('reserves across formats and ranks complete generations together with historical files', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      fs.writeFileSync(file(nameAt(500)), bytes);
+      const interrupted = generation(500, '-000002');
+      fs.mkdirSync(entry(interrupted));
+      fs.writeFileSync(file(interrupted), 'private');
+      makeGeneration(generation(500, '-000001'), bytes);
+      const next = generation(500, '-000003');
+      await restoreBackup(zipPath);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
+        [...names.slice(3), nameAt(500), generation(500, '-000001'), interrupted, next].sort(),
+      );
+      expect(fs.readFileSync(file(interrupted), 'utf8')).toBe('private');
+      expect(fs.existsSync(marker(interrupted))).toBe(false);
+    });
+  });
+
+  it('never breaks an ambiguous tie between formats by deleting a copy', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      makeGeneration(generation(100), bytes);
+      const before = [...names, generation(100)];
+      const digests = before.map(hash);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await restoreBackup(zipPath);
+      expect(warn.mock.calls).toEqual([
+        ['Pre-restore retention failed. Check the backups directory.'],
+      ]);
+      expect(before.map(hash)).toEqual(digests);
+      expect(fs.readdirSync(marker(generation(100)))).toEqual([]);
+    });
+  });
+
+  it('excludes incomplete, enriched and linked generations on both sides of the cutoff', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      const protectedNames: string[] = [];
+      for (const start of [10, 200]) {
+        const group = Array.from({ length: 8 }, (_, i) => generation(start + i));
+        protectedNames.push(...group);
+        const [incomplete, extra, journal, marked, linked, alias, other, folder] = group;
+        for (const name of group.slice(0, -1)) makeGeneration(name, bytes);
+        fs.rmdirSync(marker(incomplete));
+        fs.writeFileSync(path.join(entry(extra), 'manual.zip'), 'private');
+        fs.writeFileSync(file(journal) + '-wal', 'private');
+        fs.writeFileSync(path.join(marker(marked), 'manual'), 'private');
+        fs.unlinkSync(file(linked));
+        fs.symlinkSync(file(names[5]), file(linked));
+        fs.linkSync(file(alias), file('manual-' + start));
+        fs.rmdirSync(marker(other));
+        fs.symlinkSync(marker(alias), marker(other));
+        fs.symlinkSync(entry(alias), entry(folder));
+      }
+      const original = protectedNames.map(hash);
+      const snapshot = () =>
+        protectedNames.map((name) => [
+          fs.lstatSync(entry(name)).isSymbolicLink(),
+          fs.readdirSync(entry(name)),
+          fs.lstatSync(file(name)).isSymbolicLink(),
+          fs.lstatSync(marker(name), { throwIfNoEntry: false })?.isSymbolicLink(),
+          fs.existsSync(marker(name)) && fs.readdirSync(marker(name)),
+        ]);
+      const before = snapshot();
+      await restoreBackup(zipPath);
+      expect(protectedNames.map(hash)).toEqual(original);
+      expect(snapshot()).toEqual(before);
+      expect(fs.existsSync(file(names[0]))).toBe(false);
+      for (const name of names.slice(1)) expect(fs.existsSync(file(name))).toBe(true);
+    });
+  });
+
+  it.each(['marker', 'payload', 'folder'])(
+    'stops pruning on %s removal failure and ignores debris on retry',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names, bytes } = populate(zipPath);
+        const first = generation(10);
+        makeGeneration(first, bytes);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const rmdir = fs.rmdirSync;
+        const unlink = fs.unlinkSync;
+        vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+          if (
+            (failure === 'marker' && target === marker(first)) ||
+            (failure === 'folder' && target === entry(first))
+          )
+            throw new Error('private');
+          return rmdir(target);
+        });
+        vi.spyOn(fs, 'unlinkSync').mockImplementation((target) => {
+          if (target === file(first)) {
+            expect(fs.existsSync(marker(first))).toBe(false);
+            if (failure === 'payload') throw new Error('private');
+          }
+          unlink(target);
+        });
+        await restoreBackup(zipPath);
+        expect(warn.mock.calls).toEqual([
+          ['Pre-restore retention failed. Check the backups directory.'],
+        ]);
+        expect(fs.existsSync(marker(first))).toBe(failure === 'marker');
+        expect(fs.existsSync(file(first))).toBe(failure !== 'folder');
+        expect(fs.existsSync(file(names[0]))).toBe(true);
+        vi.restoreAllMocks();
+        await restoreBackup(zipPath);
+        expect(fs.existsSync(entry(first))).toBe(failure !== 'marker');
+        expect(fs.existsSync(file(first))).toBe(failure === 'payload');
+        expect(preRestoreCopies()).toHaveLength(10);
+      });
+    },
+  );
+
+  it('cancels pruning when a generation changes during validation', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      const first = generation(10);
+      makeGeneration(first, bytes);
+      const copy = fs.promises.copyFile;
+      const manual = path.join(entry(first), 'manual.zip');
+      vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (source, ...args) => {
+        await copy(source, ...args);
+        if (source === file(first)) fs.writeFileSync(manual, 'private');
+      });
+      await restoreBackup(zipPath);
+      expect(fs.readFileSync(manual, 'utf8')).toBe('private');
+      expect(preRestoreCopies().sort()).toEqual([...names, first, generation(500)].sort());
+    });
+  });
+
   it('keeps the last ten distinct states across twelve successes in one millisecond', async () => {
     await withBackupFile(async (zipPath) => {
       const expected: string[] = [];
@@ -3235,7 +3383,9 @@ describe('pre-restore retention', () => {
         await seedCocktail({ name: `State ${i}` });
         await restoreBackup(zipPath);
         const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
-        expected.push(`pre-restore-20261229-080000500${suffix}.db`);
+        expected.push(generation(500, suffix));
+        expect(fs.readdirSync(entry(expected[i])).sort()).toEqual(['complete', 'copy.db']);
+        expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
         hashes.set(expected[i], hash(expected[i]));
         expect(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
       }
@@ -3292,7 +3442,7 @@ describe('pre-restore retention', () => {
       const protectedFiles = [...names.slice(1), impostor];
       const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
       expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   });
@@ -3320,7 +3470,7 @@ describe('pre-restore retention', () => {
       }
       const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
       expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   });
@@ -3333,7 +3483,7 @@ describe('pre-restore retention', () => {
       const protectedFiles = [...names.slice(1), suspect];
       const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
       expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   }
@@ -3378,7 +3528,7 @@ describe('pre-restore retention', () => {
       protectedFiles.push(nameAt(8));
       const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
       expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   });
@@ -3402,7 +3552,7 @@ describe('pre-restore retention', () => {
       );
       const read = vi.spyOn(fs, 'readFileSync');
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), nameAt(500)]);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
       for (const migration of migrationNames) {
         const script = path.join(PRISMA_DIR, 'migrations', migration, 'migration.sql');
         expect(read.mock.calls.filter(([source]) => source === script)).toHaveLength(1);
@@ -3434,7 +3584,7 @@ describe('pre-restore retention', () => {
       }
       const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
       expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   });
@@ -3480,7 +3630,7 @@ describe('pre-restore retention', () => {
         expect(warn.mock.calls).toEqual([
           ['Pre-restore retention failed. Check the backups directory.'],
         ]);
-        expect(preRestoreCopies().sort()).toEqual([...names, nameAt(500)]);
+        expect(preRestoreCopies().sort()).toEqual([...names, generation(500)]);
         expect(names.map(hash)).toEqual(hashes);
         expect(writesPaused()).toBe(false);
       });
@@ -3497,11 +3647,15 @@ describe('pre-restore retention', () => {
       fs.renameSync(file(names[0]), file(nameAt(97)));
       fs.renameSync(file(names[1]), file(nameAt(98)));
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([original, ...names.slice(2), nameAt(500)]);
+      expect(preRestoreCopies().sort()).toEqual([original, ...names.slice(2), generation(500)]);
       expect(hash(original)).toBe(digest);
       vi.setSystemTime(new Date(now.getTime() + 1));
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...names.slice(2), nameAt(500), nameAt(501)]);
+      expect(preRestoreCopies().sort()).toEqual([
+        ...names.slice(2),
+        generation(500),
+        generation(501),
+      ]);
     });
   });
 
@@ -3517,7 +3671,7 @@ describe('pre-restore retention', () => {
       expect(await cocktailNames()).toEqual(['Previous']);
       vi.setSystemTime(new Date(now.getTime() + 1));
       await restoreBackup(zipPath);
-      await checkCopy(nameAt(501), 'Previous');
+      await checkCopy(generation(501), 'Previous');
       expect(hash(saturated)).toBe(digest);
     });
   });
@@ -3575,7 +3729,7 @@ describe('pre-restore retention', () => {
       await restoreBackup(zipPath);
 
       expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
-        [...before.filter((name) => name !== names[0]), nameAt(500)].sort(),
+        [...before.filter((name) => name !== names[0]), generation(500)].sort(),
       );
       for (const [name, content] of untouched)
         expect(fs.readFileSync(file(name)).equals(content)).toBe(true);
@@ -3611,7 +3765,7 @@ describe('pre-restore retention', () => {
       await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
       expect(fs.readFileSync(journal, 'utf8')).toBe('private');
       expect(fs.existsSync(file(nameAt(500)))).toBe(false);
-      await checkCopy('pre-restore-20261229-080000500-000001.db', 'Previous');
+      await checkCopy(generation(500, '-000001'), 'Previous');
       expect(await cocktailNames()).toEqual(['Previous']);
     });
   });
@@ -3619,46 +3773,113 @@ describe('pre-restore retention', () => {
   it('publishes only a complete file and never overwrites a name taken during publication', async () => {
     await withBackupFile(async (zipPath) => {
       await seedCocktail({ name: 'Previous' });
-      const link = fs.linkSync;
-      let staged: string | undefined;
-      vi.spyOn(fs, 'linkSync').mockImplementationOnce((source, target) => {
-        staged = path.basename(String(source));
-        expect(fs.readFileSync(source).equals(fs.readFileSync(dbPath))).toBe(true);
-        expect(preRestoreCopies()).toEqual([]);
-        fs.writeFileSync(target, 'private');
-        link(source, target);
+      const reserved = entry(generation(500));
+      const next = generation(500, '-000001');
+      const mkdir = fs.mkdirSync;
+      let published = false;
+      vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+        if (target === reserved) fs.writeFileSync(reserved, 'private', { flag: 'wx' });
+        if (target === marker(next)) {
+          expect(fs.readFileSync(file(next)).equals(fs.readFileSync(dbPath))).toBe(true);
+          expect(preRestoreCopies()).toEqual([]);
+          expect(options).not.toEqual(expect.objectContaining({ recursive: true }));
+          published = true;
+        }
+        return mkdir(target, options);
       });
+      const copy = vi.spyOn(fs, 'copyFileSync');
       await restoreBackup(zipPath);
-      expect(staged).toBe('copy.db');
-      expect(fs.readFileSync(file(nameAt(500))).equals(Buffer.from('private'))).toBe(true);
-      await checkCopy('pre-restore-20261229-080000500-000001.db', 'Previous');
+      expect(published).toBe(true);
+      expect(copy).toHaveBeenCalledWith(dbPath, file(next), fs.constants.COPYFILE_EXCL);
+      expect(fs.readFileSync(reserved, 'utf8')).toBe('private');
+      await checkCopy(generation(500, '-000001'), 'Previous');
     });
   });
 
-  it.each(['write', 'short copy', 'publication'])(
+  it.each(['unsupported links', 'constant count', 'zero count', 'hidden alias'])(
+    'restores without pruning with %s',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names } = populate(zipPath);
+        await seedCocktail({ name: 'Previous' });
+        fs.unlinkSync(file(names[1]));
+        fs.linkSync(file(names[0]), file(names[1]));
+        const digests = names.map(hash);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        if (failure === 'unsupported links') {
+          vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+            throw Object.assign(new Error('private'), { code: 'ENOTSUP' });
+          });
+        } else {
+          const stat = fs.lstatSync;
+          vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+            const value = stat(target, options);
+            if (
+              value?.isFile() &&
+              options?.bigint &&
+              String(target).startsWith(preRestoreDir) &&
+              (failure !== 'hidden alias' ||
+                path.basename(String(target)).startsWith('pre-restore-'))
+            ) {
+              Object.assign(value, { nlink: failure === 'zero count' ? 0n : 1n });
+            }
+            return value;
+          });
+        }
+        await restoreBackup(zipPath);
+        expect(await cocktailNames()).toEqual([]);
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+        expect(names.map(hash)).toEqual(digests);
+        expect(warn.mock.calls).toEqual([
+          [
+            failure === 'hidden alias'
+              ? 'Pre-restore retention failed. Check the backups directory.'
+              : 'Pre-restore retention skipped. Cannot verify hard link counts.',
+          ],
+        ]);
+        await checkCopy(generation(500), 'Previous');
+      });
+    },
+  );
+
+  it.each(['write', 'short copy', 'publication', 'occupied marker', 'occupied payload'])(
     'recovers without a purge after failed %s',
     async (failure) => {
       await withBackupFile(async (zipPath) => {
         const { names } = populate(zipPath);
         await seedCocktail({ name: 'Previous' });
-        if (failure === 'publication') {
-          vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => {
-            throw new Error('link failed');
+        const first = generation(500);
+        if (failure === 'publication' || failure === 'occupied marker') {
+          const mkdir = fs.mkdirSync;
+          vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+            if (target === marker(first)) {
+              if (failure === 'publication') throw new Error('marker failed');
+              fs.writeFileSync(target, 'private', { flag: 'wx' });
+            }
+            return mkdir(target, options);
           });
         } else {
-          vi.spyOn(fs, 'copyFileSync').mockImplementationOnce((_from, to) => {
+          const copy = fs.copyFileSync;
+          vi.spyOn(fs, 'copyFileSync').mockImplementationOnce((from, to, mode) => {
             fs.writeFileSync(to, 'partial');
+            if (failure === 'occupied payload') return copy(from, to, mode);
             if (failure === 'write') throw new Error('disk full');
           });
         }
         await expect(restoreBackup(zipPath)).rejects.toThrow(
           'Pre-restore copy failed before replacement. Check the backups directory.',
         );
-        expect(fs.readdirSync(preRestoreDir).sort()).toEqual(names);
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, first]);
+        if (failure === 'occupied marker')
+          expect(fs.readFileSync(marker(first), 'utf8')).toBe('private');
+        else expect(fs.existsSync(marker(first))).toBe(false);
+        if (failure === 'occupied payload')
+          expect(fs.readFileSync(file(first), 'utf8')).toBe('partial');
         expect(await cocktailNames()).toEqual(['Previous']);
         expect(writesPaused()).toBe(false);
         await restoreBackup(zipPath);
-        await checkCopy(nameAt(500), 'Previous');
+        await checkCopy(generation(500, '-000001'), 'Previous');
+        expect(fs.existsSync(file(first))).toBe(true);
       });
     },
   );
@@ -3669,8 +3890,8 @@ describe('pre-restore retention', () => {
       await seedCocktail({ name: 'Previous' });
       vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
       await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
-      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, nameAt(500)]);
-      await checkCopy(nameAt(500), 'Previous');
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+      await checkCopy(generation(500), 'Previous');
       expect(await cocktailNames()).toEqual(['Previous']);
       expect(writesPaused()).toBe(false);
     });
@@ -3683,8 +3904,8 @@ describe('pre-restore retention', () => {
       await seedCocktail({ name: 'Previous' });
       await restoreBackup(zipPath);
       expect(warn).toHaveBeenCalledOnce();
-      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([nameAt(500), ...names]);
-      await checkCopy(nameAt(500), 'Previous');
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([generation(500), ...names]);
+      await checkCopy(generation(500), 'Previous');
     });
   });
 
@@ -3707,8 +3928,8 @@ describe('pre-restore retention', () => {
           } else if (failure === 'validation copy fails') {
             duplicate.mockRejectedValueOnce(new Error('private'));
           } else {
-            fs.renameSync(file(nameAt(500)), file('saved.db'));
-            fs.writeFileSync(file(nameAt(500)), bytes);
+            fs.renameSync(file(generation(500)), file('saved.db'));
+            fs.writeFileSync(file(generation(500)), bytes);
           }
         });
         await seedCocktail({ name: 'Previous' });
@@ -3720,7 +3941,7 @@ describe('pre-restore retention', () => {
         for (const [, target] of duplicate.mock.calls)
           expect(fs.existsSync(path.dirname(String(target)))).toBe(false);
         vi.restoreAllMocks();
-        expect(preRestoreCopies().sort()).toEqual([...names, nameAt(500)]);
+        expect(preRestoreCopies().sort()).toEqual([...names, generation(500)]);
         expect(await cocktailNames()).toEqual([]);
         expect(writesPaused()).toBe(false);
       });
@@ -3817,12 +4038,16 @@ describe('pre-restore retention', () => {
         ['Pre-restore retention failed. Check the backups directory.'],
       ]);
       expect(await cocktailNames()).toEqual([]);
-      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, nameAt(500)]);
-      await checkCopy(nameAt(500), 'Previous');
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+      await checkCopy(generation(500), 'Previous');
       vi.restoreAllMocks();
       vi.setSystemTime(new Date(now.getTime() + 1));
       await restoreBackup(zipPath);
-      expect(preRestoreCopies().sort()).toEqual([...names.slice(2), nameAt(500), nameAt(501)]);
+      expect(preRestoreCopies().sort()).toEqual([
+        ...names.slice(2),
+        generation(500),
+        generation(501),
+      ]);
     });
   });
 });

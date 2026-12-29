@@ -9,6 +9,8 @@ dist
 coverage
 **/.env*
 **/*.db
+# Keep timestamped directories and completion markers out of development images.
+**/pre-restore-*.copy
 **/*.db-journal
 prisma/prisma
 # Leftovers of interrupted runs, never needed by the image: the test database
