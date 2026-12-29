@@ -142,6 +142,11 @@ export function isConflictingPreference(ref: ImportEntityRef): boolean {
   return ref.conflictingCategoryName !== undefined;
 }
 
+/** A lost reuse has no source. Keep it incomplete until this occurrence gets a new choice. */
+export function isPendingReuse(choice: EntityResolutionAction | undefined): boolean {
+  return choice?.action === 'reuse_created' && !choice.createdKey;
+}
+
 /** Reuse across recipe lines is allowed. Preferences on one line must be distinct. */
 export function hasDuplicatePreferences(
   preview: ImportPreviewResponse,
