@@ -256,6 +256,126 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByRole('heading', { level: 2 })).toHaveClass('wrap-anywhere');
     });
 
+    it('lets an unbroken bottle name wrap alongside the count and locations', async () => {
+      signIn();
+      const name = 'Campari'.padEnd(63, 'a');
+      mockMenu(
+        bottleMenu(['Cave', 'Bar'].map((location, i) => menuBottle(i + 1, { name, location }))),
+      );
+      renderMenu('aperitifs');
+
+      const title = await screen.findByRole('heading', { level: 3, name });
+      expect(title.closest('.bottle-row')).toBeInTheDocument();
+      const row = readBraceBlock(readIndexStylesheet(), '@utility bottle-row {');
+      const heading = readBraceBlock(row, '& h3 {');
+      expect(heading).toContain('min-w-0');
+      expect(heading).toContain('wrap-break-word');
+      expect(readBraceBlock(row, '&.compact {')).toContain('min-width: min-content');
+      expect(await screen.findByText('×2')).toBeInTheDocument();
+      expect(screen.getByText('Cave (1)')).toBeInTheDocument();
+      expect(screen.getByText('Bar (1)')).toBeInTheDocument();
+    });
+
+    it('tries natural word breaks and moves locations below overlapping labels on resize', async () => {
+      const observe = vi.fn();
+      const disconnect = vi.fn();
+      let resize: () => void;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe = observe;
+          disconnect = disconnect;
+          constructor(callback: () => void) {
+            resize = callback;
+          }
+        },
+      );
+      signIn();
+      const name = 'Vieille Réserve spéciale';
+      mockMenu(
+        bottleMenu(
+          ['Cave', 'Bar', 'Salon'].map((location, i) => menuBottle(i + 1, { name, location })),
+        ),
+      );
+      const { unmount } = renderMenu('aperitifs');
+      const count = await screen.findByText('×3');
+      const title = screen.getByRole('heading', { name });
+      const row = title.closest('.bottle-row')!;
+      const capacity = screen.getByText('700 ml');
+      const cave = screen.getByText('Cave (1)');
+      const locations = cave.parentElement!;
+      // Initial layout is synchronous, before any resize notification.
+      expect(row).toHaveClass('compact');
+      for (const box of [row, title, count, capacity, locations]) {
+        expect(observe).toHaveBeenCalledWith(box);
+      }
+      const request = vi.fn<typeof requestAnimationFrame>().mockReturnValue(1);
+      const nextFrame = () => {
+        expect(request).toHaveBeenCalledOnce();
+        request.mock.calls[0]![0](0);
+        request.mockClear();
+      };
+      const cancel = vi.fn();
+      vi.stubGlobal('requestAnimationFrame', request);
+      vi.stubGlobal('cancelAnimationFrame', cancel);
+      disconnect.mockClear();
+      observe.mockClear();
+
+      // At 375px the name wraps to three lines beside the count and the inventory takes two.
+      const place = (node: Element, ...rect: [number, number, number, number]) =>
+        vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(new DOMRect(...rect));
+      place(locations, 138, 70, 187, 20);
+      place(cave, 138, 70, 62, 20);
+      place(title, 16, 16, 72, 84);
+      place(count, 96, 48, 32, 20);
+      place(capacity, 93, 104, 33, 40);
+      resize!();
+      expect(row).toHaveClass('compact');
+
+      // One title line, two inventory lines. The count clears one line of locations by 2px.
+      place(title, 16, 16, 102, 28);
+      place(count, 126, 20, 32, 20);
+      place(capacity, 93, 48, 33, 40);
+      place(locations, 138, 42, 187, 20);
+      place(cave, 138, 42, 62, 20);
+      resize!();
+      expect(row).toHaveClass('compact');
+      expect(disconnect).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+
+      // A two-line badge intersects the count by 6px, even though it is shorter than the details.
+      place(locations, 138, 34, 320, 36);
+      place(cave, 138, 34, 320, 36);
+      resize!();
+      expect(row).not.toHaveClass('compact');
+      // Switching layout changes the row height. Don't observe it again in the same frame.
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(observe).not.toHaveBeenCalled();
+      nextFrame();
+      expect(observe).toHaveBeenCalledWith(row);
+      place(locations, 180, 34, 320, 36);
+      place(cave, 180, 34, 320, 36);
+      resize!();
+      expect(row).toHaveClass('compact');
+      nextFrame();
+
+      // Even above all badges, a long word must not escape the card.
+      place(locations, 138, 48, 187, 20);
+      place(cave, 138, 48, 62, 20);
+      place(title, 16, 16, 650, 28);
+      resize!();
+      expect(row).not.toHaveClass('compact');
+      nextFrame();
+      place(title, 16, 16, 102, 28);
+      resize!();
+      expect(row).toHaveClass('compact');
+      disconnect.mockClear();
+      unmount();
+      expect(cancel).toHaveBeenCalledWith(1);
+      expect(disconnect).toHaveBeenCalled();
+      expect(row).not.toHaveClass('compact');
+    });
+
     it('finds "Apéro" when typing "apero"', async () => {
       const user = userEvent.setup();
       mockMenu(
