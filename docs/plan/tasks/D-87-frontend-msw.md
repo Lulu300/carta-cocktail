@@ -108,3 +108,13 @@ Les quatre connexions de préparation et la reconnexion après restauration réu
 Sous MSW, les 815 ml relèvent d’une assertion partielle sur le JSON de confirmation et la lecture du ZIP de lot est simulée. Le CSV vérifie l’ajout au formulaire et le champ, le ZIP de sauvegarde le champ et le type MIME. Le test d’image compte deux envois et lit seulement le premier corps. Ces contrôles ne prouvent pas la fidélité intégrale des octets. E-140 suit la perte du nom et du contenu sous jsdom 31.0.1 et D-88 l’exception de construction de Request sous 31.3.0 même sans MSW. Aucune sonde rejouée. Le double clic volontaire sur Confirmer des bouteilles ne couvre pas [E-143](E-143-recipe-import-double-click.md), deuxième clic au même endroit après Suivant sur une recette simple avec API simulée.
 
 Les 42 commandes du complet ont seulement été simulées. Construction autonome, budgets, précache final, couvertures, contrôles backend et qualité, images multiarchitectures et relecture indépendante restent à établir sur la tête finale et sa base effective.
+
+### 2026-12-29 · Ciblé après E-143 (#501)
+
+Sur `9363b91c` propre contre `5c9094ae`, les 23 commandes passent. Les 557 tests Node et les 3 333 tests frontend de 194 fichiers réussissent avec deux workers Vitest au maximum. Les deux passages Smoke et les 88 exécutions Playwright sous Chromium 159, révision 1255, réussissent, dont quatre préparations.
+
+Les profils principal, menus, public et Pixel 7 comptent 465, 207, 345 et 346 départs sur 600 chacun. Les 1 363 départs incluent 277 réponses 304 et quatre GET sans réponse amont. Pour trois GET du profil principal, nginx a transmis des octets en amont. Pour le GET public, il n’en a transmis aucun. Ce dernier reste inclus par prudence malgré un compteur cumulé de 1 362. Aucun 429 ni départ hors fenêtre, au moins 135 requêtes en réserve.
+
+Pour la recette seule et les deux entrées du ZIP, le double clic sur Suivant laisse le résumé focalisé sans confirmation supplémentaire. Après refus puis actualisation, chaque arrêt de tabulation vérifié reste dans le dialogue. La relecture API de la seconde recette retrouve le nouvel homonyme et les 800 ml. Les statuts de confirmation des recettes viennent du journal nginx. Pour les bouteilles, le relais vérifie aussi le 400 et le premier 201. Le dernier 201 vient du journal.
+
+Ces parcours ne prouvent pas la fidélité des octets. E-140 suit la perte du nom et du contenu sous jsdom 31.0.1, D-88 l’échec de construction de `Request` sous 31.3.0 même sans MSW. Aucune sonde rejouée. Le complet et la relecture restent à faire sur la tête finale.
