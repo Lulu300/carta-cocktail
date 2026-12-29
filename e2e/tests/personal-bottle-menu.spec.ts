@@ -32,8 +32,9 @@ async function addGroupedBottles(route: Route) {
 
 async function expectCompactBottleGroup(page: Page) {
   await page.setViewportSize({ width: 320, height: 812 });
-  const name = page.getByRole('heading', { name: 'Suze' });
-  const strength = page.getByText('20% vol.', { exact: true });
+  const name = page.getByRole('heading', { name: 'Suze', exact: true });
+  const row = page.locator('.bottle-row').filter({ has: name });
+  const strength = row.getByText('20% vol.', { exact: true });
   await expect(name).toBeVisible();
   await expectTextFontLoaded(page);
   await expectFitsScreen(page);
@@ -41,7 +42,7 @@ async function expectCompactBottleGroup(page: Page) {
   const title = await name.boundingBox();
   const degree = await strength.boundingBox();
   for (const label of ['B57 (2)', 'B57 bis (2)']) {
-    const location = await page.getByText(label, { exact: true }).boundingBox();
+    const location = await row.getByText(label, { exact: true }).boundingBox();
     expect(location!.x).toBeGreaterThan(degree!.x + degree!.width);
     expect(location!.y).toBeLessThan(title!.y + title!.height);
   }
@@ -56,12 +57,20 @@ async function expectStableSearch(page: Page, otherBottle: string) {
     });
     return messages;
   });
+  // Visibility can precede resize delivery. Allow a rendering cycle in each state.
+  const waitForRender = () =>
+    page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
   const search = page.getByRole('searchbox');
+  const other = page.getByRole('heading', { name: otherBottle, exact: true });
   await search.fill('Suze');
-  await expect(page.getByText(otherBottle)).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Suze' })).toBeVisible();
+  await expect(other).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Suze', exact: true })).toBeVisible();
+  await waitForRender();
   await search.clear();
-  await expect(page.getByText(otherBottle)).toBeVisible();
+  await expect(other).toBeVisible();
+  await waitForRender();
   expect(await errors.jsonValue()).toEqual([]);
 }
 
@@ -127,7 +136,7 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
   const guestPage = await guest.newPage();
   await guest.route(`**/api/public/menus/${toSlug(menuName)}`, addGroupedBottles);
   await guestPage.goto(`/menu/${toSlug(menuName)}`);
-  await expect(guestPage.getByText(bottleName)).toBeVisible();
+  await expect(guestPage.getByRole('heading', { name: bottleName, exact: true })).toBeVisible();
   await expectCompactBottleGroup(guestPage);
   await expectStableSearch(guestPage, bottleName);
   await guest.close();
