@@ -3,14 +3,54 @@ import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, adminToken, uniqueName } from '../support/api';
 import { tabKey } from '../support/keyboard';
+import { expectFitsScreen } from '../support/layout';
 
 test.use({ storageState: ADMIN_STATE_FILE });
+
+function trackConfirmations(page: Page) {
+  const posts: unknown[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/api/cocktails/import/confirm'
+    ) {
+      posts.push(request.postDataJSON());
+    }
+  });
+  return posts;
+}
+
+/** Revisit the same choices at both widths without another preview or import. */
+async function checkDoubleClickNext(
+  page: Page,
+  summary: string,
+  posts: unknown[],
+  previous: number,
+) {
+  const dialog = page.getByRole('dialog');
+  const next = dialog.getByRole('button', { name: 'Next' });
+  const desktop = page.viewportSize()!;
+  for (const size of [{ width: 375, height: 667 }, desktop]) {
+    await page.setViewportSize(size);
+    expect(posts).toHaveLength(previous);
+    // Both clicks use the same point, even when the new button no longer covers it.
+    await next.dblclick();
+    const region = dialog.getByRole('region', { name: summary, exact: true });
+    await expect(region).toBeFocused();
+    await expect(region).toBeInViewport();
+    await expect(region.getByRole('button', { name: 'Confirm import' })).toBeEnabled();
+    await expectFitsScreen(page);
+    expect(posts).toHaveLength(previous);
+    await region.getByRole('button', { name: 'Back' }).click();
+  }
+}
 
 test('recipe import accepts a unique bottle match and requires a choice between namesakes and for a moved preference', async ({
   page,
   request,
 }) => {
   const api = new AdminApi(request);
+  const posts = trackConfirmations(page);
   const rum = uniqueName('Rum');
   const syrup = uniqueName('Syrup');
   const brand = uniqueName('Maison');
@@ -108,14 +148,29 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await expect(removed).toContainText('Choice made');
   await expect(remove).toBeFocused();
   await tabInDialogTo(page, next);
+  await checkDoubleClickNext(page, 'Confirm', posts, 0);
   await next.click();
   const confirm = dialog.getByRole('button', { name: 'Confirm import' });
   await expectStepFocus(page, 'Confirm', confirm);
+  expect(posts).toHaveLength(0);
   await confirm.click();
 
   const edit = dialog.getByRole('link', { name: 'Edit cocktail' });
   await expect(edit).toBeVisible();
   await expectStepFocus(page, 'Cocktail imported successfully!', edit);
+  expect(posts).toMatchObject([
+    {
+      recipe,
+      resolutions: {
+        bottleOccurrences: {
+          0: { existingId: bottle.id },
+          '1/0': { existingId: preferred.id },
+          '1/1': { existingId: replacement.id },
+          '2/0': { action: 'skip' },
+        },
+      },
+    },
+  ]);
   const path = await edit.getAttribute('href');
   const saved = await request.get(path!.replace('/admin/', '/api/'), {
     headers: { Authorization: `Bearer ${adminToken()}` },
@@ -218,10 +273,11 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   request,
 }) => {
   const api = new AdminApi(request);
+  const posts = trackConfirmations(page);
   const rum = await api.createCategory(uniqueName('Rum'));
   const brand = uniqueName('Maison');
   const reserve = uniqueName('Reserve');
-  await api.createBottle(brand, rum.id);
+  const original = await api.createBottle(brand, rum.id);
 
   // No category of the stock has this name: the admin picks the destination
   const cane = uniqueName('Cane');
@@ -255,27 +311,50 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await next.click();
   await expect(dialog.getByText('No dependencies to resolve')).toBeVisible();
   await expectStepFocus(page, `Check the ingredients · Importing 1 of 2: ${water}`, next);
+  const firstSummary = `Confirm · Importing 1 of 2: ${water}`;
+  await checkDoubleClickNext(page, firstSummary, posts, 0);
   await next.click();
-  await expectStepFocus(page, `Confirm · Importing 1 of 2: ${water}`, confirm);
+  await expectStepFocus(page, firstSummary, confirm);
+  expect(posts).toHaveLength(0);
   await confirm.click();
 
   const second = `Importing 2 of 2: ${punch}`;
   const maison = dialog.getByRole('button', { name: new RegExp(`^${brand} .*Row 1`) });
   await expect(maison).toContainText('To create');
   await expectStepFocus(page, `Check the ingredients · ${second}`, maison);
+  expect(posts).toEqual([
+    {
+      recipe: recipe(water, []),
+      resolutions: { units: {}, ingredients: {}, categories: {}, bottleOccurrences: {} },
+    },
+  ]);
   await dialog.getByRole('button', { name: 'Use existing' }).first().click();
   await dialog.getByLabel('Existing entry').first().selectOption(String(rum.id));
   await expect(maison).toContainText('Match found');
   await dialog.getByLabel(/Capacity/).fill('800');
+  await checkDoubleClickNext(page, `Confirm · ${second}`, posts, 1);
   await next.click();
   await expectStepFocus(page, `Confirm · ${second}`, confirm);
 
   // The stock changes between the preview and the confirmation
   const namesake = await api.createBottle(brand, rum.id);
+  expect(posts).toHaveLength(1);
   await confirm.click();
   const refresh = dialog.getByRole('button', { name: 'Refresh matches' });
   await expect(refresh).toBeVisible();
   await expectStepFocus(page, `Import error · ${second}`);
+  expect(posts).toHaveLength(2);
+  const expectedPunch = (bottleId: number) => ({
+    recipe: recipe(punch, [line(brand), line(reserve)]),
+    resolutions: {
+      categories: { [cane.toLowerCase()]: { existingId: rum.id } },
+      bottleOccurrences: {
+        0: { existingId: bottleId },
+        1: { data: { name: reserve, capacityMl: 800 } },
+      },
+    },
+  });
+  expect(posts[1]).toMatchObject(expectedPunch(original.id));
   await tabInDialogTo(page, refresh);
   await page.keyboard.press('Enter');
 
@@ -308,11 +387,17 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await expect(choice).toBeFocused();
   await expect(maison).toContainText('Choice made');
   await tabInDialogTo(page, next);
-  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
   await expectStepFocus(page, `Confirm · ${second}`, confirm);
-  await confirm.click();
+  await tabInDialogTo(page, confirm);
+  expect(posts).toHaveLength(2);
+  await page.keyboard.press('Enter');
 
   await expect(dialog.getByText('Batch import complete')).toBeVisible();
+  expect(posts).toHaveLength(3);
+  expect(posts[2]).toMatchObject(expectedPunch(namesake.id));
   const imported = dialog.getByRole('listitem').filter({ hasText: punch });
   await expectStepFocus(
     page,

@@ -227,6 +227,45 @@ function expectStepFocus(name: string) {
 }
 
 describe('ImportCocktailWizard', () => {
+  async function doubleClickNext(summary: string, writes: CapturedRequest, previous: number) {
+    expect(writes.count()).toBe(previous);
+    await goToConfirmationFromResolve();
+    const confirm = screen.getByRole('button', { name: 'Confirm import' });
+    // jsdom cannot retarget the remaining clicks when Next disappears under the pointer.
+    for (const detail of [2, 3]) {
+      fireEvent.mouseDown(confirm, { detail });
+      fireEvent.click(confirm, { detail });
+    }
+    expectStepFocus(summary);
+    await user.tab();
+    expect(writes.count()).toBe(previous);
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus();
+    expect(confirm).toBeEnabled();
+    return confirm;
+  }
+
+  it('ignores clicks continuing Next but accepts a double click on Confirm import once', async () => {
+    answerPreview = (name) => HttpResponse.json({ ...matchedPreview(name), categories: [] });
+    const path = '/api/cocktails/import/confirm';
+    const release = holdApiResponse('post', path, buildCocktail({ name: 'Water' }));
+    const writes = captureRequest('post', path);
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    uploadJson(recipe('Water'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    const confirm = await doubleClickNext('Confirm', writes, 0);
+    await user.dblClick(confirm);
+    expect(await writes.body).toEqual({
+      recipe: recipe('Water'),
+      resolutions: { units: {}, ingredients: {}, categories: {}, bottleOccurrences: {} },
+    });
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(writes.count()).toBe(1);
+    release();
+    await screen.findByText('Cocktail imported successfully!');
+    expect(writes.count()).toBe(1);
+  });
+
   it.each([
     ['Confirm', 'Red Summer Punch'],
     ['Import error', 'Invalid Summer choice'],
@@ -1894,6 +1933,7 @@ describe('ImportCocktailWizard', () => {
   });
 
   it('refreshes stale stock in the second recipe of a batch without losing other edits', async () => {
+    const writes = captureRequest('post', '/api/cocktails/import/confirm');
     const category = buildCategory({ id: 10, name: 'Rhum' });
     let refreshed = false;
     answerPreview = (name) => {
@@ -1921,18 +1961,25 @@ describe('ImportCocktailWizard', () => {
     render(<ImportCocktailWizard onClose={vi.fn()} />);
     uploadZip(['Mojito', 'Punch']);
     await screen.findByText(/^.+ cocktails found in ZIP$/);
-    await goToConfirmation();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await doubleClickNext('Confirm · Importing 1 of 2: Mojito', writes, 0);
     await confirmImport();
     const capacity = await screen.findByLabelText(/Capacity/);
     await user.clear(capacity);
     await user.type(capacity, '800');
-    await goToConfirmationFromResolve();
+    const second = 'Confirm · Importing 2 of 2: Punch';
+    await doubleClickNext(second, writes, 1);
     await confirmImport();
     await user.click(await screen.findByRole('button', { name: 'Refresh matches' }));
     expect(await screen.findByLabelText(/Capacity/)).toHaveValue(800);
-    await goToConfirmationFromResolve();
+    await doubleClickNext(second, writes, 2);
     await confirmImport();
     expect(await screen.findByText('Batch import complete')).toBeInTheDocument();
+    expect(writes.count()).toBe(3);
+    expect(confirmations.map(({ recipe }) => nameOf(recipe))).toEqual(['Mojito', 'Punch', 'Punch']);
+    expect(confirmations[0]!.resolutions.categories).toEqual({
+      rhum: { action: 'use_existing', existingId: 10 },
+    });
     expect(confirmations[1]!.resolutions.bottleOccurrences).toMatchObject({ 0: { existingId: 1 } });
     expect(confirmations[2]!.resolutions.bottleOccurrences).toMatchObject({
       0: { existingId: 2 },
