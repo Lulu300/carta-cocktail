@@ -11,3 +11,5 @@ node_modules
 # Copy of the database a restore writes before swapping it in: left behind by an
 # interrupted restore (the root .gitignore holds the other *.db* patterns)
 *.db.restore-*
+# Private generation, including any interrupted preparation or cleanup
+pre-restore-*.copy/

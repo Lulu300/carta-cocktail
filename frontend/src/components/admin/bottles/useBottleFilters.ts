@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
+import { useTextCompare } from '../../../hooks/useSort';
 import type { Bottle, Category } from '../../../types';
+import { foldSearchText } from '../../../utils/foldSearchText';
 import { readCategoryFilter, useReplaceBottleQuery, withCategoryFilter } from './bottleLinks';
 
 /** A bottle with its category name in the current language, so the table can sort on it. */
 export type ListedBottle = Bottle & { categoryName: string };
 
-/** True for any value when the query is blank. */
-function includesText(value: string | null | undefined, query: string): boolean {
-  return (value ?? '').toLowerCase().includes(query.trim().toLowerCase());
+/** Fold the query once, and skip the work on rows when the filter is blank. */
+function textFilter(query: string) {
+  const text = foldSearchText(query.trim());
+  return (value: string | null | undefined) => !text || foldSearchText(value ?? '').includes(text);
 }
 
 /**
@@ -26,6 +29,7 @@ export function useBottleFilters(
   loadedCategories: Category[] | undefined,
 ) {
   const localize = useLocalizedName();
+  const compareText = useTextCompare();
   const { search: query } = useLocation();
   const replaceQuery = useReplaceBottleQuery();
   const [search, setSearch] = useState('');
@@ -63,21 +67,22 @@ export function useBottleFilters(
             .map((bottle) => bottle.location)
             .filter((value): value is string => !!value),
         ),
-      ].sort(),
-    [listedBottles],
+      ].sort(compareText),
+    [listedBottles, compareText],
   );
 
   const { activeBottles, emptyBottles } = useMemo(() => {
+    const matchesName = textFilter(search);
+    const matchesLocation = textFilter(location);
+    const matchesCategoryName = textFilter(categoryText);
     // A category picked in the list matches by id; a typed one by name.
     const matchesCategory = (bottle: ListedBottle) =>
       categoryId !== null
         ? bottle.categoryId === categoryId
-        : includesText(bottle.categoryName, categoryText);
+        : matchesCategoryName(bottle.categoryName);
     const matching = listedBottles.filter(
       (bottle) =>
-        includesText(bottle.name, search) &&
-        matchesCategory(bottle) &&
-        includesText(bottle.location, location),
+        matchesName(bottle.name) && matchesCategory(bottle) && matchesLocation(bottle.location),
     );
     return {
       activeBottles: matching.filter((bottle) => bottle.remainingPercent > 0),
