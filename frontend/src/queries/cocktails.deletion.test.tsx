@@ -543,7 +543,9 @@ it('does not reselect a deleted bottle from stock retained across logins before 
   const old = queryClient.getQueryData(qk.bottles);
   await finish();
   localStorage.setItem('token', 'replacement');
-  act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'token' })));
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
   expect(queryClient.getQueryData(qk.bottles)).toBe(old);
   const stale = box(seven);
   if (stale instanceof HTMLInputElement && !stale.checked && !stale.disabled)
