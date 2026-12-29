@@ -24,6 +24,21 @@ function uniqueGroups(db: DatabaseSync, tables: string[]): Set<string> {
   return groups;
 }
 
+// A pending CREATE or ADD COLUMN can conflict even if the existing object
+// has a different type, definition or case. Compare SQLite names separately.
+function schemaNames(db: DatabaseSync): Set<string> {
+  const rows = db
+    .prepare(
+      `SELECT lower(name) AS object, NULL AS field FROM main.sqlite_schema
+    WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'
+    UNION ALL SELECT lower(t.name), lower(c.name) FROM temp.pragma_table_list AS t
+    JOIN temp.pragma_table_xinfo(t.name, 'main') AS c
+    WHERE t.schema='main' AND t.type='table' AND t.name NOT GLOB 'sqlite_*'`,
+    )
+    .all();
+  return new Set(rows.map(({ object, field }) => JSON.stringify([object, field])));
+}
+
 function schemaParts(db: DatabaseSync, baseline = false): Set<string> {
   const tables = db
     .prepare(
@@ -58,7 +73,7 @@ function migrationCount(db: DatabaseSync, local: string[]): number | undefined {
     WHERE schema = 'main' AND name = '_prisma_migrations' COLLATE NOCASE`,
     )
     .get();
-  if (!history) return 1; // Historical databases without a ledger still need 0_init.
+  if (!history) return 0; // No claims about applied migrations. Require only 0_init.
   if (history.type !== 'table' || history.name !== '_prisma_migrations') return;
   const rows = db
     .prepare(
@@ -85,7 +100,8 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
     if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') return;
     if (db.prepare('PRAGMA foreign_key_check').get()) return;
     const count = migrationCount(db, local);
-    if (count) return { count, parts: schemaParts(db) };
+    if (count !== undefined)
+      return { count, parts: schemaParts(db), names: count ? schemaNames(db) : undefined };
   } catch {
     // SQLite errors may contain private data. An unreadable file never counts.
   } finally {
@@ -98,7 +114,7 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
 export class RestoreCopySchemas {
   private readonly local = listLocalMigrations(MIGRATIONS);
   private readonly reference = new DatabaseSync(':memory:');
-  private readonly versions: string[][] = [];
+  private readonly versions: { parts: string[]; names: Set<string> }[] = [];
 
   accepts(file: string, size: bigint): boolean {
     const copy = inspectDuplicate(file, size, this.local);
@@ -106,16 +122,34 @@ export class RestoreCopySchemas {
     // Keep reference failures outside the candidate error handler. If a
     // script fails, abort the entire rotation before removing any files.
     if (this.local[0] !== '0_init') throw new Error('Missing restoration baseline.');
-    while (this.versions.length < copy.count) {
+    // A ledger also makes claims about pending migrations. Materialize
+    // those versions once so a surviving addition cannot pass as pending.
+    const required = copy.count ? this.local.length : 1;
+    while (this.versions.length < required) {
       const name = this.local[this.versions.length];
       const script = path.join(MIGRATIONS, name, 'migration.sql');
       if (!fs.lstatSync(script).isFile()) throw new Error('Invalid restoration reference.');
       const sql = fs.readFileSync(script, 'utf8');
       if (!sql.trim()) throw new Error('Empty restoration reference.');
       this.reference.exec(sql);
-      this.versions.push([...schemaParts(this.reference, name === '0_init')]);
+      this.versions.push({
+        parts: [...schemaParts(this.reference, name === '0_init')],
+        names: schemaNames(this.reference),
+      });
     }
-    return this.versions[copy.count - 1].every((part) => copy.parts.has(part));
+    const expected = this.versions[Math.max(0, copy.count - 1)];
+    if (!expected.parts.every((part) => copy.parts.has(part))) return false;
+    return !copy.names || !this.pendingConflict(copy.count, copy.names);
+  }
+
+  private pendingConflict(count: number, names: Set<string>): boolean {
+    const applied = this.versions[count - 1].names;
+    for (const future of this.versions.slice(count)) {
+      for (const name of future.names) {
+        if (!applied.has(name) && names.has(name)) return true;
+      }
+    }
+    return false;
   }
 
   close(): void {

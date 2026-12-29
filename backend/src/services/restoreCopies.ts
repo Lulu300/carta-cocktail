@@ -2,12 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RestoreCopySchemas } from './restoreCopySchemas';
+import { MANAGED_SUFFIX } from './restoreCopyProof';
 import {
   candidate,
   copySequence,
   removeCopy,
   sameCopy,
+  stat,
   unchanged,
+  verifiedBytes,
   type RestoreCopy,
 } from './restoreCopyFiles';
 
@@ -19,40 +22,48 @@ export {
 } from './restoreCopyFiles';
 
 const KEEP = 10;
-const stat = (file: string) => fs.lstatSync(file, { bigint: true });
-
-function checkAlias(source: string, alias: string, first: fs.BigIntStats): void {
-  fs.linkSync(source, alias);
-  try {
-    for (const file of [source, alias]) {
-      const linked = stat(file);
-      if (linked.nlink !== 2n || linked.ino !== first.ino || linked.dev !== first.dev)
-        throw new Error('Unreliable link metadata.');
-    }
-  } finally {
-    fs.unlinkSync(alias);
-  }
+function probeStat(file: string, first: fs.BigIntStats): fs.BigIntStats {
+  const current = stat(file);
+  if (
+    !current.isFile() ||
+    current.size !== 0n ||
+    current.ino !== first.ino ||
+    current.dev !== first.dev ||
+    current.birthtimeNs !== first.birthtimeNs
+  )
+    throw new Error('Unexpected probe file.');
+  return current;
 }
 
-// Some shares report one link even for two names. Probe only an empty
-// scratch file, after reconnect. Failure disables deletion, never restore.
+function finishProbe(folder: string, source: string, first: fs.BigIntStats): bigint {
+  const final = probeStat(source, first);
+  fs.unlinkSync(source);
+  fs.rmdirSync(folder);
+  return final.nlink;
+}
+
+// A successful probe is one prerequisite for the reserved historical
+// names. A contradictory identity leaves the uncertain scratch object alone.
 function checkLinkCounts(dir: string): void {
   const folder = fs.mkdtempSync(path.join(dir, '.link-check-'));
   const source = path.join(folder, 'source.db');
   const alias = path.join(folder, 'alias.db');
+  fs.writeFileSync(source, '', { flag: 'wx' });
+  const first = stat(source);
+  if (!first.isFile() || !first.ino) throw new Error('Invalid link check file.');
   try {
-    fs.writeFileSync(source, '', { flag: 'wx' });
-    try {
-      const first = stat(source);
-      if (!first.ino || first.nlink !== 1n) throw new Error('Invalid initial link count.');
-      checkAlias(source, alias, first);
-      if (stat(source).nlink !== 1n) throw new Error('Invalid final link count.');
-    } finally {
-      fs.unlinkSync(source);
-    }
-  } finally {
-    fs.rmdirSync(folder);
+    if (first.nlink !== 1n) throw new Error('Invalid initial link count.');
+    fs.linkSync(source, alias);
+  } catch (error) {
+    finishProbe(folder, source, first);
+    throw error;
   }
+  const original = probeStat(source, first);
+  const linked = probeStat(alias, first);
+  fs.unlinkSync(alias);
+  const final = finishProbe(folder, source, first);
+  if (original.nlink !== 2n || linked.nlink !== 2n || final !== 1n)
+    throw new Error('Unreliable link metadata.');
 }
 
 async function inspect(copy: RestoreCopy, schemas: RestoreCopySchemas): Promise<boolean> {
@@ -66,18 +77,27 @@ async function inspect(copy: RestoreCopy, schemas: RestoreCopySchemas): Promise<
       fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
     );
     fs.chmodSync(duplicate, 0o600);
-    return schemas.accepts(duplicate, stat.size);
+    return verifiedBytes(copy, duplicate) && schemas.accepts(duplicate, stat.size);
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
 }
 
 function orderedEntries(dir: string): string[] {
+  let names = fs.readdirSync(dir).filter((name) => copySequence(name) !== undefined);
+  if (names.length <= KEEP) return [];
+  if (names.some((name) => !name.endsWith(MANAGED_SUFFIX))) {
+    try {
+      checkLinkCounts(dir);
+    } catch {
+      console.warn('Pre-restore retention skipped unverified historical copies.');
+      names = names.filter((name) => name.endsWith(MANAGED_SUFFIX));
+    }
+  }
   // Strip both extensions so that the original precedes suffix -000001.
   const entries = new Map<string, string>();
-  for (const name of fs.readdirSync(dir)) {
-    if (copySequence(name) === undefined) continue;
-    const stem = name.slice(0, name.lastIndexOf('.'));
+  for (const name of names) {
+    const stem = name.slice(0, name.indexOf('.'));
     if (entries.has(stem)) throw new Error('Ambiguous pre-restore order.');
     entries.set(stem, path.join(dir, name));
   }
@@ -113,12 +133,7 @@ async function prune(current: RestoreCopy): Promise<void> {
   if (!stat(dir).isDirectory()) throw new Error('Invalid pre-restore directory.');
   const entries = orderedEntries(dir);
   if (entries.length <= KEEP) return;
-  try {
-    checkLinkCounts(dir);
-  } catch {
-    console.warn('Pre-restore retention skipped. Cannot verify hard link counts.');
-    return;
-  }
+  if (!sameCopy(current)) throw new Error('Unexpected rollback copy.');
   const root = stat(dir);
   const copies = await validCopies(entries, root.dev);
   if (copies.length <= KEEP) return;

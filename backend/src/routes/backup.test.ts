@@ -3206,7 +3206,10 @@ describe('pre-restore retention', () => {
     name.endsWith('.copy') ? path.join(entry(name), 'copy.db') : entry(name);
   const hash = (name: string) => crypto.hash('sha256', fs.readFileSync(file(name)));
   const nameAt = (ms: number) => `pre-restore-20261229-080000${String(ms).padStart(3, '0')}.db`;
-  const generation = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.copy';
+  const generation = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.v1.copy';
+  const legacy = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.copy';
+  const proof = (name: string) =>
+    fs.readdirSync(entry(name)).find((item) => item.startsWith('owner-'))!;
   const marker = (name: string) => path.join(entry(name), 'complete');
   const now = new Date('2026-12-29T08:00:00.500Z');
 
@@ -3249,14 +3252,14 @@ describe('pre-restore retention', () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
       fs.writeFileSync(file(nameAt(500)), bytes);
-      const interrupted = generation(500, '-000002');
+      const interrupted = legacy(500, '-000002');
       fs.mkdirSync(entry(interrupted));
       fs.writeFileSync(file(interrupted), 'private');
-      makeGeneration(generation(500, '-000001'), bytes);
+      makeGeneration(legacy(500, '-000001'), bytes);
       const next = generation(500, '-000003');
       await restoreBackup(zipPath);
       expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
-        [...names.slice(3), nameAt(500), generation(500, '-000001'), interrupted, next].sort(),
+        [...names.slice(3), nameAt(500), legacy(500, '-000001'), interrupted, next].sort(),
       );
       expect(fs.readFileSync(file(interrupted), 'utf8')).toBe('private');
       expect(fs.existsSync(marker(interrupted))).toBe(false);
@@ -3284,7 +3287,7 @@ describe('pre-restore retention', () => {
       const { names, bytes } = populate(zipPath);
       const protectedNames: string[] = [];
       for (const start of [10, 200]) {
-        const group = Array.from({ length: 8 }, (_, i) => generation(start + i));
+        const group = Array.from({ length: 8 }, (_, i) => legacy(start + i));
         protectedNames.push(...group);
         const [incomplete, extra, journal, marked, linked, alias, other, folder] = group;
         for (const name of group.slice(0, -1)) makeGeneration(name, bytes);
@@ -3322,7 +3325,7 @@ describe('pre-restore retention', () => {
     async (failure) => {
       await withBackupFile(async (zipPath) => {
         const { names, bytes } = populate(zipPath);
-        const first = generation(10);
+        const first = legacy(10);
         makeGeneration(first, bytes);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const rmdir = fs.rmdirSync;
@@ -3361,7 +3364,7 @@ describe('pre-restore retention', () => {
   it('cancels pruning when a generation changes during validation', async () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
-      const first = generation(10);
+      const first = legacy(10);
       makeGeneration(first, bytes);
       const copy = fs.promises.copyFile;
       const manual = path.join(entry(first), 'manual.zip');
@@ -3375,27 +3378,113 @@ describe('pre-restore retention', () => {
     });
   });
 
-  it('keeps the last ten distinct states across twelve successes in one millisecond', async () => {
-    await withBackupFile(async (zipPath) => {
-      const expected: string[] = [];
-      const hashes = new Map<string, string>();
-      for (let i = 0; i < 12; i++) {
-        await seedCocktail({ name: `State ${i}` });
-        await restoreBackup(zipPath);
-        const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
-        expected.push(generation(500, suffix));
-        expect(fs.readdirSync(entry(expected[i])).sort()).toEqual(['complete', 'copy.db']);
-        expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
-        hashes.set(expected[i], hash(expected[i]));
-        expect(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
+  function simulateStorage(mode: string) {
+    if (mode === 'normal' || mode === 'wal') return;
+    if (mode === 'unsupported links') {
+      vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw Object.assign(new Error('private'), { code: 'ENOTSUP' });
+      });
+      return;
+    }
+    const stat = fs.lstatSync;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const value = stat(target, options);
+      if (value?.isFile() && options?.bigint && String(target).startsWith(preRestoreDir)) {
+        const nlink = mode === 'zero count' ? 0n : 1n;
+        Object.assign(value, { nlink: mode === 'missing count' ? undefined : nlink });
       }
-      for (let i = 2; i < 12; i++) {
-        expect(hash(expected[i])).toBe(hashes.get(expected[i]));
-        await checkCopy(expected[i], `State ${i}`);
-      }
-      expect(await cocktailNames()).toEqual([]);
+      return value;
     });
-  });
+  }
+
+  it.each(['ino', 'ctimeNs', 'substitution'])(
+    'checks closed payload bytes despite volatile %s',
+    async (mode) => {
+      await withBackupFile(async (zipPath) => {
+        await seedCocktail({ name: 'Previous' });
+        const current = generation(500);
+        const stat = fs.lstatSync;
+        let before: fs.BigIntStats | undefined;
+        let changed = false;
+        vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+          const value = stat(target, options);
+          if (target === file(current) && options?.bigint && value) {
+            before ??= value as fs.BigIntStats;
+            if (fs.existsSync(marker(current))) {
+              changed = true;
+              if (mode === 'substitution')
+                Object.assign(value, { ctimeNs: before.ctimeNs, mtimeNs: before.mtimeNs });
+              else Object.assign(value, { [mode]: before[mode as 'ino' | 'ctimeNs'] + 1n });
+            }
+          }
+          return value;
+        });
+        if (mode === 'substitution') {
+          const mkdir = fs.mkdirSync;
+          vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+            const result = mkdir(target, options);
+            if (target === marker(current)) {
+              const bytes = fs.readFileSync(file(current));
+              bytes[bytes.length - 1] ^= 1;
+              fs.writeFileSync(file(current), bytes);
+            }
+            return result;
+          });
+          await expect(restoreBackup(zipPath)).rejects.toThrow('Pre-restore copy failed');
+          expect(await cocktailNames()).toEqual(['Previous']);
+        } else {
+          await restoreBackup(zipPath);
+          expect(await cocktailNames()).toEqual([]);
+          await checkCopy(current, 'Previous');
+        }
+        expect(before).toBeDefined();
+        expect(changed).toBe(true);
+      });
+    },
+  );
+
+  it.each(['normal', 'wal', 'unsupported links', 'zero count', 'constant count', 'missing count'])(
+    'physically keeps ten distinct states after twelve successes with %s',
+    async (mode) => {
+      simulateStorage(mode);
+      const journal = mode === 'wal' ? 'wal' : 'delete';
+      vi.stubEnv('SQLITE_WAL', String(mode === 'wal'));
+      try {
+        expect(await configureSqlite()).toBe(journal);
+        await serveWithoutLockWait();
+        await withBackupFile(async (zipPath) => {
+          const expected: string[] = [];
+          const hashes = new Map<string, string>();
+          for (let i = 0; i < 12; i++) {
+            await seedCocktail({ name: `State ${i}` });
+            await restoreBackup(zipPath);
+            const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
+            expected.push(generation(500, suffix));
+            expect(fs.readdirSync(entry(expected[i])).sort()).toEqual([
+              'complete',
+              'copy.db',
+              expect.stringMatching(/^owner-[0-9a-f]{32}-[0-9a-f]{64}$/),
+            ]);
+            expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
+            expect(fs.readdirSync(path.join(entry(expected[i]), proof(expected[i])))).toEqual([]);
+            hashes.set(expected[i], hash(expected[i]));
+            expect.soft(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
+          }
+          for (let i = 2; i < 12; i++) {
+            expect(hash(expected[i])).toBe(hashes.get(expected[i]));
+            await checkCopy(expected[i], `State ${i}`);
+          }
+          expect(await cocktailNames()).toEqual([]);
+          expect(await prisma.$queryRaw`PRAGMA journal_mode`).toEqual([{ journal_mode: journal }]);
+          if (mode === 'unsupported links') expect(fs.linkSync).not.toHaveBeenCalled();
+        });
+      } finally {
+        vi.unstubAllEnvs();
+        await configureSqlite(prisma, {});
+        await serveWithoutLockWait();
+      }
+    },
+  );
 
   const tokenVersion = '20261011120000_user_token_version';
   const beforeToken = migrationNames[migrationNames.indexOf(tokenVersion) - 1];
@@ -3500,6 +3589,27 @@ describe('pre-restore retention', () => {
     await expectOutsideQuota(ms, 'ALTER TABLE User DROP COLUMN tokenVersion', tokenVersion);
   });
 
+  describe.each([
+    tokenVersion,
+    '20261225120000_menu_composition_version',
+    '20261126120000_app_state',
+  ])('pending migration with a surviving addition (%s)', (migration) => {
+    it.each([8, 207])('protects a rolled-back attempt at %i ms', async (ms) => {
+      await expectOutsideQuota(
+        ms,
+        `UPDATE _prisma_migrations SET rolled_back_at = CURRENT_TIMESTAMP WHERE migration_name = '${migration}'`,
+        migration,
+      );
+    });
+    it.each([8, 207])('protects a missing attempt at %i ms', async (ms) => {
+      await expectOutsideQuota(
+        ms,
+        `DELETE FROM _prisma_migrations WHERE migration_name = '${migration}'`,
+        migration,
+      );
+    });
+  });
+
   it('requires complete unique column groups on the right table', async () => {
     await withBackupFile(async (zipPath) => {
       const { names } = populate(zipPath);
@@ -3602,9 +3712,7 @@ describe('pre-restore retention', () => {
       populate(zipPath);
       await restoreBackup(zipPath);
       expect(scripts()).toEqual(
-        migrationNames
-          .slice(0, migrationNames.indexOf(tokenVersion))
-          .map((name) => path.join(PRISMA_DIR, 'migrations', name, 'migration.sql')),
+        migrationNames.map((name) => path.join(PRISMA_DIR, 'migrations', name, 'migration.sql')),
       );
       expect(fs.existsSync(file(nameAt(50)))).toBe(false);
     });
@@ -3834,7 +3942,7 @@ describe('pre-restore retention', () => {
           [
             failure === 'hidden alias'
               ? 'Pre-restore retention failed. Check the backups directory.'
-              : 'Pre-restore retention skipped. Cannot verify hard link counts.',
+              : 'Pre-restore retention skipped unverified historical copies.',
           ],
         ]);
         await checkCopy(generation(500), 'Previous');
