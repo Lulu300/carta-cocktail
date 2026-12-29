@@ -51,6 +51,27 @@ function changeSession(remove: boolean) {
   else localStorage.setItem('token', 'second');
 }
 
+function notifySessionChange(remove: boolean) {
+  changeSession(remove);
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
+}
+
+async function openWithSiteDraft(user: ReturnType<typeof userEvent.setup>) {
+  render(
+    <AppProviders>
+      <ConfirmProvider>
+        <SettingsPage />
+      </ConfirmProvider>
+    </AppProviders>,
+  );
+  const site = await screen.findByLabelText(/Site Name/);
+  await user.clear(site);
+  await user.type(site, 'Unsaved name');
+  return site;
+}
+
 async function reopen(remove: boolean) {
   const user = userEvent.setup();
   const alert = await screen.findByRole('alert', { name: 'API tokens' });
@@ -168,21 +189,9 @@ describe.each([true, false])('storage changed while mounted (removed: %s)', (rem
       mockApiResponse('get', path, [previous]);
       const writes = captureRequest('delete', path + '/7');
       const creates = captureRequest('post', path);
-      render(
-        <AppProviders>
-          <ConfirmProvider>
-            <SettingsPage />
-          </ConfirmProvider>
-        </AppProviders>,
-      );
-      const site = await screen.findByLabelText(/Site Name/);
-      await user.clear(site);
-      await user.type(site, 'Unsaved name');
+      const site = await openWithSiteDraft(user);
       await user.click(await screen.findByRole('button', { name: 'Revoke Report' }));
-      changeSession(remove);
-      act(() => {
-        window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
-      });
+      notifySessionChange(remove);
       const dialog = screen.getByRole('alertdialog');
       const button = screen.getByRole('button', { name: 'Reopen API tokens' });
       expect(button).not.toHaveFocus();
@@ -236,6 +245,147 @@ function OtherQuestion() {
   return <button onClick={() => void confirm({ title: 'Other question' })}>Ask</button>;
 }
 
+describe('keyboard retry', () => {
+  async function retryFromName(user: ReturnType<typeof userEvent.setup>) {
+    const retry = screen.getByRole('button', { name: 'Retry', description: 'API tokens' });
+    for (let i = 0; i < 4; i++) await user.tab();
+    expect(retry).toHaveFocus();
+    await user.keyboard('{Enter}');
+  }
+
+  it('returns to the new draft on immediate success after reopening', async () => {
+    const user = userEvent.setup();
+    const settings = captureRequest('get', '/api/settings');
+    const creates = captureRequest('post', path);
+    const site = await openWithSiteDraft(user);
+    await user.type(screen.getByLabelText(/Token name/), 'Draft A');
+    notifySessionChange(false);
+    mockRateLimited('get', path, 5);
+    await user.click(screen.getByRole('button', { name: 'Reopen API tokens' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    const name = screen.getByLabelText(/Token name/);
+    expect(name).toHaveValue('');
+    await user.type(name, 'Draft B');
+    mockApiResponse('get', path, [next]);
+    const reads = captureRequest('get', path);
+    await retryFromName(user);
+    await screen.findByText(next.name);
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Draft B');
+    expect(site).toHaveValue('Unsaved name');
+    expect([reads.count(), settings.count(), creates.count()]).toEqual([1, 1, 0]);
+  });
+
+  it('keeps a second refusal reachable and retries only on request', async () => {
+    const user = userEvent.setup();
+    mockRateLimited('get', path, 5);
+    open();
+    const first = await screen.findByRole('button', { name: 'Retry' });
+    const name = screen.getByLabelText(/Token name/);
+    await user.type(name, 'Draft');
+    const finish = holdApiResponse('get', path, { error: 'Limited' }, 429);
+    const reads = captureRequest('get', path);
+    await retryFromName(user);
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    finish();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(name).toHaveFocus();
+    expect(reads.count()).toBe(1);
+    mockApiResponse('get', path, []);
+    const last = captureRequest('get', path);
+    await retryFromName(user);
+    await screen.findByText('No API token yet.');
+    expect(name).toHaveFocus();
+    expect(last.count()).toBe(1);
+  });
+
+  it.each(['pointer', 'unfocused button'])(
+    'does not move focus to the draft on retry (%s)',
+    async (source) => {
+      mockRateLimited('get', path, 5);
+      open();
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      const name = screen.getByLabelText(/Token name/);
+      mockApiResponse('get', path, [next]);
+      if (source === 'pointer') await userEvent.setup().click(retry);
+      else fireEvent.click(retry);
+      await screen.findByText(next.name);
+      expect(name).not.toHaveFocus();
+    },
+  );
+
+  it.each(['field', 'command', 'dialog', 'page', 'session'])(
+    'leaves focus with another %s during a delayed retry',
+    async (target) => {
+      const user = userEvent.setup();
+      mockRateLimited('get', path, 5);
+      const queryClient = createQueryClient();
+      const view = render(
+        <ConfirmProvider>
+          <OtherQuestion />
+          <input aria-label="Other field" />
+          <ApiTokenSettings />
+        </ConfirmProvider>,
+        { queryClient },
+      );
+      await screen.findByRole('button', { name: 'Retry' });
+      const name = screen.getByLabelText(/Token name/);
+      await user.type(name, 'Draft');
+      const finish = holdApiResponse('get', path, [next]);
+      const reads = captureRequest('get', path);
+      await retryFromName(user);
+      await reads.body;
+      expect(name).toHaveFocus();
+      const focus = vi.spyOn(name, 'focus');
+      if (target === 'page') {
+        view.rerender(<input aria-label="New page" />);
+        screen.getByLabelText('New page').focus();
+      } else if (target === 'session') {
+        notifySessionChange(false);
+        screen.getByRole('button', { name: 'Reopen API tokens' }).focus();
+      } else if (target === 'dialog') {
+        await user.click(screen.getByRole('button', { name: 'Ask' }));
+        expect(screen.getByRole('alertdialog').contains(document.activeElement)).toBe(true);
+      } else if (target === 'command') screen.getByRole('button', { name: 'Ask' }).focus();
+      else screen.getByLabelText('Other field').focus();
+      const active = document.activeElement;
+      finish();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      if (target === 'page' || target === 'session') expect(name).not.toBeInTheDocument();
+      else await screen.findByText(next.name);
+      expect(document.activeElement).toBe(active);
+      expect(focus).not.toHaveBeenCalled();
+      expect(reads.count()).toBe(1);
+    },
+  );
+
+  it('keeps cached rows usable when retrying a failed refresh', async () => {
+    const user = userEvent.setup();
+    mockApiResponse('get', path, [previous]);
+    const client = open();
+    const revoke = await screen.findByRole('button', { name: 'Revoke Report' });
+    mockRateLimited('get', path, 5);
+    await act(() => client.invalidateQueries({ queryKey: qk.apiTokens(currentTokenSession()) }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const name = screen.getByLabelText(/Token name/);
+    await user.type(name, 'Draft');
+    const finish = holdApiResponse('get', path, [previous, next]);
+    const reads = captureRequest('get', path);
+    const writes = captureRequest('delete', path + '/7');
+    await retryFromName(user);
+    await reads.body;
+    await waitFor(() => expect(retry).toBeDisabled());
+    expect(name).toHaveFocus();
+    expect(revoke).toBeEnabled();
+    revoke.focus();
+    finish();
+    await screen.findByText(next.name);
+    expect(revoke).toHaveFocus();
+    expect(name).toHaveValue('Draft');
+    expect([reads.count(), writes.count()]).toEqual([1, 0]);
+  });
+});
+
 it.each(['field', 'dialog', 'page'])('does not steal focus from another %s', async (target) => {
   const user = userEvent.setup();
   mockApiResponse('get', path, [previous]);
@@ -247,10 +397,7 @@ it.each(['field', 'dialog', 'page'])('does not steal focus from another %s', asy
     </ConfirmProvider>,
   );
   await user.click(await screen.findByRole('button', { name: 'Revoke Report' }));
-  changeSession(false);
-  act(() => {
-    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
-  });
+  notifySessionChange(false);
   const button = screen.getByRole('button', { name: 'Reopen API tokens' });
   const focus = vi.spyOn(button, 'focus');
   if (target === 'dialog') {
@@ -276,16 +423,7 @@ it('drops an already visible secret on storage notification and preserves the ot
   const settings = captureRequest('get', '/api/settings');
   const finish = holdApiResponse('post', path, { ...previous, token: 'synthetic' }, 201);
   const writes = captureRequest('post', path);
-  render(
-    <AppProviders>
-      <ConfirmProvider>
-        <SettingsPage />
-      </ConfirmProvider>
-    </AppProviders>,
-  );
-  const site = await screen.findByLabelText(/Site Name/);
-  await user.clear(site);
-  await user.type(site, 'Unsaved name');
+  const site = await openWithSiteDraft(user);
   const name = screen.getByLabelText(/Token name/);
   await user.type(name, previous.name);
   await user.click(screen.getByRole('button', { name: 'Create token' }));
@@ -299,10 +437,7 @@ it('drops an already visible secret on storage notification and preserves the ot
   });
   expect(screen.queryByLabelText('New token') !== null).toBe(true);
   expect(name).toHaveValue('Draft A');
-  changeSession(false);
-  act(() => {
-    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
-  });
+  notifySessionChange(false);
   await reopen(false);
   expect(site).toHaveValue('Unsaved name');
   expect(settings.count()).toBe(1);
@@ -325,10 +460,7 @@ it.each([201, 401, 409])(
     await user.type(screen.getByLabelText(/Token name/), previous.name);
     await user.click(screen.getByRole('button', { name: 'Create token' }));
     await writes.body;
-    changeSession(false);
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
-    });
+    notifySessionChange(false);
     await reopen(false);
     const extraReads = captureRequest('get', path);
     const name = screen.getByLabelText(/Token name/);

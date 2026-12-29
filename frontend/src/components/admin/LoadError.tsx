@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
 
 interface LoadErrorProps {
-  onRetry: () => void;
+  onRetry: React.MouseEventHandler<HTMLButtonElement>;
   hasData?: boolean;
   busy?: boolean;
   label?: string;
@@ -35,8 +35,14 @@ export default function LoadError({ onRetry, hasData, busy, label }: LoadErrorPr
   );
 }
 
+interface QueryErrorProps {
+  query: UseQueryResult;
+  label?: string;
+  retryFocusRef?: React.RefObject<HTMLElement | null>;
+}
+
 /** Render alongside cached results, including an empty list, without replacing them. */
-export function QueryError({ query, label }: { query: UseQueryResult; label?: string }) {
+export function QueryError({ query, label, retryFocusRef }: QueryErrorProps) {
   if (!query.isError) return null;
   return (
     <div role="alert" aria-label={label}>
@@ -44,7 +50,13 @@ export function QueryError({ query, label }: { query: UseQueryResult; label?: st
         label={label}
         hasData={query.isRefetchError}
         busy={query.isFetching}
-        onRetry={() => query.refetch({ cancelRefetch: false })}
+        onRetry={(event) => {
+          // A retry removes or disables its button. Move keyboard focus before
+          // fetching so a late response never takes it back from another control.
+          if (event.detail === 0 && document.activeElement === event.currentTarget)
+            retryFocusRef?.current?.focus();
+          void query.refetch({ cancelRefetch: false });
+        }}
       />
     </div>
   );

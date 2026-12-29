@@ -182,6 +182,7 @@ function TokenControls({
   const tokens = useApiTokens(session);
   const createToken = useCreateApiToken(session);
   const revokeToken = useRevokeApiToken(session);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);
@@ -245,6 +246,7 @@ function TokenControls({
           required
         >
           <Input
+            ref={nameInput}
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -288,7 +290,7 @@ function TokenControls({
 
       <hr className="border-line my-6" />
 
-      <QueryError query={tokens} label={t('settings.apiTokens.title')} />
+      <QueryError query={tokens} label={t('settings.apiTokens.title')} retryFocusRef={nameInput} />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
     </>
   );
