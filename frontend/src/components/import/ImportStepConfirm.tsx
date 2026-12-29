@@ -204,7 +204,13 @@ export default function ImportStepConfirm({
         <Button variant="ghost" onClick={onBack} disabled={isLoading}>
           {t('cocktails.importWizard.back')}
         </Button>
-        <Button onClick={onConfirm} loading={isLoading}>
+        <Button
+          onClick={(event) => {
+            // A second click on Next can land here. Keyboard activation has detail 0.
+            if (event.detail < 2) onConfirm();
+          }}
+          loading={isLoading}
+        >
           {isLoading
             ? t('cocktails.importWizard.importing')
             : t('cocktails.importWizard.confirmImport')}
