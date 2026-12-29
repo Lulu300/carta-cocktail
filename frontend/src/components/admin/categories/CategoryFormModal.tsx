@@ -11,7 +11,7 @@ import FormError, { type FormMutation } from '../FormError';
 import type { EntityForm } from '../useEntityForm';
 import { OTHER_TYPE, toCategoryInput, type CategoryForm, type CategoryInput } from './categoryForm';
 import { useCategoryTypeName } from '../../../hooks/useCategoryTypeName';
-import { useStockWording } from '../shortages/useStockWording';
+import { hasUnreachableThreshold, useStockWording } from '../shortages/useStockWording';
 
 interface CategoryFormModalProps {
   entityForm: EntityForm<CategoryListItem, CategoryForm>;
@@ -131,7 +131,9 @@ export default function CategoryFormModal({
               className="w-full accent-accent"
             />
             <p id={thresholdHintId} className="text-xs text-fg-muted mt-1">
-              {t('categories.minimumPercentHint')}
+              {hasUnreachableThreshold(form.desiredStock, form.minimumPercent)
+                ? t('categories.zeroThresholdHint')
+                : t('categories.minimumPercentHint')}
             </p>
             {/* The rule worked out with the values of the form, as the shortages page words it. */}
             <p id={alertHintId} className="text-small text-fg-soft mt-2">
