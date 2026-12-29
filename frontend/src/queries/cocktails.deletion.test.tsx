@@ -42,6 +42,20 @@ const box = (bottle: Bottle) => screen.queryByRole('checkbox', { name: bottle.na
 const nameField = () => screen.getByRole('textbox', { name: /Name/ });
 const description = () => screen.getByRole('textbox', { name: 'Description' });
 
+// Keep only the identity of the synthetic login, never a request header.
+function observeLogin(method: 'delete' | 'put' | 'post', url: string) {
+  const attempts: string[] = [];
+  server.use(
+    http[method](url, ({ request }) => {
+      const header = request.headers.get('Authorization');
+      attempts.push(
+        header === 'Bearer admin-token' ? 'A' : header === 'Bearer replacement' ? 'B' : 'other',
+      );
+    }),
+  );
+  return attempts;
+}
+
 function drink(...preferences: Bottle[]) {
   return {
     ...recipe,
@@ -119,12 +133,7 @@ async function duringPreview({
     status,
   );
   const deleted = captureRequest('delete', item);
-  const sessions: (string | null)[] = [];
-  server.use(
-    http.delete(item, ({ request }) => {
-      sessions.push(request.headers.get('Authorization'));
-    }),
-  );
+  const sessions = observeLogin('delete', item);
   const user = openPage('bottles', {
     queryClient,
     drink: initial,
@@ -152,11 +161,11 @@ async function duringPreview({
     const dialog = within(await screen.findByRole('alertdialog'));
     await user.click(dialog.getByRole('button', { name: 'Delete' }));
   };
-  const confirm = async (session = 'admin-token') => {
+  const confirm = async (session = 'A') => {
     expect(deleted.count()).toBe(0);
     await accept(preview);
     expect((await deleted.url).search).toBe('');
-    expect(sessions).toEqual(['Bearer ' + session]);
+    expect(sessions).toEqual([session]);
   };
   const finish = async () => {
     release();
@@ -178,12 +187,17 @@ async function duringPreview({
   return { user, queryClient, confirm, finish, release, draft, confirmSecond, finishSecond };
 }
 
-it.each([false, true])(
-  'seeds the created detail after photo upload (later edit: %s)',
-  async (edit) => {
+it.each([
+  { edit: false, login: 'A' },
+  { edit: true, login: 'A' },
+  { edit: false, login: 'B' },
+  { edit: true, login: 'B' },
+])(
+  'seeds the created detail after photo upload (later edit: $edit, deletion in $login)',
+  async ({ edit, login }) => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const { queryClient, user, confirm, finish } = await duringPreview({
+    const { queryClient, user, confirm, finish, draft } = await duringPreview({
       initial: drink(eight),
       create: true,
     });
@@ -198,6 +212,9 @@ it.each([false, true])(
     const reads = captureRequest('get', path);
     mockApiResponse('put', path, { ...drink(eight), name: 'Summer' });
     const put = captureRequest('put', path);
+    const creationLogin = observeLogin('post', '/api/cocktails');
+    const uploadLogin = observeLogin('post', path + '/image');
+    const updateLogin = observeLogin('put', path);
     change(nameField(), recipe.name);
     await addCategory(user);
     await user.click(box(seven)!);
@@ -206,12 +223,16 @@ it.each([false, true])(
     await user.click(button('Save'));
     await upload.url;
     expect(await post.body).toMatchObject({ ingredients: [{ preferredBottleIds: [7, 8] }] });
-    await confirm();
+    expect([creationLogin, uploadLogin]).toEqual([['A'], ['A']]);
+    if (login === 'B') localStorage.setItem('token', 'replacement');
+    await confirm(login);
     mockApiResponse('get', stock, [eight, nine]);
     await finish();
     expect(screen.getByText(notice)).toBeVisible();
     expect(box(eight)).toBeChecked();
     expect(box(seven)).toBeNull();
+    expect(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
+    expect(bottleDeletions(queryClient).getSnapshot().size).toBe(0);
     if (edit) change(description(), 'Unsaved');
     expect(queryClient.getQueryData(qk.cocktail(42))).toBeUndefined();
     uploaded();
@@ -222,18 +243,23 @@ it.each([false, true])(
     if (edit) {
       expect(await screen.findByDisplayValue('Unsaved')).toBeVisible();
       expect(warned()).toBe(true);
+      change(description(), '');
+      expect.soft(warned()).toBe(false);
+      change(description(), 'Unsaved');
       await user.click(link('Cocktails'));
       await user.click(button('Leave'));
     }
     await user.click(await screen.findByRole('link', { name: 'Edit recipe' }));
     await screen.findByDisplayValue(recipe.name);
     expect(description()).toHaveValue('');
+    expect.soft(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
     expect(box(eight)).toBeChecked();
     expect(box(seven)).toBeNull();
     expect([post.count(), upload.count(), reads.count(), put.count()]).toEqual([1, 1, 0, 0]);
     change(nameField(), 'Summer');
     await user.click(button('Save'));
     expect.soft(await put.body).toMatchObject(expected([8]));
+    expect(updateLogin).toEqual([login]);
     await screen.findByRole('link', { name: 'Edit recipe' });
     expect(put.count()).toBe(1);
   },
@@ -299,7 +325,10 @@ it.each([200, 400])(
   },
 );
 
-async function prepareWrite(method: 'post' | 'put', status = 200, twice = false) {
+async function prepareWrite(
+  method: 'post' | 'put',
+  { status = 200, twice = false, login = 'A' } = {},
+) {
   const create = method === 'post';
   const page = await duringPreview({ create, status, twice });
   if (create) {
@@ -307,7 +336,7 @@ async function prepareWrite(method: 'post' | 'put', status = 200, twice = false)
     await page.user.click(box(seven)!);
     await page.user.click(box(eight)!);
   }
-  await page.confirm();
+  if (login === 'A') await page.confirm();
   if (twice) await page.confirmSecond();
   change(nameField(), 'Summer');
   await page.user.click(box(nine)!);
@@ -316,23 +345,35 @@ async function prepareWrite(method: 'post' | 'put', status = 200, twice = false)
   const resume = holdApiResponse(method, url, saved, create ? 201 : 200);
   const write = captureRequest(method, url);
   const other = captureRequest(create ? 'put' : 'post', create ? path : '/api/cocktails');
-  return { ...page, saved, resume, write, other };
-}
-
-it.each(['post', 'put'] as const)(
-  'filters a paused %s at dispatch and protects later edits through its response',
-  async (method) => {
-    const { user, queryClient, finish, draft, saved, resume, write, other } =
-      await prepareWrite(method);
-    mockApiResponse('get', stock, [eight, nine]);
-    mockApiResponse('get', path, drink(eight));
+  const attempts = observeLogin(method, url);
+  const paused = () => page.queryClient.getMutationCache().getAll()[0]?.state.isPaused;
+  const pause = async () => {
     onlineManager.setOnline(false);
-    await user.click(button('Save'));
-    await waitFor(() =>
-      expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
-    );
+    await page.user.click(button('Save'));
+    await waitFor(() => expect(paused()).toBe(true));
     change(description(), 'Later');
     expect(write.count()).toBe(0);
+    if (login === 'B') {
+      localStorage.setItem('token', 'replacement');
+      await page.confirm(login);
+    }
+  };
+  return { ...page, saved, resume, write, other, attempts, paused, pause };
+}
+
+it.each([
+  { method: 'post', login: 'A' },
+  { method: 'put', login: 'A' },
+  { method: 'post', login: 'B' },
+  { method: 'put', login: 'B' },
+] as const)(
+  'filters a paused $method at dispatch in $login and protects later edits through its response',
+  async ({ method, login }) => {
+    const { user, finish, draft, saved, resume, write, other, attempts, pause } =
+      await prepareWrite(method, { login });
+    mockApiResponse('get', stock, [eight, nine]);
+    mockApiResponse('get', path, drink(eight));
+    await pause();
     await finish();
     expect(screen.getByText(notice)).toBeVisible();
     expect(draft()).toMatchObject({
@@ -342,6 +383,7 @@ it.each(['post', 'put'] as const)(
     expect(write.count()).toBe(0);
     await act(async () => onlineManager.setOnline(true));
     expect.soft(await write.body).toMatchObject(expected([8, 9]));
+    expect(attempts).toEqual([login]);
     await user.click(box(nine)!);
     mockApiResponse('get', path, saved);
     resume();
@@ -394,81 +436,79 @@ it('releases temporary listeners after invalid input and a rejected write', asyn
 it.each([
   { method: 'post', status: 200, twice: false, leaveFirst: true, ids: [8, 9] },
   { method: 'put', status: 200, twice: false, leaveFirst: true, ids: [8, 9] },
+  { method: 'put', status: 200, twice: false, leaveFirst: true, ids: [8, 9], login: 'B' },
   { method: 'put', status: 200, twice: true, leaveFirst: true, ids: [9] },
   { method: 'put', status: 200, twice: false, leaveFirst: false, ids: [8, 9] },
   { method: 'post', status: 409, twice: false, leaveFirst: true, ids: [7, 8, 9] },
   { method: 'put', status: 409, twice: false, leaveFirst: true, ids: [7, 8, 9] },
-] as const)(
-  'resumes one paused $method after leaving the editor (case %#)',
-  async ({ method, status, twice, leaveFirst, ids }) => {
-    const { user, queryClient, finish, finishSecond, resume, write, other } = await prepareWrite(
-      method,
-      status,
-      twice,
-    );
-    change(description(), 'Validated');
-    const store = bottleDeletions(queryClient);
-    const active = observeSubscriptions(store);
-    onlineManager.setOnline(false);
+] as const)('resumes one paused $method after leaving the editor (case %#)', async (scenario) => {
+  const { method, status, twice, leaveFirst, ids } = scenario;
+  const login = 'login' in scenario ? scenario.login : 'A';
+  const { user, queryClient, finish, finishSecond, resume, write, other, attempts, pause, paused } =
+    await prepareWrite(method, { status, twice, login });
+  change(description(), 'Validated');
+  const store = bottleDeletions(queryClient);
+  const active = observeSubscriptions(store);
+  await pause();
+  if (!leaveFirst) await finish();
+  await user.click(link('Cocktails'));
+  await user.click(button('Leave'));
+  await screen.findByRole('link', { name: 'Edit recipe' });
+  expect(screen.queryByRole('textbox', { name: /Name/ })).toBeNull();
+  expect(paused()).toBe(true);
+  expect(active()).toBe(1);
+  if (leaveFirst) await finish();
+  if (status === 200) {
+    // The import refresh can issue a real GET while mutations are paused.
+    mockApiResponse('get', stock, [eight, nine]);
+    const read = captureRequest('get', stock);
+    await act(async () => {
+      await refreshBottleStock(queryClient);
+    });
+    expect(read.count()).toBe(1);
+    expect([...store.getSnapshot()]).toEqual([]);
+  }
+  if (twice) await finishSecond();
+  expect(write.count()).toBe(0);
+  await act(async () => onlineManager.setOnline(true));
+  expect.soft(await write.body).toMatchObject({ ...expected([...ids]), description: 'Validated' });
+  expect(attempts).toEqual([login]);
+  expect(active()).toBe(0);
+  resume();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(link('Edit recipe')).toBeVisible();
+  expect([write.count(), other.count()]).toEqual([1, 0]);
+});
+
+it.each(['A', 'B'])(
+  'keeps an explicit new match in %s after an already dispatched PUT returns the old id',
+  async (login) => {
+    const { user, confirm, finish } = await duringPreview();
+    if (login === 'A') await confirm();
+    change(nameField(), 'Summer');
+    const resume = holdApiResponse('put', path, { ...drink(seven, eight), name: 'Summer' });
+    const put = captureRequest('put', path);
     await user.click(button('Save'));
-    const paused = () => queryClient.getMutationCache().getAll()[0]?.state.isPaused;
-    await waitFor(() => expect(paused()).toBe(true));
-    change(description(), 'Later');
-    expect(write.count()).toBe(0);
-    if (!leaveFirst) await finish();
-    await user.click(link('Cocktails'));
-    await user.click(button('Leave'));
-    await screen.findByRole('link', { name: 'Edit recipe' });
-    expect(screen.queryByRole('textbox', { name: /Name/ })).toBeNull();
-    expect(paused()).toBe(true);
-    expect(active()).toBe(1);
-    if (leaveFirst) await finish();
-    if (status === 200) {
-      // The import refresh can issue a real GET while mutations are paused.
-      mockApiResponse('get', stock, [eight, nine]);
-      const read = captureRequest('get', stock);
-      await act(async () => {
-        await refreshBottleStock(queryClient);
-      });
-      expect(read.count()).toBe(1);
-      expect([...store.getSnapshot()]).toEqual([]);
+    expect(await put.body).toMatchObject(expected([7, 8]));
+    if (login === 'B') {
+      localStorage.setItem('token', 'replacement');
+      await confirm(login);
     }
-    if (twice) await finishSecond();
-    expect(write.count()).toBe(0);
-    await act(async () => onlineManager.setOnline(true));
-    expect
-      .soft(await write.body)
-      .toMatchObject({ ...expected([...ids]), description: 'Validated' });
-    expect(active()).toBe(0);
+    mockApiResponse('get', path, drink(eight));
+    const read = captureRequest('get', stock);
+    await finish();
+    expect(read.count()).toBe(1);
+    expect(box(seven)).not.toBeChecked();
+    await user.click(box(seven)!);
     resume();
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(link('Edit recipe')).toBeVisible();
-    expect([write.count(), other.count()]).toEqual([1, 0]);
+    await screen.findByText('Cocktail updated');
+    expect(put.count()).toBe(1);
+    expect.soft(warned()).toBe(true);
+    expect(box(seven)).toBeChecked();
+    await user.click(box(seven)!);
+    expect(warned()).toBe(false);
   },
 );
-
-it('keeps an explicit new match after an already dispatched PUT returns the old id', async () => {
-  const { user, confirm, finish } = await duringPreview();
-  await confirm();
-  change(nameField(), 'Summer');
-  const resume = holdApiResponse('put', path, { ...drink(seven, eight), name: 'Summer' });
-  const put = captureRequest('put', path);
-  await user.click(button('Save'));
-  expect(await put.body).toMatchObject(expected([7, 8]));
-  mockApiResponse('get', path, drink(eight));
-  const read = captureRequest('get', stock);
-  await finish();
-  expect(read.count()).toBe(1);
-  expect(box(seven)).not.toBeChecked();
-  await user.click(box(seven)!);
-  resume();
-  await screen.findByText('Cocktail updated');
-  expect(put.count()).toBe(1);
-  expect.soft(warned()).toBe(true);
-  expect(box(seven)).toBeChecked();
-  await user.click(box(seven)!);
-  expect(warned()).toBe(false);
-});
 
 it.each([
   { initial: [eight], add: true, fresh: true, ids: [8, 9] },
@@ -482,7 +522,7 @@ it.each([
     const original = box(eight);
     // No storage event or editor render needed to detect the new login at dispatch.
     localStorage.setItem('token', 'replacement');
-    await confirm('replacement');
+    await confirm('B');
     if (add) {
       change(nameField(), 'Summer');
       if (!initial.includes(seven)) await user.click(box(seven)!);
