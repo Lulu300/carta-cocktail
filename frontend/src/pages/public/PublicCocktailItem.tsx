@@ -48,18 +48,17 @@ function PublicCocktailItem({
   const linkState: CocktailLinkState = { fromMenu: true };
   // Shown to a signed-in admin only, and not for a cocktail the admin switched off (E-66).
   const stock = showAvailability && availability?.offered ? availability : null;
-  const hasBadges = stock !== null || isUnavailable;
   // Pills on the photo of a card. The 88 px thumbnail of a row is too small for them: there
   // they go next to the name, as a dot and a text.
-  const badges = (
-    <>
+  const badges = (stock || isUnavailable) && (
+    <div>
       {stock && <ServingsBadge availability={stock} onMedia={!isList} bare={isList} />}
       {isUnavailable && (
         <Badge tone="danger" onMedia={!isList} bare={isList}>
           {t('public.unavailable')}
         </Badge>
       )}
-    </>
+    </div>
   );
 
   const ingredientName = (ingredient: PublicCocktailIngredient) =>
@@ -76,19 +75,14 @@ function PublicCocktailItem({
       to={`/menu/${menuSlug}/cocktail/${cocktail.id}`}
       state={linkState}
       className={cx(
-        'group bg-surface border border-line rounded-card overflow-hidden shadow-card transition duration-200 motion-reduce:transition-none',
-        isList ? 'flex flex-wrap items-center gap-3 p-2.5' : 'flex flex-col',
+        'cocktail-card flex bg-surface border border-line rounded-card overflow-hidden shadow-card transition duration-200 motion-reduce:transition-none',
+        isList && 'in-list',
         // One hover effect: a stronger border and a lift of 2 px. An unavailable cocktail
         // opens too: its page shows the recipe and says the bar cannot make it now (E-69).
         'hover:border-line-strong motion-safe:hover:-translate-y-0.5',
       )}
     >
-      <div
-        className={cx(
-          isList ? 'size-22 shrink-0 rounded-control' : 'aspect-[4/3]',
-          'photo-frame bg-surface-2 flex items-center justify-center overflow-hidden',
-        )}
-      >
+      <div className="photo-frame bg-surface-2 flex items-center justify-center overflow-hidden">
         {/* Decorative: the cocktail's name in the heading already names the link. */}
         {cocktail.imagePath ? (
           <UploadedPhoto
@@ -96,7 +90,6 @@ function PublicCocktailItem({
             sizes={isList ? LIST_PHOTO_SIZES : GRID_PHOTO_SIZES}
             loading="lazy"
             alt=""
-            // Only the photo fades out: the name stays readable for a guest who looks for it.
             className={cx('w-full h-full object-cover', isUnavailable && 'grayscale')}
           />
         ) : (
@@ -107,20 +100,12 @@ function PublicCocktailItem({
             🍸
           </span>
         )}
-        {/* Limit the inset so both badges still fit over a narrow photo at 200% text. */}
-        {!isList && hasBadges && (
-          <div className="absolute top-0 inset-x-0 flex flex-wrap gap-1.5 p-[min(0.75rem,4vw)]">
-            {badges}
-          </div>
-        )}
+        {!isList && badges}
       </div>
 
-      {/* Below 10rem of text space, give the name and badges a full row under the thumbnail. */}
-      <div
-        className={cx('flex flex-col min-w-0', isList ? 'grow basis-40 gap-0.5' : 'gap-1.5 p-4')}
-      >
+      <div className="cocktail-details flex flex-col min-w-0">
         {/* The badges go under the name when both do not fit: a long name keeps its width */}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <div className="cocktail-title items-baseline justify-between">
           <h2
             className={cx(
               'font-serif text-card font-semibold wrap-anywhere',
@@ -129,7 +114,7 @@ function PublicCocktailItem({
           >
             {cocktail.name}
           </h2>
-          {isList && hasBadges && <div className="flex flex-wrap gap-x-2 gap-y-0.5">{badges}</div>}
+          {isList && badges}
         </div>
 
         {cocktail.description && (
