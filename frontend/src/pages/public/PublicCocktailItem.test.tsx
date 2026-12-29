@@ -51,6 +51,13 @@ function renderItem(
 }
 
 describe('PublicCocktailItem', () => {
+  it.each(['list', 'grid'] as const)('lets an unbroken cocktail name wrap in %s view', (view) => {
+    const name = 'Negroni'.padEnd(63, 'a');
+    renderItem(buildPublicMenuCocktail({ id: 1, cocktail: { name } }), view);
+
+    expect(screen.getByRole('heading', { name })).toHaveClass('wrap-anywhere');
+  });
+
   it('writes the ingredients on one line of text, cut with an ellipsis, instead of pills', () => {
     const names = ['Rum', 'Lime', 'Mint', 'Sugar', 'Soda', 'Ice'];
     renderItem(
@@ -135,7 +142,12 @@ describe('PublicCocktailItem', () => {
     const pill = screen.getByText('Currently unavailable');
     expect(pill).toHaveClass('on-media', 'bg-canvas/90', 'text-fg');
     // At the top left of the photo, as on the mock-ups
-    expect(pill.parentElement).toHaveClass('absolute', 'top-3', 'left-3');
+    expect(pill.parentElement).toHaveClass(
+      'absolute',
+      'top-0',
+      'inset-x-0',
+      'p-[min(0.75rem,4vw)]',
+    );
   });
 
   it('puts the unavailable pill next to the name in a row, where the thumbnail is too small', () => {
@@ -188,6 +200,7 @@ describe('PublicCocktailItem', () => {
       screen.getByRole('heading', { name: 'Le Grand Voyageur du Bout du Monde' }),
     );
     expect(nameRow).toHaveClass('flex-wrap');
+    expect(screen.getByRole('link')).toHaveClass('flex-wrap');
   });
 
   it.each([

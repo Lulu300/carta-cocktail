@@ -256,6 +256,17 @@ describe('MenuPublicPage', () => {
       expect(await screen.findByRole('heading', { level: 2 })).toHaveClass('wrap-anywhere');
     });
 
+    it('lets an unbroken bottle name wrap alongside the count and locations', async () => {
+      signIn();
+      const name = 'Campari'.padEnd(63, 'a');
+      mockMenu(bottleMenu([1, 2].map((id) => menuBottle(id, { name, location: 'Bar' }))));
+      renderMenu('aperitifs');
+
+      expect(await screen.findByRole('heading', { level: 3, name })).toHaveClass('wrap-anywhere');
+      expect(await screen.findByText('×2')).toBeInTheDocument();
+      expect(screen.getByText('Bar (2)')).toBeInTheDocument();
+    });
+
     it('finds "Apéro" when typing "apero"', async () => {
       const user = userEvent.setup();
       mockMenu(

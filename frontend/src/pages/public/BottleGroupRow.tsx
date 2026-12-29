@@ -23,10 +23,10 @@ export default function BottleGroupRow({
     locationCount > MAX_VISIBLE_LOCATIONS && `+${locationCount - MAX_VISIBLE_LOCATIONS}`;
 
   return (
-    <div className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
-      <div className="flex-1 min-w-0">
+    <div className="px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="grow basis-32 min-w-0">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-medium">{group.name}</h3>
+          <h3 className="text-lg font-medium wrap-anywhere">{group.name}</h3>
           {showInventory && bottleCount > 1 && (
             <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
               ×{bottleCount}

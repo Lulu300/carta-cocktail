@@ -77,7 +77,7 @@ function PublicCocktailItem({
       state={linkState}
       className={cx(
         'group bg-surface border border-line rounded-card overflow-hidden shadow-card transition duration-200 motion-reduce:transition-none',
-        isList ? 'flex items-center gap-3 p-2.5' : 'flex flex-col',
+        isList ? 'flex flex-wrap items-center gap-3 p-2.5' : 'flex flex-col',
         // One hover effect: a stronger border and a lift of 2 px. An unavailable cocktail
         // opens too: its page shows the recipe and says the bar cannot make it now (E-69).
         'hover:border-line-strong motion-safe:hover:-translate-y-0.5',
@@ -107,17 +107,23 @@ function PublicCocktailItem({
             🍸
           </span>
         )}
+        {/* Limit the inset so both badges still fit over a narrow photo at 200% text. */}
         {!isList && hasBadges && (
-          <div className="absolute top-3 left-3 right-3 flex flex-wrap gap-1.5">{badges}</div>
+          <div className="absolute top-0 inset-x-0 flex flex-wrap gap-1.5 p-[min(0.75rem,4vw)]">
+            {badges}
+          </div>
         )}
       </div>
 
-      <div className={cx('flex flex-col min-w-0', isList ? 'flex-1 gap-0.5' : 'gap-1.5 p-4')}>
+      {/* Below 10rem of text space, give the name and badges a full row under the thumbnail. */}
+      <div
+        className={cx('flex flex-col min-w-0', isList ? 'grow basis-40 gap-0.5' : 'gap-1.5 p-4')}
+      >
         {/* The badges go under the name when both do not fit: a long name keeps its width */}
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <h2
             className={cx(
-              'font-serif text-card font-semibold',
+              'font-serif text-card font-semibold wrap-anywhere',
               isUnavailable ? 'text-fg-muted' : 'text-fg',
             )}
           >
