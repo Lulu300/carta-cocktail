@@ -991,6 +991,7 @@ describe('BottlesPage', () => {
       expect(await deleted.url).toMatchObject({ pathname: '/api/bottles/1', search: '' });
       const refreshed = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
       expect(refreshed).toEqual([
+        qk.cocktails,
         qk.bottles,
         qk.shortages,
         qk.categories,
