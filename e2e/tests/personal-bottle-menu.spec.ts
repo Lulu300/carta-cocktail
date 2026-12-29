@@ -1,19 +1,90 @@
-import { expect, test } from '../support/test';
+import type { Route } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, toSlug, uniqueName } from '../support/api';
+import { countLines, expectFitsScreen, expectTextFontLoaded } from '../support/layout';
 import { LANGUAGES, pickLanguage, type Language } from '../support/languages';
 import { clickAndSave, expectMenuItem } from '../support/menuEditor';
 
 test.use({ storageState: ADMIN_STATE_FILE });
+
+// Keep the published bottle intact. Add a layout fixture to the same guest response
+// without writing four more bottles to the database or loading a second menu.
+async function addGroupedBottles(route: Route) {
+  const response = await route.fetch();
+  const menu = await response.json();
+  const [entry] = menu.bottles;
+  let nextId = 1;
+  for (const item of menu.bottles) {
+    nextId = Math.max(nextId, item.id + 1, item.bottleId + 1, item.bottle.id + 1);
+  }
+  const group = ['B57', 'B57', 'B57 bis', 'B57 bis'].map((location, index) => {
+    const id = nextId + index * 2;
+    const bottleId = id + 1;
+    return {
+      ...entry,
+      id,
+      bottleId,
+      bottle: { ...entry.bottle, id: bottleId, name: 'Suze', alcoholPercentage: 20, location },
+    };
+  });
+  await route.fulfill({ response, json: { ...menu, bottles: [...menu.bottles, ...group] } });
+}
+
+async function expectCompactBottleGroup(page: Page) {
+  await page.setViewportSize({ width: 320, height: 812 });
+  const name = page.getByRole('heading', { name: 'Suze', exact: true });
+  const row = page.locator('.bottle-row').filter({ has: name });
+  const strength = row.getByText('20% vol.', { exact: true });
+  await expect(name).toBeVisible();
+  await expectTextFontLoaded(page);
+  await expectFitsScreen(page);
+  expect(await countLines(strength)).toBe(1);
+  const title = await name.boundingBox();
+  const degree = await strength.boundingBox();
+  for (const label of ['B57 (2)', 'B57 bis (2)']) {
+    const location = await row.getByText(label, { exact: true }).boundingBox();
+    expect(location!.x).toBeGreaterThan(degree!.x + degree!.width);
+    expect(location!.y).toBeLessThan(title!.y + title!.height);
+  }
+}
+
+// Chromium reports undelivered resize notifications on window, not as page exceptions.
+async function expectStableSearch(page: Page, otherBottle: string) {
+  const errors = await page.evaluateHandle(() => {
+    const messages: string[] = [];
+    window.addEventListener('error', ({ message }) => {
+      if (message.includes('ResizeObserver')) messages.push(message);
+    });
+    return messages;
+  });
+  // Visibility can precede resize delivery. Allow a rendering cycle in each state.
+  const waitForRender = () =>
+    page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+  const search = page.getByRole('searchbox');
+  const other = page.getByRole('heading', { name: otherBottle, exact: true });
+  await search.fill('Suze');
+  await expect(other).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Suze', exact: true })).toBeVisible();
+  await waitForRender();
+  await search.clear();
+  await expect(other).toBeVisible();
+  await waitForRender();
+  expect(await errors.jsonValue()).toEqual([]);
+}
 
 test('the admin composes a personal aperitifs menu from bottles, and a guest reads it', async ({
   page,
   request,
   browser,
 }) => {
-  const bottleName = uniqueName('Campari');
+  // Search matches both fields. Even a base-36 suffix must not match "Suze".
+  const otherName = (prefix: string) => uniqueName(prefix).replaceAll('suze', 'su-ze');
+  const bottleName = otherName('Campari');
+  const categoryName = otherName('Bitter');
   const menuName = uniqueName('Summer aperitif');
   const api = new AdminApi(request);
-  const categoryName = uniqueName('Bitter');
   const category = await api.createCategory(categoryName);
   // Almost empty: its level takes the warning colour, and guests still see the bottle
   await api.createBottle(bottleName, category.id, { isApero: true, remainingPercent: 10 });
@@ -65,7 +136,10 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
 
   const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const guestPage = await guest.newPage();
+  await guest.route(`**/api/public/menus/${toSlug(menuName)}`, addGroupedBottles);
   await guestPage.goto(`/menu/${toSlug(menuName)}`);
-  await expect(guestPage.getByText(bottleName)).toBeVisible();
+  await expect(guestPage.getByRole('heading', { name: bottleName, exact: true })).toBeVisible();
+  await expectCompactBottleGroup(guestPage);
+  await expectStableSearch(guestPage, bottleName);
   await guest.close();
 });

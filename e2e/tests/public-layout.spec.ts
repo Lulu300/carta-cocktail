@@ -321,8 +321,13 @@ test.describe('on a 375 px phone', () => {
 
     await page.goto(`/menu/${menu.slug}`);
     await expectWholeName(menuTitle, menuName);
-    await expect(page.getByText(cocktailName)).toBeVisible();
+    const cocktailTitle = page.getByRole('heading', { level: 2, name: cocktailName });
+    await expectWholeName(cocktailTitle, cocktailName);
     await expect(page.getByTestId('public-cocktails-list-view')).toBeVisible();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    await expectWholeName(cocktailTitle, cocktailName);
+    await expectFitsScreen(page);
+    await page.evaluate(() => (document.documentElement.style.fontSize = ''));
     // On a phone, only the button of the other view shows: one tap switches
     await expect(page.getByRole('button', { name: 'List view' })).toBeHidden();
     await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
