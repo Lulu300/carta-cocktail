@@ -155,11 +155,48 @@ it.each(['all', 'key descriptor'])(
   },
 );
 
+it.each(['normal', 'no removal', 'read only'])(
+  'protects a real new alias at the marker with %s access',
+  (mode) => {
+    const folder = path.join(dir, 'pre-restore-' + stamp(1) + '.v1.copy');
+    const marker = path.join(folder, 'complete');
+    const payload = path.join(folder, 'copy.db');
+    const alias = path.join(workspace, 'outside.db');
+    const mkdir = fs.mkdirSync;
+    const rmdir = fs.rmdirSync;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+      if (mode === 'read only' && fs.existsSync(marker)) throw new Error('private');
+      const result = mkdir(target, options);
+      if (target === marker) fs.linkSync(payload, alias);
+      return result;
+    });
+    vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+      if (mode !== 'normal' && target === marker) throw new Error('private');
+      rmdir(target);
+    });
+    expect(() => publish(1)).toThrow('Multiple links reported for the new copy.');
+    expect(fs.lstatSync(payload).nlink).toBe(2);
+    expect(fs.readFileSync(alias)).toEqual(fs.readFileSync(db));
+    expect(candidate(folder)).toBeUndefined();
+    if (mode === 'read only') {
+      expect(warn.mock.calls).toEqual([
+        ['Could not withdraw the pre-restore marker. Isolate the generation.'],
+      ]);
+    } else {
+      expect(warn).not.toHaveBeenCalled();
+      expect(fs.existsSync(marker)).toBe(mode === 'no removal');
+      fs.unlinkSync(alias);
+      expect(candidate(folder)).toBeUndefined();
+    }
+  },
+);
+
 it('keeps multiple links reported by payload descriptors out of the quota', async () => {
   const first = publish(1);
   for (let i = 2; i <= 10; i++) publish(i);
-  multipleLinks('payload descriptor');
   const current = publish(11);
+  multipleLinks('payload descriptor');
   const names = list();
   await retainRestoreCopies(current);
   expect(list()).toEqual(names);
@@ -272,7 +309,9 @@ it.each(['short', 'damaged', 'linked', 'symlink', 'occupied'])(
       });
     }
     expect(() => publish(1)).toThrow(
-      'Pre-restore copy failed before replacement. Check the backups directory.',
+      mode === 'linked'
+        ? 'Pre-restore copy failed before replacement. Multiple links reported for the installation key.'
+        : 'Pre-restore copy failed before replacement. Check the backups directory.',
     );
     expect(fs.readFileSync(key).equals(Buffer.alloc(mode === 'short' ? 4 : 64))).toBe(true);
     expect(fs.readdirSync(path.join(dir, list()[0]))).toEqual(['copy.db']);

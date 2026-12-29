@@ -5,13 +5,24 @@ import path from 'node:path';
 export const MANAGED_SUFFIX = '.v1.copy';
 export const PROOF_NAME = /^owner-([a-f0-9]{32})-[a-f0-9]{64}$/;
 
+export class RestoreLinkError extends Error {
+  constructor(object: 'new copy' | 'installation key') {
+    super(`Pre-restore copy failed before replacement. Multiple links reported for the ${object}.`);
+  }
+}
+
+export function checkPayload(info: fs.BigIntStats, publishing: boolean): void {
+  if (!info.isFile()) throw new Error('Invalid restore payload.');
+  if (publishing && info.nlink > 1n) throw new RestoreLinkError('new copy');
+}
+
 // Bounded memory even for a database larger than the ZIP import limit.
 // Never open a link, directory or device as a payload.
-export function digest(file: string): string {
-  if (!fs.lstatSync(file, { bigint: true }).isFile()) throw new Error('Invalid restore payload.');
+function digest(file: string, publishing = false): string {
+  checkPayload(fs.lstatSync(file, { bigint: true }), publishing);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    if (!fs.fstatSync(fd).isFile()) throw new Error('Invalid restore payload.');
+    checkPayload(fs.fstatSync(fd, { bigint: true }), publishing);
     const buffer = Buffer.allocUnsafe(128 * 1024);
     const hash = createHash('sha256');
     for (;;) {
@@ -29,12 +40,13 @@ export function digest(file: string): string {
 // The checksum detects partial or damaged records, not a hostile writer.
 function installationKey(folder: string, create: boolean): Buffer {
   const file = path.join(path.dirname(path.dirname(folder)), '.carta-restore.key');
-  if (create && !fs.lstatSync(file, { throwIfNoEntry: false })) {
+  const existing = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (create && !existing) {
     const key = randomBytes(32);
     const bytes = Buffer.concat([key, createHash('sha256').update(key).digest()]);
     fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
   }
-  checkKey(fs.lstatSync(file, { bigint: true }));
+  checkKey(existing ?? fs.lstatSync(file, { bigint: true }));
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     checkKey(fs.fstatSync(fd, { bigint: true }));
@@ -50,8 +62,9 @@ function installationKey(folder: string, create: boolean): Buffer {
 }
 
 function checkKey(info: fs.BigIntStats): void {
-  if (!info.isFile() || info.nlink > 1n || info.size !== 64n)
-    throw new Error('Invalid restore identity.');
+  if (!info.isFile()) throw new Error('Invalid restore identity.');
+  if (info.nlink > 1n) throw new RestoreLinkError('installation key');
+  if (info.size !== 64n) throw new Error('Invalid restore identity.');
 }
 
 // Inodes and timestamps may change across mounts even with identical bytes.
@@ -63,13 +76,9 @@ function receipt(folder: string, key: Buffer, id: string, hash: string): string 
   return `owner-${id}-${tag}`;
 }
 
-export function recordOwnership(
-  folder: string,
-  file: string,
-  source: string,
-): { name: string; hash: string } {
+export function recordOwnership(folder: string, file: string, source: string): string {
   const hash = digest(source);
-  if (digest(file) !== hash) throw new Error('Restore copy differs from source.');
+  if (digest(file, true) !== hash) throw new Error('Restore copy differs from source.');
   const name = receipt(
     folder,
     installationKey(folder, true),
@@ -79,12 +88,18 @@ export function recordOwnership(
   // An empty directory cannot be hard-linked as an ordinary file. This
   // record alone never publishes anything: complete/ must be created last.
   fs.mkdirSync(path.join(folder, name), 0o700);
-  return { name, hash };
+  return name;
 }
 
-export function ownsPayload(folder: string, name: string, bytes: string): boolean {
+export function ownsPayload(
+  folder: string,
+  name: string,
+  bytes: string,
+  publishing = false,
+): boolean {
   const match = PROOF_NAME.exec(name);
   return (
-    !!match && name === receipt(folder, installationKey(folder, false), match[1], digest(bytes))
+    !!match &&
+    name === receipt(folder, installationKey(folder, false), match[1], digest(bytes, publishing))
   );
 }

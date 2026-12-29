@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  digest,
+  checkPayload,
   MANAGED_SUFFIX,
   ownsPayload,
   PROOF_NAME,
   recordOwnership,
+  RestoreLinkError,
 } from './restoreCopyProof';
 
 export const SQLITE_SIDE_FILE_SUFFIXES = ['-wal', '-shm', '-journal'];
@@ -112,13 +113,53 @@ function generationAt(dir: string): Generation | undefined {
 function copyPayload(dbPath: string, folder: string, file: string): void {
   fs.copyFileSync(dbPath, file, fs.constants.COPYFILE_EXCL);
   const payload = stat(file);
-  if (
-    !payload.isFile() ||
-    !payload.size ||
-    payload.size !== stat(dbPath).size ||
-    !contents(folder, [PAYLOAD])
-  )
+  checkPayload(payload, true);
+  if (!payload.size || payload.size !== stat(dbPath).size || !contents(folder, [PAYLOAD]))
     throw new Error('Incomplete pre-restore copy.');
+}
+
+function sameGeneration(folder: string, generation: Generation): boolean {
+  const current = generationAt(folder);
+  return (
+    !!current &&
+    current.proof.name === generation.proof.name &&
+    unchanged(generation.proof.stat, current.proof.stat) &&
+    unchanged(generation.dir, current.dir) &&
+    unchanged(generation.marker, current.marker)
+  );
+}
+
+// On a late link signal, retire only our own empty publication marker.
+// Never remove the suspect payload, key, receipt or an unfamiliar entry.
+function revokeMarker(folder: string, generation: Generation): void {
+  try {
+    if (!sameGeneration(folder, generation)) throw new Error('Uncertain restore marker.');
+    try {
+      fs.rmdirSync(path.join(folder, MARKER));
+    } catch {
+      // Some providers allow creation but deny deletion. An extra entry
+      // excludes the generation even after the contradictory signal clears.
+      if (!sameGeneration(folder, generation)) throw new Error('Uncertain restore marker.');
+      fs.mkdirSync(path.join(folder, 'rejected'), 0o700);
+    }
+  } catch {
+    console.warn('Could not withdraw the pre-restore marker. Isolate the generation.');
+  }
+}
+
+function confirmPublication(folder: string, file: string, generation: Generation): fs.BigIntStats {
+  try {
+    // The expected receipt binds the closed source hash. Recheck both
+    // the key and the payload after the marker, before switching.
+    if (!ownsPayload(folder, generation.proof.name, file, true))
+      throw new Error('Invalid pre-restore copy.');
+    const payload = stat(file);
+    checkPayload(payload, true);
+    return payload;
+  } catch (error) {
+    if (error instanceof RestoreLinkError) revokeMarker(folder, generation);
+    throw error;
+  }
 }
 
 // Replacing a payload, even by a byte-identical copy, changes both the file
@@ -153,17 +194,15 @@ export function publishRestoreCopy(dbPath: string, stamp: string): RestoreCopy {
     const expected = recordOwnership(folder, file, dbPath);
     fs.mkdirSync(path.join(folder, MARKER), 0o700);
     const generation = generationAt(folder);
-    // Shares can change inode or ctime between reads of identical bytes.
-    // Require equality with the closed source even when metadata looks stable.
-    if (generation?.proof.name !== expected.name || digest(file) !== expected.hash)
-      throw new Error('Invalid pre-restore copy.');
-    const payload = stat(file);
+    if (generation?.proof.name !== expected) throw new Error('Invalid pre-restore copy.');
+    const payload = confirmPublication(folder, file, generation);
     published.set(file, { file: mutationTimes(payload), directory: mutationTimes(generation.dir) });
     return { file, stat: payload, generation };
-  } catch {
+  } catch (error) {
     // The HTTP error handler logs the exception. Keep private paths out of it.
-    throw new Error('Pre-restore copy failed before replacement. Check the backups directory.');
+    if (error instanceof RestoreLinkError) throw error;
   }
+  throw new Error('Pre-restore copy failed before replacement. Check the backups directory.');
 }
 
 function standalone(file: string, managed: boolean): fs.BigIntStats | undefined {
@@ -203,23 +242,8 @@ export function verifiedBytes(copy: RestoreCopy, bytes: string): boolean {
   return ownsPayload(path.dirname(copy.file), generation.proof.name, bytes);
 }
 
-function sameProof(expected: Generation, current: Generation): boolean {
-  return (
-    current.proof.name === expected.proof.name && unchanged(expected.proof.stat, current.proof.stat)
-  );
-}
-
 export function sameCopy(copy: RestoreCopy): boolean {
-  if (copy.generation) {
-    const current = generationAt(path.dirname(copy.file));
-    if (
-      !current ||
-      !sameProof(copy.generation, current) ||
-      !unchanged(copy.generation.dir, current.dir) ||
-      !unchanged(copy.generation.marker, current.marker)
-    )
-      return false;
-  }
+  if (copy.generation && !sameGeneration(path.dirname(copy.file), copy.generation)) return false;
   const payload = standalone(copy.file, !!copy.generation);
   return !!payload && unchanged(copy.stat, payload);
 }

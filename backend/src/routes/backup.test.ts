@@ -3273,16 +3273,108 @@ describe('pre-restore retention', () => {
     });
   });
 
+  const installationKey = path.join(path.dirname(dbPath), '.carta-restore.key');
+
+  function reportMultipleLinks(target: string, via: string, late: boolean) {
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    const active = () => !late || fs.existsSync(marker(generation(500)));
+    if (via === 'path')
+      return vi.spyOn(fs, 'lstatSync').mockImplementation((name, options) => {
+        const info = stat(name, options);
+        if (info && name === target && active())
+          Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+        return info;
+      });
+    return vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+      const info = fstat(fd, options);
+      const expected = stat(target, { bigint: true, throwIfNoEntry: false });
+      if (expected && BigInt(info.ino) === expected.ino && active())
+        Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+      return info;
+    });
+  }
+
+  describe.each(['first', 'reused'])('multiple links on %s publication', (phase) => {
+    const savedKey = installationKey + '.saved';
+    beforeEach(() => {
+      if (fs.existsSync(installationKey)) fs.renameSync(installationKey, savedKey);
+    });
+    afterEach(() => {
+      if (fs.existsSync(installationKey)) fs.unlinkSync(installationKey);
+      if (fs.existsSync(savedKey)) fs.renameSync(savedKey, installationKey);
+    });
+    it.each([
+      ['key', 'path', false],
+      ['key', 'descriptor', false],
+      ['copy', 'path', false],
+      ['copy', 'descriptor', false],
+      ['key', 'path', true],
+      ['key', 'descriptor', true],
+      ['copy', 'path', true],
+      ['copy', 'descriptor', true],
+    ] as const)(
+      'rejects a signal on the %s via its %s (after marker: %s)',
+      async (object, via, late) => {
+        await withBackupFile(async (archive) => {
+          const { names, bytes } = populate(archive);
+          if (phase === 'reused') names.unshift(publishSynthetic(bytes));
+          const before = names.map(hash);
+          const key = phase === 'reused' ? fs.readFileSync(installationKey) : undefined;
+          expect(fs.existsSync(installationKey)).toBe(phase === 'reused');
+          await seedCocktail({ name: 'Previous' });
+          const inode = fs.statSync(dbPath).ino;
+          const current = generation(500);
+          const target = object === 'key' ? installationKey : file(current);
+          const signal = reportMultipleLinks(target, via, late);
+          const diagnostic = object === 'key' ? 'installation key' : 'new copy';
+          await expect(restoreBackup(archive)).rejects.toEqual(
+            new Error(
+              `Pre-restore copy failed before replacement. Multiple links reported for the ${diagnostic}.`,
+            ),
+          );
+          signal.mockRestore();
+          expect(fs.statSync(dbPath).ino).toBe(inode);
+          expect(await cocktailNames()).toEqual(['Previous']);
+          await request.get('/api/health').expect(200);
+          expect(writesPaused()).toBe(false);
+          expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, current].sort());
+          expect(names.map(hash)).toEqual(before);
+          expect(fs.existsSync(marker(current))).toBe(false);
+          expect(fs.existsSync(file(current))).toBe(true);
+          if (key) expect(fs.readFileSync(installationKey).equals(key)).toBe(true);
+        });
+      },
+    );
+  });
+
+  it.each([0, undefined])('accepts a link count of %s for the key and new copy', async (count) => {
+    await withBackupFile(async (archive) => {
+      await seedCocktail({ name: 'Previous' });
+      const stat = fs.lstatSync;
+      vi.spyOn(fs, 'lstatSync').mockImplementation((name, options) => {
+        const info = stat(name, options);
+        if (info && (name === installationKey || name === file(generation(500))))
+          Object.assign(info, { nlink: options?.bigint && count === 0 ? 0n : count });
+        return info;
+      });
+      const fstat = fs.fstatSync;
+      vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+        const value = fstat(fd, options);
+        if (value.isFile())
+          Object.assign(value, { nlink: options?.bigint && count === 0 ? 0n : count });
+        return value;
+      });
+      await restoreBackup(archive);
+      expect(await cocktailNames()).toEqual([]);
+      await checkCopy(generation(500), 'Previous');
+    });
+  });
+
   it('keeps live data and permits a retry when the key reports multiple links', async () => {
     await withBackupFile(async (archive) => {
       await seedCocktail({ name: 'Previous' });
-      const key = path.join(path.dirname(dbPath), '.carta-restore.key');
-      const stat = fs.lstatSync;
-      const count = vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
-        const info = stat(target, options);
-        if (info && target === key) Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
-        return info;
-      });
+      const count = reportMultipleLinks(installationKey, 'path', false);
       await expect(restoreBackup(archive)).rejects.toThrow('Pre-restore copy failed');
       count.mockRestore();
       expect(await cocktailNames()).toEqual(['Previous']);
