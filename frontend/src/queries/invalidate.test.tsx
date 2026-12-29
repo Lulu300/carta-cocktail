@@ -1,19 +1,25 @@
 import { afterEach, expect, it } from 'vitest';
+import { CancelledError } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 import userEvent from '@testing-library/user-event';
+import CocktailForm from '../components/admin/cocktails/CocktailForm';
 import { updateMenu, useMenuMutation } from '../components/admin/menus/useMenuMutation';
 import { menus, units } from '../services/api';
+import BottlesPage from '../pages/admin/BottlesPage';
 import CategoriesPage from '../pages/admin/CategoriesPage';
+import CocktailsPage from '../pages/admin/CocktailsPage';
 import IngredientsPage from '../pages/admin/IngredientsPage';
 import UnitsPage from '../pages/admin/UnitsPage';
 import {
+  buildBottle,
   buildCategoryListItem,
   buildCocktailDetail,
   buildCocktailIngredient,
   buildIngredientListItem,
   buildMenu,
   buildMenuCocktail,
+  buildPublicCocktail,
   buildShortage,
   buildUnitListItem,
 } from '../test/factories';
@@ -182,6 +188,161 @@ function recipe(field?: string) {
     ],
   });
 }
+
+function bottleRecipe(name: string) {
+  const bottle = buildBottle({ id: 1, name });
+  const cocktail = buildCocktailDetail({
+    id: 1,
+    name: 'Sour',
+    notes: 'Private note',
+    ingredients: [
+      buildCocktailIngredient({
+        id: 1,
+        sourceType: 'BOTTLE',
+        ingredient: null,
+        bottleId: bottle.id,
+        bottle,
+      }),
+      buildCocktailIngredient({
+        id: 2,
+        sourceType: 'CATEGORY',
+        ingredient: null,
+        category: bottle.category,
+        categoryId: bottle.categoryId,
+        preferredBottles: [{ id: 1, cocktailIngredientId: 2, bottleId: bottle.id, bottle }],
+      }),
+    ],
+  });
+  const menu = buildMenu({ id: 1, cocktails: [buildMenuCocktail({ id: 1, cocktail })] });
+  return { bottle, cocktail, menu };
+}
+
+async function startBottleRename(
+  user: ReturnType<typeof userEvent.setup>,
+  queryClient: ReturnType<typeof createQueryClient>,
+) {
+  const before = bottleRecipe('Diplomatico');
+  const after = bottleRecipe('Havana');
+  mockApiResponse('get', '/api/bottles', [before.bottle]);
+  mockApiResponse('get', '/api/categories', [buildCategoryListItem({ id: 1 })]);
+  const release = holdApiResponse('put', '/api/bottles/1', after.bottle);
+  const put = captureRequest('put', '/api/bottles/1');
+  const page = renderWithFeedback(<BottlesPage />, { queryClient });
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const name = dialog.getByDisplayValue(before.bottle.name);
+  await user.clear(name);
+  await user.type(name, after.bottle.name);
+  await user.click(dialog.getByRole('button', { name: 'Save' }));
+  expect(await put.body).toMatchObject({ name: after.bottle.name });
+  page.unmount();
+  mockApiResponse('get', '/api/bottles', [after.bottle]);
+  return { before, after, release, put };
+}
+
+it.each(['fresh', 'pending'])(
+  'finds only the new bottle name after leaving a pending PUT with %s recipe reads',
+  async (state) => {
+    const user = userEvent.setup();
+    const queryClient = freshCache();
+    const { before, after, release, put } = await startBottleRename(user, queryClient);
+    const guest = buildPublicCocktail({ id: 1, name: before.cocktail.name });
+    queryClient.setQueryData(qk.publicCocktail(1, 'guest'), guest);
+    queryClient.setQueryData(qk.cocktail(2), { ...before.cocktail, id: 2 });
+    queryClient.setQueryData(qk.units, [unit]);
+    const inactive = captureRequest('get', '/api/cocktails/2');
+
+    const targets = [
+      { key: qk.cocktails, path: '/api/cocktails', from: [before.cocktail], to: [after.cocktail] },
+      { key: qk.cocktail(1), path: '/api/cocktails/1', from: before.cocktail, to: after.cocktail },
+      { key: qk.menu(1), path: '/api/menus/1', from: before.menu, to: after.menu },
+    ];
+    const open = () => {
+      renderWithFeedback(<CocktailsPage />, { queryClient });
+      renderHook(() => [useCocktail(1), useMenu(1)], { queryClient });
+    };
+    const first: (() => void)[] = [];
+    if (state === 'pending') {
+      const requests = targets.map(({ path, from }) => {
+        first.push(holdApiResponse('get', path, from));
+        return captureRequest('get', path);
+      });
+      open();
+      await Promise.all(requests.map((read) => read.body));
+    } else {
+      for (const { key, from } of targets) queryClient.setQueryData(key, from);
+    }
+    const initial = targets.map(
+      ({ key }) => queryClient.getQueryCache().find({ queryKey: key })?.promise,
+    );
+    const reads = targets.map(({ path, to }) => {
+      mockApiResponse('get', path, to);
+      return captureRequest('get', path);
+    });
+    release();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    if (state === 'fresh') {
+      expect(reads.map((read) => read.count())).toEqual([0, 0, 0]);
+      open();
+    }
+    first.forEach((finish) => finish());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect.soft(reads.map((read) => read.count())).toEqual([1, 1, 1]);
+    for (const { key, to } of targets) {
+      expect.soft(queryClient.getQueryData(key)).toEqual(to);
+      expect
+        .soft(queryClient.getQueryState(key)?.dataUpdateCount)
+        .toBe(state === 'pending' ? 1 : 2);
+    }
+    expect.soft(queryClient.getQueryState(qk.cocktail(2))?.isInvalidated).toBe(true);
+    expect(inactive.count()).toBe(0);
+    expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryData(qk.publicCocktail(1, 'guest'))).toEqual(guest);
+    checkUnrelated(queryClient);
+    const search = screen.getByPlaceholderText('Search...');
+    const heading = () => screen.queryByRole('heading', { name: 'Sour' });
+    await user.type(search, before.bottle.name);
+    expect.soft(heading()).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, after.bottle.name);
+    expect.soft(heading()).toBeVisible();
+    expect(put.count()).toBe(1);
+    if (state === 'pending') {
+      for (const promise of initial) await expect(promise).rejects.toBeInstanceOf(CancelledError);
+    }
+  },
+);
+
+it.each([200, 429])(
+  'keeps recipe edits and the changed preference after GET %i following a bottle rename',
+  async (status) => {
+    const user = userEvent.setup();
+    const queryClient = freshCache();
+    const { before, after, release, put } = await startBottleRename(user, queryClient);
+    queryClient.setQueryData(qk.cocktail(1), before.cocktail);
+    const path = '/api/cocktails/1';
+    mockApiResponse('get', path, status === 200 ? after.cocktail : { error: 'Busy' }, status);
+    const reads = captureRequest('get', path);
+    const writes = captureRequest('put', path);
+    renderWithFeedback(<CocktailForm id={1} />, { queryClient });
+    const preference = await screen.findByRole('checkbox', { name: before.bottle.name });
+    expect(preference).toBeChecked();
+    await user.click(preference);
+    await user.type(screen.getByDisplayValue('Sour'), ' draft');
+    expect(reads.count()).toBe(0);
+    release();
+    await screen.findByRole('checkbox', { name: after.bottle.name });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(reads.count()).toBe(1);
+    expect(queryClient.getQueryState(qk.cocktail(1))?.status).toBe(
+      status === 200 ? 'success' : 'error',
+    );
+    expect(screen.getByRole('checkbox', { name: after.bottle.name })).not.toBeChecked();
+    expect(screen.getByDisplayValue('Sour draft')).toBeVisible();
+    expect(writes.count()).toBe(0);
+    expect(put.count()).toBe(1);
+  },
+);
 
 const catalogs = [
   {
