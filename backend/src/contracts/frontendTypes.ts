@@ -31,6 +31,7 @@ import type * as units from '../validation/units';
  */
 
 export { SOURCE_KEYS, SOURCE_TYPES } from '../validation/cocktails';
+export { MAX_EVENING_GLASSES } from '../validation/availability';
 export { MENU_TYPES } from '../validation/menus';
 export { COMPOSITION_REFUSALS } from '../validation/menuComposition';
 export { UNIT_MENU_DISPLAYS } from '../validation/units';
@@ -84,6 +85,8 @@ export type IngredientAvailability = z.output<typeof availability.IngredientAvai
 export type LowStockResource = z.output<typeof availability.LowStockResource>;
 export type CocktailAvailability = z.output<typeof availability.CocktailAvailability>;
 export type CocktailAvailabilities = z.output<typeof availability.CocktailAvailabilities>;
+export type EveningSimulation = z.output<typeof availability.EveningSimulation>;
+export type EveningPlan = z.input<typeof availability.EveningPlan>;
 export type MenuSection = z.output<typeof menuSections.MenuSection>;
 export type MenuSectionWrite = z.output<typeof menuSections.MenuSectionWrite>;
 export type CompositionChange = z.output<typeof menuComposition.CompositionChange>;

@@ -3,14 +3,36 @@ import { AuthRequest } from '../middleware/auth';
 import {
   calculateCocktailAvailability,
   calculateAllCocktailsAvailability,
+  simulateEvening,
 } from '../services/availabilityService';
 import { valid, validate } from '../validation/validate';
 import { idRequest } from '../validation/common';
 import { apiDocs } from '../openapi/routeDoc';
-import { CocktailAvailabilities, CocktailAvailability } from '../validation/availability';
+import {
+  CocktailAvailabilities,
+  CocktailAvailability,
+  EveningSimulation,
+  eveningRequest,
+} from '../validation/availability';
 
 const router = Router();
 const doc = apiDocs('Availability');
+
+router.post(
+  '/evening',
+  doc({
+    operationId: 'simulateEvening',
+    summary: 'Check the combined stock needed for an evening without changing it',
+    description:
+      'List each recipe once. Category totals include named bottles. Any unmeasured or unresolved line prevents confirmation.',
+    responses: { 200: EveningSimulation },
+    errors: { 404: 'A selected cocktail does not exist.' },
+  }),
+  validate(eveningRequest),
+  async (_req: AuthRequest, res: Response) => {
+    res.json(await simulateEvening(valid<typeof eveningRequest>(res).body));
+  },
+);
 
 router.get(
   '/cocktails/:id',
