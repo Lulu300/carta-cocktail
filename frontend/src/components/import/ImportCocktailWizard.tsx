@@ -32,6 +32,7 @@ import {
   initialCocktailImportState,
   isBatch,
   type CocktailImportAction,
+  type CocktailImportState,
   type CocktailImportStep,
   type ImportRefusal,
 } from './importCocktailReducer';
@@ -60,6 +61,37 @@ const STEP_INDICATOR_INDEX: Partial<Record<CocktailImportStep, number>> = {
   resolve: 1,
   confirm: 2,
 };
+
+function useRecipeScreen(state: CocktailImportState, pending: boolean) {
+  const { t } = useTranslation();
+  const labels = {
+    upload: t('cocktails.importWizard.steps.upload'),
+    previewing: t('common.loading'),
+    resolve: t('cocktails.importWizard.steps.resolve'),
+    confirm: t('cocktails.importWizard.steps.confirm'),
+    submitting: t('cocktails.importWizard.importing'),
+    success: t('cocktails.importWizard.success'),
+    error: t('cocktails.importWizard.error'),
+    batchSummary: t('cocktails.importWizard.batchComplete'),
+  };
+  // The pending mutation disables the focused action without changing the reducer step.
+  const screen = state.step === 'confirm' && pending ? 'submitting' : state.step;
+  let stepLabel = labels[screen];
+  if (isBatch(state) && screen !== 'upload' && screen !== 'batchSummary') {
+    const progress = t('cocktails.importWizard.batchProgress', {
+      current: state.currentIndex + 1,
+      total: state.recipes.length,
+      name: currentRecipe(state)?.cocktail.name,
+    });
+    stepLabel = screen === 'submitting' ? progress : `${stepLabel} · ${progress}`;
+  }
+  return {
+    steps: [labels.upload, labels.resolve, labels.confirm],
+    currentStep: STEP_INDICATOR_INDEX[state.step] ?? null,
+    screenId: `${state.currentIndex}-${screen}`,
+    stepLabel,
+  };
+}
 
 // The backend's message, and the recipe rows or inputs its refusal names
 function refusalOf(error: unknown, fallback: string): ImportRefusal {
@@ -138,6 +170,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
     },
   });
   const recipe = currentRecipe(state);
+  const screen = useRecipeScreen(state, confirmMutation.isPending);
   const active = state.preview && recipeBottleChoices(state.preview, state.resolutions, lists);
   const fallbackError = t('common.error');
 
@@ -275,16 +308,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   };
 
   return (
-    <WizardModal
-      title={t('cocktails.importWizard.title')}
-      steps={[
-        t('cocktails.importWizard.steps.upload'),
-        t('cocktails.importWizard.steps.resolve'),
-        t('cocktails.importWizard.steps.confirm'),
-      ]}
-      currentStep={STEP_INDICATOR_INDEX[state.step] ?? null}
-      onClose={close}
-    >
+    <WizardModal title={t('cocktails.importWizard.title')} {...screen} onClose={close}>
       {isBatch(state) && state.step !== 'batchSummary' && <BatchProgress state={state} />}
       {renderStep()}
     </WizardModal>

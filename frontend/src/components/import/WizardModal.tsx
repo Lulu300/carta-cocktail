@@ -1,8 +1,15 @@
-import type { ReactNode, Ref } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import Modal from '../ui/Modal';
 import { cx } from '../ui/classNames';
 
-interface WizardModalProps {
+interface StepContentProps {
+  /** A change of screen moves focus. A new translation of its name must not. */
+  screenId: string;
+  stepLabel: string;
+  children: ReactNode;
+}
+
+interface WizardModalProps extends StepContentProps {
   title: string;
   /** Name of each step, shown next to its number (on a narrow screen, the current step only). */
   steps: string[];
@@ -10,8 +17,34 @@ interface WizardModalProps {
   currentStep: number | null;
   onClose: () => void;
   footer?: ReactNode;
-  children: ReactNode;
   ref?: Ref<HTMLDialogElement>;
+}
+
+// Modal mounts its body after showModal(). Keep the same dialog open and focus
+// the step, never the action that replaces Next.
+function StepContent({ screenId, stepLabel, children }: StepContentProps) {
+  const content = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = content.current;
+    const dialog = node?.closest('dialog');
+    if (!node || !dialog) return;
+    // A request can finish while the admin is deciding whether to discard the file.
+    if (!document.activeElement?.closest('dialog[open][role="alertdialog"]')) {
+      node.focus({ preventScroll: true });
+    }
+    dialog.scrollTop = 0;
+    // Keep the focused step when a second press lands where the old footer was.
+    const keepStepFocus = (event: MouseEvent) => {
+      if (event.detail > 1 && document.activeElement === node) event.preventDefault();
+    };
+    dialog.addEventListener('mousedown', keepStepFocus);
+    return () => dialog.removeEventListener('mousedown', keepStepFocus);
+  }, [screenId]);
+  return (
+    <section ref={content} aria-label={stepLabel} tabIndex={-1}>
+      {children}
+    </section>
+  );
 }
 
 function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: number }) {
@@ -60,6 +93,8 @@ export default function WizardModal({
   title,
   steps,
   currentStep,
+  screenId,
+  stepLabel,
   onClose,
   footer,
   children,
@@ -77,7 +112,9 @@ export default function WizardModal({
       closeOnBackdrop={false}
     >
       {currentStep !== null && <StepIndicator steps={steps} currentStep={currentStep} />}
-      {children}
+      <StepContent screenId={screenId} stepLabel={stepLabel}>
+        {children}
+      </StepContent>
     </Modal>
   );
 }

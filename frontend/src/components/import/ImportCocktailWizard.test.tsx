@@ -45,6 +45,8 @@ import type {
 import '../../i18n/admin';
 import i18n from '../../i18n';
 import ImportCocktailWizard from './ImportCocktailWizard';
+import { escapeDialog, openPage, uploadImport } from '../../test/unsavedChanges';
+import CocktailsPage from '../../pages/admin/CocktailsPage';
 
 const mockLoadAsync = vi.fn();
 
@@ -220,7 +222,80 @@ function closeButtonOfScreen() {
   return screen.getAllByRole('button', { name: 'Close' }).at(-1)!;
 }
 
+function expectStepFocus(name: string) {
+  expect(screen.getByRole('region', { name })).toHaveFocus();
+}
+
 describe('ImportCocktailWizard', () => {
+  it('leaves the discard question focused when the preview finishes behind it', async () => {
+    const release = holdApiResponse(
+      'post',
+      '/api/cocktails/import/preview',
+      matchedPreview('Punch'),
+    );
+    const admin = openPage('cocktails', { list: <CocktailsPage /> });
+    await uploadImport(admin, new File([JSON.stringify(recipe('Punch'))], 'punch.json'));
+    await admin.click(screen.getByRole('button', { name: 'Next' }));
+    expectStepFocus('Loading...');
+    escapeDialog();
+    const stay = screen.getByRole('button', { name: 'Stay' });
+    expect(stay).toHaveFocus();
+    release();
+    await screen.findByText('All dependencies are resolved');
+    expect(stay).toHaveFocus();
+    await admin.click(stay);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('focuses each screen in one dialog and leaves the field alone when the stock arrives', async () => {
+    const preview = holdApiResponse('post', '/api/cocktails/import/preview', bottleToCreatePreview);
+    const stock = holdApiResponse('get', '/api/bottles', [buildBottle({ name: 'Other' })]);
+    const submit = holdApiResponse('post', '/api/cocktails/import/confirm', buildCocktail());
+    const writes = captureRequest('post', '/api/cocktails/import/confirm');
+    const queryClient = createTestQueryClient();
+    render(<ImportCocktailWizard onClose={vi.fn()} />, { queryClient });
+    const dialog = screen.getByRole('dialog');
+    expectStepFocus('Choose a file');
+    uploadJson(recipe('Daiquiri'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    expectStepFocus('Loading...');
+    preview();
+    const capacity = await screen.findByLabelText(/Capacity/);
+    expectStepFocus('Check the ingredients');
+    await user.clear(capacity);
+    await user.keyboard('81');
+    stock();
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: qk.bottles })).toBe(0));
+    await act(() => i18n.changeLanguage('fr'));
+    expect(screen.getByRole('region', { name: 'Vérifier les ingrédients' })).toContainElement(
+      capacity,
+    );
+    expect(capacity).toHaveFocus();
+    await user.keyboard('5');
+    expect(capacity).toHaveValue(815);
+    await act(() => i18n.changeLanguage('en'));
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expectStepFocus('Confirm');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expectStepFocus('Check the ingredients');
+    screen.getByRole('button', { name: 'Next' }).focus();
+    await user.keyboard('{Enter>3/}');
+    expectStepFocus('Confirm');
+    expect(writes.count()).toBe(0);
+    await confirmImport();
+    expect(await writes.body).toMatchObject({
+      resolutions: { bottleOccurrences: { 0: { data: { capacityMl: 815 } } } },
+    });
+    expect(await screen.findByRole('region', { name: 'Importing...' })).toHaveFocus();
+    submit();
+    await screen.findByText('Cocktail imported successfully!');
+    expectStepFocus('Cocktail imported successfully!');
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(writes.count()).toBe(1);
+  });
+
   it('imports a single JSON recipe and sends no NaN', async () => {
     answerPreview = () => HttpResponse.json(bottleToCreatePreview);
     render(<ImportCocktailWizard onClose={vi.fn()} />);
@@ -926,6 +1001,7 @@ describe('ImportCocktailWizard', () => {
         mockApiResponse('get', '/api/bottles', stock);
         await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
         await screen.findByRole('button', { name: /Maison .*Choice required/ });
+        expectStepFocus('Check the ingredients');
         const list = screen.getByLabelText('Existing entry');
         expect(list).toHaveValue('');
         expect(within(list).queryByRole('option', { name: /#32/ })).toBeNull();
@@ -1859,16 +1935,21 @@ describe('ImportCocktailWizard', () => {
 
     // Under a category to create, both bottles are new. Its destination makes one of them known
     expect(await screen.findByRole('button', { name: /^Maison .*To create/ })).toBeInTheDocument();
+    expectStepFocus('Check the ingredients · Importing 2 of 2: Punch');
     const [useCategory] = screen.getAllByRole('button', { name: 'Use existing' });
     await press(useCategory!);
     expect(useCategory).toHaveFocus();
     expect(screen.getByRole('button', { name: /^Maison .*Match found/ })).toBeInTheDocument();
     await press(screen.getByLabelText(/Capacity/), '800');
     await press(screen.getByRole('button', { name: 'Next' }));
+    expectStepFocus('Confirm · Importing 2 of 2: Punch');
     await press(await screen.findByRole('button', { name: 'Confirm import' }));
-    await press(await screen.findByRole('button', { name: 'Refresh matches' }));
+    const refresh = await screen.findByRole('button', { name: 'Refresh matches' });
+    expectStepFocus('Import error · Importing 2 of 2: Punch');
+    await press(refresh);
 
     const row = await screen.findByRole('button', { name: /^Maison .*Choice required/ });
+    expectStepFocus('Check the ingredients · Importing 2 of 2: Punch');
     // Folded if the preview came before the refreshed stock: the bottle was still a match
     if (row.getAttribute('aria-expanded') === 'false') await press(row);
     const [destination, maison] = screen.getAllByLabelText('Existing entry');
@@ -1881,6 +1962,7 @@ describe('ImportCocktailWizard', () => {
     await press(await screen.findByRole('button', { name: 'Confirm import' }));
 
     expect(await screen.findByText('Batch import complete')).toBeInTheDocument();
+    expectStepFocus('Batch import complete');
     expect(confirmations.map(({ resolutions }) => resolutions.bottleOccurrences)).toMatchObject([
       {},
       { 0: { action: 'use_existing', existingId: 1 }, 1: { data: { capacityMl: 800 } } },
@@ -2241,10 +2323,13 @@ describe('ImportCocktailWizard', () => {
     uploadJson(recipe('Mojito'));
     await user.click(await screen.findByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Server down')).toBeInTheDocument();
+    expectStepFocus('Import error');
     await user.click(screen.getByRole('button', { name: 'Back' }));
+    expectStepFocus('Choose a file');
 
     await user.click(await screen.findByRole('button', { name: 'Next' }));
     await user.click(await screen.findByRole('button', { name: 'Back' }));
+    expectStepFocus('Choose a file');
     expect(
       await screen.findByText('Drop a JSON or ZIP file here or click to browse'),
     ).toBeInTheDocument();
@@ -2259,6 +2344,7 @@ describe('ImportCocktailWizard', () => {
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('All dependencies are resolved')).toBeInTheDocument();
+    expectStepFocus('Check the ingredients');
   });
 
   it('warns when an existing list cannot be loaded', async () => {
@@ -2430,6 +2516,7 @@ describe('ImportCocktailWizard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: 'Next' })).toBeInTheDocument();
+    expectStepFocus('Check the ingredients');
   });
 
   it('names the row of an existing item deleted before the confirmation', async () => {

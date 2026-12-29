@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type Dispatch, type ReactNode } from 'react';
+import { useRef, type Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useQueryClient } from '@tanstack/react-query';
@@ -255,31 +255,6 @@ function Upload({
   );
 }
 
-// The modal mounts its body only after showModal(). Keep it open across steps and
-// focus the new content, never the action that replaces Next in the footer.
-function StepContent({ label, children }: { label: string; children: ReactNode }) {
-  const content = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const node = content.current;
-    if (!node) return;
-    node.focus({ preventScroll: true });
-    const dialog = node.closest('dialog');
-    if (!dialog) return;
-    dialog.scrollTop = 0;
-    // Keep the focused step when a second press lands where the old footer was.
-    const keepStepFocus = (event: MouseEvent) => {
-      if (event.detail > 1 && document.activeElement === node) event.preventDefault();
-    };
-    dialog.addEventListener('mousedown', keepStepFocus);
-    return () => dialog.removeEventListener('mousedown', keepStepFocus);
-  }, [label]);
-  return (
-    <section ref={content} aria-label={label} tabIndex={-1} className="space-y-4">
-      {children}
-    </section>
-  );
-}
-
 function useBlockingReasons(
   draft: BottleImportDraft | undefined,
   existingCategories: Category[],
@@ -484,15 +459,17 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
         t('bottles.importWizard.steps.confirm'),
       ]}
       currentStep={STEP_INDICATOR_INDEX[step] ?? null}
+      screenId={step}
+      stepLabel={label}
       onClose={close}
       footer={footer()}
     >
-      <StepContent label={label}>
+      <div className="space-y-4">
         <StockNotice state={state} />
         {waitingForCategories}
         {blockingWarning}
         {screen()}
-      </StepContent>
+      </div>
     </WizardModal>
   );
 }

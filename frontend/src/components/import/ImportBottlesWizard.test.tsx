@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  act,
   createTestQueryClient,
   render,
   screen,
@@ -1385,6 +1386,36 @@ describe('bottle import recovery', () => {
   const preview = '/api/bottles/import/preview';
   const button = (name: string) => screen.getByRole('button', { name });
   const focused = (name: string) => expect(screen.getByRole('region', { name })).toHaveFocus();
+
+  it('keeps focus during translation and moves it off Next before another Enter', async () => {
+    const release = holdApiResponse('post', preview, samplePreview);
+    const attempts = captureRequest('post', confirm);
+    const user = userEvent.setup();
+    render(<ImportBottlesWizard onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await user.upload(fileInput(), new File(['x'], 'bottles.json'));
+    await user.click(button('Next'));
+    focused('Loading...');
+    release();
+    const name = await screen.findByLabelText('Name');
+    focused('Check the rows');
+    await user.click(name);
+    await act(() => i18n.changeLanguage('fr'));
+    expect(screen.getByRole('region', { name: 'Vérifier les lignes' })).toContainElement(name);
+    expect(name).toHaveFocus();
+    await act(() => i18n.changeLanguage('en'));
+    for (const keys of ['{Enter}{Enter}', '{Enter>6/}']) {
+      button('Next').focus();
+      await user.keyboard(keys);
+      focused('Import summary');
+      expect(attempts.count()).toBe(0);
+      await user.click(button('Back'));
+      focused('Check the rows');
+    }
+    await user.click(button('Back'));
+    focused('Choose a file');
+    expect(screen.getByRole('dialog')).toBe(dialog);
+  });
 
   it.each([400, 409, 413, 429])(
     'keeps the edited category, skipped row and file on %i and submits only the correction',
