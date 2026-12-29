@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/pages/public/PublicCocktailItem.tsx, frontend/src/pages/public/PublicCocktailItem.test.tsx, frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/index.css, e2e/tests/public-layout.spec.ts, e2e/tests/personal-bottle-menu.spec.ts, docs/plan/tasks/E-139-public-header-dashboard-link.md, docs/plan/tasks/E-144-public-js-headroom-after-menu.md, docs/plan/tasks/E-145-public-location-text-and-dialog.md]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch: fix/E-96-menu-names-cut
-pr:
+pr: 505
 ---
 
 ## Contexte
@@ -53,10 +53,10 @@ Un nom de 63 lettres sans espace est coupé par la carte de sa catégorie, à 37
 
 ## Critères d'acceptation
 
-- [ ] À 375 px et texte à 200 %, les noms ordinaires de cocktails sont entiers en liste, dans les deux langues.
-- [ ] Dans les mêmes conditions, le badge d’indisponibilité est entier.
-- [ ] Un nom de cocktail ou de bouteille sans espace est entier à 320 et 375 px, à taille normale et à 200 %.
-- [ ] La présentation à taille normale ne change pas pour les noms ordinaires.
+- [x] À 375 px et texte à 200 %, les noms ordinaires de cocktails sont entiers en liste, dans les deux langues.
+- [x] Dans les mêmes conditions, le badge d’indisponibilité est entier.
+- [x] Un nom de cocktail ou de bouteille sans espace est entier à 320 et 375 px, à taille normale et à 200 %.
+- [x] La présentation à taille normale ne change pas pour les noms ordinaires.
 
 ## Tests à ajouter ou adapter
 
@@ -112,3 +112,4 @@ Un nom de 63 lettres sans espace est coupé par la carte de sa catégorie, à 37
 - 2026-12-29 — Historique, revisite hors ligne et reconnexion passent avec 20, 12 et 17 départs sur le profil public et 20, 11 et 17 sur mobile. Les causes et le coût public du premier échec de `270a0435` restent inconnus. La vérification complète du dernier commit propre, sa relecture indépendante et la CI restent à établir.
 - 2026-12-29 — Ciblé sur `3988b528` contre `ba821b35` réussi (23/23 commandes, 88/88 résultats Playwright). À 320 px, filtrer sur Suze puis effacer rétablit Campari sans alerte ResizeObserver observée. Les quatre GET en 499 relèvent du profil principal (466 départs, réserve de 134). Public et mobile comptent chacun 344 départs sans 499. Les 346 départs publics dont un 499, compteur maximal de 345, concernent `f61edf48`. Sur le seul build local de `3988b528`, le JS initial pèse 139 961 octets gzip niveau 9, marge de 39. Les noms de fichiers générés expliquent les 9 octets de plus que sur `6f9f2093`.
 - 2026-12-29 — Ciblé réussi sur `3f3bdd25` contre `008e5c4c` (23/23 commandes, 88/88 résultats Playwright). Sur ce seul build local, le JS initial pèse 139 972 octets gzip niveau 9, soit 28 de marge. Les références aux fichiers renommés dans le script d’entrée expliquent les 11 octets de plus que sur `3988b528`. Les traductions administrateur restent différées, hors précache. Les départs incluent six GET en 499 sans réponse amont ni compteur individuel (quatre sur le profil principal, deux sur les menus). Réserve minimale de 134 sur 600, aucun 429.
+- 2026-12-29 — Après #504, ciblé sur `feb5ade8` contre `6c0ba76e` réussi (23/23 commandes, 88/88 résultats Playwright). Les parcours de bouteilles à 320 px et de disposition à 375 px passent avec 29 et 13 départs. Réserve minimale de 134 sur 600, cinq GET sans réponse inclus, aucun 429. Sur ce build local, le JS initial reste à 139 972 octets gzip niveau 9, marge de 28. Les messages administrateur restent différés. Les mesures bilingues précédentes complètent les parcours. Le rapport complet du dernier commit et la relecture sont à suivre dans la PR #505.
