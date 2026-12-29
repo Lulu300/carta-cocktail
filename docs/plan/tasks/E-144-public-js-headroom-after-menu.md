@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: [E-96]
-touches: [frontend/src/App.tsx, frontend/src/App.test.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/layout/AdminLayout.test.tsx, frontend/src/i18n/bundles.test.ts]
+touches: [frontend/src/App.tsx, frontend/src/App.test.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/layout/AdminLayout.test.tsx, frontend/src/i18n/bundles.test.ts, frontend/src/i18n/admin.ts, frontend/vite.config.ts, docs/agents/frontend.md]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch: feature/E-144-public-js-headroom-after-menu
 pr:
@@ -50,4 +50,5 @@ Préserver les contrats et caches de [C-79](C-79-public-performance-baseline.md)
 - 2026-12-29 — CSS initial inchangé à 13 930 octets, précache des mêmes 20 fichiers, de 306 091 à 304 706. La distribution compte 191 fichiers JavaScript au lieu de 196, cinq petits modules partagés rejoignant le cadre. Le cadre et les messages passent de 46 167 à 46 867 octets, moins que le gain de l’entrée.
 - 2026-12-29 — Chromium 1255 sans interface, distribution et API simulée sur un port local, avant et après. À froid, neuf scripts pour chaque page invitée des deux côtés, un de moins sur la connexion et cinq de moins sur chacune des quatorze adresses admin ouvertes directement. Même nombre d’étapes successives, mêmes appels API, aucun fichier nouveau. À chaud, aucun script redemandé au serveur. La navigation interne charge les mêmes fichiers en une étape. Onze parcours passent sur les deux versions, dont 404, 401, 429, iframe, retour après connexion avec paramètres et fragment, import lent ou en échec, brouillon et réouverture hors ligne.
 - 2026-12-29 — `App.test.tsx` utilise désormais le vrai cadre. Ses tests de comportement passent aussi sur l’ancien produit. Seuls y échouent les deux contrôles de structure adaptés, dont celui de `bundles.test.ts` qui interdit la liste des pages admin dans le premier chargement. Lint, formatage et types réussis. Couverture à deux workers sur `09b4bbdc`, 3 367 tests dans 194 fichiers, 99,72 % des lignes, 96,32 % des branches et 18 lignes modifiées sur 18.
+- 2026-12-29 — Relecture locale de `84e7f0e2`, un constat mineur. Extension de `touches` à `vite.config.ts`, `i18n/admin.ts` et `docs/agents/frontend.md`, dont les explications situaient encore les pages admin et leurs listes de préchargement dans `App.tsx` et l’entrée. Commentaires et guide seulement, aucune logique modifiée. Le guide indique où déclarer une page et son adresse. Les neuf scripts invités cités plus haut sont ceux de `/assets/`. `theme-init.js`, inchangé et hors budget, s’y ajoute.
 - 2026-12-29 — Reprise avec les vérifications réelles `--targeted` puis `--full`, qui rejoueront les parcours sur piles isolées, la PR, la CI et la relecture indépendante. Les critères restent ouverts jusque-là. Refaire la mesure si la base avance.
