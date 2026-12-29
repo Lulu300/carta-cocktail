@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { CancelledError } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
+import { Route, Routes } from 'react-router-dom';
 import { server } from '../test/msw/server';
 import userEvent from '@testing-library/user-event';
 import CocktailForm from '../components/admin/cocktails/CocktailForm';
@@ -10,6 +11,7 @@ import BottlesPage from '../pages/admin/BottlesPage';
 import CategoriesPage from '../pages/admin/CategoriesPage';
 import CocktailsPage from '../pages/admin/CocktailsPage';
 import IngredientsPage from '../pages/admin/IngredientsPage';
+import MenuBottleEditPage from '../pages/admin/MenuBottleEditPage';
 import UnitsPage from '../pages/admin/UnitsPage';
 import {
   buildBottle,
@@ -18,6 +20,7 @@ import {
   buildCocktailIngredient,
   buildIngredientListItem,
   buildMenu,
+  buildMenuBottle,
   buildMenuCocktail,
   buildPublicCocktail,
   buildShortage,
@@ -26,6 +29,7 @@ import {
 import { clearToasts, renderWithFeedback } from '../test/feedback';
 import { captureRequest, holdApiResponse, mockApiResponse, mockItemInUse } from '../test/msw/utils';
 import { act, renderHook, screen, waitFor, within } from '../test/test-utils';
+import type { CocktailDetail, MenuDetail } from '../types';
 import {
   useCocktail,
   useCocktails,
@@ -189,8 +193,27 @@ function recipe(field?: string) {
   });
 }
 
+function withoutFields<T extends object, K extends keyof T>(source: T, ...keys: K[]): Omit<T, K> {
+  const copy = { ...source };
+  for (const key of keys) delete copy[key];
+  return copy;
+}
+
+// Menu details embed recipe lines, but only the recipe endpoints include preferences.
+function recipeMenu(id: number, detail: CocktailDetail) {
+  const entry = buildMenuCocktail({ id: 1, menuId: id, cocktail: detail });
+  const cocktail = {
+    ...withoutFields(detail, 'instructions', 'menus'),
+    ingredients: detail.ingredients.map((line) => ({
+      ...withoutFields(line, 'preferredBottles'),
+      bottle: line.bottle && withoutFields(line.bottle, 'category'),
+    })),
+  };
+  return buildMenu({ id, cocktails: [{ ...entry, cocktail }] });
+}
+
 function bottleRecipe(name: string) {
-  const bottle = buildBottle({ id: 1, name });
+  const bottle = buildBottle({ id: 1, name, isApero: true });
   const cocktail = buildCocktailDetail({
     id: 1,
     name: 'Sour',
@@ -213,8 +236,7 @@ function bottleRecipe(name: string) {
       }),
     ],
   });
-  const menu = buildMenu({ id: 1, cocktails: [buildMenuCocktail({ id: 1, cocktail })] });
-  return { bottle, cocktail, menu };
+  return { bottle, cocktail, menu: recipeMenu(1, cocktail) };
 }
 
 async function startBottleRename(
@@ -280,6 +302,7 @@ it.each(['fresh', 'pending'])(
     const initial = targets.map(
       ({ key }) => queryClient.getQueryCache().find({ queryKey: key })?.promise,
     );
+    // Count the next visit or replacement reads of these three endpoints, excluding held GETs.
     const reads = targets.map(({ path, to }) => {
       mockApiResponse('get', path, to);
       return captureRequest('get', path);
@@ -299,6 +322,8 @@ it.each(['fresh', 'pending'])(
         .soft(queryClient.getQueryState(key)?.dataUpdateCount)
         .toBe(state === 'pending' ? 1 : 2);
     }
+    const menu = queryClient.getQueryData<MenuDetail>(qk.menu(1));
+    expect(menu?.cocktails[0]?.cocktail.ingredients[0]?.bottle?.name).toBe(after.bottle.name);
     expect.soft(queryClient.getQueryState(qk.cocktail(2))?.isInvalidated).toBe(true);
     expect(inactive.count()).toBe(0);
     expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
@@ -318,6 +343,50 @@ it.each(['fresh', 'pending'])(
     }
   },
 );
+
+it('replaces the visible bottle name in the aperitif menu once the pending PUT succeeds', async () => {
+  const queryClient = freshCache();
+  const { before, after, release, put } = await startBottleRename(userEvent.setup(), queryClient);
+  const menu = buildMenu({
+    id: 5,
+    type: 'APEROS',
+    slug: 'aperitifs',
+    bottles: [buildMenuBottle({ id: 1, menuId: 5, bottle: before.bottle })],
+  });
+  const path = '/api/menus/5';
+  mockApiResponse('get', path, menu);
+  const initial = captureRequest('get', path);
+  renderWithFeedback(
+    <Routes location="/admin/menus/5/bottles">
+      <Route path="/admin/menus/:id/bottles" element={<MenuBottleEditPage />} />
+    </Routes>,
+    { queryClient },
+  );
+  const card = (await screen.findByRole('heading', { name: 'Bottles' })).closest('section')!;
+  const row = () => within(within(card).getByRole('listitem'));
+  expect(row().getByText(before.bottle.name)).toBeVisible();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(initial.count()).toBe(1);
+
+  const finish = holdApiResponse('get', path, {
+    ...menu,
+    bottles: [buildMenuBottle({ id: 1, menuId: 5, bottle: after.bottle })],
+  });
+  const detail = captureRequest('get', path);
+  const exclusions = captureRequest('get', '/api/menu-bottles/menu/5/exclusions');
+  const summary = captureRequest('get', '/api/menus');
+  await act(async () => {
+    release();
+    await detail.body;
+  });
+  expect(row().getByText(before.bottle.name)).toBeVisible();
+  finish();
+  await waitFor(() => expect(row().getByText(after.bottle.name)).toBeVisible());
+  await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+  expect(row().queryByText(before.bottle.name)).not.toBeInTheDocument();
+  expect([detail.count(), exclusions.count(), summary.count()]).toEqual([1, 1, 0]);
+  expect(put.count()).toBe(1);
+});
 
 it.each([200, 429])(
   'keeps recipe edits and the changed preference after GET %i following a bottle rename',
@@ -414,7 +483,7 @@ it.each(catalogs)(
     const client = freshCache();
     const before = recipe();
     const updated = recipe(field);
-    const menu = buildMenu({ id: 2, cocktails: [buildMenuCocktail({ cocktail: before })] });
+    const menu = recipeMenu(2, before);
     client.setQueryData(qk.cocktails, [before]);
     client.setQueryData(qk.cocktail(1), before);
     client.setQueryData(qk.menu(2), menu);
@@ -424,10 +493,7 @@ it.each(catalogs)(
     mockApiResponse('get', path, [item]);
     mockApiResponse('get', '/api/cocktails', [updated]);
     mockApiResponse('get', '/api/cocktails/1', updated);
-    mockApiResponse('get', '/api/menus/2', {
-      ...menu,
-      cocktails: [buildMenuCocktail({ cocktail: updated })],
-    });
+    mockApiResponse('get', '/api/menus/2', recipeMenu(2, updated));
     const reads = [
       '/api/cocktails',
       '/api/cocktails/1',
@@ -577,21 +643,19 @@ it.each(['unit', 'bottle'])(
     const client = freshCache();
     const bottle =
       source === 'bottle' ? await startBottleRename(userEvent.setup(), client) : undefined;
-    const menu = buildMenu({
-      id: 2,
-      cocktails: [buildMenuCocktail({ cocktail: bottle?.before.cocktail ?? recipe() })],
-    });
+    const before = bottle?.before.cocktail ?? recipe();
+    const after = bottle?.after.cocktail ?? recipe('unit');
+    const menu = recipeMenu(2, before);
     client.setQueryData(qk.menu(2), menu);
-    client.setQueryData(qk.menu(3), buildMenu({ id: 3 }));
+    client.setQueryData(qk.menu(3), recipeMenu(3, before));
     const saved = { ...menu, description: 'Summer list' };
     const release = holdApiResponse('put', '/api/menus/2', saved);
     const write = captureRequest('put', '/api/menus/2');
-    const updated = {
-      ...saved,
-      cocktails: [buildMenuCocktail({ cocktail: bottle?.after.cocktail ?? recipe('unit') })],
-    };
+    const updated = { ...recipeMenu(2, after), description: saved.description };
     mockApiResponse('get', '/api/menus/2', updated);
     const read = captureRequest('get', '/api/menus/2');
+    const updatedOther = recipeMenu(3, after);
+    mockApiResponse('get', '/api/menus/3', updatedOther);
     const other = captureRequest('get', '/api/menus/3');
     const { result } = renderHook(
       () => ({
@@ -613,7 +677,7 @@ it.each(['unit', 'bottle'])(
       await act(async () => {
         await result.current.rename(1, { name: renamed.name });
       });
-    await waitFor(() => expect(other.count()).toBe(1));
+    await waitFor(() => expect(result.current.other.data).toEqual(updatedOther));
     expect(read.count()).toBe(0);
     expect(result.current.editing.data).toEqual(saved);
     release();
