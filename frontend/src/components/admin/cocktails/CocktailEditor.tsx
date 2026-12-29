@@ -1,9 +1,19 @@
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
+import { useBottleDeletions } from '../../../queries/bottles';
 import type { Cocktail, CocktailAvailability, CocktailDetail, CocktailInput } from '../../../types';
 import {
   useCreateCocktail,
@@ -29,6 +39,7 @@ import {
   fromCocktail,
   sameRecipe,
   toCocktailInput,
+  withoutDeletedPreferences,
   type CocktailFormValues,
   type ValidCocktailForm,
 } from './cocktailFormSchema';
@@ -46,6 +57,88 @@ interface CocktailEditorProps {
   lists: RecipeLists;
 }
 
+function useRecipeForm(values: CocktailFormValues | undefined) {
+  const deletions = useBottleDeletions();
+  const [savedValues, setSavedValues] = useState<CocktailFormValues>();
+  const [removals, setRemovals] = useState(0);
+  const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
+  const submission = useRef<Set<number> | null>(null);
+  const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
+    resolver: zodResolver(cocktailFormSchema),
+    defaultValues: values ?? EMPTY_COCKTAIL_FORM,
+  });
+  const { getValues, setValue, reset, resetDefaultValues } = form;
+
+  useLayoutEffect(
+    () =>
+      deletions.subscribe((id) => {
+        if (id === undefined) return;
+        submission.current?.add(id);
+        const deleted = new Set([id]);
+        const current = getValues();
+        const updated = withoutDeletedPreferences(current, deleted);
+        let removed = false;
+        updated.ingredients.forEach((row, index) => {
+          const original = current.ingredients[index];
+          if (!original || original === row) return;
+          if (row.preferredBottleIds !== original.preferredBottleIds) {
+            setValue(`ingredients.${index}.preferredBottleIds`, row.preferredBottleIds);
+            removed = true;
+          }
+          if (row.storedLine !== original.storedLine)
+            setValue(`ingredients.${index}.storedLine`, row.storedLine);
+        });
+        if (removed) setRemovals((count) => count + 1);
+        // A reset would remount every field array and lose keyboard focus.
+        const baseline = withoutDeletedPreferences(previous.current, deleted);
+        if (baseline === previous.current && current === updated) return;
+        previous.current = baseline;
+        setSavedValues((saved) => saved && baseline);
+        resetDefaultValues(previous.current);
+      }),
+    [deletions, getValues, setValue, resetDefaultValues],
+  );
+
+  useEffect(() => {
+    // Once a write succeeds, its response wins over refetches during image upload.
+    if (savedValues || !values || sameRecipe(previous.current, values)) return;
+    previous.current = values;
+    reset(values, { keepDirtyValues: true });
+  }, [values, reset, savedValues]);
+  function acceptSaved(confirmed: CocktailFormValues) {
+    previous.current = confirmed;
+    setSavedValues(confirmed);
+  }
+
+  async function submit(
+    event: FormEvent<HTMLFormElement>,
+    save: (data: CocktailInput, deleted: ReadonlySet<number>) => Promise<void>,
+  ) {
+    // The disabled button cannot stop a second click before the next render.
+    event.preventDefault();
+    if (submission.current) return;
+    // Validation is asynchronous. Keep confirmations for this submission
+    // even if a fresh stock read has already replaced the old choices.
+    const deleted = new Set<number>();
+    submission.current = deleted;
+    try {
+      await form.handleSubmit((valid) =>
+        save(toCocktailInput(withoutDeletedPreferences(valid, deleted)), deleted),
+      )(event);
+    } finally {
+      submission.current = null;
+    }
+  }
+
+  return {
+    form,
+    removals,
+    submit,
+    acceptSaved,
+    baseline: savedValues ?? values ?? EMPTY_COCKTAIL_FORM,
+  };
+}
+
 export default function CocktailEditor({ cocktail, availability, lists }: CocktailEditorProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -57,32 +150,19 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   const formKey = useCocktailFormKey();
   const offeredHelpId = useId();
   const [imageFile, setImageFile] = useState<File | null>(null);
-  // formState.isSubmitting only disables the button once React re-renders:
-  // this ref also stops a second submit fired before that (fast double click).
-  const isSaving = useRef(false);
   // This keyed editor can still receive a submit before history returns to its entry.
   const recipeId = useRef(cocktail?.id);
 
-  const [savedValues, setSavedValues] = useState<CocktailFormValues>();
   const [completed, setCompleted] = useState<Cocktail>();
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
-  const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
-    resolver: zodResolver(cocktailFormSchema),
-    defaultValues: EMPTY_COCKTAIL_FORM,
-    // Once a write succeeds, its response is authoritative even if a stale
-    // refetch arrives during the image upload.
-    values: savedValues ? undefined : values,
-    resetOptions: { keepDirtyValues: true },
-  });
+  const { form, removals, submit, acceptSaved, baseline } = useRecipeForm(values);
   const {
     control,
     register,
-    handleSubmit,
     formState: { errors, isSubmitting },
   } = form;
   const draft = useWatch({ control, compute: (values) => ({ ...values }) });
-  const baseline = savedValues ?? values ?? EMPTY_COCKTAIL_FORM;
   const recipeChanged = !sameRecipe(draft, baseline);
   const guard = useUnsavedChanges(recipeChanged, draft);
   useUnsavedChanges(imageFile !== null, imageFile);
@@ -107,7 +187,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   }, [completed]);
 
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
-  const saveRecipe = async (data: CocktailInput) => {
+  const saveRecipe = async (data: CocktailInput, deleted: ReadonlySet<number>) => {
     const sent = structuredClone(form.getValues());
     let saved: Cocktail;
     try {
@@ -118,8 +198,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     } catch {
       return;
     }
-    const confirmed = fromCocktail(saved);
-    setSavedValues(confirmed);
+    const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
+    acceptSaved(confirmed);
     form.reset(confirmed, {
       keepDirtyValues: false,
       keepValues: !sameRecipe(sent, form.getValues()),
@@ -136,16 +216,6 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     setCompleted(saved);
   };
 
-  const save = async (validValues: ValidCocktailForm) => {
-    if (isSaving.current) return;
-    isSaving.current = true;
-    try {
-      await saveRecipe(toCocktailInput(validValues));
-    } finally {
-      isSaving.current = false;
-    }
-  };
-
   return (
     <PageContainer width="form">
       <PageTitle className="mb-1">{cocktail ? t('cocktails.edit') : t('cocktails.add')}</PageTitle>
@@ -154,7 +224,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
       <FormProvider {...form}>
         {/* The schema validates, with messages placed on each field and row. */}
-        <form noValidate onSubmit={(event) => handleSubmit(save)(event)} className="space-y-6">
+        <form noValidate onSubmit={(event) => submit(event, saveRecipe)} className="space-y-6">
           <Card className="space-y-4">
             <Field label={t('cocktails.name')} error={errorText(errors.name)} required>
               <Input {...register('name')} />
@@ -190,6 +260,9 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
           </Card>
 
           <ImagePicker imagePath={cocktail?.imagePath ?? null} onChange={setImageFile} />
+          <div role="status" className="text-sm text-fg empty:sr-only">
+            {removals > 0 && <p key={removals}>{t('cocktails.preferenceRemoved')}</p>}
+          </div>
           <IngredientsFields lists={lists} availability={availability} />
           <InstructionsFields />
 

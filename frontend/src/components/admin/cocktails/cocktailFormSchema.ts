@@ -142,6 +142,29 @@ export type CocktailFormValues = z.input<typeof cocktailFormSchema>;
 export type ValidCocktailForm = z.output<typeof cocktailFormSchema>;
 export type IngredientRowValues = CocktailFormValues['ingredients'][number];
 
+function withoutDeleted<T extends StoredLineValues>(row: T, deleted: ReadonlySet<number>): T {
+  if (row.sourceType !== 'CATEGORY' || !row.preferredBottleIds.some((id) => deleted.has(id)))
+    return row;
+  return { ...row, preferredBottleIds: row.preferredBottleIds.filter((id) => !deleted.has(id)) };
+}
+
+/** Apply the same confirmed deletion to a draft, its original lines and a pending submission. */
+export function withoutDeletedPreferences<T extends CocktailFormValues>(
+  values: T,
+  deleted: ReadonlySet<number>,
+): T {
+  if (!deleted.size) return values;
+  const ingredients = values.ingredients.map((row) => {
+    const updated = withoutDeleted(row, deleted);
+    // A legacy defect is still unchanged when the server removed a preference.
+    const storedLine = row.storedLine && withoutDeleted(row.storedLine, deleted);
+    return storedLine === row.storedLine ? updated : { ...updated, storedLine };
+  });
+  return ingredients.some((row, index) => row !== values.ingredients[index])
+    ? { ...values, ingredients }
+    : values;
+}
+
 function sameOrder<T>(a: T[], b: T[], matches: (left: T, right: T) => boolean): boolean {
   return (
     a.length === b.length &&

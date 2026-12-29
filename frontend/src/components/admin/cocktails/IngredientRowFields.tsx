@@ -1,7 +1,8 @@
-import { useId, type ChangeEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ChangeEvent } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
+import { useBottleDeletions } from '../../../queries/bottles';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Select from '../../ui/Select';
@@ -84,7 +85,13 @@ function moveFocusOffBox(
   // No count, or zero, does not prove that the keyboard was used: :focus-visible alone decides.
   const hasClickCount = nativeEvent instanceof UIEvent && nativeEvent.detail > 0;
   if (hasClickCount || !box.matches(':focus-visible')) return;
-  const boxes = [...(box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input') ?? [])];
+  focusNeighbour(box, unitName);
+}
+
+function focusNeighbour(box: HTMLInputElement, unitName: string, excluded?: ReadonlySet<number>) {
+  // Two confirmations can precede the same render. Skip neighbours about to disappear too.
+  const inputs = box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input') ?? [];
+  const boxes = [...inputs].filter((input) => input === box || !excluded?.has(Number(input.value)));
   const index = boxes.indexOf(box);
   // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
   const target = boxes[index + 1] ?? boxes[index - 1] ?? box.form?.elements.namedItem(unitName);
@@ -107,11 +114,28 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
   const preferredHelpId = useId();
   const {
     control,
+    getValues,
     register,
     setValue,
     formState: { errors },
   } = useFormContext<CocktailFormValues>();
   const path = `ingredients.${index}` as const;
+  const deletions = useBottleDeletions();
+  const excluded = useSyncExternalStore(deletions.subscribe, deletions.getSnapshot);
+  const preferences = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(
+    () =>
+      deletions.subscribe((id) => {
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLInputElement &&
+          preferences.current?.contains(active) &&
+          Number(active.value) === id
+        )
+          focusNeighbour(active, `${path}.unitId`, deletions.getSnapshot());
+      }),
+    [deletions, path],
+  );
   const row = useWatch({ control, name: path });
   const { sourceType, categoryId, bottleId } = row;
   const isKnownSource = isSourceType(sourceType);
@@ -136,8 +160,6 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
     setValue(`${path}.ingredientId`, null, dirty);
     clearPreferredBottles();
   };
-
-  const categoryBottles = lists.bottles.filter((bottle) => bottle.categoryId === categoryId);
 
   return (
     <li className="bg-surface-2 rounded-control p-3 space-y-2">
@@ -236,16 +258,20 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
           control={control}
           name={`${path}.preferredBottleIds`}
           render={({ field }) => {
+            const choices = excluded.size
+              ? lists.bottles.filter((bottle) => !excluded.has(bottle.id))
+              : lists.bottles;
+            const categoryBottles = choices.filter((bottle) => bottle.categoryId === categoryId);
             // A preferred bottle stays listed when it is empty or was moved to another category,
             // so it can be unticked. No other bottle of another category is offered.
             const isMoved = (bottle: Bottle) => bottle.categoryId !== categoryId;
             const isOffered = (bottle: Bottle) => !isMoved(bottle) && hasStock(bottle);
-            const listedBottles = lists.bottles.filter(
+            const listedBottles = choices.filter(
               (bottle) => field.value.includes(bottle.id) || isOffered(bottle),
             );
             const movedCount = listedBottles.filter(isMoved).length;
             return (
-              <fieldset className="pl-2" aria-describedby={preferredHelpId}>
+              <fieldset ref={preferences} className="pl-2" aria-describedby={preferredHelpId}>
                 <legend className="text-xs text-fg-muted">{t('cocktails.preferredBottles')}</legend>
                 <p id={preferredHelpId} className="text-xs text-fg-muted mb-1">
                   {t(preferredHelpKey(categoryBottles.length, listedBottles.length - movedCount))}
@@ -256,14 +282,20 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                     <label key={bottle.id} className="flex items-center gap-1 text-xs text-fg">
                       <input
                         type="checkbox"
+                        value={bottle.id}
                         checked={field.value.includes(bottle.id)}
                         onChange={(event) => {
+                          // A delayed event can still hold the previous field and stock.
+                          const current = getValues(field.name);
                           if (event.target.checked) {
-                            field.onChange([...field.value, bottle.id]);
+                            const latest = deletions.currentChoice(bottle.id);
+                            if (!latest || !isOffered(latest) || current.includes(bottle.id))
+                              return;
+                            field.onChange([...current, bottle.id]);
                             return;
                           }
                           if (!isOffered(bottle)) moveFocusOffBox(event, `${path}.unitId`);
-                          field.onChange(field.value.filter((id) => id !== bottle.id));
+                          field.onChange(current.filter((id) => id !== bottle.id));
                         }}
                         className="accent-accent"
                       />

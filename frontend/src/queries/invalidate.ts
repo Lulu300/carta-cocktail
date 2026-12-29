@@ -7,6 +7,7 @@ import {
 import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation';
 import { bottles, type DeleteOptions } from '../services/api';
 import type { CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
+import { bottleDeletions } from './bottles';
 import { qk } from './keys';
 
 // Invalidation alone can reuse a first request started before the write.
@@ -108,10 +109,12 @@ export function useDeleteBottle() {
   const remove = useDeleteRecipeSource(bottles.delete);
   const client = useQueryClient();
   return async (id: number, options: DeleteOptions) => {
+    const session = bottleDeletions(client);
     const result = await remove(id, options);
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
-    if (!options.force) {
+    if (!options.force && result.deleted && session === bottleDeletions(client)) {
+      session.confirm(id);
       forgetDeletedPreference(client, id);
       refresh(client, { queryKey: qk.cocktails });
     }
