@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-116]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts]
 sources: []
 branch: fix/C-124-second-root-copy-alias
-pr:
+pr: 486
 ---
 
 ## Contexte
@@ -32,10 +32,10 @@ pr:
 
 ## Critères d'acceptation
 
-- [ ] Le comportement avant correction est établi sur la base et la tête relue, avec les octets des deux alias et de la copie témoin.
-- [ ] Si le volume confond les graphies, le second alias entraîne HTTP 400 `errors.backupPhotoNameCollision` avant bascule. Base, photos, session et jeton d’API restent utilisables, sans copie préalable ni résidu de préparation.
-- [ ] Sur ce même volume, la reprise après retrait du seul second alias réussit avec `skippedFiles = 0`. Le premier garde ses octets et le WebP de 480 × 8 500 provient de la photo.
-- [ ] Quand les graphies coexistent, l’import conserve les deux fichiers et leurs octets sans refus. Les copies produites correspondent aux chemins réellement disponibles.
+- [x] Le comportement avant correction est établi sur la base et la tête relue, avec les octets des deux alias et de la copie témoin.
+- [x] Si le volume confond les graphies, le second alias entraîne HTTP 400 `errors.backupPhotoNameCollision` avant bascule. Base, photos, session et jeton d’API restent utilisables, sans copie préalable ni résidu de préparation.
+- [x] Sur ce même volume, la reprise après retrait du seul second alias réussit avec `skippedFiles = 0`. Le premier garde ses octets et le WebP de 480 × 8 500 provient de la photo.
+- [x] Quand les graphies coexistent, l’import conserve les deux fichiers et leurs octets sans refus. Les copies produites correspondent aux chemins réellement disponibles.
 
 ## Tests à ajouter ou adapter
 
@@ -79,3 +79,9 @@ Avant correction, dès la réponse et après rattrapage, les chemins exacts donn
 **Limite et reprise.** La collision de casse est physique sur ce Mac. Avec deux noms distincts en `other-`, `foldSpelling` simule les deux rapprochements, puis les doublures sont retirées. Les fichiers coexistent réellement. Sans le 960 exact, aucune copie n’est produite. Avec lui, le 480 attendu et l’aperçu apparaissent à côté des deux fichiers conservés. Le même contrôle sans doublures pour les deux casses reste à exécuter sur un volume Linux sensible. Critères ouverts, aucune PR. Sur signal du coordinateur, poursuivre les contrôles au-delà des simulations de `verify`, puis la publication et la relecture indépendante.
 
 **Notes de version.** Sur un volume qui confond les noms, une restauration jusque-là acceptée peut recevoir HTTP 400 si un second fichier racine occupe la place d’une miniature que le rattrapage peut recréer.
+
+### 2026-12-29 · Validation ciblée et coexistence sur Linux
+
+Sur `8b686324e196d599987e17983e9171d16b5fd33b`, après intégration de `5966eeb12ff6ccc7c894a08247104584da185785`, les deux passages ciblés ont réussi les 3 379 tests backend exécutés sur le Mac. Six cas de C-117 nécessitent un volume sensible à la casse. Les quatre nouveaux tests passent dans les délais ordinaires. Au premier passage, le parcours du thème public a dépassé 30 s sur Chromium malgré l’état attendu dans la trace avant échéance. Le mobile est passé en 1 s. Cause inconnue. La reprise intégrale à l’identique a réussi les 24 commandes et les 86 parcours, dont le thème en 931 ms et 1,3 s.
+
+Le [backend Linux](https://github.com/Lulu300/carta-cocktail/actions/runs/52441011904/job/162223793801) a exécuté les 3 389 tests sans omission sur la fusion de test `dd8288463e2e0f1413684c83fe373ecfa34ccafa` de ces deux révisions. Pour chaque ordre, la collision est simulée. Après retrait des doublures, les deux imports physiques réussissent sans fichier ignoré. Sans le 960 exact, le journal signale l’échec WebP et le test vérifie l’absence de copies. Avec lui, le journal signale deux créations. Les assertions vérifient les deux casses côte à côte, les octets des alias, de l’original, du 960 fourni et du 480 recréé ainsi que la présence de l’aperçu. Le bilan du commit final et la relecture indépendante relèvent de la [PR 486](https://github.com/Lulu300/carta-cocktail/pull/486).
