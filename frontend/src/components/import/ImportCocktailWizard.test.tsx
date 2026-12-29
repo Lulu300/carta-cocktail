@@ -227,6 +227,24 @@ function expectStepFocus(name: string) {
 }
 
 describe('ImportCocktailWizard', () => {
+  it.each([
+    ['Confirm', 'Red Summer Punch'],
+    ['Import error', 'Invalid Summer choice'],
+  ])('allows word selection on the focused %s screen', async (step, text) => {
+    render(<ImportCocktailWizard onClose={vi.fn()} />);
+    if (step === 'Import error') failFirstPreview(text);
+    uploadJson(recipe('Red Summer Punch'));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    if (step === 'Confirm') await goToConfirmationFromResolve();
+    const paragraph = await screen.findByText(text);
+    expectStepFocus(step);
+    // The browser selects a word on the second mousedown, even with the section focused.
+    for (const detail of [1, 2, 1, 2]) {
+      expect(fireEvent.mouseDown(paragraph, { detail })).toBe(true);
+    }
+    expect(confirmations).toHaveLength(0);
+  });
+
   it('leaves the discard question focused when the preview finishes behind it', async () => {
     const release = holdApiResponse(
       'post',

@@ -1507,6 +1507,26 @@ describe('bottle import recovery', () => {
     },
   );
 
+  it('protects only presses continuing a gesture from the previous step', async () => {
+    render(<ImportBottlesWizard onClose={vi.fn()} />);
+    const user = await previewWith(samplePreview);
+    const dialog = screen.getByRole('dialog');
+    await user.click(button('Next'));
+    focused('Import summary');
+    // The old button's position can now be over the dialog itself.
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
+    expect(fireEvent.mouseDown(dialog, { detail: 3 })).toBe(false);
+    expect(fireEvent.mouseDown(dialog, { detail: 1 })).toBe(true);
+    focused('Import summary');
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(true);
+    await user.click(button('Back'));
+    focused('Check the rows');
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
+    const name = screen.getByLabelText('Name');
+    expect(fireEvent.mouseDown(name, { detail: 1 })).toBe(true);
+    expect(fireEvent.mouseDown(name, { detail: 2 })).toBe(true);
+  });
+
   it('ignores a double click and closes off Back while a confirmation is pending', async () => {
     const release = holdApiResponse('post', confirm, importDone);
     const attempts = captureRequest('post', confirm);

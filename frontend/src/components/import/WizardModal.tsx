@@ -48,9 +48,11 @@ function StepContent({ screenId, stepLabel, children }: StepContentProps) {
     if (!node || !dialog) return;
     const cancelFocus = focusStep(node, dialog);
     dialog.scrollTop = 0;
-    // Keep the focused step when a second press lands where the old footer was.
+    // Protect presses continuing a click on the previous step. A new gesture
+    // must allow native word selection even if the section keeps focus.
     const keepStepFocus = (event: MouseEvent) => {
-      if (event.detail > 1 && document.activeElement === node) event.preventDefault();
+      if (event.detail <= 1) dialog.removeEventListener('mousedown', keepStepFocus);
+      else if (document.activeElement === node) event.preventDefault();
     };
     dialog.addEventListener('mousedown', keepStepFocus);
     return () => {
