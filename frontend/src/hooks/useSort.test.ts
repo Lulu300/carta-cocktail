@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import i18n from '../i18n';
 import { useSort } from './useSort';
 
 interface Row {
@@ -20,6 +21,25 @@ function names(items: Row[]): string[] {
 }
 
 describe('useSort', () => {
+  it('uses the active language, keeping ties and missing values stable in both directions', async () => {
+    // Swedish places Ä after Z. Both languages of the app place it with A.
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('sv-SE');
+    const collator = vi.spyOn(Intl, 'Collator');
+    onTestFinished(() => {
+      language.mockRestore();
+      collator.mockRestore();
+    });
+    const items = ['Z', null, 'Ä', 'a', undefined].map((name, id) => ({ id, name }));
+    const { result } = renderHook(() => useSort(items, 'name'));
+    const ids = () => result.current.sortedItems.map((item) => item.id);
+    expect(ids()).toEqual([2, 3, 0, 1, 4]);
+    expect(collator).toHaveBeenCalledWith('en', { sensitivity: 'base' });
+    await act(() => i18n.changeLanguage('fr'));
+    expect(collator).toHaveBeenCalledWith('fr', { sensitivity: 'base' });
+    act(() => result.current.toggleSort('name'));
+    expect(ids()).toEqual([0, 2, 3, 1, 4]);
+  });
+
   it('keeps the original order until a column is chosen', () => {
     const { result } = renderHook(() => useSort(rows));
 
