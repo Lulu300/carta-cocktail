@@ -1,0 +1,51 @@
+---
+id: E-138
+title: "Écarter les clés de cache administratives du chargement public initial"
+phase: E
+lane: frontend
+criticite: moyenne
+effort: S
+status: review
+owner: agent
+depends_on: []
+touches: [frontend/src/queries/keys.ts, frontend/src/queries/public.ts, frontend/src/queries/keys.test.ts, frontend/src/queries/publicKeys.ts, frontend/src/pwa/menuRefresh.ts, frontend/src/queries/availability.ts]
+sources: []
+branch: fix/E-138-public-query-keys
+pr:
+---
+
+## Contexte
+
+La validation locale complète de la PR #487 (E-90, `e95eb2a2`) s’arrête au contrôle du poids public. Le site des invités doit charger au plus 140 000 octets de JavaScript gzip au démarrage.
+
+## Problème constaté
+
+Deux builds sur le même arbre frontend (`a357e26d` puis `e95eb2a2`) donnent 139 981 et 140 003 octets. Les cinq scripts préchargés ont les mêmes empreintes. Le fichier d’entrée change à taille brute égale. La cause de la variation reste à établir. La base `31359821` ne laissait elle-même que huit octets de marge lors de la comparaison.
+
+Les lectures publiques et le rafraîchissement hors ligne utilisent le même objet de clés que les écrans d’administration. Vérifier dans le build si cette organisation embarque les clés privées et isoler la partie utile aux invités.
+
+## Ce qu'il faut faire
+
+Définir une seule fois les clés publiques et conserver le contrat de `qk` pour les autres consommateurs. Donner aux lectures publiques et au service de rafraîchissement accès aux seules clés nécessaires, sans nouvelle requête ni changement des règles du cache. Contrôler le contenu des ressources effectivement chargées.
+
+## Critères d'acceptation
+
+- [ ] Le chargement initial exclut les définitions de clés réservées à l’administration. Une comparaison avant et après sur la même base établit le gain gzip et la marge sous 140 000 octets avec le contrôle habituel.
+- [ ] Les clés publiques et les entrées administratives existantes gardent leurs valeurs, notamment les variantes invité et administrateur des cartes et cocktails. Les rafraîchissements du service worker ne ciblent toujours que les données invitées.
+- [ ] Le précache, les parcours publics et les invalidations administratives restent conformes.
+
+## Tests à ajouter ou adapter
+
+Vérifier la correspondance des clés et les variantes des lecteurs. Contrôler les tests de rafraîchissement et de lecture publique, les parcours isolés et le budget sur les builds de production.
+
+## Points d'attention
+
+Conserver la limite, le calcul gzip, les noms de ressources avec empreinte et les vérifications du précache. Préserver les données hors ligne existantes. Ne pas modifier le rendu ni le comportement des pages pour gagner de la place.
+
+## Journal
+
+- 2026-12-29 — Sur la base `31359821`, les positions du JavaScript préchargé dans `keys-DgKRVm7o.js` renvoient notamment aux définitions de `menuExclusions`, `upgradeNotice`, `openApiDocument` et `apiTokens` dans `queries/keys.ts`.
+- 2026-12-29 — Extension à `frontend/src/queries/publicKeys.ts` et à l’import de `frontend/src/pwa/menuRefresh.ts`. Un essai isolé avec Rolldown montre que deux objets dans le même module restent groupés, y compris si les lecteurs passent par un réexport du module complet. Les lectures publiques et le rafraîchissement invité importent donc directement les quatre clés et le routage réunis dans le module public. `keys.ts` conserve ses exports et `qk` reprend les mêmes tableaux et fonctions.
+- 2026-12-29 — Le premier essai `659effed` dépasse le plafond de 23 octets (140 023 octets gzip). Le module complet reste préchargé par `queries/availability.ts`. La carte publique monte cette requête même pour un invité, avec la lecture du stock désactivée. Extension à `frontend/src/queries/availability.ts` pour importer sa clé séparément des quatre clés publiques, sans changer l’activation de la requête ni les cibles du service worker.
+- 2026-12-29 — Avec Node 26.15.0, `npm run build -- --sourcemap hidden` puis `node ../.github/scripts/bundle-budget.mjs dist 140` dans `frontend` passent sur la base et sur `224529ab`. Six scripts initiaux, 139 991 puis 139 869 octets gzip, soit 122 octets gagnés et 131 octets de marge sur cette mesure. Le précache conserve 20 fichiers dont les polices latines. Les cartes de sources et le code émis situent désormais les définitions administratives dans `keys-vTtH-SlV.js`, hors chargement initial et précache. La cause des variations entre builds de la PR #487 reste ouverte.
+- 2026-12-29 — Formatage, lint, typage et 518 tests ciblés réussis dans 25 fichiers, dont les lectures publiques, la PWA, les invalidations administratives et les pages publiques. Reprise sur créneau autorisé pour les validations réelles sur piles isolées, la publication, la CI et la relecture indépendante.
