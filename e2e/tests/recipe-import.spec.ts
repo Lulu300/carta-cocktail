@@ -59,6 +59,7 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await page.goto('/admin/cocktails');
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await expectStepFocus(page, 'Choose a file');
   await dialog.locator('input[type="file"]').setInputFiles({
     name: 'recipe.json',
     mimeType: 'application/json',
@@ -66,6 +67,7 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   });
   const next = dialog.getByRole('button', { name: 'Next' });
   await next.click();
+  await expectStepFocus(page, 'Check the ingredients');
   await expect(dialog.getByRole('button', { name: /Row 1.*Match found/ })).toBeVisible();
   await expect(
     dialog.getByRole('button', { name: /Row 2, preference 1.*Choice required/ }),
@@ -73,6 +75,7 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await expect(next).toBeDisabled();
   const choice = dialog.getByLabel('Existing entry');
   await expect(choice).toHaveValue('');
+  await tabInDialogTo(page, choice);
   await choice.selectOption(String(preferred.id));
 
   // The same moved bottle on two rows takes two choices, made from the keyboard
@@ -82,8 +85,15 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await expect(removed).toContainText('Choice required');
   await expect(dialog.getByText(/as the category of row 3/)).toBeVisible();
   await expect(next).toBeDisabled();
-  await replaced.focus();
+  await tabInDialogTo(page, replaced);
+  // The namesakes above can come from the preview before the stock list arrives.
+  const useExisting = replaced
+    .locator('..')
+    .getByRole('button', { name: 'Use existing', exact: true });
+  await expect(useExisting).toBeEnabled();
+  await expect(replaced).toBeFocused();
   await page.keyboard.press(tabKey(page));
+  await expect(useExisting).toBeFocused();
   await page.keyboard.press('Enter');
   const substitute = dialog.getByLabel('Existing entry').last();
   await expect(substitute).toHaveValue('');
@@ -97,11 +107,15 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await page.keyboard.press('Space');
   await expect(removed).toContainText('Choice made');
   await expect(remove).toBeFocused();
+  await tabInDialogTo(page, next);
   await next.click();
-  await dialog.getByRole('button', { name: 'Confirm import' }).click();
+  const confirm = dialog.getByRole('button', { name: 'Confirm import' });
+  await expectStepFocus(page, 'Confirm', confirm);
+  await confirm.click();
 
   const edit = dialog.getByRole('link', { name: 'Edit cocktail' });
   await expect(edit).toBeVisible();
+  await expectStepFocus(page, 'Cocktail imported successfully!', edit);
   const path = await edit.getAttribute('href');
   const saved = await request.get(path!.replace('/admin/', '/api/'), {
     headers: { Authorization: `Bearer ${adminToken()}` },
@@ -156,42 +170,46 @@ function zipOf(files: Record<string, unknown>): Buffer {
   return Buffer.concat([...entries, ...directory, Buffer.from('PK\x05\x06'), end]);
 }
 
-/** Tells the active element, and whether it is in the import dialog. */
-function readFocus(page: Page) {
-  return page.evaluate(() => {
-    const element = document.activeElement;
-    if (!element || element === document.body) return { element: 'BODY', inDialog: false };
-    const name = element.getAttribute('aria-label') ?? element.textContent ?? '';
-    return {
-      element: `${element.tagName} ${name.trim().slice(0, 60)}`.trim(),
-      inDialog: !!element.closest('dialog[open]'),
-    };
-  });
+/** Check the new screen before any key could bring lost focus back into the dialog. */
+async function expectStepFocus(page: Page, name: string, forwardTo?: Locator) {
+  const dialog = page.getByRole('dialog');
+  const step = dialog.getByRole('region', { name, exact: true });
+  await expect(step).toBeFocused();
+  await expect(step).toBeInViewport();
+  if (forwardTo) await tabInDialogTo(page, forwardTo);
+  await tabInDialogTo(
+    page,
+    dialog.getByRole('button', { name: 'Close', exact: true }).first(),
+    'backward',
+  );
 }
 
-/** Notes where a change of screen leaves the focus. The journey does not expect a given place. */
-async function noteFocus(page: Page, moment: string) {
-  const { element, inDialog } = await readFocus(page);
-  const description = `${moment}: ${element} (${inDialog ? 'in' : 'outside'} the dialog)`;
-  test.info().annotations.push({ type: 'focus', description });
-  console.log(`focus, ${description}`);
-}
-
-/**
- * Presses Tab until the element has the focus. Every stop on the way must be in the dialog: the
- * checks are soft, so that one run reports all the stops outside.
- */
-async function tabInDialogTo(page: Page, target: Locator, limit = 20) {
+/** Every stop up to the target must belong to this dialog, in either direction. */
+async function tabInDialogTo(
+  page: Page,
+  target: Locator,
+  direction: 'forward' | 'backward' = 'forward',
+) {
+  const dialog = page.getByRole('dialog');
+  const readFocus = () =>
+    dialog.evaluate((modal) => {
+      const element = document.activeElement;
+      if (!element || element === document.body) return { element: 'BODY', inDialog: false };
+      const name = element.getAttribute('aria-label') ?? element.textContent ?? '';
+      return {
+        element: `${element.tagName} ${name.trim().slice(0, 60)}`.trim(),
+        inDialog: document.hasFocus() && modal.contains(element),
+      };
+    });
+  const key = direction === 'backward' ? `Shift+${tabKey(page)}` : tabKey(page);
   const isFocused = () => target.evaluate((element) => element === document.activeElement);
   const stops: string[] = [];
-  const outside: string[] = [];
-  while (stops.length < limit && !(await isFocused())) {
-    await page.keyboard.press(tabKey(page));
-    const { element, inDialog } = await readFocus(page);
+  while (stops.length < 20 && !(await isFocused())) {
+    await page.keyboard.press(key);
+    const { element, inDialog } = await readFocus();
     stops.push(element);
-    if (!inDialog) outside.push(`stop ${stops.length}, ${element}`);
+    expect(inDialog, `${key} left the dialog. Stops: ${stops.join(' > ')}`).toBe(true);
   }
-  expect.soft(outside, `Tab left the dialog. Stops: ${stops.join(' > ')}`).toEqual([]);
   await expect(target).toBeFocused();
 }
 
@@ -219,14 +237,16 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
     cocktail: { name, ingredients, instructions: [] },
   });
   const punch = uniqueName('Punch');
+  const water = uniqueName('Water');
   await page.goto('/admin/cocktails');
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await expectStepFocus(page, 'Choose a file');
   await dialog.locator('input[type="file"]').setInputFiles({
     name: 'recipes.zip',
     mimeType: 'application/zip',
     buffer: zipOf({
-      '1.json': recipe(uniqueName('Water'), []),
+      '1.json': recipe(water, []),
       '2.json': recipe(punch, [line(brand), line(reserve)]),
     }),
   });
@@ -234,28 +254,33 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   const confirm = dialog.getByRole('button', { name: 'Confirm import' });
   await next.click();
   await expect(dialog.getByText('No dependencies to resolve')).toBeVisible();
+  await expectStepFocus(page, `Check the ingredients · Importing 1 of 2: ${water}`, next);
   await next.click();
+  await expectStepFocus(page, `Confirm · Importing 1 of 2: ${water}`, confirm);
   await confirm.click();
 
+  const second = `Importing 2 of 2: ${punch}`;
   const maison = dialog.getByRole('button', { name: new RegExp(`^${brand} .*Row 1`) });
   await expect(maison).toContainText('To create');
+  await expectStepFocus(page, `Check the ingredients · ${second}`, maison);
   await dialog.getByRole('button', { name: 'Use existing' }).first().click();
   await dialog.getByLabel('Existing entry').first().selectOption(String(rum.id));
   await expect(maison).toContainText('Match found');
   await dialog.getByLabel(/Capacity/).fill('800');
   await next.click();
+  await expectStepFocus(page, `Confirm · ${second}`, confirm);
 
   // The stock changes between the preview and the confirmation
   const namesake = await api.createBottle(brand, rum.id);
   await confirm.click();
   const refresh = dialog.getByRole('button', { name: 'Refresh matches' });
   await expect(refresh).toBeVisible();
-  await noteFocus(page, 'after the refused confirmation');
+  await expectStepFocus(page, `Import error · ${second}`);
   await tabInDialogTo(page, refresh);
   await page.keyboard.press('Enter');
 
   await expect(maison).toContainText('Choice required');
-  await noteFocus(page, 'after Refresh matches');
+  await expectStepFocus(page, `Check the ingredients · ${second}`);
   await expect(next).toBeDisabled();
   await expect(dialog.getByLabel('Existing entry').first()).toHaveValue(String(rum.id));
   await expect(dialog.getByLabel(/Capacity/)).toHaveValue('800');
@@ -284,10 +309,16 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await expect(maison).toContainText('Choice made');
   await tabInDialogTo(page, next);
   await page.keyboard.press('Enter');
+  await expectStepFocus(page, `Confirm · ${second}`, confirm);
   await confirm.click();
 
   await expect(dialog.getByText('Batch import complete')).toBeVisible();
   const imported = dialog.getByRole('listitem').filter({ hasText: punch });
+  await expectStepFocus(
+    page,
+    'Batch import complete',
+    imported.getByRole('link', { name: 'Edit' }),
+  );
   const path = await imported.getByRole('link', { name: 'Edit' }).getAttribute('href');
   const saved = await request.get(path!.replace('/admin/', '/api/'), {
     headers: { Authorization: `Bearer ${adminToken()}` },
