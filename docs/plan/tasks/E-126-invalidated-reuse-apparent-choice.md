@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-104]
 touches: [frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.tsx, frontend/src/components/import/ImportEntityRow.test.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/importResolutions.ts, frontend/src/components/import/ImportStepResolve.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, docs/plan/tasks/E-141-native-option-manual.md]
 sources: []
 branch: fix/E-126-invalidated-reuse-apparent-choice
-pr:
+pr: 496
 ---
 
 ## Contexte
@@ -69,11 +69,11 @@ Quand la séparation des destinations invalide une réutilisation, supprimer tou
 
 ## Critères d'acceptation
 
-- [ ] Après invalidation, « Maison · Sirop » reste en « Choix requis ». Aucune action n’est pressée, aucune bouteille ni création n’est présélectionnée.
-- [ ] Dans les deux variantes, agir uniquement sur « Maison · Rhum » laisse la seconde occurrence non résolue, le bandeau visible et Suivant désactivé. Aucune confirmation n’est possible.
-- [ ] Au clavier comme à la souris, l’administrateur peut choisir sur la seconde occurrence la bouteille suggérée ou la création par défaut. Si toutes les lignes sont résolues, Suivant redevient actif. La synthèse et le corps envoyé reprennent le choix explicite de la bonne occurrence.
-- [ ] Les choix automatiques (`matched` et `missing` initialisés avec une résolution effective) gardent leur affichage et leur sélection actuels.
-- [ ] Les règles d’[E-86](E-86-folded-row-required-choice.md), [E-102](E-102-stale-manual-substitute.md) et [E-104](E-104-settled-row-red-status.md) restent intactes.
+- [x] Après invalidation, « Maison · Sirop » reste en « Choix requis ». Aucune action n’est pressée, aucune bouteille ni création n’est présélectionnée.
+- [x] Dans les deux variantes, agir uniquement sur « Maison · Rhum » laisse la seconde occurrence non résolue, le bandeau visible et Suivant désactivé. Aucune confirmation n’est possible.
+- [x] Au clavier comme à la souris, l’administrateur peut choisir sur la seconde occurrence la bouteille suggérée ou la création par défaut. Si toutes les lignes sont résolues, Suivant redevient actif. La synthèse et le corps envoyé reprennent le choix explicite de la bonne occurrence.
+- [x] Les choix automatiques (`matched` et `missing` initialisés avec une résolution effective) gardent leur affichage et leur sélection actuels.
+- [x] Les règles d’[E-86](E-86-folded-row-required-choice.md), [E-102](E-102-stale-manual-substitute.md) et [E-104](E-104-settled-row-red-status.md) restent intactes.
 
 ## Tests à ajouter ou adapter
 
@@ -103,3 +103,5 @@ Quand la séparation des destinations invalide une réutilisation, supprimer tou
 - 2026-12-29 — Décision du propriétaire. « Accepter ces parcours après revalidation et suivre le clic natif dans une fiche manuelle séparée ». Extension de `touches` à la seule fiche [E-141](E-141-native-option-manual.md) pour consigner cette vérification humaine après E-126. Aucun clic sur une option du menu système dans les essais ci-dessous.
 - 2026-12-29 — Fusion propre `e9b6d4ab6d7d0b80fdba7b494317d86e05e00e47` de `291172ee` dans `12c8a50d`. Les 517 tests d’import passent. Chromium 159 sans interface, API simulée et jeu synthétique, français et anglais à 375 et 1 280 px. Après une expiration au chargement, reprise intégrale des 44 parcours. Au départ, l’action automatique et sa valeur sont présentes. Dans les 28 séparations, la ligne ouverte demande un choix sans action pressée, liste ni champs de création. Suivant reste bloqué après les 8 éditions de la seule première ligne. Les 8 parcours B passent par clic sur le bouton, les 8 C par Tab et Entrée. Les 4 retours de #201 à #202 puis #201 passent par frappe au clavier.
 - 2026-12-29 — Sur cette même fusion, les 8 nouveaux aperçus séparant les destinations bloquent Suivant avant et après le passage de la source à 850 ml. Les 8 compatibles conservent le partage. Dans les 44 cas, la synthèse identifie chaque ligne et sa rubrique ou sa cible. Une seule confirmation simulée suit l’action volontaire par parcours. La clé 1 porte toujours `explicit: true`. La clé 0 désigne #101 après séparation manuelle ou la création à 850 ml après renouvellement. Cette capacité est contrôlée dans le champ et le POST, pas affichée en synthèse. Aucune écriture réelle. Relecture en cours.
+- 2026-12-29 — Après la fusion de `eb6ac799fd63200c8caab64fef904416740d8243`, les 44 parcours passent sur `d1dfd6d7c663bf21e587feb29bc79c9a1d390815` propre dans Chromium 159 sans interface, avec API simulée et données synthétiques, en français et en anglais à 375 et 1 280 px. Les 28 séparations et les 8 renouvellements incompatibles exigent un choix sur la ligne, les 8 renouvellements compatibles gardent la réutilisation. Les 44 synthèses et confirmations volontaires correspondent aux deux occurrences. Les 8 contrôles axe du dialogue ne signalent aucune violation mais laissent le contraste incomplet. Les 8 contrôles de la ligne centrée couvrent cinq textes chacun sans résultat incomplet ni violation. Le clic sur une option du menu système reste réservé à [E-141](E-141-native-option-manual.md).
+- 2026-12-29 — Sur cette même fusion, les 23 commandes du ciblé passent, dont 557 tests Node, 3 295 tests frontend avec 517 tests d’import, les deux passages Smoke et 88 exécutions Playwright. Les profils principal, menus, public et mobile utilisent 466, 205, 345 et 347 requêtes sur 600, appels sans réponse compris. Aucun HTTP 429. Les contrôles complets et la CI de la tête documentaire sont suivis dans la [PR #496](https://github.com/Lulu300/carta-cocktail/pull/496).
