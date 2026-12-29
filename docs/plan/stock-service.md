@@ -41,7 +41,7 @@ La disponibilité publique et le nombre maximal de verres (`maxServings` côté 
 | Contrôle de la simulation F‑27 | Action pour le service |
 | --- | --- |
 | Recette vide (`emptyRecipe`) | Bloquer le service jusqu’à correction ou retrait de la recette. |
-| Source inconnue (`unknownSource`) | Résoudre la source et vérifier la bouteille avant de débiter. |
+| Source inconnue (`unknownSource`) | Bloquer tout le service tant que la source reste inconnue. Une fois la source retrouvée, appliquer les règles de son type. Vérifier les bouteilles pour un débit de volume. Un ingrédient libre ne débite rien et, s’il est indisponible, exige une confirmation explicite sans changement de disponibilité. |
 | Dose non convertible (`unmeasured`) | Demander la mesure réelle pour un facteur absent ou nul et pour une ancienne ligne à quantité nulle. Distinguer une mesure explicitement nulle sur cette ancienne ligne d’une dose positive perdue à l’arrondi. |
 | Stock nul (`noStock`) | Refuser tout débit positif. Corriger l’inventaire séparément puis refaire l’aperçu. Une ligne nommée reste liée à sa bouteille. |
 | Ingrédient suivi par disponibilité (`ingredient`) | Le montrer sans débit de bouteille. |
@@ -84,6 +84,8 @@ Pour la modification d’une bouteille existante par `PUT /api/bottles/:id` ou `
 - Les clients API et MCP autorisés en écriture peuvent demander explicitement une correction de volume, de capacité ou des deux. Exiger la version attendue, un motif non vide et les nouvelles valeurs exactes. Accepter l’écriture directe sans jeton d’aperçu préalable. Un aperçu facultatif ne modifie ni le stock ni sa version et ne dispense pas de fournir la version attendue. Dans l’application, afficher obligatoirement l’aperçu avant de confirmer une correction conjointe.
 
 Recontrôler les droits et la version lors de l’écriture. Refuser toute la demande si les champs sont contradictoires, si le motif ou la version manque, si la version est périmée ou si le volume mesuré sort de la plage autorisée. Enregistrer les valeurs avant et après, le motif et l’auteur. La réponse donne l’état courant de la bouteille et sa nouvelle version, sans accès à l’historique. Un client en lecture seule ne peut rien corriger.
+
+La vérification de la version attendue doit distinguer les générations de la base. Après restauration ou purge non vide, refuser une correction API ou MCP préparée avant l’opération, même si les droits sont à nouveau valides et si le niveau et la version locale de la bouteille sont identiques. Une nouvelle lecture permet de préparer une nouvelle correction avec la version courante et un motif.
 
 **Exemple.** Une bouteille de 700 ml contient 699,9 ml. Un renommage accompagné de 99 % laisse 699,9 ml. Obtenir volontairement 693,0 ml exige une correction explicite, même si l’affichage entier reste à 99 %.
 
@@ -158,7 +160,7 @@ Sur papier, dix retraits successifs de six dixièmes de ml font passer le stock 
 | Recette vide avec une autre recette valide | Zéro mouvement, même pour la recette valide. |
 | Ingrédient indisponible avec 40 ml de gin | Sans confirmation, aucun mouvement. Avec confirmation, seuls les 40 ml sont débités et l’ingrédient reste indisponible. |
 | Dix traits de 0,6 ml sur 700 ml | 7 000 − 10 × 6 = 6 940 dixièmes. Il reste 694,0 ml. |
-| Trois doses de 0,15 ml dans un service | 0,45 ml en décimal, soit 0,5 ml proposé après arrondi. |
+| Trois doses de 0,15 ml dans un service | Sur une même bouteille, le cumul de 0,45 ml donne un débit de 0,5 ml. Sur trois bouteilles distinctes, une dose par bouteille donne 3 × 0,2 ml, soit 0,6 ml. Les écarts respectifs de +0,05 ml et +0,15 ml exigent confirmation. |
 | 0,44 ml sur 0,4 ml après répartition | Afficher 0,44 ml théorique et 0,4 ml prévu. Faisable, stock inchangé en simulation. |
 | 0,45 ml sur 0,4 ml après répartition | Afficher 0,45 ml théorique et 0,5 ml prévu. Il manque 0,1 ml. |
 | 0,22 ml et 0,23 ml sur deux bouteilles | Débits de 0,2 et 0,2 ml, soit 0,4 ml pour 0,45 ml théorique. Sur une seule bouteille, le cumul donnerait 0,5 ml. |

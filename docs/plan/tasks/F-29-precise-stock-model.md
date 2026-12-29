@@ -44,6 +44,7 @@ Au pourcentage entier près, de petites consommations peuvent ne jamais réduire
 
 - Reprendre [les exemples v7](../stock-service.md#cas-à-vérifier-exclusivement-sur-copie-isolée) dans le calcul, les routes et l’interface. Tester bornes et débordements, 4 ml à 1 %, 5 ml à 1 et 99 %, 1 ml à 95 %, seuils, tri et visibilité publique. Couvrir les créations par les deux assistants, mesures absentes, champs contradictoires, doublons et sélection d’export périmée.
 - Croiser deux onglets, API et MCP, correction directe ou après aperçu. Refuser toute correction sans droit, motif ou version, hors capacité ou périmée. Vérifier l’atomicité, le cache et la reprise manuelle. Contrôler les types générés et le catalogue MCP.
+- Préparer une correction par API puis répéter le cas par MCP. Restaurer une sauvegarde où la bouteille a le même niveau et la même version locale. Avec des droits d’écriture à nouveau valides, vérifier que l’ancienne demande est refusée sans écriture. Relire la bouteille et vérifier qu’une nouvelle correction motivée avec la version courante réussit.
 - Sur copies isolées uniquement, vérifier démarrage et ZIP ancien ou récent, refus avant bascule, interruption et reprise, retour à froid et rotation de C-99. Rejouer le SQL livré sous `node:sqlite` à vide et sur copies historiques, contrôler `restoreCopySchemas.ts` et `PRAGMA foreign_key_check`. Documenter les contrôles du banc avant la version finale.
 
 ## Points d'attention
