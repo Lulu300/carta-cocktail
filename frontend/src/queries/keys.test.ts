@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { qk } from './keys';
-import { publicGuestQueryForPath, publicQk } from './publicKeys';
+import { availabilityKey, publicGuestQueryForPath, publicQk } from './publicKeys';
 
 describe('public query keys', () => {
   it('shares the same arrays and factories with the full key set', () => {
@@ -26,6 +26,12 @@ describe('public query keys', () => {
     expect(publicGuestQueryForPath('/api/public/cocktails/7')?.queryKey).toEqual(
       publicQk.publicCocktail(7, 'guest'),
     );
+  });
+
+  it('shares the stock key with admin invalidations but never refreshes it as a guest', () => {
+    expect(availabilityKey).toEqual(['availability']);
+    expect(qk.availability).toBe(availabilityKey);
+    expect(publicGuestQueryForPath('/api/availability/cocktails')).toBeNull();
   });
 
   it('keeps admin detail and exclusion keys under their original prefixes', () => {

@@ -1,4 +1,4 @@
-import { publicQk } from './publicKeys';
+import { availabilityKey, publicQk } from './publicKeys';
 
 // Public readers import publicKeys directly so this module stays in the admin bundle.
 export { publicGuestQueryForPath, type PublicGuestTarget, type PublicViewer } from './publicKeys';
@@ -16,7 +16,7 @@ export const qk = {
   units: ['units'] as const,
   cocktails: ['cocktails'] as const,
   cocktail: (id: number) => ['cocktails', id] as const,
-  availability: ['availability'] as const,
+  availability: availabilityKey,
   menus: ['menus'] as const,
   menu: (id: number) => ['menus', id] as const,
   // Under qk.menu(id): refreshing a menu also refreshes the bottles removed from it.

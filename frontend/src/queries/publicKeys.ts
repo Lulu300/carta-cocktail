@@ -13,6 +13,10 @@ export const publicQk = {
   publicUnits: ['public', 'units'] as const,
 };
 
+// The public menu mounts the availability query even for guests, with fetching disabled.
+// Its key is shared with admin invalidations but never targeted by guest refreshes.
+export const availabilityKey = ['availability'] as const;
+
 export type PublicGuestTarget =
   | {
       readonly kind: 'menus';
