@@ -83,3 +83,28 @@ Après saisie sans accent, les exports JSON et CSV décodés gardent les cinq bo
 Les parcours de recettes vérifient les homonymes, une préférence déplacée et la reprise d’un lot après modification du stock. La relecture API confirme la capacité conservée de 800 ml. Le journal relève deux pertes de focus sur `BODY`, hors du dialogue, après la confirmation refusée puis après « Refresh matches ». À chaque fois, le test vérifie ensuite que les arrêts de Tab restent dans le dialogue. Ces contrôles passent malgré les deux pertes de focus déjà suivies dans [E-87](E-87-wizard-step-focus.md). D-87 ne les corrige pas et rien ne les attribue à MSW.
 
 Sous MSW, les cas E-126 vérifient séparément la perte de réutilisation d’une création prévue. Si la destination change, modifier la capacité source à 850 ml laisse le choix obligatoire. L’égalité porte sur l’objet JSON de recette confirmé. Les sondes historiques d’E-140 et D-88 restent distinctes des tests suivis et n’ont pas été rejouées. À l’issue du ciblé, la couverture, le budget public, le contrôle complet et la relecture restent à établir sur la tête finale.
+
+### 2026-12-29 · Ciblé après E-87 et la PR #365
+
+Sur la fusion propre `bee386ec` contre `733a3632`, les 23 commandes du ciblé passent une fois chacune, sans chemin hors périmètre. La PR #365 apporte seulement le manifeste et le verrou backend. Les deux audits séparés du verrou frontend, avec et sans dépendances de développement, ne signalent aucune alerte. Les 557 tests Node et les 3 332 tests frontend de 194 fichiers passent, avec deux workers Vitest simultanés au maximum. Les neuf fichiers multipart comptent 372 tests et les deux assistants 182, dont 66 communs, soit 488 au total. Les titres détaillés proviennent de `633208b2`, les effectifs par fichier du ciblé.
+
+Une commande Smoke sur une pile dédiée réussit ses deux passages de 21 étapes. Le démarrage sous UID 4321 est refusé comme prévu avant adaptation des droits des volumes, puis réussit sous cet UID. La construction Smoke annonce 20 entrées précachées. Sur quatre autres piles, Chromium 159, révision 1255, réussit 84 parcours et quatre préparations.
+
+| Profil | Parcours + préparation | Client API | Navigateur | Départs | Rangs généraux lisibles | Réponses 304 | GET sans réponse | Reste sur 600 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Principal | 32 + 1 | 50 | 416 | 466 | 454 | 86 | 4 | 134 |
+| Menus | 10 + 1 | 50 | 157 | 207 | 205 | 43 | 1 | 393 |
+| Public | 21 + 1 | 143 | 201 | 344 | 343 | 72 | 0 | 256 |
+| Pixel 7 | 21 + 1 | 143 | 203 | 346 | 345 | 74 | 0 | 254 |
+
+Les 1 451 lignes comprennent 88 marques et 1 363 départs, dont 386 du client API et 977 du navigateur. Les 1 347 rangs généraux lisibles sont distincts dans leur fenêtre de 60 s. Les 16 autres départs expliquent les écarts avec les compteurs finaux. Neuf connexions et deux opérations de sauvegarde (export et restauration) portent leurs propres en-têtes de limitation. Cinq GET transmis en amont restent sans réponse ni en-tête. Les totaux concordent par pile sans établir le rang individuel des GET simultanés ni la cause de leur interruption. Les 275 réponses 304 et les cinq GET proviennent du navigateur. Aucun départ hors fenêtre, aucun 429.
+
+Les quatre connexions de préparation et la reconnexion après restauration réussissent via le client API. Le navigateur obtient trois succès et le 401 attendu pour le mauvais mot de passe.
+
+- **Bouteilles, 27 appels.** La seconde Entrée puis les arrêts Retour, Confirmer, Retour, Fermer par Tab et Maj+Tab ne confirment rien. Une version invalide provoque le refus 400. La deuxième confirmation relayée reçoit 201 pour deux créations avant interruption volontaire du retour au navigateur. La troisième passe directement et reçoit 201. Ces trois réponses sont comptées séparément des cinq GET. Le quatrième aperçu, deuxième du nouveau `stock.csv` homonyme, vérifie le nom et un fragment CSV dans le texte sortant décodé.
+- **Recette simple, 19 appels.** La lecture API confirme les préférences conservées, remplacées ou retirées après résolution des homonymes.
+- **Lot, 32 appels.** Après refus puis « Refresh matches », Playwright vérifie avant Tab le focus et la présence au moins partielle à l’écran de la section nommée, d’abord l’erreur puis les ingrédients. Chaque arrêt testé reste dans le dialogue. Une perte transitoire avant réussite des assertions reste possible. Playwright utilise `selectOption`. La lecture API confirme les 800 ml conservés. Les deux observations sur `BODY` concernent `36eed5c3`, avant la correction E-87 de #499.
+
+Sous MSW, les 815 ml relèvent d’une assertion partielle sur le JSON de confirmation et la lecture du ZIP de lot est simulée. Le CSV vérifie l’ajout au formulaire et le champ, le ZIP de sauvegarde le champ et le type MIME. Le test d’image compte deux envois et lit seulement le premier corps. Ces contrôles ne prouvent pas la fidélité intégrale des octets. E-140 suit la perte du nom et du contenu sous jsdom 31.0.1 et D-88 l’exception de construction de Request sous 31.3.0 même sans MSW. Aucune sonde rejouée. Le double clic volontaire sur Confirmer des bouteilles ne couvre pas [E-143](E-143-recipe-import-double-click.md), deuxième clic au même endroit après Suivant sur une recette simple avec API simulée.
+
+Les 42 commandes du complet ont seulement été simulées. Construction autonome, budgets, précache final, couvertures, contrôles backend et qualité, images multiarchitectures et relecture indépendante restent à établir sur la tête finale et sa base effective.
