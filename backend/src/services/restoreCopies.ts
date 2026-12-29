@@ -6,6 +6,7 @@ import { MANAGED_SUFFIX } from './restoreCopyProof';
 import {
   candidate,
   eligibleName,
+  openedIdentity,
   removeCopy,
   sameCopy,
   stat,
@@ -88,6 +89,8 @@ function eligibleEntries(dir: string): string[] {
   if (names.length <= KEEP) return [];
   if (names.some((name) => !name.endsWith(MANAGED_SUFFIX))) {
     try {
+      if (!names.some((name) => name.endsWith('.db') && candidate(path.join(dir, name))))
+        throw new Error('No verifiable historical file.');
       checkLinkCounts(dir);
     } catch {
       console.warn('Pre-restore retention skipped unverified historical copies.');
@@ -125,6 +128,7 @@ async function validCopies(entries: string[], dir: string, device: bigint): Prom
       const copy = candidate(entry);
       if (!copy || copy.stat.dev !== device) continue;
       if (aliases.has(copy.stat.ino)) throw new Error('Ambiguous pre-restore identity.');
+      openedIdentity(copy.file);
       if (!(await inspect(copy, schemas))) continue;
       const stem = path.basename(entry).split('.')[0];
       if (valid.has(stem)) throw new Error('Ambiguous pre-restore order.');

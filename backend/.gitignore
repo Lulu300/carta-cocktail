@@ -13,5 +13,3 @@ node_modules
 *.db.restore-*
 # Private generation, including any interrupted preparation or cleanup
 pre-restore-*.copy/
-# Local installation key for pre-restore ownership receipts
-.carta-restore.key

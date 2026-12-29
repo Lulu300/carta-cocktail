@@ -106,6 +106,119 @@ it.each(['JWT renewal', 'remounted', 'zero inode', 'birth time', 'marker inode',
   },
 );
 
+it('never accumulates probes for a flat file without an inode', async () => {
+  fs.mkdirSync(dir);
+  const flat = 'pre-restore-' + stamp(0) + '.db';
+  fs.copyFileSync(db, path.join(dir, flat));
+  const stat = fs.lstatSync;
+  vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+    const info = stat(target, options);
+    if (info && options?.bigint && String(target).startsWith(dir)) Object.assign(info, { ino: 0n });
+    return info;
+  });
+  const link = denyLinks();
+  for (let i = 1; i <= 12; i++) await retainRestoreCopies(publish(i));
+  expect(list()).toEqual([
+    flat,
+    ...Array.from({ length: 10 }, (_, i) => 'pre-restore-' + stamp(i + 3) + '.v1.copy'),
+  ]);
+  expect(fs.readFileSync(path.join(dir, flat))).toEqual(fs.readFileSync(db));
+  expect(link).not.toHaveBeenCalled();
+});
+
+function multipleLinks(mode: string) {
+  const stat = fs.lstatSync;
+  const fstat = fs.fstatSync;
+  const key = path.join(workspace, '.carta-restore.key');
+  vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+    const info = stat(target, options);
+    if (info?.isFile() && mode === 'all') Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+    return info;
+  });
+  vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+    const info = fstat(fd, options);
+    const identity = stat(key, { bigint: true, throwIfNoEntry: false });
+    const isKey = identity && BigInt(info.ino) === identity.ino;
+    if (info.isFile() && (mode === 'all' || (mode === 'key descriptor' ? isKey : !isKey)))
+      Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+    return info;
+  });
+}
+
+it.each(['all', 'key descriptor'])(
+  'guards multiple links reported by %s before replacement',
+  (mode) => {
+    multipleLinks(mode);
+    expect(() => publish(1)).toThrow('Pre-restore copy failed before replacement.');
+    expect(fs.readdirSync(path.join(dir, list()[0]))).toEqual(['copy.db']);
+    expect(fs.readFileSync(path.join(dir, list()[0], 'copy.db'))).toEqual(fs.readFileSync(db));
+  },
+);
+
+it('keeps multiple links reported by payload descriptors out of the quota', async () => {
+  const first = publish(1);
+  for (let i = 2; i <= 10; i++) publish(i);
+  multipleLinks('payload descriptor');
+  const current = publish(11);
+  const names = list();
+  await retainRestoreCopies(current);
+  expect(list()).toEqual(names);
+  expect(fs.readFileSync(first.file)).toEqual(fs.readFileSync(db));
+});
+
+it('preserves a real alias to a valid installation key', () => {
+  const first = publish(1);
+  const key = path.join(workspace, '.carta-restore.key');
+  const alias = path.join(workspace, 'outside.key');
+  fs.linkSync(key, alias);
+  const before = fs.readFileSync(key);
+  expect(() => publish(2)).toThrow('Pre-restore copy failed before replacement.');
+  expect(fs.lstatSync(alias).nlink).toBe(2);
+  expect(fs.readFileSync(key).equals(before)).toBe(true);
+  expect(fs.readFileSync(first.file)).toEqual(fs.readFileSync(db));
+});
+
+it('rejects a newer real alias reported only by its descriptor', async () => {
+  const first = publish(1);
+  for (let i = 2; i <= 9; i++) publish(i);
+  const linked = publish(10);
+  const alias = path.join(workspace, 'outside.db');
+  fs.linkSync(linked.file, alias);
+  const stat = fs.lstatSync;
+  vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+    const info = stat(target, options);
+    if (info && target === linked.file) Object.assign(info, { nlink: options?.bigint ? 1n : 1 });
+    return info;
+  });
+  const current = publish(11);
+  await retainRestoreCopies(current);
+  expect(list()).toHaveLength(11);
+  expect(fs.existsSync(first.file)).toBe(true);
+  expect(fs.readFileSync(linked.file)).toEqual(fs.readFileSync(alias));
+});
+
+it.each(['payload', 'directory'])(
+  'retains ten after an isolated %s time change without restarting',
+  async (mode) => {
+    for (let i = 1; i <= 10; i++) publish(i);
+    const stat = fs.lstatSync;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const value = stat(target, options);
+      if (!value || !options?.bigint) return value;
+      const suffix = mode === 'payload' ? '/copy.db' : '.v1.copy';
+      if (String(target).endsWith(suffix)) {
+        const info = value as fs.BigIntStats;
+        info.mtimeNs += 100n;
+      }
+      return value;
+    });
+    for (let i = 11; i <= 12; i++) await retainRestoreCopies(publish(i));
+    expect(list()).toEqual(
+      Array.from({ length: 10 }, (_, i) => 'pre-restore-' + stamp(i + 3) + '.v1.copy'),
+    );
+  },
+);
+
 it('preserves visible aliases even when the reported link count is zero', async () => {
   const first = publish(1);
   const manual = path.join(dir, 'manual.db');
@@ -294,6 +407,7 @@ it.each([
   'corrupted',
   'copied',
   'replaced',
+  'replaced with preserved mtimes',
   'altered',
   'hard link',
   'symbolic link',
@@ -318,6 +432,18 @@ it.each([
     replaced: () => {
       fs.renameSync(first.file, path.join(workspace, 'saved.db'));
       fs.copyFileSync(db, first.file);
+    },
+    'replaced with preserved mtimes': () => {
+      damage.replaced();
+      const stat = fs.lstatSync;
+      vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+        const info = stat(target, options);
+        if (info && options?.bigint) {
+          if (target === first.file) Object.assign(info, { mtimeNs: first.stat.mtimeNs });
+          if (target === folder) Object.assign(info, { mtimeNs: first.generation!.dir.mtimeNs });
+        }
+        return info;
+      });
     },
     altered: () => {
       const changed = new DatabaseSync(first.file);

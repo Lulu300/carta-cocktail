@@ -121,9 +121,24 @@ function copyPayload(dbPath: string, folder: string, file: string): void {
     throw new Error('Incomplete pre-restore copy.');
 }
 
-// Extra evidence for a same-byte replacement while this backend is running.
-// Never persist or require these inode numbers after a restart.
-const publishedInodes = new Map<string, bigint>();
+// Replacing a payload, even by a byte-identical copy, changes both the file
+// and its directory. Corroborate a change in one with the other. An inode
+// renumbering alone between imports is not a write.
+const published = new Map<string, { file: string; directory: string }>();
+
+function mutationTimes(info: fs.BigIntStats): string {
+  return [info.mtimeNs, info.ctimeNs, info.birthtimeNs].join('/');
+}
+
+function replaced(file: string, payload: fs.BigIntStats, generation?: Generation): boolean {
+  const original = published.get(file);
+  return (
+    !!original &&
+    !!generation &&
+    original.directory !== mutationTimes(generation.dir) &&
+    original.file !== mutationTimes(payload)
+  );
+}
 
 /** The live database is checkpointed and closed. Only the exclusive creation
  * of the empty marker publishes a generation. Leave ambiguous failures alone. */
@@ -143,7 +158,7 @@ export function publishRestoreCopy(dbPath: string, stamp: string): RestoreCopy {
     if (generation?.proof.name !== expected.name || digest(file) !== expected.hash)
       throw new Error('Invalid pre-restore copy.');
     const payload = stat(file);
-    publishedInodes.set(file, payload.ino);
+    published.set(file, { file: mutationTimes(payload), directory: mutationTimes(generation.dir) });
     return { file, stat: payload, generation };
   } catch {
     // The HTTP error handler logs the exception. Keep private paths out of it.
@@ -170,9 +185,7 @@ export function candidate(entry: string): RestoreCopy | undefined {
   if (grouped && !generation) return;
   const file = grouped ? path.join(entry, PAYLOAD) : entry;
   const payload = standalone(file, grouped);
-  if (!payload) return;
-  const published = publishedInodes.get(file);
-  if (published && payload.ino && published !== payload.ino) return;
+  if (!payload || replaced(file, payload, generation)) return;
   return { file, stat: payload, generation };
 }
 
@@ -229,7 +242,7 @@ function withdraw(folder: string, generation: Generation): void {
 
 // Compare two opened files across marker removal. Some providers change the
 // directory lookup metadata as the marker appears or disappears.
-function removalIdentity(file: string): fs.BigIntStats {
+export function openedIdentity(file: string): fs.BigIntStats {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     const info = fs.fstatSync(fd, { bigint: true });
@@ -245,18 +258,18 @@ export function removeCopy(copy: RestoreCopy): void {
     throw new Error('Pre-restore copy changed.');
   const folder = path.dirname(copy.file);
   if (copy.generation) {
-    const before = removalIdentity(copy.file);
+    const before = openedIdentity(copy.file);
     withdraw(folder, copy.generation);
     if (
       !standalone(copy.file, true) ||
-      !unchanged(before, removalIdentity(copy.file)) ||
+      !unchanged(before, openedIdentity(copy.file)) ||
       !verifiedBytes(copy, copy.file)
     )
       throw new Error('Pre-restore payload changed.');
   }
   fs.unlinkSync(copy.file);
   if (copy.generation) {
-    publishedInodes.delete(copy.file);
+    published.delete(copy.file);
     fs.rmdirSync(path.join(folder, copy.generation.proof.name));
     fs.rmdirSync(folder);
   }

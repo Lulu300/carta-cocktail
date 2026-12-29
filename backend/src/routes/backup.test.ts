@@ -3273,6 +3273,28 @@ describe('pre-restore retention', () => {
     });
   });
 
+  it('keeps live data and permits a retry when the key reports multiple links', async () => {
+    await withBackupFile(async (archive) => {
+      await seedCocktail({ name: 'Previous' });
+      const key = path.join(path.dirname(dbPath), '.carta-restore.key');
+      const stat = fs.lstatSync;
+      const count = vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+        const info = stat(target, options);
+        if (info && target === key) Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+        return info;
+      });
+      await expect(restoreBackup(archive)).rejects.toThrow('Pre-restore copy failed');
+      count.mockRestore();
+      expect(await cocktailNames()).toEqual(['Previous']);
+      expect(fs.readdirSync(entry(generation(500)))).toEqual(['copy.db']);
+      const before = hash(generation(500));
+      await restoreBackup(archive);
+      expect(await cocktailNames()).toEqual([]);
+      expect(hash(generation(500))).toBe(before);
+      await checkCopy(generation(500, '-000001'), 'Previous');
+    });
+  });
+
   it('reserves across formats and ranks complete generations together with historical files', async () => {
     await withBackupFile(async (zipPath) => {
       const { names, bytes } = populate(zipPath);
@@ -3400,9 +3422,33 @@ describe('pre-restore retention', () => {
     });
   });
 
+  function simulateRenumbering() {
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    const inodes = new Set<bigint>();
+    for (const name of fs.readdirSync(preRestoreDir)) {
+      inodes.add(stat(file(name), { bigint: true }).ino);
+    }
+    expect(inodes.size).toBe(10);
+    expect(inodes.has(0n)).toBe(false);
+    function renumber(info: fs.BigIntStats) {
+      if (inodes.has(info.ino)) info.ino += 10000000000n;
+    }
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const value = stat(target, options);
+      if (value && options?.bigint) renumber(value as fs.BigIntStats);
+      return value;
+    });
+    vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+      const value = fstat(fd, options);
+      if (options?.bigint) renumber(value as fs.BigIntStats);
+      return value;
+    });
+  }
+
   function simulateStorage(mode: string) {
     if (mode === 'normal' || mode === 'wal') return;
-    if (mode === 'unsupported links') {
+    if (mode === 'unsupported links' || mode === 'renumbering between imports') {
       vi.spyOn(fs, 'linkSync').mockImplementation(() => {
         throw Object.assign(new Error('private'), { code: 'ENOTSUP' });
       });
@@ -3484,6 +3530,7 @@ describe('pre-restore retention', () => {
     'missing count',
     'zero inode',
     'marker change',
+    'renumbering between imports',
   ])('physically keeps ten distinct states after twelve successes with %s', async (mode) => {
     simulateStorage(mode);
     const journal = mode === 'wal' ? 'wal' : 'delete';
@@ -3495,6 +3542,7 @@ describe('pre-restore retention', () => {
         const expected: string[] = [];
         const hashes = new Map<string, string>();
         for (let i = 0; i < 12; i++) {
+          if (i === 10 && mode === 'renumbering between imports') simulateRenumbering();
           await seedCocktail({ name: `State ${i}` });
           await restoreBackup(zipPath);
           const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
@@ -3515,7 +3563,8 @@ describe('pre-restore retention', () => {
         }
         expect(await cocktailNames()).toEqual([]);
         expect(await prisma.$queryRaw`PRAGMA journal_mode`).toEqual([{ journal_mode: journal }]);
-        if (mode === 'unsupported links') expect(fs.linkSync).not.toHaveBeenCalled();
+        if (['unsupported links', 'renumbering between imports'].includes(mode))
+          expect(fs.linkSync).not.toHaveBeenCalled();
       });
     } finally {
       vi.unstubAllEnvs();
@@ -3685,6 +3734,51 @@ describe('pre-restore retention', () => {
     [207, 'CREATE VIEW new_category AS SELECT * FROM Category'],
   ] as const)('protects a conflicting rebuild name at %i ms', async (ms, change) => {
     await expectOutsideQuota(ms, change, tokenVersion);
+  });
+
+  const integrityMigration = '20261010173910_schema_integrity';
+  function throughIndex(name: string) {
+    const sql = migrationScript(integrityMigration);
+    const start = sql.indexOf('CREATE INDEX "' + name + '"');
+    expect(start).toBeGreaterThan(0);
+    return sql.slice(0, sql.indexOf(';', start) + 1);
+  }
+
+  it.each([
+    [8, false],
+    [207, false],
+    [8, true],
+    [207, true],
+  ] as const)(
+    'protects a surviving Category_type_idx at %i ms (rolled back: %s)',
+    async (ms, rolledBack) => {
+      const history = rolledBack
+        ? `INSERT INTO _prisma_migrations
+          (id, checksum, migration_name, rolled_back_at)
+          VALUES ('attempt', 'test', '${integrityMigration}', CURRENT_TIMESTAMP)`
+        : '';
+      await expectOutsideQuota(ms, throughIndex('Category_type_idx') + history, '0_init');
+    },
+  );
+
+  it.each([
+    ['CREATE INDEX BOTTLE_categoryId_idx ON User(email)', '0_init'],
+    ['CREATE VIEW Category_name_key AS SELECT * FROM User', '0_init'],
+    ['CREATE TABLE Unit_abbreviation_key (id)', '0_init'],
+    ['CREATE INDEX MenuBottleExclusion_bottleId_idx ON Category(name)', tokenVersion],
+    ['CREATE UNIQUE INDEX ApiToken_tokenHash_key ON User(email)', tokenVersion],
+  ])('protects another pending index conflict (%s)', async (sql, through) => {
+    await expectOutsideQuota(207, sql, through);
+  });
+
+  it('accepts indexes removed by the pending rebuild before recreation', async () => {
+    await withBackupFile(async (archive) => {
+      const { names } = populate(archive);
+      initialCopy(nameAt(7), throughIndex('CocktailIngredient_unitId_idx'), '0_init');
+      initialCopy(nameAt(8), undefined, tokenVersion);
+      await restoreBackup(archive);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
+    });
   });
 
   it('accepts conditional indexes and unrelated tables', async () => {

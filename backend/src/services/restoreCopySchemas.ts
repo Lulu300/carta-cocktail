@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { constants, DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
+import { applyReference, conflicts, copyObjects } from './restoreCopyMigrations';
 import { listLocalMigrations } from '../bootstrap/migrationState';
 import { PRISMA_DIR } from '../lib/databasePath';
 
@@ -24,38 +25,16 @@ function uniqueGroups(db: DatabaseSync, tables: string[]): Set<string> {
   return groups;
 }
 
-// A pending CREATE or ADD COLUMN can conflict even if the existing object
-// has a different type, definition or case. Compare SQLite names separately.
-function schemaNames(db: DatabaseSync, includeIndexes = false): Set<string> {
+// An ADD COLUMN can conflict regardless of type, definition or case.
+function columnNames(db: DatabaseSync): Set<string> {
   const rows = db
     .prepare(
-      `SELECT lower(name) AS object, NULL AS field FROM main.sqlite_schema
-    WHERE (type IN ('table','view') OR (? AND type='index')) AND name NOT GLOB 'sqlite_*'
-    UNION ALL SELECT lower(t.name), lower(c.name) FROM temp.pragma_table_list AS t
+      `SELECT lower(t.name) AS object, lower(c.name) AS field FROM temp.pragma_table_list AS t
     JOIN temp.pragma_table_xinfo(t.name, 'main') AS c
     WHERE t.schema='main' AND t.type='table' AND t.name NOT GLOB 'sqlite_*'`,
     )
-    .all(Number(includeIndexes));
+    .all();
   return new Set(rows.map(({ object, field }) => JSON.stringify([object, field])));
-}
-
-// A rebuild can fail before the final RENAME. SQLite reports the original
-// table name to the authorizer even though it vanishes from the final schema.
-// Observe ALTER TABLE only on our bundled scripts. Conditional index creation
-// does not reserve a table name.
-function applyReference(db: DatabaseSync, sql: string): Set<string> {
-  const altered = new Set<string>();
-  db.setAuthorizer((action, schema, table) => {
-    if (action === constants.SQLITE_ALTER_TABLE && schema === 'main' && table)
-      altered.add(JSON.stringify([table.toLowerCase(), null]));
-    return constants.SQLITE_OK;
-  });
-  try {
-    db.exec(sql);
-  } finally {
-    db.setAuthorizer(null);
-  }
-  return altered;
 }
 
 function schemaParts(db: DatabaseSync, baseline = false): Set<string> {
@@ -120,7 +99,11 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
     if (db.prepare('PRAGMA foreign_key_check').get()) return;
     const count = migrationCount(db, local);
     if (count !== undefined)
-      return { count, parts: schemaParts(db), names: count ? schemaNames(db, true) : undefined };
+      return {
+        count,
+        parts: schemaParts(db),
+        pending: count ? { columns: columnNames(db), objects: copyObjects(db) } : undefined,
+      };
   } catch {
     // SQLite errors may contain private data. An unreadable file never counts.
   } finally {
@@ -133,43 +116,48 @@ function inspectDuplicate(file: string, size: bigint, local: string[]) {
 export class RestoreCopySchemas {
   private readonly local = listLocalMigrations(MIGRATIONS);
   private readonly reference = new DatabaseSync(':memory:');
-  private readonly versions: { parts: string[]; names: Set<string>; altered: Set<string> }[] = [];
+  private readonly versions: {
+    parts: string[];
+    columns: Set<string>;
+    events: ReturnType<typeof applyReference>;
+  }[] = [];
 
   accepts(file: string, size: bigint): boolean {
     const copy = inspectDuplicate(file, size, this.local);
     if (!copy) return false;
+    this.buildReferences(copy.count ? this.local.length : 1);
+    const expected = this.versions[Math.max(0, copy.count - 1)];
+    if (!expected.parts.every((part) => copy.parts.has(part))) return false;
+    if (!copy.pending) return true;
+    const { columns, objects } = copy.pending;
+    for (const future of this.versions.slice(copy.count)) {
+      if (conflicts(objects, future.events)) return false;
+      for (const name of future.columns) {
+        if (!expected.columns.has(name) && columns.has(name)) return false;
+      }
+    }
+    return true;
+  }
+
+  private buildReferences(required: number): void {
     // Keep reference failures outside the candidate error handler. If a
     // script fails, abort the entire rotation before removing any files.
     if (this.local[0] !== '0_init') throw new Error('Missing restoration baseline.');
     // A ledger also makes claims about pending migrations. Materialize
     // those versions once so a surviving addition cannot pass as pending.
-    const required = copy.count ? this.local.length : 1;
     while (this.versions.length < required) {
       const name = this.local[this.versions.length];
       const script = path.join(MIGRATIONS, name, 'migration.sql');
       if (!fs.lstatSync(script).isFile()) throw new Error('Invalid restoration reference.');
       const sql = fs.readFileSync(script, 'utf8');
       if (!sql.trim()) throw new Error('Empty restoration reference.');
-      const altered = applyReference(this.reference, sql);
+      const events = applyReference(this.reference, sql);
       this.versions.push({
-        altered,
+        events,
         parts: [...schemaParts(this.reference, name === '0_init')],
-        names: schemaNames(this.reference),
+        columns: columnNames(this.reference),
       });
     }
-    const expected = this.versions[Math.max(0, copy.count - 1)];
-    if (!expected.parts.every((part) => copy.parts.has(part))) return false;
-    return !copy.names || !this.pendingConflict(copy.count, copy.names);
-  }
-
-  private pendingConflict(count: number, names: Set<string>): boolean {
-    const applied = this.versions[count - 1].names;
-    for (const future of this.versions.slice(count)) {
-      for (const name of [...future.names, ...future.altered]) {
-        if (!applied.has(name) && names.has(name)) return true;
-      }
-    }
-    return false;
   }
 
   close(): void {

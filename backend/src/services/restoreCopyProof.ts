@@ -34,11 +34,10 @@ function installationKey(folder: string, create: boolean): Buffer {
     const bytes = Buffer.concat([key, createHash('sha256').update(key).digest()]);
     fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
   }
-  const info = fs.lstatSync(file);
-  if (!info.isFile() || info.nlink > 1 || info.size !== 64)
-    throw new Error('Invalid restore identity.');
+  checkKey(fs.lstatSync(file, { bigint: true }));
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
+    checkKey(fs.fstatSync(fd, { bigint: true }));
     const bytes = Buffer.alloc(64);
     if (fs.readSync(fd, bytes) !== bytes.length) throw new Error('Incomplete restore identity.');
     const key = bytes.subarray(0, 32);
@@ -48,6 +47,11 @@ function installationKey(folder: string, create: boolean): Buffer {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function checkKey(info: fs.BigIntStats): void {
+  if (!info.isFile() || info.nlink > 1n || info.size !== 64n)
+    throw new Error('Invalid restore identity.');
 }
 
 // Inodes and timestamps may change across mounts even with identical bytes.
