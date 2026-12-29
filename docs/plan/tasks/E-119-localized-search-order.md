@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-105]
 touches: [frontend/src/utils/foldSearchText.ts, frontend/src/i18n/bundles.test.ts, frontend/src/hooks/useSort.ts, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/MenusPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/components/admin/bottles/useBottleFilters.ts, frontend/src/components/ui/CategoryFilterInput.tsx, frontend/src/components/ui/LocationAutocomplete.tsx, frontend/src/components/ui/MultiSelectDropdown.tsx, e2e/tests/bottle-export.spec.ts]
 sources: ["14-audit.md §S4"]
 branch: fix/E-119-localized-search-order
-pr:
+pr: 495
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Réutiliser la normalisation existante pour les filtres et choix administratifs.
 
 ## Critères d'acceptation
 
-- [ ] Les graphies accentuées et décomposées donnent les mêmes résultats dans les listes et leurs sélecteurs.
-- [ ] Deux traductions dont l’ordre s’inverse sont triées correctement dès le changement de langue. Le fichier exporté conserve la sélection.
+- [x] Les graphies accentuées et décomposées donnent les mêmes résultats dans les listes et leurs sélecteurs.
+- [x] Deux traductions dont l’ordre s’inverse sont triées correctement dès le changement de langue. Le fichier exporté conserve la sélection.
 
 ## Tests à ajouter ou adapter
 
@@ -96,3 +96,11 @@ Sur `069fd8cbbf7163f5646a180248ccf54a9d239395`, un diagnostic temporaire sous Ch
 Les quatre fichiers JSON et CSV téléchargés avant et après la bascule suivent l’ordre affiché. Ils conservent une unité de chaque bouteille, son niveau et le nom enregistré de sa catégorie. Les deux catalogues JSON contiennent aussi les traductions. L’archive du diagnostic comprend les relevés anonymisés et les empreintes des fichiers. Les téléchargements bruts n’y sont pas joints.
 
 Les 34 exécutions du profil `chromium-main`, préparation et sonde comprises, réussissent. La sonde représente 15 des 480 départs sur 600. Aucun 429 ni appel sans réponse ou hors fenêtre. Ce profil est distinct des 88 exécutions du ciblé sur le parent `0b9bceda`. Le seul fichier temporaire a été retiré. Ce diagnostic ne valide pas une tête propre. La vérification complète, les couvertures et la relecture restent à établir sur la tête définitive.
+
+### 2026-12-29 · Intégration de C-99 et PR #495
+
+Sur `a5846282` après D-85, les deux audits du verrou frontend ne signalent aucune vulnérabilité. Le contrôle statique du build mesure 139 863 octets gzip pour les six fichiers JavaScript initiaux. Le module de recherche administrative reste hors de ces fichiers et des 20 entrées du précache.
+
+Après fusion locale de `291172eebb3db4d4499c0cb2acf747a0d0651bc3`, les 23 commandes du ciblé passent sur `4637cbb6eba1e8ffa6d9a6c099c9a375adc5b8f5` propre. Les 557 tests Node, 3 271 tests frontend, deux passages Smoke et 88 exécutions Playwright réussissent. Les profils principal, menus, public et mobile consomment 465, 205, 347 et 346 requêtes sur 600, appel sans réponse inclus, sans 429.
+
+Les deux parcours C-105 en anglais produisent quatre fichiers cohérents entre JSON et CSV, y compris après le refus pour stock modifié et la nouvelle demande. La bascule avec téléchargements réels reste étayée par le diagnostic distinct sur `069fd8cb`. Les résultats de la vérification complète et de la CI du dernier commit seront consignés dans la [PR #495](https://github.com/Lulu300/carta-cocktail/pull/495).
