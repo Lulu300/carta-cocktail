@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [E-132]
 touches: [frontend/src/pages/admin/BottlesPage.tsx, frontend/src/queries/invalidate.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/queries/invalidate.test.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx]
 sources: []
-branch:
+branch: fix/E-137-deleted-preferred-bottle
 pr:
 ---
 
@@ -20,7 +20,7 @@ La relecture de [E-132](E-132-bottle-recipe-queries.md) a soulevé le cas d’un
 
 ## Problème constaté
 
-Hypothèse à confirmer. Les clés de [BottlesPage.tsx](../../../frontend/src/pages/admin/BottlesPage.tsx) et de [useForcedDelete.tsx](../../../frontend/src/components/admin/useForcedDelete.tsx) peuvent laisser un détail de recette frais après cette suppression. Le [formulaire](../../../frontend/src/components/admin/cocktails/cocktailFormSchema.ts) reprend les identifiants préférés du détail et les renvoie même si seul le nom change. Les [cases proposées](../../../frontend/src/components/admin/cocktails/IngredientRowFields.tsx) dépendent du stock. Un identifiant disparu pourrait donc rester invisible et provoquer un refus du [service des recettes](../../../backend/src/services/cocktail/cocktailService.ts).
+Défaut reproduit avec MSW. Les clés de [BottlesPage.tsx](../../../frontend/src/pages/admin/BottlesPage.tsx) et de [useForcedDelete.tsx](../../../frontend/src/components/admin/useForcedDelete.tsx) laissaient un détail de recette frais après cette suppression. Le [formulaire](../../../frontend/src/components/admin/cocktails/cocktailFormSchema.ts) reprend les identifiants préférés du détail et les renvoie même si seul le nom change. Les [cases proposées](../../../frontend/src/components/admin/cocktails/IngredientRowFields.tsx) dépendent du stock. L’identifiant supprimé restait donc invisible dans le formulaire et le PUT l’envoyait encore. Le [service des recettes](../../../backend/src/services/cocktail/cocktailService.ts) refuse les références inconnues.
 
 ## Ce qu'il faut faire
 
@@ -43,3 +43,7 @@ Ne pas déduire d’un impact vide la liste des recettes qui préféraient la bo
 ## Journal
 
 - 2026-12-29 — Déduction issue de la relecture locale de E-132. Scénario non exécuté, aucun correctif dans E-132 pour ce cas.
+- 2026-12-29 — Sur `02bb91cf` (tests seuls depuis `2716c807`), quatre échecs et deux témoins réussis sous MSW. Un seul DELETE de la bouteille 7, sans paramètre, réussit avec un impact vide. Le stock relu ne contient plus que la 8. Aucun GET de la liste active des recettes ni du détail 1 à sa réouverture dans les 30 secondes. Après le seul changement de nom, le PUT contient encore `[7]` ou `[7, 8]` sur la ligne de catégorie. Le premier GET retardé aboutit avec l’ancienne préférence. Annulation et refus préservent les choix.
+- 2026-12-29 — L’invalidation seule laissait le 7 dans le détail en cas de 429. Dans `6ccbcbea`, après le succès ordinaire, seuls les détails en cache qui contiennent la préférence perdent cet identifiant. Aucune déduction à partir du stock. L’aide existante périme la liste et les détails administratifs. Le forçage suit toujours son propre chemin. Aucun changement de contrat, de formulaire ou d’import.
+- 2026-12-29 — Sur `6ccbcbea` propre, le PUT envoie `[]` ou `[8]`, y compris `[8]` après un 429 du détail. Un GET de la liste active, un du détail à sa réouverture. Aucun GET des unités jusqu’à la capture du PUT, dont le succès déclenche ses propres invalidations. Le premier GET retardé est remplacé une fois. Le test distingue le rejet de la promesse par `CancelledError` du signal d’abandon reçu par MSW. Nom saisi et préférence décochée pendant la relecture conservés, clés invitées intactes.
+- 2026-12-29 — Phase locale sous Node 26.15.0 sur `6ccbcbea`. Les 195 tests ciblés puis les 3 215 tests frontend passent. Couverture de 99,61 % des lignes, 96,16 % des branches, 99,13 % des fonctions et 99,11 % des instructions. Les 16 lignes mesurées du diff sont couvertes. Types, lint, format, compilation et contrôle CSS réussis. Chargement public de 139,87 ko gzip sur 140. Restent les vérifications effectives du workflow, les parcours isolés, la publication et la relecture indépendante.
