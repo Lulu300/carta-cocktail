@@ -5,12 +5,12 @@ phase: F
 lane: docs
 criticite: basse
 effort: M
-status: blocked
-owner: mixed
+status: review
+owner: agent
 depends_on: [F-27]
-touches: [docs/plan/README.md, docs/review/2026-12-13/13-produit.md]
+touches: [docs/plan/README.md, docs/review/2026-12-13/13-produit.md, docs/plan/stock-service.md, docs/plan/tasks/F-29-precise-stock-model.md, docs/plan/tasks/F-30-record-servings.md]
 sources: ["13-produit.md §7 · Enregistrer"]
-branch:
+branch: docs/F-28-stock-precision-study
 pr:
 ---
 
@@ -24,7 +24,7 @@ Une succession de petits débits arrondis perdrait la trace des quantités réel
 
 ## Ce qu'il faut faire
 
-Mesurer l’intérêt d’un débit au service avec l’administrateur. Si retenu, décrire la représentation précise, la conversion des données historiques, la compatibilité des imports et les règles d’annulation. Requalifier F-29 et F-30 après validation.
+Consigner [les décisions du propriétaire et les exemples v7](../stock-service.md). Vérifier sur la base de F-27 la précision, la conversion des anciens niveaux, les imports, les conflits, l’annulation et la reprise. Distinguer les choix techniques des décisions produit. Requalifier [F-29](F-29-precise-stock-model.md) puis [F-30](F-30-record-servings.md) sans modifier leurs dépendances.
 
 ## Critères d'acceptation
 
@@ -37,8 +37,11 @@ Vérifier sur papier dix débits successifs, un double clic, une annulation apr�
 
 ## Points d'attention
 
-Décision humaine sur la tenue d’un historique et la précision choisie. Cette étude ne modifie ni schéma ni données.
+Décision reçue. Étude documentaire et vérification sur papier uniquement. Aucun changement de code ou de schéma, aucun essai de migration ni accès aux données. Les essais futurs sont limités aux copies isolées. Aucun accord pour migrer le stock réel ou publier une version.
 
 ## Journal
 
 - 2026-12-13 — En attente de la décision indiquée dans les points d’attention.
+- 2026-12-29 — Réponse du propriétaire sur la v7 « Valider ce périmètre et autoriser le développement après les prérequis, avec essais sur copie uniquement ». Poursuivre pour suivre les petites doses sans dérive et pouvoir annuler un service réel en conservant les autres mouvements. F-27 est intégrée par la PR #497. L’étude redevient autonome (`todo`, `owner: agent`).
+- 2026-12-29 — Extension de `touches` à `docs/plan/stock-service.md` pour conserver ensemble les douze décisions et les exemples, et aux fiches F-29 et F-30 pour lever l’attente humaine et préciser les exigences et essais propres à chaque étape sans les lancer.
+- 2026-12-29 — [Contrats relus après fusion](../stock-service.md#contrats-après-la-fusion-de-f-27) sur `70f93268`. La simulation reste en lecture seule. La v7 distingue l’estimation de la carte, le débit après répartition et la correction d’inventaire. [Sur papier](../stock-service.md#cas-à-vérifier-exclusivement-sur-copie-isolée), dix traits retirent 60 dixièmes de ml sur 7 000. Le double clic laisse 310 ml sur 350 ml. Après un second débit de 25 ml, annuler le premier rend 40 ml et laisse 325 ml. Une correction à 280 ml bloque cette restitution. [Restaurer la sauvegarde](../stock-service.md#retour-à-la-sauvegarde-et-retour-de-version) prise à 310 ml invalide les demandes antérieures et nécessite un rapprochement manuel.

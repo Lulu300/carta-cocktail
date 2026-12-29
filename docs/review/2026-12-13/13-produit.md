@@ -90,6 +90,8 @@ Uniquement si la mise à jour manuelle du stock s’avère pénible. Commencer p
 
 **Condition préalable.** Le modèle conserve le niveau en pourcentage entier dans [`backend/prisma/schema.prisma:71-84`](https://github.com/Lulu300/carta-cocktail/blob/b6f210c010fa1dd2fe3cb2007457b1cae0d11e62/backend/prisma/schema.prisma#L71-L84). Un trait de 0,6 ml sur 700 ml vaut moins de 0,1 point. Arrondir après chaque verre perdrait rapidement la trace des petites doses. Choisir et tester une représentation précise, sa migration et sa restauration avant toute écriture. Tester dix petits débits successifs, un double clic, un stock modifié entre aperçu et validation et l’annulation après un autre débit.
 
+**Suivi du 29 décembre 2026.** La simulation [F-27](../../plan/tasks/F-27-evening-simulation.md) est intégrée sans écriture. Le propriétaire a validé séparément [le modèle v7 et les exemples de F-28](../../plan/stock-service.md). La précision du stock précède le service. Les essais se feront uniquement sur copie isolée.
+
 ## Comment décider après le premier lot
 
 Observer trois usages avec une carte et un stock de démonstration. Un invité retrouve sa sélection après avoir comparé deux fiches. Une personne prépare quatre verres sans calcul mental. L’admin explique ce qu’il doit acheter et pourquoi. Relever les erreurs et les retours en arrière. Si l’essentiel du temps est ensuite passé à composer des cartes, avancer la duplication et le QR code. Si l’inventaire est le point de friction, tester la simulation de soirée avant d’investir dans un journal de service.
