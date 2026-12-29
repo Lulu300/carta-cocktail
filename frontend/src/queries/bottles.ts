@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
   queryOptions,
   useQuery,
@@ -37,8 +36,27 @@ export async function refreshBottleStock(client: QueryClient) {
 function createDeletions(client: QueryClient) {
   const listeners = new Set<(deletedId?: number) => void>();
   const cache = client.getQueryCache();
+  let generation = sessionGeneration;
   let excluded = new Set<number>();
   let stop: (() => void) | undefined;
+
+  function replaceExclusions(next: Set<number>) {
+    excluded = next;
+    if (!excluded.size) {
+      stop?.();
+      stop = undefined;
+    }
+    listeners.forEach((notify) => notify());
+  }
+
+  // The client and mounted fields can outlive a login. Keep subscribers
+  // together and discard only the old login's stock exclusions.
+  function syncSession() {
+    readSessionToken();
+    if (generation === sessionGeneration) return;
+    generation = sessionGeneration;
+    if (excluded.size) replaceExclusions(new Set());
+  }
 
   function watchStock() {
     const stock = cache.find({ queryKey: qk.bottles });
@@ -48,26 +66,27 @@ function createDeletions(client: QueryClient) {
     let atStart: ReadonlySet<number> = new Set();
     stop = cache.subscribe((event) => {
       if (event.query !== stock) return;
-      if (event.type === 'removed') excluded = new Set();
+      if (event.type === 'removed') replaceExclusions(new Set());
       else if (event.type === 'updated') {
         if (event.action.type === 'fetch') atStart = excluded;
         if (event.action.type !== 'success' || event.action.manual) return;
-        excluded = new Set([...excluded].filter((id) => !atStart.has(id)));
-      } else return;
-      if (!excluded.size) {
-        stop?.();
-        stop = undefined;
+        replaceExclusions(new Set([...excluded].filter((id) => !atStart.has(id))));
       }
-      listeners.forEach((notify) => notify());
     });
   }
 
   return {
-    generation: sessionGeneration,
+    get generation() {
+      return generation;
+    },
+    syncSession,
     subscribe(notify: (deletedId?: number) => void) {
+      syncSession();
+      if (!listeners.size) window.addEventListener('storage', syncSession);
       listeners.add(notify);
       return () => {
         listeners.delete(notify);
+        if (!listeners.size) window.removeEventListener('storage', syncSession);
       };
     },
     getSnapshot: (): ReadonlySet<number> => excluded,
@@ -80,25 +99,26 @@ function createDeletions(client: QueryClient) {
       if (stop) excluded = new Set(excluded).add(id);
       listeners.forEach((notify) => notify(id));
     },
-    dispose: () => stop?.(),
   };
 }
 
 const deletions = new WeakMap<QueryClient, ReturnType<typeof createDeletions>>();
 
-export function bottleDeletions(client: QueryClient) {
-  // The client survives sign-out. Observe replacements from other tabs too.
-  readSessionToken();
+function storeFor(client: QueryClient) {
   let current = deletions.get(client);
-  if (current?.generation !== sessionGeneration) {
-    current?.dispose();
+  if (!current) {
     current = createDeletions(client);
     deletions.set(client, current);
   }
   return current;
 }
 
+export function bottleDeletions(client: QueryClient) {
+  const store = storeFor(client);
+  store.syncSession();
+  return store;
+}
+
 export function useBottleDeletions() {
-  const client = useQueryClient();
-  return useMemo(() => bottleDeletions(client), [client]);
+  return storeFor(useQueryClient());
 }

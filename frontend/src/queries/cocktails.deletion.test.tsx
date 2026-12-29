@@ -2,6 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { http } from 'msw';
 import { Link } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import * as navigation from '../hooks/useUnsavedChanges';
 import BottlesPage from '../pages/admin/BottlesPage';
 import { bottles as bottlesApi } from '../services/api';
 import { storeSessionToken } from '../services/sessionToken';
@@ -87,6 +88,12 @@ async function addCategory(user: ReturnType<typeof openPage>) {
 // leaving Bottles before its impact preview has opened the dialog.
 async function duringPreview({ initial = drink(seven, eight), create = false, status = 200 } = {}) {
   const queryClient = createQueryClient();
+  const guard = vi.spyOn(navigation, 'useUnsavedChanges');
+  const draft = () =>
+    guard.mock.calls
+      .slice()
+      .reverse()
+      .find(([, value]) => !!value && typeof value === 'object' && 'ingredients' in value)?.[1];
   mockApiResponse('get', stock, bottles);
   mockApiResponse('get', '/api/categories', [buildCategoryListItem({ id: 1 })]);
   mockApiResponse('get', '/api/units', [buildUnit({ id: 1, abbreviation: 'cl' })]);
@@ -136,7 +143,7 @@ async function duringPreview({ initial = drink(seven, eight), create = false, st
     expect(deleted.count()).toBe(1);
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   };
-  return { user, queryClient, confirm, finish, release };
+  return { user, queryClient, confirm, finish, release, draft };
 }
 
 it.each([false, true])(
@@ -204,7 +211,7 @@ it.each(['post', 'put'] as const)(
   'filters a paused %s at dispatch and protects later edits through its response',
   async (method) => {
     const create = method === 'post';
-    const { user, queryClient, confirm, finish } = await duringPreview({ create });
+    const { user, queryClient, confirm, finish, draft } = await duringPreview({ create });
     if (create) {
       await addCategory(user);
       await user.click(box(seven)!);
@@ -228,6 +235,10 @@ it.each(['post', 'put'] as const)(
     expect(write.count()).toBe(0);
     await finish();
     expect(screen.getByText(notice)).toBeVisible();
+    expect(draft()).toMatchObject({
+      description: 'Later',
+      ingredients: expected([8, 9]).ingredients,
+    });
     expect(write.count()).toBe(0);
     await act(async () => onlineManager.setOnline(true));
     expect.soft(await write.body).toMatchObject(expected([8, 9]));
@@ -239,6 +250,7 @@ it.each(['post', 'put'] as const)(
     expect(nameField()).toHaveValue('Summer');
     expect(box(nine)).not.toBeChecked();
     expect(box(eight)).toBeChecked();
+    expect(draft()).toMatchObject({ description: 'Later', ingredients: expected([8]).ingredients });
     expect(warned()).toBe(true);
     change(description(), '');
     await user.click(box(nine)!);
@@ -278,7 +290,7 @@ it.each([
 ])(
   'delivers a new session deletion to the original row (case %#, add $add, fresh $fresh)',
   async ({ initial, add, fresh, ids }) => {
-    const { user, confirm, finish } = await duringPreview({ initial: drink(...initial) });
+    const { user, confirm, finish, draft } = await duringPreview({ initial: drink(...initial) });
     const original = box(eight);
     // No storage event or editor render needed to detect the new login at dispatch.
     localStorage.setItem('token', 'replacement');
@@ -301,6 +313,7 @@ it.each([
     if (stale instanceof HTMLInputElement && !stale.checked && !stale.disabled)
       await user.click(stale);
     expect.soft(stale).toBeNull();
+    expect(draft()).toMatchObject({ name: 'Summer', ingredients: expected(ids).ingredients });
     expect(put.count()).toBe(0);
     await user.click(button('Save'));
     expect.soft(await put.body).toMatchObject(expected(ids));
@@ -320,6 +333,7 @@ it('keeps mounted and newly added rows on the same stock after session replaceme
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
   });
+  expect(box(seven)).not.toBeChecked();
   await addCategory(user);
   mockApiResponse('get', stock, bottles);
   await act(async () => {

@@ -57,9 +57,21 @@ interface CocktailEditorProps {
   lists: RecipeLists;
 }
 
+interface RecipeSubmission {
+  data: () => CocktailInput;
+  sent: CocktailFormValues;
+  deleted: ReadonlySet<number>;
+}
+
+interface SavedRecipe {
+  saved: Cocktail;
+  deleted: ReadonlySet<number>;
+}
+
 function useRecipeForm(values: CocktailFormValues | undefined) {
   const deletions = useBottleDeletions();
   const [savedValues, setSavedValues] = useState<CocktailFormValues>();
+  const [completed, setCompleted] = useState<SavedRecipe>();
   const [removals, setRemovals] = useState(0);
   const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
   const submission = useRef<Set<number> | null>(null);
@@ -105,14 +117,25 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     previous.current = values;
     reset(values, { keepDirtyValues: true });
   }, [values, reset, savedValues]);
-  function acceptSaved(confirmed: CocktailFormValues) {
+  function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
+    const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
     previous.current = confirmed;
     setSavedValues(confirmed);
+    // A fresh stock read may already have allowed a new choice with the same id.
+    reset(confirmed, {
+      keepDirtyValues: false,
+      keepValues: !sameRecipe(withoutDeletedPreferences(sent, deleted), getValues()),
+    });
   }
+
+  // Keep collecting confirmations until the effect that seeds the created detail.
+  useEffect(() => {
+    if (completed) submission.current = null;
+  }, [completed]);
 
   async function submit(
     event: FormEvent<HTMLFormElement>,
-    save: (data: CocktailInput, deleted: ReadonlySet<number>) => Promise<void>,
+    save: (snapshot: RecipeSubmission) => Promise<Cocktail | undefined>,
   ) {
     // The disabled button cannot stop a second click before the next render.
     event.preventDefault();
@@ -120,13 +143,17 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     // Validation is asynchronous. Keep confirmations for this submission
     // even if a fresh stock read has already replaced the old choices.
     const deleted = new Set<number>();
+    const sent = structuredClone(getValues());
     submission.current = deleted;
+    let saved: Cocktail | undefined;
     try {
-      await form.handleSubmit((valid) =>
-        save(toCocktailInput(withoutDeletedPreferences(valid, deleted)), deleted),
-      )(event);
+      await form.handleSubmit(async (valid) => {
+        const data = () => toCocktailInput(withoutDeletedPreferences(valid, deleted));
+        saved = await save({ data, deleted, sent });
+      })(event);
     } finally {
-      submission.current = null;
+      if (saved) setCompleted({ saved, deleted });
+      else submission.current = null;
     }
   }
 
@@ -134,6 +161,7 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     form,
     removals,
     submit,
+    completed,
     acceptSaved,
     baseline: savedValues ?? values ?? EMPTY_COCKTAIL_FORM,
   };
@@ -153,10 +181,9 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   // This keyed editor can still receive a submit before history returns to its entry.
   const recipeId = useRef(cocktail?.id);
 
-  const [completed, setCompleted] = useState<Cocktail>();
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
-  const { form, removals, submit, acceptSaved, baseline } = useRecipeForm(values);
+  const { form, removals, submit, completed, acceptSaved, baseline } = useRecipeForm(values);
   const {
     control,
     register,
@@ -169,14 +196,14 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   // Run after dirty flags have committed, and never from a departed editor's
   // late response. A newer draft (or a failed upload) stays in this form.
-  const finishSave = useEffectEvent((saved: Cocktail) => {
+  const finishSave = useEffectEvent(({ saved, deleted }: SavedRecipe) => {
     const showList = !recipeChanged && !imageFile && !guard?.hasDrafts();
     if (showList) void navigate(LIST_PATH);
     if (cocktail) return;
 
     // The lazy list may still be loading when Back or a new edit cancels
     // the departure. Only replace the creation entry if it is still active.
-    setCreatedCocktailData(saved);
+    setCreatedCocktailData(saved, deleted);
     const state: CocktailFormLocationState = { formKey };
     const edit = () => void navigate(`${LIST_PATH}/${saved.id}`, { replace: true, state });
     if (guard) guard.preserveDraft(edit);
@@ -187,8 +214,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   }, [completed]);
 
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
-  const saveRecipe = async (data: CocktailInput, deleted: ReadonlySet<number>) => {
-    const sent = structuredClone(form.getValues());
+  const saveRecipe = async (snapshot: RecipeSubmission) => {
+    const { data } = snapshot;
     let saved: Cocktail;
     try {
       const id = recipeId.current;
@@ -198,12 +225,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     } catch {
       return;
     }
-    const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
-    acceptSaved(confirmed);
-    form.reset(confirmed, {
-      keepDirtyValues: false,
-      keepValues: !sameRecipe(sent, form.getValues()),
-    });
+    acceptSaved(saved, snapshot);
     if (imageFile) {
       try {
         const uploaded = await uploadImage.mutateAsync({ id: saved.id, file: imageFile });
@@ -213,7 +235,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
         // Keep the picked image so the next save retries it on the existing recipe.
       }
     }
-    setCompleted(saved);
+    return saved;
   };
 
   return (

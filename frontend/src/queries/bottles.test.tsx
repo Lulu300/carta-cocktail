@@ -1,3 +1,4 @@
+import { CancelledError } from '@tanstack/react-query';
 import { expect, it } from 'vitest';
 import { useBottleReads } from '../components/import/useImportReferenceLists';
 import { storeSessionToken } from '../services/sessionToken';
@@ -93,7 +94,7 @@ it('ignores a late success after another tab replaced the session', async () => 
   });
   queryClient.setQueryData(qk.cocktail(1), recipe);
   release();
-  await pending;
+  await expect(pending).rejects.toBeInstanceOf(CancelledError);
   expect(excluded()).toEqual([]);
   expect(queryClient.getQueryData(qk.cocktail(1))).toBe(recipe);
   expect(queryClient.getQueryState(qk.cocktail(1))?.isInvalidated).toBe(false);

@@ -1,4 +1,5 @@
 import {
+  CancelledError,
   useQueryClient,
   type QueryClient,
   type QueryFilters,
@@ -6,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation';
 import { bottles, type DeleteOptions } from '../services/api';
-import type { CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
+import type { Cocktail, CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
 import { bottleDeletions } from './bottles';
 import { qk } from './keys';
 
@@ -85,39 +86,50 @@ export function useDeleteRecipeSource(
   };
 }
 
-// The editor can submit cached values while the replacement GET is pending
-// or after it fails. Only the successful DELETE proves which id is gone.
+// Both cached details and a pending creation can predate the DELETE.
+export function withoutDeletedBottleLinks<T extends Cocktail>(
+  recipe: T,
+  deleted: ReadonlySet<number>,
+): T {
+  const wasDeleted = (preference: CocktailPreferredBottle) => deleted.has(preference.bottleId);
+  if (!deleted.size || !recipe.ingredients.some((line) => line.preferredBottles.some(wasDeleted)))
+    return recipe;
+  return {
+    ...recipe,
+    ingredients: recipe.ingredients.map((line) => ({
+      ...line,
+      preferredBottles: line.preferredBottles.filter((preference) => !wasDeleted(preference)),
+    })),
+  };
+}
+
 function forgetDeletedPreference(client: QueryClient, id: number) {
-  const wasDeleted = (preference: CocktailPreferredBottle) => preference.bottleId === id;
+  const deleted = new Set([id]);
   client.setQueriesData<CocktailDetail>(
     { queryKey: qk.cocktails, predicate: ({ queryKey }) => queryKey.length === 2 },
     (recipe) => {
-      if (!recipe?.ingredients.some((line) => line.preferredBottles.some(wasDeleted)))
-        return undefined;
-      return {
-        ...recipe,
-        ingredients: recipe.ingredients.map((line) => ({
-          ...line,
-          preferredBottles: line.preferredBottles.filter((preference) => !wasDeleted(preference)),
-        })),
-      };
+      const updated = recipe && withoutDeletedBottleLinks(recipe, deleted);
+      return updated === recipe ? undefined : updated;
     },
   );
 }
 
 export function useDeleteBottle() {
-  const remove = useDeleteRecipeSource(bottles.delete);
   const client = useQueryClient();
-  return async (id: number, options: DeleteOptions) => {
-    const session = bottleDeletions(client);
-    const result = await remove(id, options);
+  return useDeleteRecipeSource(async (id, options) => {
+    const deletions = bottleDeletions(client);
+    const { generation } = deletions;
+    // Neither feedback nor invalidations belong to the next login.
+    const result = await bottles.delete(id, options).finally(() => {
+      if (generation !== bottleDeletions(client).generation) throw new CancelledError();
+    });
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
-    if (!options.force && result.deleted && session === bottleDeletions(client)) {
-      session.confirm(id);
+    if (!options.force && result.deleted) {
+      deletions.confirm(id);
       forgetDeletedPreference(client, id);
       refresh(client, { queryKey: qk.cocktails });
     }
     return result;
-  };
+  });
 }

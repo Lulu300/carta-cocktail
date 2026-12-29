@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { QueryKey } from '@tanstack/react-query';
+import { CancelledError, type QueryKey } from '@tanstack/react-query';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import {
   useCreateUpdateMutations,
@@ -113,6 +113,7 @@ export function useForcedDelete({
     try {
       await remove(id, false);
     } catch (error) {
+      if (error instanceof CancelledError) return;
       const impact = readDeletionImpact(error);
       // Only a refusal that lists what uses the item can be forced, not another conflict.
       if (!impact) {
@@ -126,6 +127,7 @@ export function useForcedDelete({
       try {
         await remove(id, true);
       } catch (forcedError) {
+        if (forcedError instanceof CancelledError) return;
         toast.error(describeMutationError(forcedError, t));
       }
     }
