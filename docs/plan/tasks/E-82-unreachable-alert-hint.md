@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-74]
 touches: [frontend/src/components/admin/shortages/useStockWording.ts, frontend/src/components/admin/shortages/useStockWording.test.ts, frontend/src/components/admin/categories/CategoryFormModal.tsx, frontend/src/pages/admin/CategoriesPage.test.tsx, frontend/src/i18n/locales/admin/]
 sources: ["13-produit.md §Le résumé de pénurie"]
-branch:
+branch: fix/E-82-unreachable-alert-hint
 pr:
 ---
 
@@ -42,3 +42,4 @@ La règle de `GET /api/shortages` reste inchangée.
 ## Journal
 
 - 2026-12-22 — Créée depuis la relecture indépendante de la PR #376 (E-74).
+- 2026-12-29 — Avec une bouteille souhaitée et un seuil de 0 %, même un stock vide atteint le seuil. Le formulaire explique désormais en français et en anglais pourquoi aucune alerte ne se déclenche. La règle de `GET /api/shortages` reste inchangée. Les tests reproduisent le défaut dans les deux textes associés au curseur et couvrent aussi le stock souhaité nul, une bouteille à 1 % et deux ou trois bouteilles à 0 %.
