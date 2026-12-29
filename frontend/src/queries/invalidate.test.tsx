@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CancelledError } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { server } from '../test/msw/server';
 import userEvent from '@testing-library/user-event';
 import CocktailForm from '../components/admin/cocktails/CocktailForm';
+import type { CocktailFormValues } from '../components/admin/cocktails/cocktailFormSchema';
+import * as navigation from '../hooks/useUnsavedChanges';
+import i18n from '../i18n';
 import { updateMenu, useMenuMutation } from '../components/admin/menus/useMenuMutation';
 import { menus, units } from '../services/api';
 import BottlesPage from '../pages/admin/BottlesPage';
@@ -429,6 +432,11 @@ it.each([200, 429])(
 describe('ordinary deletion of a preferred bottle', () => {
   const removed = buildBottle({ id: 7, name: 'Beefeater' });
   const kept = buildBottle({ id: 8, name: 'Tanqueray' });
+  const extra = buildBottle({ id: 9, name: 'Juniper' });
+  const stockPath = '/api/bottles';
+  const notice = 'The deleted bottle was removed from your draft’s preferences. You can save now.';
+  const frenchNotice =
+    'La bouteille supprimée a été retirée des préférences du brouillon. Vous pouvez enregistrer.';
   const path = '/api/cocktails/1';
   const detail = qk.cocktail(1);
 
@@ -455,15 +463,15 @@ describe('ordinary deletion of a preferred bottle', () => {
     });
   }
 
-  async function askToDelete() {
+  async function askToDelete(stock = [removed, kept]) {
     const user = userEvent.setup();
     const queryClient = freshCache();
     queryClient.setQueryData(qk.units, [buildUnitListItem({ id: 1, cocktails: [old] })]);
     const units = captureRequest('get', '/api/units');
     const usages = renderHook(useUnits, { queryClient });
-    mockApiResponse('get', '/api/bottles', [removed, kept]);
+    mockApiResponse('get', stockPath, stock);
     mockApiResponse('get', '/api/categories', [
-      buildCategoryListItem({ id: 1, _count: { bottles: 2 } }),
+      buildCategoryListItem({ id: 1, _count: { bottles: stock.length } }),
     ]);
     const page = renderWithFeedback(<BottlesPage />, { queryClient });
     const row = (await screen.findByText(removed.name)).closest('tr')!;
@@ -489,11 +497,11 @@ describe('ordinary deletion of a preferred bottle', () => {
     };
   }
 
-  function holdDetailRead() {
-    const release = holdApiResponse('get', path, recipeWith(removed, kept));
+  function holdRead(url = path, data: CocktailDetail | Bottle[] = recipeWith(removed, kept)) {
+    const release = holdApiResponse('get', url, data);
     const signals: AbortSignal[] = [];
     server.use(
-      http.get(path, ({ request }) => {
+      http.get(url, ({ request }) => {
         signals.push(request.signal);
       }),
     );
@@ -501,7 +509,7 @@ describe('ordinary deletion of a preferred bottle', () => {
   }
 
   async function openRefreshingEditor(queryClient: ReturnType<typeof createQueryClient>) {
-    const { release, signals } = holdDetailRead();
+    const { release, signals } = holdRead();
     const editor = render(<CocktailForm id={1} />, { queryClient });
     const refreshError = queryClient
       .refetchQueries({ queryKey: detail }, { throwOnError: true })
@@ -613,7 +621,7 @@ describe('ordinary deletion of a preferred bottle', () => {
 
   it('supersedes a first detail GET started before the deletion', async () => {
     const { queryClient, units, confirm } = await askToDelete();
-    const { release, signals } = holdDetailRead();
+    const { release, signals } = holdRead();
     const { result } = renderHook(() => useCocktail(1), { queryClient });
     await waitFor(() => expect(signals).toHaveLength(1));
     const first = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
@@ -666,6 +674,206 @@ describe('ordinary deletion of a preferred bottle', () => {
     expect(writes.count()).toBe(0);
     expect(units.count()).toBe(0);
     await checkDeletion();
+  });
+
+  type Deletion = Awaited<ReturnType<typeof askToDelete>>;
+
+  function watchEditor({ queryClient, user, units }: Deletion) {
+    // The guard compares the live draft, including ids with no visible checkbox.
+    const guard = vi.spyOn(navigation, 'useUnsavedChanges');
+    onTestFinished(() => guard.mockRestore());
+    const draft = () =>
+      guard.mock.calls
+        .map(([, value]) => value)
+        .reverse()
+        .find(
+          (value): value is CocktailFormValues =>
+            !!value && typeof value === 'object' && 'ingredients' in value,
+        )!;
+    const finish = holdApiResponse('put', path, withoutFields(recipeWith(kept), 'menus'));
+    const put = captureRequest('put', path);
+    const editor = renderWithFeedback(<CocktailForm id={1} />, { queryClient });
+    const box = (bottle: Bottle) => screen.queryByRole('checkbox', { name: bottle.name });
+    return {
+      box,
+      draft,
+      async rename() {
+        const name = await screen.findByDisplayValue(old.name);
+        await user.clear(name);
+        await user.type(name, renamed.name);
+      },
+      async save(ids: number[], description = '', language = 'en') {
+        const line = {
+          sourceType: 'CATEGORY',
+          categoryId: 1,
+          unitId: 1,
+          quantity: 2,
+          preferredBottleIds: ids,
+        };
+        expect
+          .soft(draft())
+          .toMatchObject({ name: renamed.name, description, ingredients: [line] });
+        expect(put.count()).toBe(0);
+        await user.click(
+          screen.getByRole('button', { name: language === 'fr' ? 'Enregistrer' : 'Save' }),
+        );
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(put.count()).toBe(1));
+        expect.soft(await put.body).toMatchObject({
+          name: renamed.name,
+          description: description || null,
+          ingredients: [line],
+        });
+        expect(units.count()).toBe(0);
+        checkUnrelated(queryClient);
+        editor.unmount();
+        finish();
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        expect(put.count()).toBe(1);
+      },
+    };
+  }
+
+  async function reopenWithOldStock(stock: string) {
+    const deletion = await askToDelete();
+    const { queryClient, confirm, page } = deletion;
+    queryClient.setQueryData(detail, recipeWith(removed, kept));
+    const before = queryClient.getQueryData(qk.bottles);
+    const deleted = captureRequest('delete', '/api/bottles/:id');
+    const pending = stock === '429' ? undefined : holdRead(stockPath, [kept]);
+    if (!pending) mockApiError('get', stockPath, 429, 'Busy');
+    const reads = captureRequest('get', stockPath);
+    mockApiResponse('get', path, recipeWith(kept));
+    const details = captureRequest('get', path);
+    await confirm();
+    await screen.findByText('Bottle deleted');
+    expect(await deleted.url).toMatchObject({ pathname: '/api/bottles/7', search: '' });
+    expect(deleted.count()).toBe(1);
+    await waitFor(() => expect(reads.count()).toBe(1));
+    if (!pending)
+      await waitFor(() =>
+        expect(queryClient.getQueryState(qk.bottles)?.error).toMatchObject({ status: 429 }),
+      );
+    const first = queryClient.getQueryCache().find({ queryKey: qk.bottles })!.promise;
+    page.unmount();
+    if (pending) {
+      await expect(first).rejects.toBeInstanceOf(CancelledError);
+      expect(pending.signals[0]?.aborted).toBe(true);
+    }
+    const editor = watchEditor(deletion);
+    await screen.findByDisplayValue(old.name);
+    await waitFor(() => expect(reads.count()).toBe(2));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(pending ? 1 : 0));
+    if (!pending)
+      expect(queryClient.getQueryState(qk.bottles)?.error).toMatchObject({ status: 429 });
+    expect(queryClient.getQueryData(qk.bottles)).toBe(before);
+    expect(details.count()).toBe(1);
+    expect(queryClient.getQueryData(detail)).toEqual(recipeWith(kept));
+    return { ...deletion, ...editor, pending };
+  }
+
+  it.each(
+    ['pending', 'fresh before save', '429'].flatMap((stock) =>
+      [false, true].map((attempt) => ({ stock, attempt })),
+    ),
+  )('protects preferences on old stock ($stock, attempt $attempt)', async ({ stock, attempt }) => {
+    const { user, queryClient, pending, box, draft, rename, save } =
+      await reopenWithOldStock(stock);
+    const stale = box(removed);
+    expect(box(kept)).toBeChecked();
+    if (
+      attempt &&
+      stale instanceof HTMLInputElement &&
+      !stale.checked &&
+      !stale.disabled &&
+      !stale.hidden
+    ) {
+      expect(stale).toBeVisible();
+      await user.click(stale);
+    }
+    expect.soft(stale).toBeNull();
+    expect.soft(draft().ingredients[0]?.preferredBottleIds).toEqual([8]);
+    if (stock === 'fresh before save') {
+      pending!.release();
+      await waitFor(() =>
+        expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [kept] }),
+      );
+      await waitFor(() => expect(box(removed)).toBeNull());
+    }
+    await rename();
+    expect(box(kept)).toBeChecked();
+    expect(queryClient.getQueryData(detail)).toEqual(recipeWith(kept));
+    expect(screen.queryByText(notice)).toBeNull();
+    await save([8]);
+    pending?.release();
+  });
+
+  async function startDeletion(status: number) {
+    const deletion = await askToDelete([removed, kept, extra]);
+    const { queryClient, confirm, page } = deletion;
+    const release = holdApiResponse(
+      'delete',
+      '/api/bottles/7',
+      status === 200
+        ? { deleted: true, message: 'Deleted', impact: { bottles: [], cocktails: [], menus: [] } }
+        : { error: 'Conflict' },
+      status,
+    );
+    const deleted = captureRequest('delete', '/api/bottles/:id');
+    await confirm();
+    expect(await deleted.url).toMatchObject({ pathname: '/api/bottles/7', search: '' });
+    page.unmount();
+    const before = recipeWith(removed, kept);
+    mockApiResponse('get', path, before);
+    const initial = captureRequest('get', path);
+    const editor = watchEditor(deletion);
+    await screen.findByDisplayValue(old.name);
+    expect(initial.count()).toBe(1);
+    expect(queryClient.getQueryData(detail)).toEqual(before);
+    expect(editor.box(removed)).toBeChecked();
+    expect(editor.box(kept)).toBeChecked();
+    expect(editor.box(extra)).not.toBeChecked();
+    return { ...deletion, ...editor, release, deleted };
+  }
+
+  it.each([
+    { status: 200, add: false, ids: [8], language: 'en' },
+    { status: 200, add: true, ids: [8, 9], language: 'fr' },
+    { status: 409, add: false, ids: [7, 8], language: 'en' },
+    { status: 409, add: true, ids: [7, 8, 9], language: 'en' },
+  ])('keeps edits before DELETE $status (add $add)', async ({ status, add, ids, language }) => {
+    const { user, queryClient, release, deleted, box, draft, rename, save } =
+      await startDeletion(status);
+    await rename();
+    if (add) await user.click(box(extra)!);
+    expect(draft().ingredients[0]?.preferredBottleIds).toEqual(add ? [7, 8, 9] : [7, 8]);
+    expect(screen.queryByText(notice)).toBeNull();
+    await act(() => i18n.changeLanguage(language));
+    mockApiResponse('get', stockPath, [kept, extra]);
+    mockApiResponse('get', path, recipeWith(kept));
+    const stock = captureRequest('get', stockPath);
+    const reads = captureRequest('get', path);
+    release();
+    const success = status === 200;
+    if (success) await waitFor(() => expect(box(removed)).toBeNull());
+    else {
+      await screen.findByText('Conflict');
+      expect(box(removed)).toBeChecked();
+    }
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect([stock.count(), reads.count()]).toEqual(success ? [1, 1] : [0, 0]);
+    expect(deleted.count()).toBe(1);
+    expect(queryClient.getQueryData(detail)).toEqual(
+      success ? recipeWith(kept) : recipeWith(removed, kept),
+    );
+    expect(box(kept)).toBeChecked();
+    expect(box(extra)).toHaveProperty('checked', add);
+    const message = screen.queryByText(language === 'fr' ? frenchNotice : notice);
+    if (success) {
+      expect.soft(message?.closest('[role="status"]') ?? null).toBeVisible();
+      if (add) expect.soft(box(extra)).toHaveFocus();
+    } else expect(message).toBeNull();
+    await save(ids, '', language);
   });
 
   it.each(['cancel', 'refusal'])('keeps the original preference on %s', async (action) => {
