@@ -20,7 +20,7 @@ Le propriétaire a demandé le 29 décembre 2026 de fermer [la PR 478](https://g
 
 ## Problème constaté
 
-Sur `841ee28d`, les 369 tests de neuf fichiers passent avec jsdom 31.0.1 et MSW 3.0.8 ou 3.0.13. Avec jsdom 31.3.0 et Vitest 5.1.2, 120 échouent dans les deux cas. Un témoin supplémentaire révèle un défaut distinct dès la référence. Les tests peuvent perdre le nom et les octets du fichier avant interception.
+Sur `841ee28d`, les 369 tests de neuf fichiers passent avec jsdom 31.0.1 et MSW 3.0.8 ou 3.0.13. Avec jsdom 31.3.0 et Vitest 5.1.2, 120 échouent dans les deux cas. Un témoin supplémentaire révèle un défaut distinct dès la référence. Le harnais perd le nom et les octets du fichier avant l’entrée dans le gestionnaire MSW.
 
 ## Ce qu'il faut faire
 
@@ -28,13 +28,13 @@ Passer la seule dépendance directe de développement MSW à `^3.0.13` et vérif
 
 ## Critères d'acceptation
 
-- [ ] Seul MSW change parmi les dépendances directes. Le verrou conserve les corrections de D-85, jsdom 31.0.1 et Vitest 5.1.2.
-- [ ] Les témoins JSON et ZIP, les neuf fichiers de tests et les utilitaires MSW passent avant et après. La comparaison indique explicitement les limites du contrôle des octets.
+- [ ] Seul MSW change parmi les dépendances directes. Le verrou résout MSW 3.0.13 et conserve les corrections de D-85, jsdom 31.0.1 et Vitest 5.1.2.
+- [ ] Les témoins JSON et ZIP, les neuf fichiers de tests et les utilitaires MSW passent avant et après. La sonde de fidélité est comptée séparément et ses six comparaisons négatives sont identiques sur les deux versions.
 - [ ] Les deux audits frontend, la suite frontend, la construction, le budget public et le précache sont vérifiés. Les deux suivis sont distincts.
 
 ## Tests à ajouter ou adapter
 
-Rejouer les tests des imports et des erreurs réseau, des réponses différées et des réinitialisations sans modifier les assertions. Comparer les noms et le contenu des fichiers aux étapes formulaire, requête et interception avec une sonde temporaire retirée avant validation.
+Rejouer les tests des imports et des erreurs réseau, des réponses différées et des réinitialisations sans modifier les assertions. Comparer les noms et le contenu des fichiers dans le formulaire, la requête et une copie du corps reçu par MSW. Effectuer les comparaisons après la réponse normale du gestionnaire. Retirer la sonde temporaire avant validation. E-140 suit la restitution exacte des noms et des octets.
 
 ## Points d'attention
 
@@ -42,7 +42,7 @@ Conserver le Chromium actuel, les autres lots de dépendances et le seuil du bud
 
 ## Journal
 
-- 2026-12-29 — Premier lot isolé après D-85. Les 119 échecs de la PR 478 portent sur une ancienne base. Le diagnostic sur develop en compte 120 après la mise à jour de jsdom.
+- 2026-12-29 — Premier lot isolé après D-85. La relecture du diagnostic retrouve 118 signatures d’échec identiques entre la PR 478 et les variantes avec jsdom 31.3.0. Dans SettingsPage, un cas de refus de restauration sur `a554d0aa` devient deux variantes en anglais et en français sur `841ee28d`. Cela explique le passage de 119 à 120 échecs.
 
 ### 2026-12-29 · Comparaison avant publication
 
@@ -50,6 +50,10 @@ Sur `841ee28d` puis avec le verrou de `f268b9a5`, sous Node 26.15.0 et npm 11.21
 
 MSW 3.0.13 exige des versions plus récentes de cinq dépendances. Le verrou résout `@mswjs/interceptors` 0.45.16, `rettime` 0.11.13, `tough-cookie` 6.1.1 partagé avec jsdom, `until-async` 3.0.3 et `@inquirer/confirm` 6.4.2. Ce dernier entraîne `@inquirer/core` 12.1.2 et `@inquirer/type` 4.3.2, puis `@inquirer/ansi` 2.1.2 et `@inquirer/figures` 2.1.1 via core. La copie de `cookie` 2.0.2 sous MSW satisfait déjà la nouvelle plage. Seule différence avec le lot B du diagnostic, `fast-wrap-ansi` reste en 0.2.2, compatible avec `^0.2.0`.
 
-Avant et après, les témoins JSON et ZIP passent, ainsi que les 369 tests des neuf fichiers, dont les 17 tests des utilitaires MSW. La sonde temporaire a donné les mêmes neuf relevés de part et d’autre. Les trois contrôles au formulaire passent. Les six comparaisons du nom et des octets dans Request puis MSW échouent déjà sur la référence. Le nom devient `blob` et le contenu `[object Blob]` pour chaque fichier, avec champ et type conservés. La sonde a été retirée. E-140 suit cette perte et D-88 reste en attente d’une combinaison compatible.
+Avant et après, les 369 tests des neuf fichiers passent. Ils comprennent les 17 tests des utilitaires MSW, dont les témoins JSON et ZIP. Hors de ce total, la sonde temporaire a donné les mêmes neuf relevés de part et d’autre. Les trois contrôles au formulaire passent. Les six comparaisons du nom et des octets dans Request puis MSW échouent déjà sur la référence. Champ et type restent corrects.
 
-La fiche reste en relecture locale. La validation complète sur le commit final, la PR et la relecture indépendante restent à faire.
+Le témoin sans MSW distingue deux effets. Vitest ajoute un Blob Node sans troisième argument à FormData. Le nom par défaut devient `blob` avec les deux constructeurs File. Seul File de jsdom remplace aussi le contenu par `[object Blob]`. La sonde a été retirée. E-140 suit cette perte et D-88 reste en attente d’une combinaison compatible.
+
+Sur `54c0c4cb`, les 3 241 tests frontend de 191 fichiers passent avec deux processus Vitest au maximum. La couverture atteint 99,61 % des lignes, 96,18 % des branches, 99,12 % des fonctions et 99,11 % des instructions. Aucune ligne exécutable modifiée. Le typage, le lint et le formatage passent. Les constructions avant et après donnent 139 868 octets gzip sur 140 000 et 20 entrées précachées, sans code d’administration. Le contrôle CSS pour Safari 16 passe.
+
+La fiche reste en relecture locale. Seules les trois fiches ont été précisées après cette passe. La validation complète sur le commit final, la PR et la relecture indépendante de l’implémentation restent à faire.

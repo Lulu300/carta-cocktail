@@ -20,13 +20,13 @@ Les journaux de [E-13](E-13-frontend-tests-msw.md) et [E-112](E-112-bottle-impor
 
 ## Problème constaté
 
-Sur `841ee28d`, sous Node 26.15.0 et Vitest 5.1.2, le fichier ajouté à FormData contient les bons octets. L’adaptation de Vitest crée un Blob Node et l’ajoute au FormData natif. Quand le constructeur File global vient de jsdom, l’entrée prend le nom `blob` et contient les 13 octets du texte `[object Blob]`. Un témoin Node sans MSW reproduit cette conversion.
+Sur `841ee28d`, sous Node 26.15.0 et Vitest 5.1.2, le fichier ajouté à FormData contient les bons octets. Vitest reconstruit un Blob Node sans nom et l’ajoute au FormData natif sans troisième argument à `append`. Le nom par défaut devient `blob` avec les deux constructeurs File. À Blob identique, File de Node conserve les octets et seul File de jsdom les remplace par les 13 octets de `[object Blob]`. Un témoin Node sans MSW distingue ces deux effets. Rétablir les octets seuls laisserait le nom incorrect.
 
-Le corps de Request puis celui reçu par MSW présentent ce défaut pour le ZIP, le CSV et l’image. Champ et type MIME restent corrects. Les tests actuels peuvent donc passer malgré la perte du contenu.
+La perte survient avant l’entrée dans le gestionnaire MSW. Pour le ZIP, le CSV et l’image, la sonde de D-87 donne trois contrôles positifs au formulaire et six comparaisons négatives dans Request puis MSW, hors des 369 tests suivis. Champ et type MIME restent corrects.
 
 ## Ce qu'il faut faire
 
-1. Reproduire la perte dans Request puis dans MSW avec les vrais services. Capturer les octets d’une copie de la requête avant tout décodage, sans consommer le corps destiné aux gestionnaires suivants.
+1. Reproduire la perte dans Request puis dans MSW avec les vrais services. Capturer les octets d’une copie de la requête avant tout décodage. Préserver le contrat de `captureRequest` (texte multipart, JSON et passage au gestionnaire suivant) et comparer les octets après la réponse normale.
 2. Corriger le harnais avec le verrou de référence. Préserver la sélection utilisateur, les services, le traitement JSON et la réinitialisation de MSW. Vérifier si le complément conditionnel de `Blob.stream` reste nécessaire.
 3. Adapter les commentaires et les tests pour distinguer la sélection du fichier de sa transmission.
 

@@ -23,11 +23,13 @@ Le [job frontend de la PR 478](https://github.com/Lulu300/carta-cocktail/actions
 | 31.0.1 | 369 succès | 369 succès |
 | 31.3.0 | 249 succès, 120 échecs | 249 succès, 120 échecs |
 
-Les 120 noms de tests en échec sont identiques entre les deux colonnes. Le dernier numéro de groupe `[119/119]` du journal local ne compte pas les tests. La cause de l’écart d’un test avec la PR 478 n’est pas établie.
+Les 120 noms de tests en échec sont identiques entre les deux colonnes. Le dernier numéro de groupe `[119/119]` du journal local ne compte pas les tests.
+
+Le job de la PR 478 sur la fusion de test `dda3e1b2` comptait 119 échecs sur 368 tests dans ces neuf fichiers. La comparaison avec `841ee28d` retrouve 118 signatures identiques, en prenant le chemin, les titres imbriqués, le nom du test et la première ligne d’erreur. Seul `SettingsPage.test.tsx` a changé. Un scénario de refus de restauration sur `a554d0aa` a été remplacé par deux variantes en anglais et en français. Toutes deux échouent sur le message attendu. On passe donc de 119 à 120 échecs sur 369 tests, sans nouvel échec parmi les cas communs.
 
 ## Problème constaté
 
-Avec jsdom 31.3.0, le fichier et son flux sont lisibles mais `new Request` lève `Vitest cannot read the bytes of a jsdom Blob` avant tout gestionnaire. Le même échec apparaît sans MSW ni configuration de test du dépôt. Vitest cherche deux anciens modules privés de jsdom puis un symbole propre au Blob. Les deux chemins sont absents et le Blob n’a aucun symbole propre.
+Avec jsdom 31.3.0, le fichier et son flux sont lisibles mais `new Request` lève `Vitest cannot read the bytes of a jsdom Blob` avant l’entrée dans le gestionnaire MSW. Aucun corps reçu ne peut être comparé. Le même échec apparaît sans MSW ni configuration de test du dépôt. Vitest cherche deux anciens modules privés de jsdom puis un symbole propre au Blob. Les deux chemins sont absents et le Blob n’a aucun symbole propre.
 
 Le témoin JSON passe. Aligner tough-cookie en 6.1.1 et undici en 8.14.1 ou actualiser les intercepteurs sur la référence ne provoque pas l’exception. [D-87](D-87-frontend-msw.md) isole la mise à jour de MSW.
 
