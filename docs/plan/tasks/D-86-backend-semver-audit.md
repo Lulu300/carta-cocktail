@@ -5,12 +5,12 @@ phase: D
 lane: deps
 criticite: moyenne
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [backend/package-lock.json]
 sources: []
-branch:
+branch: chore/D-86-backend-semver-audit
 pr:
 ---
 
@@ -45,3 +45,6 @@ Ne pas forcer la résolution, ajouter de dépendance directe ou de surcharge, ni
 ## Journal
 
 - 2026-12-29 — Sur `d005bfb4`, Node 26.15.0 et npm 11.21.3, les deux audits sans seuil explicite sortent avec le code 1 pour une seule alerte modérée, sous le seuil `high` de la CI. Les quatre parents acceptent 7.8.6. Dans le verrou, `jsonwebtoken` 9.0.3 demande `^7.5.4`, `sharp` 0.35.5 demande `^7.8.5`, `node-abi` 3.98.0 demande `^7.3.5` et `@typescript-eslint/typescript-estree` 8.74.0 demande `^7.7.3` en développement.
+- 2026-12-29 — D-86 passe en premier sur `origin/develop` à `291172eebb3db4d4499c0cb2acf747a0d0651bc3`. La PR #365 reste ouverte vers `develop` à `7cc054e1`. Actualiser et revalider ses douze mises à jour directes après D-86.
+- 2026-12-29 — Sur cette base, les audits du verrou avec et sans `--omit=dev` retrouvent chacun la seule alerte modérée GHSA-rfgr-cjwv-66j6 sur 7.8.5 (code 1). Après passage à 7.8.6, chacun renvoie zéro alerte (code 0). Les quatre contraintes ci-dessus sont inchangées et vérifiées. Seuls `version`, `resolved` et `integrity` de `node_modules/semver` changent. Le SHA-512 de l’archive correspond au registre npm et au verrou.
+- 2026-12-29 — Installation par `npm ci`, copie unique confirmée par `npm ls semver --all` et formatage réussis. Sur `82614ccb`, les types, le lint et la compilation passent. En série, 3 565 tests backend réussissent et 6 sont ignorés sur le volume insensible à la casse. Validation complète, PR et relecture indépendante en attente.
