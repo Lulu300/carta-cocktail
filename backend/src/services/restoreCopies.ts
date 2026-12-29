@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { PRISMA_DIR } from '../lib/databasePath';
+import { RestoreCopySchemas } from './restoreCopySchemas';
 
 export const SQLITE_SIDE_FILE_SUFFIXES = ['-wal', '-shm', '-journal'];
 const KEEP = 10;
@@ -67,7 +66,8 @@ function stageCopy(dbPath: string, stamp: string): RestoreCopy {
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.lstatSync(dir).isDirectory()) throw new Error('Invalid pre-restore directory.');
   const staging = fs.mkdtempSync(path.join(dir, '.pre-restore-'));
-  const staged = path.join(staging, 'copy');
+  // An interrupted development restore must stay outside Git and the build context.
+  const staged = path.join(staging, 'copy.db');
   let file: string;
   try {
     fs.copyFileSync(dbPath, staged, fs.constants.COPYFILE_EXCL);
@@ -107,67 +107,10 @@ function sameFile({ file, stat: expected }: RestoreCopy): boolean {
   );
 }
 
-// Compare the columns and relationships shared by all supported schemas.
-// Later migrations add fields and change deletion rules and column order.
-function schemaParts(db: DatabaseSync): Set<string> {
-  const columns = db.prepare(
-    `SELECT name, type, "notnull", pk FROM temp.pragma_table_info(?, 'main')`,
-  );
-  const references = db.prepare(
-    `SELECT "from", "table", "to" FROM temp.pragma_foreign_key_list(?, 'main')`,
-  );
-  const parts = new Set<string>();
-  for (const { name, type } of db.prepare('PRAGMA main.table_list').all()) {
-    if (type !== 'table' || typeof name !== 'string' || name.startsWith('sqlite_')) continue;
-    for (const row of columns.all(name)) parts.add(JSON.stringify([name, row]));
-    for (const row of references.all(name)) parts.add(JSON.stringify([name, row]));
-  }
-  return parts;
-}
-
-/** Only the bundled baseline runs here, once per rotation, in a separate empty database. */
-function baselineParts(): string[] {
-  const db = new DatabaseSync(':memory:');
-  try {
-    db.exec(fs.readFileSync(path.join(PRISMA_DIR, 'migrations/0_init/migration.sql'), 'utf8'));
-    // A missing or truncated baseline must never relax the deletion criteria.
-    const tables = db
-      .prepare(
-        "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'",
-      )
-      .get();
-    if (tables?.n !== 15) throw new Error('Incomplete restoration baseline.');
-    return [...schemaParts(db)];
-  } finally {
-    db.close();
-  }
-}
-
-function validDatabase(file: string, size: bigint, baseline: string[]): boolean {
-  // On Node 26 a readOnly SQLite handle can report "ok" for a failed CHECK.
-  // Use query_only on a private duplicate so SQLite can also create WAL files
-  // without touching the original or replaying an unrelated journal.
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(file);
-    db.exec('PRAGMA query_only = ON; PRAGMA trusted_schema = OFF');
-    const pageSize = db.prepare('PRAGMA page_size').get()!.page_size;
-    const pages = db.prepare('PRAGMA page_count').get()!.page_count;
-    if (BigInt(Number(pageSize) * Number(pages)) !== size) return false;
-    if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') return false;
-    const parts = schemaParts(db);
-    return (
-      baseline.every((part) => parts.has(part)) && !db.prepare('PRAGMA foreign_key_check').get()
-    );
-  } catch {
-    // SQLite errors may contain private data. An unreadable file never counts.
-    return false;
-  } finally {
-    db?.close();
-  }
-}
-
-async function inspect(file: string, baseline: string[]): Promise<RestoreCopy | undefined> {
+async function inspect(
+  file: string,
+  schemas: RestoreCopySchemas,
+): Promise<RestoreCopy | undefined> {
   const stat = standaloneFile(file);
   if (!stat) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carta-restore-check-'));
@@ -179,7 +122,7 @@ async function inspect(file: string, baseline: string[]): Promise<RestoreCopy | 
       fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
     );
     fs.chmodSync(duplicate, 0o600);
-    if (validDatabase(duplicate, stat.size, baseline)) return { file, stat };
+    if (schemas.accepts(duplicate, stat.size)) return { file, stat };
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
@@ -188,16 +131,20 @@ async function inspect(file: string, baseline: string[]): Promise<RestoreCopy | 
 async function validCopies(dir: string): Promise<RestoreCopy[]> {
   const names = fs.readdirSync(dir).filter((name) => copySequence(name) !== undefined);
   if (names.length <= KEEP) return [];
-  const baseline = baselineParts();
   // Strip .db so that the original precedes suffix -000001 in byte order.
   const stems = names
     .map((name) => name.slice(0, -3))
     .sort()
     .reverse();
   const valid: RestoreCopy[] = [];
-  for (const stem of stems) {
-    const copy = await inspect(path.join(dir, stem + '.db'), baseline);
-    if (copy) valid.push(copy);
+  const schemas = new RestoreCopySchemas();
+  try {
+    for (const stem of stems) {
+      const copy = await inspect(path.join(dir, stem + '.db'), schemas);
+      if (copy) valid.push(copy);
+    }
+  } finally {
+    schemas.close();
   }
   if (valid.length !== names.length)
     console.warn('Pre-restore retention skipped questionable copies.');

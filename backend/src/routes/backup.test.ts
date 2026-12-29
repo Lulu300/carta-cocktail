@@ -65,7 +65,8 @@ import {
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
 import { withDatabaseLock } from '../test/databaseLock';
-import { migrationScript } from '../test/migrationReplay';
+import { listLocalMigrations } from '../bootstrap/migrationState';
+import { MIGRATIONS_TABLE, migrationScript } from '../test/migrationReplay';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
@@ -251,14 +252,16 @@ async function cocktailNames(): Promise<string[]> {
   return cocktails.map((cocktail) => cocktail.name);
 }
 
+const migrationNames = listLocalMigrations(path.join(PRISMA_DIR, 'migrations'));
+
 /** Marks the live database as migrated up to `migrationName`, as `prisma migrate deploy` would. */
 async function recordMigration(migrationName: string): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    'CREATE TABLE IF NOT EXISTS _prisma_migrations (id TEXT PRIMARY KEY, migration_name TEXT NOT NULL, finished_at DATETIME)',
-  );
-  await prisma.$executeRawUnsafe(
-    `INSERT INTO _prisma_migrations (id, migration_name, finished_at) VALUES ('${migrationName}', '${migrationName}', CURRENT_TIMESTAMP)`,
-  );
+  await prisma.$executeRawUnsafe(MIGRATIONS_TABLE);
+  for (const name of [...migrationNames.filter((item) => item < migrationName), migrationName]) {
+    await prisma.$executeRaw`INSERT INTO _prisma_migrations
+      (id, checksum, migration_name, finished_at, applied_steps_count)
+      VALUES (${name}, 'test', ${name}, CURRENT_TIMESTAMP, 1)`;
+  }
 }
 
 function uploadDirContent(): string[] {
@@ -3244,10 +3247,27 @@ describe('pre-restore retention', () => {
     });
   });
 
-  function initialCopy(name: string, change?: string) {
+  const tokenVersion = '20261011120000_user_token_version';
+  const beforeToken = migrationNames[migrationNames.indexOf(tokenVersion) - 1];
+  const latest = migrationNames[migrationNames.length - 1];
+
+  function initialCopy(name: string, change?: string, through?: string) {
     const db = new DatabaseSync(file(name));
     try {
-      db.exec(migrationScript('0_init'));
+      if (through) {
+        expect(migrationNames).toContain(through);
+        db.exec(MIGRATIONS_TABLE);
+        for (const migration of migrationNames) {
+          const sql = migrationScript(migration);
+          db.exec(sql);
+          db.prepare(
+            `INSERT INTO _prisma_migrations
+            (id, checksum, migration_name, finished_at, applied_steps_count)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP, 1)`,
+          ).run(crypto.randomUUID(), crypto.hash('sha256', sql), migration);
+          if (migration === through) break;
+        }
+      } else db.exec(migrationScript('0_init'));
       if (change) db.exec(change);
       expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
       expect(db.prepare('PRAGMA foreign_key_check').get()).toBeUndefined();
@@ -3305,23 +3325,167 @@ describe('pre-restore retention', () => {
     });
   });
 
-  it('preserves every copy when the bundled baseline is incomplete', async () => {
+  async function expectOutsideQuota(ms: number, change: string, through?: string) {
     await withBackupFile(async (zipPath) => {
       const { names } = populate(zipPath);
-      const baselinePath = path.join(PRISMA_DIR, 'migrations/0_init/migration.sql');
-      const read = fs.readFileSync;
-      vi.spyOn(fs, 'readFileSync').mockImplementation((source, options) =>
-        source === baselinePath ? 'CREATE TABLE User(id INTEGER);' : read(source, options),
-      );
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const suspect = nameAt(ms);
+      initialCopy(suspect, change, through);
+      const protectedFiles = [...names.slice(1), suspect];
+      const hashes = protectedFiles.map(hash);
       await restoreBackup(zipPath);
-      expect(warn.mock.calls).toEqual([
-        ['Pre-restore retention failed. Check the backups directory.'],
-      ]);
-      expect(preRestoreCopies().sort()).toEqual([...names, nameAt(500)]);
-      expect(writesPaused()).toBe(false);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  }
+
+  it.each([8, 207])('protects a copy missing email uniqueness at %i ms', async (ms) => {
+    await expectOutsideQuota(
+      ms,
+      `DROP INDEX User_email_key;
+      INSERT INTO User(email, passwordHash) VALUES ('same@example.test', 'a'), ('same@example.test', 'b')`,
+    );
+  });
+
+  it.each([8, 207])('protects a copy missing the applied token version at %i ms', async (ms) => {
+    await expectOutsideQuota(ms, 'ALTER TABLE User DROP COLUMN tokenVersion', tokenVersion);
+  });
+
+  it('requires complete unique column groups on the right table', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const replacements = [
+        'CREATE INDEX User_email_key ON User(email)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email) WHERE id > 0',
+        'CREATE UNIQUE INDEX User_email_key ON User(email COLLATE NOCASE)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email, id)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email, lower(email))',
+        'CREATE TABLE Other(email TEXT); CREATE UNIQUE INDEX User_email_key ON Other(email)',
+      ];
+      for (const [i, sql] of replacements.entries()) {
+        const name = nameAt(200 + i);
+        initialCopy(name, 'DROP INDEX User_email_key; ' + sql);
+        protectedFiles.push(name);
+      }
+      initialCopy(
+        nameAt(7),
+        'DROP INDEX MenuBottle_menuId_bottleId_key; CREATE UNIQUE INDEX swapped ON MenuBottle(bottleId, menuId)',
+      );
+      initialCopy(
+        nameAt(8),
+        'DROP INDEX MenuCocktail_menuId_cocktailId_key; CREATE UNIQUE INDEX wrong ON MenuCocktail(menuId, cocktailId, position)',
+      );
+      protectedFiles.push(nameAt(8));
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
     });
   });
+
+  const rolledBack = `INSERT INTO _prisma_migrations
+    (id, checksum, migration_name, finished_at, rolled_back_at)
+    VALUES ('attempt', 'test', '${tokenVersion}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;
+
+  it('counts completed history before and after tokenVersion and ignores rolled-back attempts', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      initialCopy(nameAt(10), undefined, beforeToken);
+      initialCopy(nameAt(11), rolledBack, beforeToken);
+      initialCopy(nameAt(12), rolledBack, tokenVersion);
+      initialCopy(nameAt(13), undefined, tokenVersion);
+      initialCopy(nameAt(14), undefined, latest);
+      initialCopy(
+        nameAt(15),
+        rolledBack + "; UPDATE _prisma_migrations SET finished_at = NULL WHERE id = 'attempt'",
+        beforeToken,
+      );
+      const read = vi.spyOn(fs, 'readFileSync');
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), nameAt(500)]);
+      for (const migration of migrationNames) {
+        const script = path.join(PRISMA_DIR, 'migrations', migration, 'migration.sql');
+        expect(read.mock.calls.filter(([source]) => source === script)).toHaveLength(1);
+      }
+    });
+  });
+
+  it('preserves ambiguous history and contradictions in later migrations', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const changes = [
+        `UPDATE _prisma_migrations SET migration_name = '0_init' WHERE migration_name = '${tokenVersion}'`,
+        "UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name = '0_init'",
+        "DELETE FROM _prisma_migrations WHERE migration_name = '0_init'",
+        "UPDATE _prisma_migrations SET migration_name = '../untrusted' WHERE migration_name = '0_init'",
+        'DELETE FROM _prisma_migrations',
+        'UPDATE _prisma_migrations SET rolled_back_at = CURRENT_TIMESTAMP',
+        'ALTER TABLE _prisma_migrations RENAME TO ledger; CREATE VIEW _prisma_migrations AS SELECT * FROM ledger',
+        'ALTER TABLE _prisma_migrations DROP COLUMN rolled_back_at',
+        'DROP INDEX ApiToken_tokenHash_key',
+        'ALTER TABLE Menu DROP COLUMN compositionVersion',
+        'DROP TABLE AppState',
+      ];
+      for (const [i, sql] of changes.entries()) {
+        const name = nameAt(200 + i);
+        initialCopy(name, sql, latest);
+        protectedFiles.push(name);
+      }
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, nameAt(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  it('only reads the required migration scripts once the quota is exceeded', async () => {
+    await withBackupFile(async (zipPath) => {
+      initialCopy(nameAt(50), undefined, beforeToken);
+      const read = vi.spyOn(fs, 'readFileSync');
+      const scripts = () =>
+        read.mock.calls
+          .map(([source]) => String(source))
+          .filter((source) => path.basename(source) === 'migration.sql');
+      await restoreBackup(zipPath);
+      expect(scripts()).toEqual([]);
+      populate(zipPath);
+      await restoreBackup(zipPath);
+      expect(scripts()).toEqual(
+        migrationNames
+          .slice(0, migrationNames.indexOf(tokenVersion))
+          .map((name) => path.join(PRISMA_DIR, 'migrations', name, 'migration.sql')),
+      );
+      expect(fs.existsSync(file(nameAt(50)))).toBe(false);
+    });
+  });
+
+  it.each(['missing tables', 'missing indexes'])(
+    'preserves every copy when the bundled baseline is incomplete (%s)',
+    async (missing) => {
+      await withBackupFile(async (zipPath) => {
+        const { names } = populate(zipPath);
+        const hashes = names.map(hash);
+        const baselinePath = path.join(PRISMA_DIR, 'migrations/0_init/migration.sql');
+        const truncated =
+          missing === 'missing tables'
+            ? 'CREATE TABLE User(id INTEGER);'
+            : migrationScript('0_init').split('-- CreateIndex')[0];
+        const read = fs.readFileSync;
+        vi.spyOn(fs, 'readFileSync').mockImplementation((source, options) =>
+          source === baselinePath ? truncated : read(source, options),
+        );
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await restoreBackup(zipPath);
+        expect(warn.mock.calls).toEqual([
+          ['Pre-restore retention failed. Check the backups directory.'],
+        ]);
+        expect(preRestoreCopies().sort()).toEqual([...names, nameAt(500)]);
+        expect(names.map(hash)).toEqual(hashes);
+        expect(writesPaused()).toBe(false);
+      });
+    },
+  );
 
   it('counts an unsuffixed 0_init copy without migration history until it ages out', async () => {
     await withBackupFile(async (zipPath) => {
@@ -3456,13 +3620,16 @@ describe('pre-restore retention', () => {
     await withBackupFile(async (zipPath) => {
       await seedCocktail({ name: 'Previous' });
       const link = fs.linkSync;
+      let staged: string | undefined;
       vi.spyOn(fs, 'linkSync').mockImplementationOnce((source, target) => {
+        staged = path.basename(String(source));
         expect(fs.readFileSync(source).equals(fs.readFileSync(dbPath))).toBe(true);
         expect(preRestoreCopies()).toEqual([]);
         fs.writeFileSync(target, 'private');
         link(source, target);
       });
       await restoreBackup(zipPath);
+      expect(staged).toBe('copy.db');
       expect(fs.readFileSync(file(nameAt(500))).equals(Buffer.from('private'))).toBe(true);
       await checkCopy('pre-restore-20261229-080000500-000001.db', 'Previous');
     });
@@ -5103,7 +5270,8 @@ describe('backup import validation', () => {
     const read = fs.readdirSync;
     const phases: string[] = [];
     vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
-      if (dir === migrationsDir) {
+      // Trace ZIP validation only. Retention lists scripts independently after reconnect.
+      if (dir === migrationsDir && writesPaused()) {
         // Only the second lookup sees the photo staging directory.
         const staged = read(config.uploadDir).some((name) =>
           name.startsWith(UPLOADS_STAGING_PREFIX),

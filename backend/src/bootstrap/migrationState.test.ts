@@ -5,24 +5,13 @@ import path from 'path';
 import type { PrismaClient } from '../generated/prisma/client';
 import { PRISMA_DIR } from '../lib/databasePath';
 import { createPrismaClient } from '../lib/prisma';
+import { MIGRATIONS_TABLE } from '../test/migrationReplay';
 import {
   formatMigrationState,
   listLocalMigrations,
   readMigrationState,
   summarizeError,
 } from './migrationState';
-
-// The table as `prisma migrate deploy` creates it in SQLite
-const MIGRATIONS_TABLE = `CREATE TABLE "_prisma_migrations" (
-  "id" TEXT PRIMARY KEY NOT NULL,
-  "checksum" TEXT NOT NULL,
-  "finished_at" DATETIME,
-  "migration_name" TEXT NOT NULL,
-  "logs" TEXT,
-  "rolled_back_at" DATETIME,
-  "started_at" DATETIME NOT NULL DEFAULT current_timestamp,
-  "applied_steps_count" INTEGER UNSIGNED NOT NULL DEFAULT 0
-)`;
 
 let tmpDir: string;
 let migrationsDir: string;
