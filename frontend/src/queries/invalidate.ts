@@ -54,7 +54,7 @@ export function useInvalidateAfterWrite(): (keys: QueryKey[]) => void {
 // helpers handle the list itself on every write, even after the page unmounts.
 export function useCatalogUpdate<Input, Result>(
   update: (id: number, data: Input) => Promise<Result>,
-  source: typeof qk.categories | typeof qk.ingredients | typeof qk.units,
+  source: typeof qk.categories | typeof qk.ingredients | typeof qk.units | typeof qk.bottles,
   changesConversion?: (data: Input) => boolean,
 ) {
   const invalidate = useInvalidateAfterWrite();
@@ -63,8 +63,11 @@ export function useCatalogUpdate<Input, Result>(
     const result = await update(id, data);
     // A unit's conversion factor also affects the servings shown in shortages.
     invalidate(changesConversion?.(data) ? [qk.cocktails, qk.shortages] : [qk.cocktails]);
-    // Menu details embed the recipe. Only categories appear on removed bottles.
-    refreshMenus(client, source === qk.categories ? 'withExclusions' : 'details');
+    // Bottle writes already refresh all menus through the page's CRUD keys.
+    // Other catalog updates affect embedded recipes, and categories also affect exclusions.
+    if (source !== qk.bottles) {
+      refreshMenus(client, source === qk.categories ? 'withExclusions' : 'details');
+    }
     return result;
   };
 }

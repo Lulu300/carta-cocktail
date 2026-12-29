@@ -262,13 +262,18 @@ it.each(['fresh', 'pending'])(
       renderHook(() => [useCocktail(1), useMenu(1)], { queryClient });
     };
     const first: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
     if (state === 'pending') {
-      const requests = targets.map(({ path, from }) => {
+      for (const { path, from } of targets) {
         first.push(holdApiResponse('get', path, from));
-        return captureRequest('get', path);
-      });
+        server.use(
+          http.get(path, ({ request }) => {
+            signals.push(request.signal);
+          }),
+        );
+      }
       open();
-      await Promise.all(requests.map((read) => read.body));
+      await waitFor(() => expect(signals).toHaveLength(targets.length));
     } else {
       for (const { key, from } of targets) queryClient.setQueryData(key, from);
     }
@@ -309,6 +314,7 @@ it.each(['fresh', 'pending'])(
     expect(put.count()).toBe(1);
     if (state === 'pending') {
       for (const promise of initial) await expect(promise).rejects.toBeInstanceOf(CancelledError);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
     }
   },
 );
@@ -565,51 +571,59 @@ it.each([200, 429])(
   },
 );
 
-it('leaves the read of a menu being edited to the queue and refreshes the other menu', async () => {
-  const client = freshCache();
-  const menu = buildMenu({ id: 2, cocktails: [buildMenuCocktail({ cocktail: recipe() })] });
-  client.setQueryData(qk.menu(2), menu);
-  client.setQueryData(qk.menu(3), buildMenu({ id: 3 }));
-  const saved = { ...menu, description: 'Summer list' };
-  const release = holdApiResponse('put', '/api/menus/2', saved);
-  const write = captureRequest('put', '/api/menus/2');
-  mockApiResponse('get', '/api/menus/2', {
-    ...saved,
-    cocktails: [buildMenuCocktail({ cocktail: recipe('unit') })],
-  });
-  const read = captureRequest('get', '/api/menus/2');
-  const other = captureRequest('get', '/api/menus/3');
-  const { result } = renderHook(
-    () => ({
-      editing: useMenu(2),
-      other: useMenu(3),
-      edit: useMenuMutation<void>({
-        menuId: 2,
-        mutationFn: () => menus.update(2, { description: saved.description }),
-        applyOptimistic: (state) => updateMenu(state, () => saved),
+it.each(['unit', 'bottle'])(
+  'leaves the read of a menu being edited to the queue and refreshes the other menu after a %s rename',
+  async (source) => {
+    const client = freshCache();
+    const bottle =
+      source === 'bottle' ? await startBottleRename(userEvent.setup(), client) : undefined;
+    const menu = buildMenu({
+      id: 2,
+      cocktails: [buildMenuCocktail({ cocktail: bottle?.before.cocktail ?? recipe() })],
+    });
+    client.setQueryData(qk.menu(2), menu);
+    client.setQueryData(qk.menu(3), buildMenu({ id: 3 }));
+    const saved = { ...menu, description: 'Summer list' };
+    const release = holdApiResponse('put', '/api/menus/2', saved);
+    const write = captureRequest('put', '/api/menus/2');
+    const updated = {
+      ...saved,
+      cocktails: [buildMenuCocktail({ cocktail: bottle?.after.cocktail ?? recipe('unit') })],
+    };
+    mockApiResponse('get', '/api/menus/2', updated);
+    const read = captureRequest('get', '/api/menus/2');
+    const other = captureRequest('get', '/api/menus/3');
+    const { result } = renderHook(
+      () => ({
+        editing: useMenu(2),
+        other: useMenu(3),
+        edit: useMenuMutation<void>({
+          menuId: 2,
+          mutationFn: () => menus.update(2, { description: saved.description }),
+          applyOptimistic: (state) => updateMenu(state, () => saved),
+        }),
+        rename: useCatalogUpdate(units.update, qk.units),
       }),
-      rename: useCatalogUpdate(units.update, qk.units),
-    }),
-    { queryClient: client },
-  );
-  act(() => result.current.edit.mutate());
-  await write.body;
-  await act(async () => {
-    await result.current.rename(1, { name: renamed.name });
-  });
-  await waitFor(() => expect(other.count()).toBe(1));
-  expect(read.count()).toBe(0);
-  expect(result.current.editing.data?.description).toBe(saved.description);
-  const unitName = () =>
-    result.current.editing.data?.cocktails[0]?.cocktail.ingredients[0]?.unit.name;
-  expect(unitName()).toBe(old.name);
-  release();
-  await waitFor(() => expect(unitName()).toBe(renamed.name));
-  expect(result.current.editing.data?.description).toBe(saved.description);
-  expect(write.count()).toBe(1);
-  expect(read.count()).toBe(1);
-  expect(other.count()).toBe(1);
-});
+      { queryClient: client },
+    );
+    act(() => result.current.edit.mutate());
+    await write.body;
+    if (bottle) bottle.release();
+    else
+      await act(async () => {
+        await result.current.rename(1, { name: renamed.name });
+      });
+    await waitFor(() => expect(other.count()).toBe(1));
+    expect(read.count()).toBe(0);
+    expect(result.current.editing.data).toEqual(saved);
+    release();
+    await waitFor(() => expect(result.current.editing.data).toEqual(updated));
+    if (bottle) expect(bottle.put.count()).toBe(1);
+    expect(write.count()).toBe(1);
+    expect(read.count()).toBe(1);
+    expect(other.count()).toBe(1);
+  },
+);
 
 it.each(catalogs.filter(({ field }) => field !== 'unit'))(
   'refreshes unit usage only after confirming forced deletion from $path',
