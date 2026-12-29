@@ -57,6 +57,11 @@ interface ChangeQueue {
 // One queue per menu and per query client, shared by every hook that changes the menu.
 const queues = new WeakMap<QueryClient, Map<number, ChangeQueue>>();
 
+// The mutation stays pending through the final read, after the queue is gone.
+export function hasPendingMenuChanges(client: QueryClient, id: number): boolean {
+  return queues.get(client)?.has(id) ?? false;
+}
+
 function queuesOf(queryClient: QueryClient): Map<number, ChangeQueue> {
   let menuQueues = queues.get(queryClient);
   if (!menuQueues) {
@@ -166,6 +171,9 @@ export function useMenuMutation<Variables, Data = unknown>({
       // No change waits: the server state is the truth again.
       writeState(queryClient, menuId, queue.confirmed);
       menuQueues.delete(menuId);
+      // An uncached retry started during the write can still predate it.
+      // Cancel before invalidating, without yielding to a new gesture.
+      void queryClient.cancelQueries({ queryKey: menuKey, fetchStatus: 'fetching' });
       await queryClient.invalidateQueries({ queryKey: menuKey });
     },
   });

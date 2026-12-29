@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  CancelledError,
   useIsMutating,
   useMutation,
   useQueryClient,
@@ -8,7 +9,7 @@ import {
   type UseMutationResult,
 } from '@tanstack/react-query';
 import { toast } from '../components/ui/ToastStore';
-import { useInvalidateQueries } from './invalidate';
+import { useInvalidateAfterWrite, useInvalidateQueries } from './invalidate';
 import { describeMutationError } from './deletionImpact';
 
 interface EntityMutationOptions<Variables, Result> {
@@ -59,6 +60,7 @@ export function useEntityMutation<Variables, Result = unknown>({
 }: EntityMutationOptions<Variables, Result>): EntityMutation<Variables, Result> {
   const { t } = useTranslation();
   const invalidateQueries = useInvalidateQueries();
+  const invalidateAfterWrite = useInvalidateAfterWrite();
   const client = useQueryClient();
   const instance = useId();
   // An observer reset detaches the old draft, but the write is still in the
@@ -72,9 +74,10 @@ export function useEntityMutation<Variables, Result = unknown>({
     mutationFn,
     onSuccess: () => {
       if (successMessage) toast.success(t(successMessage));
-      invalidateQueries(invalidates);
+      invalidateAfterWrite(invalidates);
     },
     onError: (error) => {
+      if (error instanceof CancelledError) return;
       if (errorFeedback !== 'dialog')
         toast.error(describeMutationError(error, t, inUseHint && t(inUseHint)));
       if (invalidatesOnError) invalidateQueries(invalidatesOnError(error));

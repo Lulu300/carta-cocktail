@@ -1,16 +1,51 @@
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
 
-/** Shown instead of a list that failed to load, so it never reads as an empty list. */
-export default function LoadError({ onRetry }: { onRetry: () => void }) {
+interface LoadErrorProps {
+  onRetry: () => void;
+  hasData?: boolean;
+  busy?: boolean;
+  label?: string;
+}
+
+export default function LoadError({ onRetry, hasData, busy, label }: LoadErrorProps) {
   const { t } = useTranslation();
+  const labelId = useId();
 
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-      <p className="text-danger">{t('common.error')}</p>
-      <Button variant="secondary" size="sm" onClick={onRetry}>
+      {label && (
+        <p id={labelId} className="font-semibold">
+          {label}
+        </p>
+      )}
+      <p className="text-danger">{t(hasData ? 'common.listRefreshError' : 'common.error')}</p>
+      <Button
+        aria-describedby={label ? labelId : undefined}
+        variant="secondary"
+        size="sm"
+        loading={busy}
+        onClick={onRetry}
+      >
         {t('common.retry')}
       </Button>
+    </div>
+  );
+}
+
+/** Render alongside cached results, including an empty list, without replacing them. */
+export function QueryError({ query, label }: { query: UseQueryResult; label?: string }) {
+  if (!query.isError) return null;
+  return (
+    <div role="alert" aria-label={label}>
+      <LoadError
+        label={label}
+        hasData={query.isRefetchError}
+        busy={query.isFetching}
+        onRetry={() => query.refetch({ cancelRefetch: false })}
+      />
     </div>
   );
 }

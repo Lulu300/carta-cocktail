@@ -538,6 +538,7 @@
       "withdrawn": "Retiré par vous"
     },
     "availabilityFilter": {
+      "partial": "La disponibilité de certains cocktails est inconnue.",
       "label": "Disponibilité",
       "all": "Tous",
       "available": "Réalisables",
@@ -648,6 +649,7 @@
       "exclude": "Retirer",
       "excludeTitle": "Retirer de cette carte ?",
       "excludeMessage": "{{name}} quitte cette carte et la synchronisation ne la remet plus. « Bouteilles retirées » permet de la remettre.",
+      "excluded": "Bouteilles retirées",
       "excludedTitle": "Bouteilles retirées ({{count}})",
       "noExcluded": "Aucune bouteille retirée de cette carte.",
       "restore": "Remettre",
@@ -784,6 +786,9 @@
     },
     "apiTokens": {
       "title": "Jetons d'API",
+      "sessionChanged": "Votre session a changé. Vérifiez la liste des jetons avant de réessayer.",
+      "signIn": "Connectez-vous pour rouvrir cette section.",
+      "reopen": "Rouvrir les jetons d'API",
       "description": "Un jeton permet à un script ou à un client MCP d'appeler l'API sans votre mot de passe : envoyez-le dans l'en-tête Authorization, sous la forme « Bearer carta_… ». Il ne peut ni changer le mot de passe, ni gérer les jetons, ni déconnecter partout, ni utiliser les sauvegardes. « Se déconnecter partout » et la restauration d'une sauvegarde suppriment tous les jetons.",
       "name": "Nom du jeton",
       "nameHint": "Ce qui l'utilise, par exemple « Home Assistant » ou « MCP sur mon portable »",
@@ -872,6 +877,7 @@
     "noIcon": "Aucune icône"
   },
   "common": {
+    "listRefreshError": "Impossible d’actualiser cette liste. Les dernières données disponibles restent affichées.",
     "dismissError": "Masquer l’erreur",
     "save": "Enregistrer",
     "cancel": "Annuler",

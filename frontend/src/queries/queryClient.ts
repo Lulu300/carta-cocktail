@@ -19,8 +19,8 @@ export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        // Admin data only changes through this UI: lists visited in the last
-        // 30 seconds are shown from the cache without a new request.
+        // Local writes invalidate related queries. Changes from another tab
+        // or API client may remain unseen until a later read.
         staleTime: 30_000,
         refetchOnWindowFocus: false,
         retry: shouldRetryQuery,

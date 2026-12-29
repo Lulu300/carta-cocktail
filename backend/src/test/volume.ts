@@ -19,17 +19,24 @@ export function volumeFolds(spelling: string, name: string): boolean {
  * On a volume that tells two spellings apart, makes it find a file or folder
  * written under one through the other, as a case or Unicode insensitive one does:
  * what is written keeps its spelling. Returns false when the volume already does.
- * Handles one pair until `vi.restoreAllMocks()`, for the calls listed below only.
+ * Handles disjoint pairs until `vi.restoreAllMocks()`, for the calls listed below only.
  */
-export function foldSpelling(spelling: string, name: string): boolean {
-  if (volumeFolds(spelling, name)) return false;
+export function foldSpelling(spelling: string, name: string, ...also: [string, string][]): boolean {
+  const alternatives = new Map<string, string>();
+  for (const [a, b] of [[spelling, name], ...also]) {
+    if (volumeFolds(a, b)) continue;
+    alternatives.set(a, b);
+    alternatives.set(b, a);
+  }
+  if (!alternatives.size) return false;
   const exists = fs.existsSync;
   const fold = (file: unknown) => {
     if (typeof file !== 'string') return file;
     return file.split(path.sep).reduce((folder, part) => {
       const asWritten = `${folder}${path.sep}${part}`;
-      if (part !== spelling && part !== name) return asWritten;
-      const other = `${folder}${path.sep}${part === spelling ? name : spelling}`;
+      const alternative = alternatives.get(part);
+      if (alternative === undefined) return asWritten;
+      const other = `${folder}${path.sep}${alternative}`;
       return !exists(asWritten) && exists(other) ? other : asWritten;
     });
   };

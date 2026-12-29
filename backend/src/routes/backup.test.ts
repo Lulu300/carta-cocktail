@@ -53,6 +53,7 @@ import {
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
 import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
+import { writesPaused } from '../services/maintenance';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -2325,6 +2326,99 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       },
     );
 
+    it.each([
+      ['OLD-960.WEBP', 'OLD-480.WEBP', '960 first'],
+      ['OLD-960.WEBP', 'OLD-480.WEBP', '480 first'],
+      // Exercise both the simulation and physical coexistence on case-insensitive hosts too.
+      ['other-960.webp', 'other-480.webp', '960 first'],
+    ])('checks the second root alias after skipping %s (%s, %s)', async (large, small, order) => {
+      const original = await testImage({ width: 960, height: 17000 });
+      await legacyPhotoWithoutCopies(original);
+      const [medium, thumbnail, preview] = derivedVariantNames('old.jpg');
+      const aliases = [large, small];
+      await writeNamesakes(aliases);
+      const sent = aliases.map(readUpload);
+      const archive = withLastEntries(
+        await exportBackup(),
+        inUploads(order === '960 first' ? aliases : [small, large]),
+      );
+      const retry = new AdmZip(Buffer.from(archive), { noSort: true });
+      retry.deleteFile(`uploads/${small}`);
+
+      // Get the expected bytes from a real backfill with just the first path occupied.
+      for (const alias of aliases) fs.unlinkSync(uploadedFile(alias));
+      const supplied = await writeStoredPhoto(
+        medium,
+        await testImage({ width: 90, format: 'webp' }),
+      );
+      await backfillImageVariants(prisma);
+      const expected = readUpload(thumbnail);
+      expect(await sharp(expected).metadata()).toMatchObject({
+        format: 'webp',
+        width: 480,
+        height: 8500,
+      });
+
+      const simulated = foldSpelling(large, medium, [small, thumbnail]);
+      await expectRefused(archive, /Two photo names/);
+      const restored = await importBackup(retry.toBuffer());
+      expect(restored.status).toBe(200);
+      expect(restored.body.skippedFiles).toBe(0);
+      await backfillImageVariants(prisma);
+      expect(uploadTree()).toEqual(['old.jpg', large, thumbnail, preview].sort());
+      expect(await referencedNames()).toEqual(['old.jpg']);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+      expect(readUpload(large)).toEqual(sent[0]);
+      expect(readUpload(medium)).toEqual(sent[0]);
+      expect(readUpload(thumbnail)).toEqual(expected);
+      expect(restoreLeftovers()).toEqual([]);
+
+      if (!simulated) return;
+      vi.restoreAllMocks();
+      // Without a 960 px copy the backfill fails before it can make the thumbnail.
+      const separate = await restoreInto(archive);
+      expect(separate.status).toBe(200);
+      expect(separate.body.skippedFiles).toBe(0);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases].sort());
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+
+      const withMedium = new AdmZip(Buffer.from(archive), { noSort: true });
+      withMedium.addFile(`uploads/${medium}`, supplied);
+      const together = await restoreInto(withMedium.toBuffer());
+      expect(together.status).toBe(200);
+      expect(together.body.skippedFiles).toBe(0);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases, medium, thumbnail, preview].sort());
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+      expect(readUpload(medium)).toEqual(supplied);
+      expect(readUpload(thumbnail)).toEqual(expected);
+    });
+
+    it('checks the preview alias only when both impossible WebP paths are occupied', async () => {
+      await legacyPhotoWithoutCopies(await testImage({ width: 400, height: 17000 }));
+      const aliases = ['OLD-960.WEBP', 'OLD-480.WEBP'];
+      await writeNamesakes(aliases);
+      const sent = aliases.map(readUpload);
+      const both = await exportBackup();
+      const preview = await writeStoredPhoto('OLD-OG.JPG', await testImage());
+      const all = await exportBackup();
+      const gap = new AdmZip(Buffer.from(all));
+      gap.deleteFile('uploads/OLD-480.WEBP');
+      foldSpelling(
+        aliases[0],
+        'old-960.webp',
+        [aliases[1], 'old-480.webp'],
+        ['OLD-OG.JPG', 'old-og.jpg'],
+      );
+      expect((await restoreInto(gap.toBuffer())).status).toBe(200);
+      expect(readUpload('OLD-OG.JPG')).toEqual(preview);
+      await expectRefused(all, /Two photo names/);
+      expect((await restoreInto(both)).status).toBe(200);
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases, 'old-og.jpg'].sort());
+    });
+
     it('refuses a root file in another Unicode form in the place of a legacy copy', async () => {
       const [, copy] = await storePhotos([{ name: `${NFC}.jpg` }]);
       const spelling = `${NFD}-480.webp`;
@@ -2563,6 +2657,137 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         expect(previewImageName('old.jpg')).toBe('old.jpg');
       },
     );
+
+    it.each([
+      [400, 'old-480.webp', []],
+      [400, '.old-480.webp.partial', ['old-960.webp']],
+      // The 480 px copy would fit, but the missing 960 px copy stops the backfill first.
+      [960, 'old-480.webp', []],
+      [960, '.old-480.webp.partial', []],
+    ] as const)(
+      'restores a %i × 17000 photo with a folder at %s the backfill cannot reach',
+      async (width, folder, present) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        const nested = `${folder}/${copies[1]}`;
+        await legacyPhotoWithoutCopies(await testImage({ width, height: 17000 }));
+        await writeNamesakes([...present, nested]);
+        const files = [original, ...copies, 'old.jpg', ...present, nested];
+        const expected = files.map(readUpload);
+        const archive = await exportBackup();
+        expect(uploadEntries(archive)).not.toContain(`uploads/${copies[1]}`);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status, res.body.error).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(await referencedNames()).toEqual([original, 'old.jpg']);
+        expect(await backfillImageVariants(prisma)).toEqual({ created: 0, failed: 1 });
+        expect(uploadTree()).toEqual(files.slice().sort());
+        expect(files.map(readUpload)).toEqual(expected);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['old-480.webp', 'file'],
+      ['.old-480.webp.partial', 'file'],
+      ['.old-480.webp.partial', 'folder'],
+    ])(
+      'refuses a folder at %s when the backfill skips a %s at the 960 px path',
+      async (folder, kind) => {
+        const { copies } = await modernPhotoWithCopies();
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        // Even a folder at the impossible 960 px copy lets the backfill reach 480 px.
+        const kept = kind === 'file' ? 'old-960.webp' : `old-960.webp/${copies[0]}`;
+        await writeNamesakes([kept]);
+        const existing = readUpload(kept);
+        const archive = await exportBackup();
+        await expectRefused(await withPhotos(archive, [`${folder}/${copies[1]}`]));
+
+        const res = await importBackup(archive);
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        await backfillImageVariants(prisma);
+        expect(readUpload(kept)).toEqual(existing);
+        expect(await sharp(readUpload('old-480.webp')).metadata()).toMatchObject({
+          format: 'webp',
+          width: 480,
+          height: 8500,
+        });
+      },
+    );
+
+    it.each([
+      ['old-480.webp', 'OLD-480.WEBP', false],
+      ['old-og.jpg', 'OLD-OG.JPG', false],
+      ['old-480.webp', 'OLD-480.WEBP', true],
+      // Exercise coexistence even on a volume that ignores case.
+      ['old-480.webp', 'other-480.webp', false],
+    ] as const)(
+      'rechecks the root alias of %s after restoring a folder (%s, shared: %s)',
+      async (copy, alias, shared) => {
+        const { copies } = await modernPhotoWithCopies();
+        if (shared) {
+          await writeStoredPhoto(
+            'old.png',
+            await testImage({ width: 400, height: 17000, format: 'png' }),
+          );
+          await seedCocktail({ imagePath: 'old.png' });
+        }
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        const other = await writeStoredPhoto(alias, await testImage({ width: 81, format: 'webp' }));
+        const withoutFolder = await exportBackup();
+        const nested = `old-960.webp/${copies[0]}`;
+        await writeNamesakes([nested]);
+        const kept = readUpload(nested);
+        const archive = await exportBackup();
+        fs.unlinkSync(uploadedFile(alias));
+        const withoutAlias = await exportBackup();
+        await backfillImageVariants(prisma);
+        const expected = readUpload(copy);
+        expect(expected).not.toEqual(other);
+
+        const simulated = foldSpelling(alias, copy);
+        const first = await restoreInto(withoutFolder);
+        expect(first.status).toBe(200);
+        expect(readUpload(alias)).toEqual(other);
+        await expectRefused(archive, /Two photo names/);
+
+        vi.restoreAllMocks();
+        const restored = await restoreInto(simulated ? archive : withoutAlias);
+        expect(restored.status).toBe(200);
+        expect(restored.body.skippedFiles).toBe(0);
+        expect(readUpload(nested)).toEqual(kept);
+        expect(readUpload(copy)).toEqual(expected);
+        if (simulated) expect(readUpload(alias)).toEqual(other);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it('rechecks the root alias of a preview only after both impossible WebP paths are occupied', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies(await testImage({ width: 400, height: 17000 }));
+      const alias = 'OLD-OG.JPG';
+      const sent = await writeStoredPhoto(alias, await testImage());
+      await writeNamesakes([`old-960.webp/${copies[0]}`]);
+      const first = await exportBackup();
+      const both = await withPhotos(first, [`old-480.webp/${copies[1]}`]);
+      foldSpelling(alias, 'old-og.jpg');
+
+      expect((await restoreInto(first)).status).toBe(200);
+      expect(readUpload(alias)).toEqual(sent);
+      await expectRefused(both, /Two photo names/);
+    });
+
+    it('reports an existing root alias collision before an invalid folder', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes(['OLD-480.WEBP']);
+      const archive = await withPhotos(await exportBackup(), [`old.jpg/${copies[1]}`]);
+      foldSpelling('OLD-480.WEBP', 'old-480.webp');
+
+      await expectRefused(archive, /Two photo names/);
+    });
 
     it('keeps a folder named like the temporary file of a copy already there', async () => {
       const {
@@ -4431,6 +4656,59 @@ describe('backup import validation', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each(['temporary folder', 'final folder', 'root alias'])(
+    'keeps live data on a transient encoder failure before a %s and permits retry',
+    async (obstacle) => {
+      const modern = await storeUploadedImage(await testImage());
+      await seedCocktail({ imagePath: modern });
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      const copy = 'saved-480.webp';
+      const alias = copy.toUpperCase();
+      const folder = obstacle === 'final folder' ? copy : `.${copy}.partial`;
+      const name =
+        obstacle === 'root alias' ? alias : `${folder}/${derivedVariantNames(modern)[0]}`;
+      const blocked = withEntries(backup, { [`uploads/${name}`]: 'different bytes' });
+      if (obstacle === 'root alias') foldSpelling(alias, copy);
+      const failure = new Error('Encoder failed on /private/photo');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const expectRemoved = trackReceivedArchive();
+      vi.spyOn(sharp.prototype, 'webp').mockImplementationOnce(() => {
+        throw failure;
+      });
+
+      const refused = await importBackup(blocked);
+      if (refused.status === 200) await backfillImageVariants(prisma);
+      expect(refused.status).toBe(500);
+      expect(refused.body).toEqual({ error: en.errors.serverError });
+      expect(log).toHaveBeenCalledExactlyOnceWith(failure);
+      expectRemoved();
+      expect(writesPaused()).toBe(false);
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      const retry = await importBackup(blocked);
+      expect(retry.status).toBe(400);
+      expect(retry.body.error).toBe(
+        obstacle === 'root alias'
+          ? en.errors.backupPhotoNameCollision
+          : en.errors.backupPhotoPathConflict,
+      );
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+      const restored = await importBackup(backup);
+      expect(restored.status).toBe(200);
+      await backfillImageVariants(prisma);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(await sharp(uploadedFile(copy)).metadata()).toMatchObject({
+        format: 'webp',
+        width: 64,
+      });
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
 
   it('should answer 400 JSON without a file', async () => {
     const res = await request.post('/api/backup/import').set(authHeader());

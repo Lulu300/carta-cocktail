@@ -1,5 +1,28 @@
 import { expect, it, vi } from 'vitest';
-import { clearSessionToken, readSessionToken, storeSessionToken } from './sessionToken';
+import {
+  clearSessionToken,
+  readSessionToken,
+  sessionGeneration,
+  storeSessionToken,
+} from './sessionToken';
+
+it('keeps a document-local generation through rotation and ends it even on a same-account login', () => {
+  storeSessionToken('first');
+  const first = sessionGeneration;
+  storeSessionToken('rotated');
+  readSessionToken();
+  expect(sessionGeneration).toBe(first);
+  clearSessionToken('rotated');
+  storeSessionToken('rotated');
+  expect(sessionGeneration).not.toBe(first);
+  const next = sessionGeneration;
+  localStorage.setItem('token', 'replacement');
+  readSessionToken();
+  expect(sessionGeneration).not.toBe(next);
+  const external = sessionGeneration;
+  readSessionToken();
+  expect(sessionGeneration).toBe(external);
+});
 
 function denied(): never {
   throw new DOMException('Storage denied', 'SecurityError');
