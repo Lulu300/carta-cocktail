@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [C-99]
-touches: [backend/src/services/backupService.ts, backend/src/services/maintenance.ts, backend/src/index.ts, backend/docker-entrypoint.sh, backend/src/bootstrap/, backend/src/scripts/, backend/src/routes/backup.test.ts, backend/src/routes/restoreMaintenance.test.ts, backend/src/index.test.ts, scripts/upgrade-test/test/, docs/operations.md]
+touches: [backend/src/services/backupService.ts, backend/src/services/maintenance.ts, backend/src/services/maintenance.test.ts, backend/src/index.ts, backend/docker-entrypoint.sh, backend/src/bootstrap/, backend/src/scripts/, backend/src/routes/backup.test.ts, backend/src/routes/restoreMaintenance.test.ts, backend/src/routes/restoreInterruption.test.ts, backend/src/test/restoreChild.ts, backend/src/index.test.ts, scripts/upgrade-test/test/, docs/operations.md]
 sources: []
-branch:
+branch: feature/C-125-interrupted-restore-recovery
 pr:
 ---
 
@@ -54,3 +54,7 @@ Uniquement sur **copies synthétiques isolées et jetables**, avec processus dé
 ## Journal
 
 - 2026-12-29 — Hypothèse préexistante relevée en préparant la reprise de F-29 pendant [F-28](F-28-stock-precision-study.md). Lecture seule sur `211c4470`. Aucun essai ni début de mise en œuvre.
+- 2026-12-29 — Reproduction sur services de `b1f210bc`, uniquement sur données synthétiques. En WAL et DELETE, une erreur après renommage effectif de la base rendait la ligne B avec la photo A après HTTP 500. Après déplacement entrant signalé en erreur, A revenait avec sa photo, mais un chemin propre à B servait encore les octets B. Aucun incident réel constaté.
+- 2026-12-29 — Dossier exclusif `<base>.restore-pending` vérifié avant les deux démarrages. Sous maintenance, chaque déplacement doit être établi pour autoriser le retour. Le recours et les octets réinstallés sont vérifiés séparément des mouvements de photos. En cas de doute, maintien du blocage et conservation des préparations, du ZIP temporaire et des recours. La reconnexion suivie du retrait confirmé précède les écritures admises pendant la rotation.
+- 2026-12-29 — Tests associés précisés dans `touches`. La suite dédiée et son processus enfant isolent les arrêts brutaux et les relances du fichier SQLite partagé de Vitest. Le test de maintenance couvre l’échec de la seconde reconnexion. Les interruptions par SIGKILL et les erreurs injectées ne simulent ni perte d’alimentation ni panne du stockage. Critères laissés ouverts pour la relecture et la validation complète.
+- 2026-12-29 — Notes de version. Garder les images épinglées à la même version vérifiée et une sauvegarde à froid contrôlée des deux volumes. En cas de blocage, suivre la [reprise hors ligne](../../operations.md#reprise-hors-ligne-après-une-interruption) sur duplicata avant toute réouverture. Ne jamais lever le témoin sur un original ni rejouer le ZIP à l’aveugle.

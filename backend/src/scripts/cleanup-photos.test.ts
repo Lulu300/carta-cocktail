@@ -16,6 +16,7 @@ import { derivedVariantNames, storeUploadedImage } from '../services/cocktail/im
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
 import { previewCleanup, removeSelectedPhotos } from '../services/orphanPhotos';
 import { runCleanup } from './cleanup-photos';
+import { TEST_DATABASE_PATH } from '../test/testDatabase';
 
 beforeAll(setupTestDatabase);
 afterAll(teardownTestDatabase);
@@ -36,6 +37,20 @@ afterEach(() => {
 const files = () => fs.readdirSync(config.uploadDir).sort();
 const confirm = (...keys: string[]) => runCleanup(['--delete', ...keys, '--confirm-offline']);
 const upload = async () => storeUploadedImage(await testImage());
+
+it('keeps even a confirmed orphan when a restore needs recovery', async () => {
+  await upload();
+  const { selection } = (await previewCleanup()).candidates[0];
+  const before = files();
+  const marker = TEST_DATABASE_PATH + '.restore-pending';
+  fs.mkdirSync(marker);
+  try {
+    expect(await confirm(selection)).toBe(2);
+    expect(files()).toEqual(before);
+  } finally {
+    fs.rmdirSync(marker);
+  }
+});
 
 it('previews in a separate process and removes only the named file on explicit confirmation', async () => {
   const orphan = await upload();
