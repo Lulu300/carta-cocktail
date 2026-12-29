@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient, render } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
+  buildBottle,
   buildCocktail,
   buildPublicCocktail,
   buildPublicMenu,
@@ -14,7 +15,15 @@ import {
   buildSiteSettings,
 } from '../../test/factories';
 import { ADMIN_USER } from '../../test/msw/handlers';
-import { holdApiResponse, mockApiResponse } from '../../test/msw/utils';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiResponse,
+  mockItemInUse,
+} from '../../test/msw/utils';
+import { bottles } from '../../services/api';
+import { storeSessionToken } from '../../services/sessionToken';
+import { bottleDeletions } from '../../queries/bottles';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -34,8 +43,7 @@ function FeedbackProbe() {
   );
 }
 
-function renderRealApp(initialPath: string) {
-  const queryClient = createTestQueryClient();
+function renderRealApp(initialPath: string, queryClient = createTestQueryClient()) {
   return rtlRender(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
@@ -58,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   clearToasts();
 });
 
@@ -97,6 +106,68 @@ describe('AdminFeedback', () => {
     expect(mainSource).toContain('<Toaster />');
     expect(mainSource).not.toContain('ConfirmProvider');
   });
+});
+
+describe.each([false, true])('Bottle deletion expiry (forced: %s)', (forced) => {
+  it.each(['current', 'replacement', 'rotation'])(
+    'only explains the 401 that ended the login (%s)',
+    async (mode) => {
+      const user = userEvent.setup();
+      const client = createTestQueryClient();
+      const changed = vi.fn();
+      const stop = bottleDeletions(client).subscribe(changed);
+      const remove = vi.spyOn(bottles, 'delete');
+      localStorage.setItem('token', 'admin-token');
+      const item = '/api/bottles/7';
+      const impact = {
+        cocktails: [{ id: 42, name: 'Negroni', removedLines: 1 }],
+        bottles: [],
+        menus: [],
+      };
+      mockApiResponse('get', '/api/bottles', [buildBottle({ id: 7, name: 'Beefeater' })]);
+      mockApiResponse('get', item + '/deletion-impact', impact);
+      renderRealApp('/admin/bottles', client);
+      const row = (await screen.findByText('Beefeater')).closest('tr')!;
+      await user.click(within(row).getByRole('button', { name: 'Delete' }));
+      let dialog = within(await screen.findByRole('alertdialog'));
+      if (forced) {
+        const attempts = mockItemInUse(item, impact);
+        await user.click(dialog.getByRole('button', { name: 'Delete' }));
+        dialog = within(await screen.findByRole('alertdialog', { name: /anyway/ }));
+        await user.click(dialog.getByRole('checkbox'));
+        expect(attempts.map((url) => url.search)).toEqual(['']);
+      }
+      const release = holdApiResponse('delete', item, { error: SESSION_EXPIRED }, 401);
+      const request = captureRequest('delete', item);
+      const stock = captureRequest('get', '/api/bottles');
+      await user.click(dialog.getByRole('button', { name: forced ? 'Delete anyway' : 'Delete' }));
+      expect((await request.url).search).toBe(forced ? '?force=true' : '');
+      if (mode === 'replacement') localStorage.setItem('token', 'replacement');
+      if (mode === 'rotation') storeSessionToken('rotation');
+      release();
+      await waitFor(() => expect(remove.mock.settledResults.at(-1)?.type).toBe('rejected'));
+      expect(request.count()).toBe(1);
+      expect(stock.count()).toBe(0);
+      expect(changed).not.toHaveBeenCalled();
+      stop();
+      expect(screen.queryByText(/Bottle deleted/)).toBeNull();
+      if (mode !== 'current') {
+        expect(localStorage.getItem('token')).toBe(mode);
+        expect(screen.getByText('Beefeater')).toBeVisible();
+        expect(screen.queryByText(SESSION_EXPIRED)).toBeNull();
+        return;
+      }
+      await screen.findByRole('heading', { name: 'Login' });
+      expect(localStorage.getItem('token')).toBeNull();
+      expect.soft(screen.queryAllByText(SESSION_EXPIRED)).toHaveLength(1);
+      mockApiResponse('post', '/api/auth/login', { token: 'fresh-token', user: ADMIN_USER });
+      await user.type(screen.getByLabelText('Email'), ADMIN_USER.email);
+      await user.type(screen.getByLabelText('Password'), 'password123');
+      await user.click(screen.getByRole('button', { name: 'Sign In' }));
+      await screen.findByText('Beefeater');
+      expect(screen.queryByText(SESSION_EXPIRED)).toBeNull();
+    },
+  );
 });
 
 describe('Export feedback with real providers and deferred rejections', () => {

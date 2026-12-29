@@ -61,8 +61,9 @@ it('only releases exclusions confirmed before a successful stock read started', 
   expect(excluded()).toEqual([]);
 });
 
-it('scopes exclusions to the current stock entry, client and login', async () => {
+it('scopes exclusions to retained stock across login changes without inventing a read', async () => {
   const { queryClient, excluded, remove } = setup();
+  const reads = renderHook(useBottleReads, { queryClient });
   const other = setup();
   await remove(7, {});
   expect(other.excluded()).toEqual([]);
@@ -72,9 +73,19 @@ it('scopes exclusions to the current stock entry, client and login', async () =>
   expect(excluded()).toEqual([]);
   await remove(8, {});
   expect(excluded()).toEqual([8]);
+  storeSessionToken('rotation');
+  expect(excluded()).toEqual([8]);
   storeSessionToken('replacement', undefined, true);
-  expect(excluded()).toEqual([]);
+  expect.soft(excluded()).toEqual([8]);
+  expect(other.excluded()).toEqual([]);
   expect(queryClient.getQueryData(qk.bottles)).toBe(stock);
+  expect(reads.result.current.completed).toBe(0);
+  mockApiResponse('get', path, bottles);
+  await act(async () => {
+    await refreshBottleStock(queryClient);
+  });
+  expect(reads.result.current.completed).toBe(1);
+  expect(excluded()).toEqual([]);
 });
 
 it('ignores a late success after another tab replaced the session', async () => {

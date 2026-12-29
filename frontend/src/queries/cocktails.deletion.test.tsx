@@ -19,7 +19,7 @@ import { captureRequest, holdApiResponse, mockApiError, mockApiResponse } from '
 import { act, screen, waitFor, within } from '../test/test-utils';
 import { button, change, link, openPage, recipe, warned } from '../test/unsavedChanges';
 import type { Bottle } from '../types';
-import { refreshBottleStock } from './bottles';
+import { bottleDeletions, refreshBottleStock } from './bottles';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
 
@@ -86,7 +86,12 @@ async function addCategory(user: ReturnType<typeof openPage>) {
 
 // Keep the real confirmation provider and admin navigation mounted when
 // leaving Bottles before its impact preview has opened the dialog.
-async function duringPreview({ initial = drink(seven, eight), create = false, status = 200 } = {}) {
+async function duringPreview({
+  initial = drink(seven, eight),
+  create = false,
+  status = 200,
+  twice = false,
+} = {}) {
   const queryClient = createQueryClient();
   const guard = vi.spyOn(navigation, 'useUnsavedChanges');
   const draft = () =>
@@ -99,6 +104,14 @@ async function duringPreview({ initial = drink(seven, eight), create = false, st
   mockApiResponse('get', '/api/units', [buildUnit({ id: 1, abbreviation: 'cl' })]);
   const preview = holdApiResponse('get', item + '/deletion-impact', impact);
   const started = captureRequest('get', item + '/deletion-impact');
+  const secondPreview = holdApiResponse('get', stock + '/8/deletion-impact', impact);
+  const secondStarted = captureRequest('get', stock + '/8/deletion-impact');
+  const secondRelease = holdApiResponse('delete', stock + '/8', {
+    message: 'Deleted',
+    deleted: true,
+    impact,
+  });
+  const second = captureRequest('delete', stock + '/8');
   const release = holdApiResponse(
     'delete',
     item,
@@ -126,24 +139,43 @@ async function duringPreview({ initial = drink(seven, eight), create = false, st
   const row = (await screen.findByText(seven.name)).closest('tr')!;
   await user.click(within(row).getByRole('button', { name: 'Delete' }));
   await started.url;
+  if (twice) {
+    const next = screen.getByText(eight.name).closest('tr')!;
+    await user.click(within(next).getByRole('button', { name: 'Delete' }));
+    await secondStarted.url;
+  }
   await user.click(link('Cocktails'));
   await user.click(link(create ? 'Create recipe' : 'Edit recipe'));
   await screen.findByRole('textbox', { name: /Name/ });
-  const confirm = async (session = 'admin-token') => {
-    expect(deleted.count()).toBe(0);
-    preview();
+  const accept = async (open: () => void) => {
+    open();
     const dialog = within(await screen.findByRole('alertdialog'));
     await user.click(dialog.getByRole('button', { name: 'Delete' }));
+  };
+  const confirm = async (session = 'admin-token') => {
+    expect(deleted.count()).toBe(0);
+    await accept(preview);
     expect((await deleted.url).search).toBe('');
     expect(sessions).toEqual(['Bearer ' + session]);
   };
   const finish = async () => {
     release();
-    await screen.findByText('Bottle deleted');
+    await screen.findByText(status === 200 ? 'Bottle deleted' : 'Old refusal');
     expect(deleted.count()).toBe(1);
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   };
-  return { user, queryClient, confirm, finish, release, draft };
+  const confirmSecond = async () => {
+    await accept(secondPreview);
+    expect((await second.url).search).toBe('');
+  };
+  const finishSecond = async () => {
+    clearToasts();
+    secondRelease();
+    await screen.findByText('Bottle deleted');
+    expect(second.count()).toBe(1);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  };
+  return { user, queryClient, confirm, finish, release, draft, confirmSecond, finishSecond };
 }
 
 it.each([false, true])(
@@ -207,6 +239,66 @@ it.each([false, true])(
   },
 );
 
+it.each([200, 400])(
+  'keeps both removals through a delayed photo (%i) without duplicating creation',
+  async (status) => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const { user, queryClient, draft, confirm, finish, confirmSecond, finishSecond } =
+      await duringPreview({ create: true, twice: true });
+    const { menus, ...created } = drink(seven, eight, nine);
+    mockApiResponse('post', '/api/cocktails', created, 201);
+    const post = captureRequest('post', '/api/cocktails');
+    const image = path + '/image';
+    const uploaded = holdApiResponse(
+      'post',
+      image,
+      status === 200 ? { ...created, imagePath: 'spritz.png' } : { error: 'Image refused' },
+      status,
+    );
+    const first = captureRequest('post', image);
+    const updated = { ...drink(nine), description: 'Later' };
+    mockApiResponse('put', path, updated);
+    const put = captureRequest('put', path);
+    change(nameField(), recipe.name);
+    await addCategory(user);
+    for (const bottle of bottles) await user.click(box(bottle)!);
+    await user.upload(getFileInput(), new File(['image'], 'spritz.png', { type: 'image/png' }));
+    await user.click(button('Save'));
+    await first.url;
+    expect(await post.body).toMatchObject({ ingredients: expected([7, 8, 9]).ingredients });
+    await confirm();
+    mockApiResponse('get', stock, [eight, nine]);
+    await finish();
+    expect(bottleDeletions(queryClient).getSnapshot().size).toBe(0);
+    await confirmSecond();
+    mockApiResponse('get', stock, [nine]);
+    await finishSecond();
+    change(description(), 'Later');
+    expect(draft()).toMatchObject({ description: 'Later', ingredients: expected([9]).ingredients });
+    uploaded();
+    await screen.findByText('Edit Cocktail');
+    expect(queryClient.getQueryData(qk.cocktail(42))).toEqual({
+      ...drink(nine),
+      menus,
+      imagePath: status === 200 ? 'spritz.png' : null,
+    });
+    expect(description()).toHaveValue('Later');
+    expect(warned()).toBe(true);
+    expect([post.count(), first.count(), put.count()]).toEqual([1, 1, 0]);
+    if (status === 400) expect(screen.getByText('spritz.png')).toBeVisible();
+    mockApiResponse('post', image, { ...updated, imagePath: 'spritz.png' });
+    const retry = captureRequest('post', image);
+    await user.click(button('Save'));
+    expect(await put.body).toMatchObject({
+      description: 'Later',
+      ingredients: expected([9]).ingredients,
+    });
+    await screen.findByRole('link', { name: 'Edit recipe' });
+    expect([post.count(), put.count(), retry.count()]).toEqual([1, 1, status === 400 ? 1 : 0]);
+  },
+);
+
 it.each(['post', 'put'] as const)(
   'filters a paused %s at dispatch and protects later edits through its response',
   async (method) => {
@@ -256,6 +348,102 @@ it.each(['post', 'put'] as const)(
     await user.click(box(nine)!);
     expect(warned()).toBe(false);
     expect(write.count()).toBe(1);
+  },
+);
+
+// Wrap the real cleanups so we can detect a subscriber that outlives its request.
+function observeSubscriptions(store: ReturnType<typeof bottleDeletions>) {
+  const subscribe = store.subscribe;
+  const stops: Array<ReturnType<typeof vi.fn<() => void>>> = [];
+  vi.spyOn(store, 'subscribe').mockImplementation((notify) => {
+    const stop = vi.fn(subscribe(notify));
+    stops.push(stop);
+    return stop;
+  });
+  return () => stops.filter((stop) => !stop.mock.calls.length).length;
+}
+
+it('releases temporary listeners after invalid input and a rejected write', async () => {
+  const { user, queryClient, confirm, finish } = await duringPreview({ status: 409 });
+  await confirm();
+  await finish();
+  const active = observeSubscriptions(bottleDeletions(queryClient));
+  mockApiError('put', path, 400, 'Recipe refused');
+  const put = captureRequest('put', path);
+  change(nameField(), '');
+  await user.click(button('Save'));
+  expect(put.count()).toBe(0);
+  change(nameField(), 'Summer');
+  await user.click(button('Save'));
+  await screen.findByText('Recipe refused');
+  expect(put.count()).toBe(1);
+  await user.click(link('Cocktails'));
+  await user.click(button('Leave'));
+  await screen.findByRole('link', { name: 'Edit recipe' });
+  expect(active()).toBe(0);
+});
+
+it.each([
+  { method: 'post', status: 200, twice: false, leaveFirst: true, ids: [8, 9] },
+  { method: 'put', status: 200, twice: false, leaveFirst: true, ids: [8, 9] },
+  { method: 'put', status: 200, twice: true, leaveFirst: true, ids: [9] },
+  { method: 'put', status: 200, twice: false, leaveFirst: false, ids: [8, 9] },
+  { method: 'post', status: 409, twice: false, leaveFirst: true, ids: [7, 8, 9] },
+  { method: 'put', status: 409, twice: false, leaveFirst: true, ids: [7, 8, 9] },
+] as const)(
+  'resumes one paused $method after leaving the editor (case %#)',
+  async ({ method, status, twice, leaveFirst, ids }) => {
+    const create = method === 'post';
+    const { user, queryClient, confirm, confirmSecond, finish, finishSecond } = await duringPreview(
+      { create, status, twice },
+    );
+    if (create) {
+      await addCategory(user);
+      await user.click(box(seven)!);
+      await user.click(box(eight)!);
+    }
+    await confirm();
+    if (twice) await confirmSecond();
+    change(nameField(), 'Summer');
+    change(description(), 'Validated');
+    await user.click(box(nine)!);
+    const url = create ? '/api/cocktails' : path;
+    const resume = holdApiResponse(method, url, drink(nine), create ? 201 : 200);
+    const write = captureRequest(method, url);
+    const other = captureRequest(create ? 'put' : 'post', create ? path : '/api/cocktails');
+    const store = bottleDeletions(queryClient);
+    const active = observeSubscriptions(store);
+    onlineManager.setOnline(false);
+    await user.click(button('Save'));
+    const paused = () => queryClient.getMutationCache().getAll()[0]?.state.isPaused;
+    await waitFor(() => expect(paused()).toBe(true));
+    change(description(), 'Later');
+    expect(write.count()).toBe(0);
+    if (!leaveFirst) await finish();
+    await user.click(link('Cocktails'));
+    await user.click(button('Leave'));
+    await screen.findByRole('link', { name: 'Edit recipe' });
+    expect(screen.queryByRole('textbox', { name: /Name/ })).toBeNull();
+    expect(paused()).toBe(true);
+    if (leaveFirst) await finish();
+    if (status === 200) {
+      mockApiResponse('get', stock, [eight, nine]);
+      await act(async () => {
+        await refreshBottleStock(queryClient);
+      });
+      expect([...store.getSnapshot()]).toEqual([]);
+    }
+    if (twice) await finishSecond();
+    expect(write.count()).toBe(0);
+    await act(async () => onlineManager.setOnline(true));
+    expect
+      .soft(await write.body)
+      .toMatchObject({ ...expected([...ids]), description: 'Validated' });
+    expect(active()).toBe(0);
+    resume();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(link('Edit recipe')).toBeVisible();
+    expect([write.count(), other.count()]).toEqual([1, 0]);
   },
 );
 
@@ -333,8 +521,9 @@ it('keeps mounted and newly added rows on the same stock after session replaceme
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
   });
-  expect(box(seven)).not.toBeChecked();
+  expect.soft(box(seven)).toBeNull();
   await addCategory(user);
+  expect.soft(screen.queryAllByRole('checkbox', { name: seven.name })).toHaveLength(0);
   mockApiResponse('get', stock, bottles);
   await act(async () => {
     await refreshBottleStock(queryClient);
@@ -342,6 +531,38 @@ it('keeps mounted and newly added rows on the same stock after session replaceme
   const offered = screen.getAllByRole('checkbox', { name: seven.name });
   expect(offered).toHaveLength(2);
   for (const choice of offered) expect(choice).not.toBeChecked();
+  await user.click(offered[0]!);
+  expect(offered[0]).toBeChecked();
+});
+
+it('does not reselect a deleted bottle from stock retained across logins before a successful read', async () => {
+  const { queryClient, user, confirm, finish, draft } = await duringPreview();
+  await confirm();
+  mockApiResponse('get', path, drink(eight));
+  mockApiError('get', stock, 429, 'Busy');
+  const old = queryClient.getQueryData(qk.bottles);
+  await finish();
+  localStorage.setItem('token', 'replacement');
+  act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'token' })));
+  expect(queryClient.getQueryData(qk.bottles)).toBe(old);
+  const stale = box(seven);
+  if (stale instanceof HTMLInputElement && !stale.checked && !stale.disabled)
+    await user.click(stale);
+  expect.soft(stale).toBeNull();
+  mockApiResponse('get', stock, [eight, nine]);
+  await act(async () => {
+    await refreshBottleStock(queryClient);
+  });
+  await waitFor(() => expect(box(seven)).toBeNull());
+  change(nameField(), 'Summer');
+  expect.soft(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
+  mockApiResponse('put', path, { ...drink(eight), name: 'Summer' });
+  const put = captureRequest('put', path);
+  expect(put.count()).toBe(0);
+  await user.click(button('Save'));
+  expect.soft(await put.body).toMatchObject(expected([8]));
+  await screen.findByText('Cocktail updated');
+  expect(put.count()).toBe(1);
 });
 
 it.each([200, 409])(
