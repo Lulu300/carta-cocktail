@@ -24,7 +24,7 @@ function ShortageBottleItem({ bottle }: { bottle: ShortageBottle }) {
   ].filter(Boolean);
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 print:break-inside-avoid">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Link
@@ -110,7 +110,11 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
     >
       {/* The print stylesheet hides headers along with the app navigation. */}
       <div className="flex items-start justify-between gap-3">
-        <h2 id={titleId} className="min-w-0 break-words font-serif text-card font-semibold text-fg">
+        {/* Reverse the card colors so the ink stays dark even when backgrounds are omitted. */}
+        <h2
+          id={titleId}
+          className="min-w-0 break-words font-serif text-card font-semibold text-fg print:bg-fg print:text-surface print:px-1"
+        >
           {localize(category)}
         </h2>
         <span
@@ -153,7 +157,9 @@ export default function ShortageCard({ shortage }: { shortage: Shortage }) {
       {/* Not regions: cards with the same totals, or the same translated name, would give
           landmarks the same name. The headings are enough to reach each part. */}
       <div className="border-t border-line pt-4">
-        <h3 className="eyebrow">{t('shortages.bottlesTitle', { total: bottles.length })}</h3>
+        <h3 className="eyebrow print:break-inside-avoid print:break-after-avoid">
+          {t('shortages.bottlesTitle', { total: bottles.length })}
+        </h3>
         <ShortageBottleList bottles={bottles} />
         <div className="mt-1 flex flex-wrap gap-x-6">
           <Link to={newBottlePath(category.id)} className={LINK_CLASSES}>

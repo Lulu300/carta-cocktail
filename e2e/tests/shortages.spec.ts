@@ -18,6 +18,10 @@ test('printing shows each shortage name and type until the shopping list takes o
   await page.goto('/admin/shortages');
   const shelf = page.getByText(location);
   await expect(shelf).toBeVisible();
+  const rumCard = page.getByRole('article', { name: rum, exact: true });
+  const title = rumCard.getByRole('heading', { level: 2 });
+  const dark = await rumCard.evaluate((card) => getComputedStyle(card).backgroundColor);
+  const light = await title.evaluate((heading) => getComputedStyle(heading).color);
   await page.emulateMedia({ media: 'print' });
   // A hidden heading can still name its article. Check the visible text inside each one.
   for (const [name, type] of [
@@ -29,6 +33,17 @@ test('printing shows each shortage name and type until the shopping list takes o
     await expect(card.getByText(type, { exact: true })).toBeVisible();
   }
   await expect(shelf).toBeVisible();
+  // Print media exposes the styles. Only a paginated PDF shows the actual breaks and ink.
+  await expect(title).toHaveCSS('color', dark);
+  await expect(title).toHaveCSS('background-color', light);
+  await expect(rumCard.getByRole('listitem').filter({ hasText: location })).toHaveCSS(
+    'break-inside',
+    'avoid',
+  );
+  await expect(rumCard.getByRole('heading', { name: /bottles of this category/i })).toHaveCSS(
+    'break-after',
+    'avoid',
+  );
 
   await page.emulateMedia({ media: 'screen' });
   await page.getByRole('button', { name: 'Shopping list' }).click();
