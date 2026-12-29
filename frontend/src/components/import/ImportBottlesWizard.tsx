@@ -1,4 +1,4 @@
-import { useRef, type Dispatch } from 'react';
+import { useReducer, useRef, type Dispatch } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDiscardChanges } from '../../hooks/useUnsavedChanges';
 import { useQueryClient } from '@tanstack/react-query';
@@ -344,6 +344,13 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
   const existingCategories = categories.data ?? [];
   const { data: categoryTypes = [] } = useCategoryTypes();
   const { step } = state;
+  // A rejected replacement removes Next without leaving upload. Only the rejection
+  // starts a new screen, not a valid selection or a translation of the error.
+  const [rejections, rejected] = useReducer((count: number) => count + 1, 0);
+  const select = (action: BottleImportAction) => {
+    if (action.type === 'select' && action.error) rejected();
+    dispatch(action);
+  };
   const label = useStepLabel(state);
   const draft =
     state.step === 'resolve' || state.step === 'confirm' || state.step === 'checkFailed'
@@ -406,7 +413,7 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
   function screen() {
     switch (state.step) {
       case 'upload':
-        return <Upload state={state} dispatch={dispatch} preview={preview} />;
+        return <Upload state={state} dispatch={select} preview={preview} />;
       case 'checking':
       case 'previewing':
       case 'submitting':
@@ -459,7 +466,7 @@ export default function ImportBottlesWizard(props: ImportBottlesWizardProps) {
         t('bottles.importWizard.steps.confirm'),
       ]}
       currentStep={STEP_INDICATOR_INDEX[step] ?? null}
-      screenId={step}
+      screenId={`${step}-${rejections}`}
       stepLabel={label}
       onClose={close}
       footer={footer()}

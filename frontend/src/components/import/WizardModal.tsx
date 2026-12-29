@@ -24,14 +24,18 @@ interface WizardModalProps extends StepContentProps {
 // keep focus, then take over only from the browser's fallback or the header cross.
 function focusStep(node: HTMLElement, dialog: HTMLDialogElement) {
   const focus = () => node.focus({ preventScroll: true });
-  const question = document.activeElement?.closest('dialog[open][role="alertdialog"]');
+  const question = document.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
   if (!question) return focus();
-  const afterQuestion = () => {
+  // Native restoration runs when open is removed. Waiting for the queued close
+  // event could undo a subsequent Shift+Tab back to the header.
+  const observer = new MutationObserver(() => {
+    if (question.open) return;
+    observer.disconnect();
     const active = document.activeElement;
     if (active === document.body || active === dialog.querySelector('button')) focus();
-  };
-  question.addEventListener('close', afterQuestion, { once: true });
-  return () => question.removeEventListener('close', afterQuestion);
+  });
+  observer.observe(question, { attributeFilter: ['open'] });
+  return () => observer.disconnect();
 }
 
 // Modal mounts its body after showModal(). Keep the same dialog open and focus

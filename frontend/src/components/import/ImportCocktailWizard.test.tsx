@@ -249,6 +249,38 @@ describe('ImportCocktailWizard', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
+  it('ignores a delayed close after the user has moved back to the header', async () => {
+    const release = holdApiResponse(
+      'post',
+      '/api/cocktails/import/preview',
+      matchedPreview('Punch'),
+    );
+    const admin = openPage('cocktails', { list: <CocktailsPage /> });
+    await uploadImport(admin, new File([JSON.stringify(recipe('Punch'))], 'punch.json'));
+    await admin.click(screen.getByRole('button', { name: 'Next' }));
+    const close = screen.getByRole('button', { name: 'Close' });
+    await admin.click(close);
+    const question = screen.getByRole<HTMLDialogElement>('alertdialog');
+    release();
+    await screen.findByText('All dependencies are resolved');
+    // A previous opening can still have a queued close when this question is open.
+    question.open = false;
+    question.open = true;
+    fireEvent(question, new Event('close'));
+    const stay = within(question).getByRole('button', { name: 'Stay' });
+    expect(stay).toHaveFocus();
+    // Unlike the jsdom stub, Chromium restores focus before dispatching close.
+    vi.spyOn(question, 'close').mockImplementation(() => {
+      question.open = false;
+      close.focus();
+    });
+    await admin.click(stay);
+    expectStepFocus('Check the ingredients');
+    close.focus();
+    fireEvent(question, new Event('close'));
+    expect(close).toHaveFocus();
+  });
+
   it('focuses each screen in one dialog and leaves the field alone when the stock arrives', async () => {
     const preview = holdApiResponse('post', '/api/cocktails/import/preview', bottleToCreatePreview);
     const stock = holdApiResponse('get', '/api/bottles', [buildBottle({ name: 'Other' })]);

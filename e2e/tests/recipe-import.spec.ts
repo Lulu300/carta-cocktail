@@ -86,8 +86,14 @@ test('recipe import accepts a unique bottle match and requires a choice between 
   await expect(dialog.getByText(/as the category of row 3/)).toBeVisible();
   await expect(next).toBeDisabled();
   await tabInDialogTo(page, replaced);
+  // The namesakes above can come from the preview before the stock list arrives.
+  const useExisting = replaced
+    .locator('..')
+    .getByRole('button', { name: 'Use existing', exact: true });
+  await expect(useExisting).toBeEnabled();
+  await expect(replaced).toBeFocused();
   await page.keyboard.press(tabKey(page));
-  await expect(dialog.locator(':focus')).toHaveAccessibleName('Use existing');
+  await expect(useExisting).toBeFocused();
   await page.keyboard.press('Enter');
   const substitute = dialog.getByLabel('Existing entry').last();
   await expect(substitute).toHaveValue('');
