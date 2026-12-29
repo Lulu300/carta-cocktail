@@ -47,7 +47,7 @@ Sur `d4e3b7e0`, la sonde quitte Bouteilles après le départ de l’unique DELET
 | 409, refus | Nom seul | `[7, 8, 9]` | `[7, 8]` | 7 et 8 | `[7, 8]` |
 | 409, refus | Nom et ajout de 9 | `[7, 8, 9]` | `[7, 8]` | 7, 8 et 9 | `[7, 8, 9]` |
 
-Après succès, les GET du stock et du détail répondent 200. La case 7 disparaît et seul le lien 7 vers la bouteille 8 reste en cache. Si le champ des préférences a été modifié, le PUT contient encore l’identifiant de la bouteille 7. Empêcher de recocher la 7 après succès ne suffit donc pas. Après refus, aucune de ces relectures ne part. Les quatre PUT conservent le nouveau nom, la catégorie 1, la quantité 2, l’unité 1 et les choix valides.
+Après succès, les GET du stock et du détail répondent 200. La case 7 disparaît et seul le lien 7 vers la bouteille 8 reste en cache. Le PUT contient encore l’identifiant de la bouteille 7 après ajout de la 9 avant la réponse du DELETE. Empêcher de recocher la 7 après succès ne suffit donc pas. Après refus, aucune de ces relectures ne part. Les quatre PUT conservent le nouveau nom, la catégorie 1, la quantité 2, l’unité 1 et les choix valides.
 
 Dans les deux diagnostics, la capture s’arrête au corps du PUT. Le 409 concerne exclusivement le DELETE. Aucune réponse de sauvegarde, aucun rejet réel ni aucune persistance serveur n’ont été observés.
 
