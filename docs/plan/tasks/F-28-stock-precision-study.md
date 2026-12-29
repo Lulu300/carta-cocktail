@@ -5,13 +5,13 @@ phase: F
 lane: docs
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [F-27]
 touches: [docs/plan/README.md, docs/review/2026-12-13/13-produit.md, docs/plan/stock-service.md, docs/plan/tasks/F-29-precise-stock-model.md, docs/plan/tasks/F-30-record-servings.md, docs/plan/tasks/C-125-interrupted-restore-recovery.md]
 sources: ["13-produit.md §7 · Enregistrer"]
 branch: docs/F-28-stock-precision-study
-pr:
+pr: 500
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Consigner [les décisions du propriétaire et les exemples v7](../stock-service.
 
 ## Critères d'acceptation
 
-- [ ] Le choix de poursuivre ou de renoncer et ses motifs sont consignés.
-- [ ] Si retenu, dix traits donnent 6 ml de débit sans dérive. Les scénarios de conflit et de retour arrière sont spécifiés avant toute écriture.
+- [x] Le choix de poursuivre ou de renoncer et ses motifs sont consignés.
+- [x] Si retenu, dix traits donnent 6 ml de débit sans dérive. Les scénarios de conflit et de retour arrière sont spécifiés avant toute écriture.
 
 ## Tests à ajouter ou adapter
 
@@ -52,3 +52,6 @@ Décision reçue. Étude documentaire et vérification sur papier uniquement. Au
   - Les 11 commandes ont renvoyé le code 0. Le contrôle du diff et la validation de 394 fiches précèdent neuf commandes `node --test`. Les 545 tests d’outillage ont réussi sans saut. Node compte 14 suites dans la première commande de tests et aucune dans les huit autres.
   - Le rapport recense cinq exclusions. L’installation et les tests de `scripts/quality` et les builds Docker multiplateformes nécessitent le mode complet. Le backend et le frontend sont exclus séparément car identiques à la base. Smoke et Playwright sont exclus ensemble faute de changement de l’application ou des piles.
   - La parité Compose vérifie uniquement la configuration. Aucune couverture mesurée, aucun essai de migration, de restauration ou de reprise après interruption.
+- 2026-12-29 — Après #499 et #365, ciblé réussi sur `ea476db6de1f9cd9ff67935a9587325355afa517` contre `733a36323858d8a1f3a591c9cbacf3c742af9d82` (`status: passed`, `dirty: false`, `outside: []`, `complete: false`). Les 11 commandes passent, dont le contrôle du diff, la validation de 395 fiches et neuf commandes `node --test`. Les 545 tests d’outillage réussissent sans saut. Node indique 14 suites pour la première commande de tests et zéro pour les huit autres.
+  - Les cinq exclusions restent inchangées. Le mode complet inclut l’installation et les tests de `scripts/quality` ainsi que les builds Docker multiplateformes. Le ciblé exclut séparément le backend et le frontend, identiques à la base, et ensemble Smoke et Playwright, faute de changement de l’application ou des piles. Aucune couverture mesurée sur ce ciblé.
+  - Les douze décisions et les exemples ont été vérifiés sur papier. Dix traits de 0,6 ml retirent 6,0 ml et laissent 694,0 ml sur 700 ml. L’étude ne change aucun comportement et ne réalise ni migration ni restauration de stock. La PR #500 portera la validation complète de la révision de clôture.
