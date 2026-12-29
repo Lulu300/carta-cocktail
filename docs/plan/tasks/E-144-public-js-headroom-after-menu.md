@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: review
 owner: agent
 depends_on: [E-96]
 touches: [frontend/src/App.tsx, frontend/src/App.test.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/layout/AdminLayout.test.tsx, frontend/src/i18n/bundles.test.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
+branch: feature/E-144-public-js-headroom-after-menu
 pr:
 ---
 
@@ -45,3 +45,9 @@ Préserver les contrats et caches de [C-79](C-79-public-performance-baseline.md)
 ## Journal
 
 - 2026-12-29 — Proposition issue de l’étude du chargement invité pendant E-96. Gain à établir sur la base intégrée.
+- 2026-12-29 — Départ de `6888be57`, après #505. Points d’attention lus, aucune décision humaine nécessaire. Le registre des pages passe dans `AdminLayout`, qui le transmet par le contexte de son `Outlet`. `App.tsx` garde la seule définition des chemins, chacun associé à un identifiant de page vérifié par TypeScript. Un seul `Routes`, aucun import intermédiaire. `/admin/nope` donne toujours la 404 publique sans charger le cadre.
+- 2026-12-29 — Node 26.15.0, `npm run build -- --sourcemap hidden`, deux constructions propres de `6888be57` puis deux de `09b4bbdc`, sorties identiques deux à deux hors cartes de sources. Les six scripts initiaux passent de 139 972 à 138 587 octets gzip niveau 9, soit 1 385 gagnés et une marge de 1 413 au lieu de 28. L’entrée passe de 25 491 à 24 096. Les cinq autres pèsent 648, 80 620, 7 941, 19 948 et 5 334 octets, au lieu de 648, 80 614, 7 939, 19 947 et 5 333. En retirant au sort 300 fois les empreintes de fichiers, le total varie de 33 octets avant et de 25 après, avec une marge minimale simulée de 1 408.
+- 2026-12-29 — CSS initial inchangé à 13 930 octets, précache des mêmes 20 fichiers, de 306 091 à 304 706. La distribution compte 191 fichiers JavaScript au lieu de 196, cinq petits modules partagés rejoignant le cadre. Le cadre et les messages passent de 46 167 à 46 867 octets, moins que le gain de l’entrée.
+- 2026-12-29 — Chromium 1255 sans interface, distribution et API simulée sur un port local, avant et après. À froid, neuf scripts pour chaque page invitée des deux côtés, un de moins sur la connexion et cinq de moins sur chacune des quatorze adresses admin ouvertes directement. Même nombre d’étapes successives, mêmes appels API, aucun fichier nouveau. À chaud, aucun script redemandé au serveur. La navigation interne charge les mêmes fichiers en une étape. Onze parcours passent sur les deux versions, dont 404, 401, 429, iframe, retour après connexion avec paramètres et fragment, import lent ou en échec, brouillon et réouverture hors ligne.
+- 2026-12-29 — `App.test.tsx` utilise désormais le vrai cadre. Ses tests de comportement passent aussi sur l’ancien produit. Seuls y échouent les deux contrôles de structure adaptés, dont celui de `bundles.test.ts` qui interdit la liste des pages admin dans le premier chargement. Lint, formatage et types réussis. Couverture à deux workers sur `09b4bbdc`, 3 367 tests dans 194 fichiers, 99,72 % des lignes, 96,32 % des branches et 18 lignes modifiées sur 18.
+- 2026-12-29 — Reprise avec les vérifications réelles `--targeted` puis `--full`, qui rejoueront les parcours sur piles isolées, la PR, la CI et la relecture indépendante. Les critères restent ouverts jusque-là. Refaire la mesure si la base avance.
