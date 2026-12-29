@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [C-83]
 touches: [frontend/src/components/import/WizardModal.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
@@ -79,3 +79,4 @@ Constat fait pendant [C-83](C-83-recipe-import-bottle-resolution.md). L’assist
   - **Limite native du document.** Au-delà du dernier contrôle dans le sens parcouru, y compris pendant une attente sans action suivante, Chromium peut quitter le document. Sur 9 428 arrêts incluant les tours complets, 1 492 donnent alors `BODY` avec `document.hasFocus() === false`. Aucun contrôle de la page derrière la fenêtre ne reçoit le focus. Dans les 1 332 cas où la même combinaison est pressée à nouveau, elle ramène le focus dans la fenêtre. Documenter cette limite séparément de la perte de focus à l’arrivée.
   - **Accessibilité.** À 375 px, 207 contrôles axe sans violation. Le contour clavier de la section des bouteilles reste visible en haut et sur les côtés, même si le bas dépasse la fenêtre. Aucun lecteur d’écran ni téléphone réel utilisé. Les rôles `alert` et `status` observés ne permettent pas de conclure sur les annonces vocales.
 - 2026-12-29 — **En attente du propriétaire.** Quelle cible commune doit recevoir le focus à chaque nouvel écran et à chaque nouvelle recette, la section nommée existante ou un titre d’étape visible ? La coordination a posé la question. La section d’E-112 est recommandée pour réutiliser `StepContent` dans `WizardModal` sans ajouter de titre ni activer une action ou un champ. Un titre aurait un contour plus court, mais il faudrait aussi en prévoir un sur les écrans sans indicateur. E-85 déplace le focus au clavier quand une case disparaît dans le même écran. Ici, la règle doit couvrir aussi la souris et préserver la frappe quand seules les données changent. **Reprise** après réponse explicite du propriétaire et consignation de son choix au Journal, avant toute modification applicative.
+- 2026-12-29 — **Décision du propriétaire.** « Viser la zone nommée de chaque étape, comme pour les bouteilles, sans ajouter de texte à l’écran ». La condition de reprise est levée. La branche réservée signale le travail en cours. Les deux assistants partageront la zone de `WizardModal`, nommée avec les traductions existantes.
