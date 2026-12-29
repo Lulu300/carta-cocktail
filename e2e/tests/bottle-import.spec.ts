@@ -3,6 +3,7 @@ import { expect, test } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { expectAccessible } from '../support/a11y';
 import { expectFitsScreen } from '../support/layout';
+import { tabKey } from '../support/keyboard';
 
 test.use({ storageState: ADMIN_STATE_FILE, viewport: { width: 375, height: 812 } });
 
@@ -94,6 +95,18 @@ test('a refused bottle import keeps the choices and a lost reply requires anothe
   await next.press('Enter');
   await focused('Import summary');
   await page.keyboard.press('Enter');
+  expect(attempts).toHaveLength(0);
+  await focused('Import summary');
+  const tab = tabKey(page);
+  const back = action('Back');
+  for (const target of [back, confirm]) {
+    await page.keyboard.press(tab);
+    await expect(target).toBeFocused();
+  }
+  for (const target of [back, action('Close')]) {
+    await page.keyboard.press(`Shift+${tab}`);
+    await expect(target).toBeFocused();
+  }
   expect(attempts).toHaveLength(0);
   await confirm.click();
   await focused('Import error');

@@ -1,8 +1,15 @@
-import type { ReactNode, Ref } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import Modal from '../ui/Modal';
 import { cx } from '../ui/classNames';
 
-interface WizardModalProps {
+interface StepContentProps {
+  /** A change of screen moves focus. A new translation of its name must not. */
+  screenId: string;
+  stepLabel: string;
+  children: ReactNode;
+}
+
+interface WizardModalProps extends StepContentProps {
   title: string;
   /** Name of each step, shown next to its number (on a narrow screen, the current step only). */
   steps: string[];
@@ -10,8 +17,54 @@ interface WizardModalProps {
   currentStep: number | null;
   onClose: () => void;
   footer?: ReactNode;
-  children: ReactNode;
   ref?: Ref<HTMLDialogElement>;
+}
+
+// A response can replace the screen behind a discard question. Let the question
+// keep focus, then take over only from the browser's fallback or the header cross.
+function focusStep(node: HTMLElement, dialog: HTMLDialogElement) {
+  const focus = () => node.focus({ preventScroll: true });
+  const question = document.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
+  if (!question) return focus();
+  // Native restoration runs when open is removed. Waiting for the queued close
+  // event could undo a subsequent Shift+Tab back to the header.
+  const observer = new MutationObserver(() => {
+    if (question.open) return;
+    observer.disconnect();
+    const active = document.activeElement;
+    if (active === document.body || active === dialog.querySelector('button')) focus();
+  });
+  observer.observe(question, { attributeFilter: ['open'] });
+  return () => observer.disconnect();
+}
+
+// Modal mounts its body after showModal(). Keep the same dialog open and focus
+// the step, never the action that replaces Next.
+function StepContent({ screenId, stepLabel, children }: StepContentProps) {
+  const content = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = content.current;
+    const dialog = node?.closest('dialog');
+    if (!node || !dialog) return;
+    const cancelFocus = focusStep(node, dialog);
+    dialog.scrollTop = 0;
+    // Protect presses continuing a click on the previous step. A new gesture
+    // must allow native word selection even if the section keeps focus.
+    const keepStepFocus = (event: MouseEvent) => {
+      if (event.detail <= 1) dialog.removeEventListener('mousedown', keepStepFocus);
+      else if (document.activeElement === node) event.preventDefault();
+    };
+    dialog.addEventListener('mousedown', keepStepFocus);
+    return () => {
+      cancelFocus?.();
+      dialog.removeEventListener('mousedown', keepStepFocus);
+    };
+  }, [screenId]);
+  return (
+    <section ref={content} aria-label={stepLabel} tabIndex={-1}>
+      {children}
+    </section>
+  );
 }
 
 function StepIndicator({ steps, currentStep }: { steps: string[]; currentStep: number }) {
@@ -60,6 +113,8 @@ export default function WizardModal({
   title,
   steps,
   currentStep,
+  screenId,
+  stepLabel,
   onClose,
   footer,
   children,
@@ -77,7 +132,9 @@ export default function WizardModal({
       closeOnBackdrop={false}
     >
       {currentStep !== null && <StepIndicator steps={steps} currentStep={currentStep} />}
-      {children}
+      <StepContent screenId={screenId} stepLabel={stepLabel}>
+        {children}
+      </StepContent>
     </Modal>
   );
 }
