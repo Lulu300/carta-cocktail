@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-117]
 touches: [frontend/src/components/admin/ApiTokenSettings.tsx, frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/components/admin/LoadError.test.tsx]
 sources: []
-branch:
+branch: fix/E-136-api-token-retry-focus
 pr:
 ---
 
@@ -47,3 +47,7 @@ Garder la correction locale aux jetons et préserver le comportement des autres 
 ## Journal
 
 - 2026-12-29 — Suivi de E-117 à partir de mesures déjà recueillies sous Chromium sans fenêtre, API simulée et fenêtre de 375 × 812 px. Sur chaque révision, deux langues et deux changements de session, sans écriture. Aucun essai vocal ni mesure sur pile.
+- 2026-12-29 — Sur `c52d5a8a`, huit échecs de focus reproduits sous MSW. Sous Chromium 1255 sans fenêtre, après le 429 simulé à la réouverture, Entrée retire le bouton dès le départ de la lecture, sans désactivation préalable. Avec une ligne en cache, la désactivation fait perdre le focus alors que le bouton est encore présent. Dans les deux cas, après succès, le corps du document reste actif. Pour retrouver le nom, il faut 42 Tab ou 4 Maj + Tab.
+- 2026-12-29 — Dans `5d4c2ff3`, seuls les jetons indiquent une cible à `QueryError`. L’activation au clavier du bouton actif rend le focus au nom avant la lecture. Aucun déplacement à la réponse, aucun changement de politique de session. Les dix nouveaux cas MSW couvrent aussi la souris, le clic sans focus, un second refus et la ligne encore utilisable.
+- 2026-12-29 — 42 parcours par révision, en français et anglais à 375 × 812 px, deux onglets privés du même contexte, données et API simulées. Sur la correction, nom visible dans les 38 attentes et après les 16 succès sans déplacement, à zéro tabulation dans les deux sens. Après un second 429, le nom reste actif et quatre Tab rejoignent « Réessayer ». Les 22 départs vers un champ, une commande, un dialogue, Unités ou une nouvelle session conservent leur cible. La section périmée reste fermée. Les brouillons encore applicables sont conservés. Aucun GET des jetons sans session à la réouverture, un seul par essai explicite, aucune écriture.
+- 2026-12-29 — Sur `5d4c2ff3`, six contrôles complémentaires avant, pendant et après reprise sans violation grave ou critique détectée par axe, ni débordement horizontal. Les 3 230 tests frontend passent sous Node 26.15.0, dont 133 sur les jetons et les alertes. Couverture de 99,61 % des lignes, 96,16 % des branches, 99,12 % des fonctions et 99,11 % des instructions, delta de 4/4. Lint, formatage, types, build, CSS et budget public réussis. Vérification du workflow limitée aux simulations. Aucun essai sur pile ni lecteur d’écran.
