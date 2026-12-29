@@ -296,6 +296,46 @@
   }
 }
 
+/* Keep locations beside the details until a word or the inventory needs more room. */
+@utility bottle-row {
+  @apply flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6;
+
+  & > div:first-child {
+    @apply min-w-0 grow;
+    flex-basis: min-content;
+
+    & > div:first-child {
+      @apply flex flex-wrap items-center gap-2;
+
+      & > span {
+        @apply font-semibold tabular-nums;
+      }
+
+      /* With space above the locations, the count need not fit in the name column. */
+      & > .above-locations {
+        margin-inline-end: -100%;
+      }
+    }
+
+    & > div + div {
+      @apply flex items-center gap-3 mt-1 text-sm text-fg-muted;
+    }
+  }
+
+  & > div + div {
+    @apply flex items-center gap-1 flex-wrap justify-end max-w-xs;
+
+    & > button {
+      @apply text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1;
+    }
+  }
+
+  & > div:first-child > div:first-child > span,
+  & > div + div > span {
+    @apply bg-surface-2 text-fg-muted text-xs px-2 py-0.5 rounded-full;
+  }
+}
+
 /*
  * Sticky search, view-mode and section-navigation bar of a public menu. Overhangs the page
  * container by --page-gutter so its blurred backdrop reaches both edges, and stays hidden on

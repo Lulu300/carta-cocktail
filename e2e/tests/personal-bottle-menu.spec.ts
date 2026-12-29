@@ -13,13 +13,18 @@ async function addGroupedBottles(route: Route) {
   const response = await route.fetch();
   const menu = await response.json();
   const [entry] = menu.bottles;
+  let nextId = 1;
+  for (const item of menu.bottles) {
+    nextId = Math.max(nextId, item.id + 1, item.bottleId + 1, item.bottle.id + 1);
+  }
   const group = ['B57', 'B57', 'B57 bis', 'B57 bis'].map((location, index) => {
-    const id = -(index + 1);
+    const id = nextId + index * 2;
+    const bottleId = id + 1;
     return {
       ...entry,
       id,
-      bottleId: id,
-      bottle: { ...entry.bottle, id, name: 'Suze', alcoholPercentage: 20, location },
+      bottleId,
+      bottle: { ...entry.bottle, id: bottleId, name: 'Suze', alcoholPercentage: 20, location },
     };
   });
   await route.fulfill({ response, json: { ...menu, bottles: [...menu.bottles, ...group] } });

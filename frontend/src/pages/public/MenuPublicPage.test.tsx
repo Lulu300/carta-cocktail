@@ -273,6 +273,53 @@ describe('MenuPublicPage', () => {
       expect(screen.getByText('Bar (1)')).toBeInTheDocument();
     });
 
+    it('lets the count sit above the locations only while the inventory leaves room', async () => {
+      const observe = vi.fn();
+      const disconnect = vi.fn();
+      let resize: () => void;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe = observe;
+          disconnect = disconnect;
+          constructor(callback: () => void) {
+            resize = callback;
+          }
+        },
+      );
+      signIn();
+      const name = 'Diplomático';
+      mockMenu(
+        bottleMenu(
+          ['Cave', 'Bar', 'Salon'].map((location, i) => menuBottle(i + 1, { name, location })),
+        ),
+      );
+      const { unmount } = renderMenu('aperitifs');
+      const count = await screen.findByText('×3');
+      const title = screen.getByRole('heading', { name });
+      const details = screen.getByText('700 ml').parentElement!;
+      const locations = screen.getByText('Cave (1)').parentElement!;
+      for (const box of [title, details, locations]) expect(observe).toHaveBeenCalledWith(box);
+
+      // The title fits. The strength and capacity take two lines, the locations just one.
+      Object.defineProperty(title, 'clientHeight', { value: 28 });
+      Object.defineProperty(details, 'clientHeight', { value: 40 });
+      Object.defineProperty(locations, 'clientHeight', { value: 20, configurable: true });
+      Object.defineProperty(locations, 'offsetLeft', { value: 138, configurable: true });
+      resize!();
+      expect(count).toHaveClass('above-locations');
+
+      Object.defineProperty(locations, 'clientHeight', { value: 44 });
+      resize!();
+      expect(count).not.toHaveClass('above-locations');
+      Object.defineProperty(locations, 'offsetLeft', { value: 0 });
+      Object.defineProperty(locations, 'clientHeight', { value: 20 });
+      resize!();
+      expect(count).not.toHaveClass('above-locations');
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    });
+
     it('finds "Apéro" when typing "apero"', async () => {
       const user = userEvent.setup();
       mockMenu(

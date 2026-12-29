@@ -3,6 +3,30 @@ import type { BottleGroupEntry } from './useMenuFilter';
 
 const MAX_VISIBLE_LOCATIONS = 3;
 
+// The count can sit above a shorter strip of locations when the inventory wraps.
+// Measure only boxes whose sizes are independent of the count's line break.
+function fitCount(locations: HTMLDivElement | null) {
+  if (!locations || !window.ResizeObserver) return;
+  const info = locations.previousElementSibling as HTMLDivElement;
+  const [title, details] = info.children;
+  const [name, count] = title?.children ?? [];
+  if (!name || !count || !details) return;
+  const observer = new ResizeObserver(() => {
+    count.classList.toggle(
+      'above-locations',
+      locations.offsetLeft > info.offsetLeft &&
+        details.clientHeight > Math.max(locations.clientHeight, name.clientHeight),
+    );
+  });
+  observer.observe(name);
+  observer.observe(details);
+  observer.observe(locations);
+  return () => {
+    observer.disconnect();
+    count.classList.remove('above-locations');
+  };
+}
+
 interface BottleGroupRowProps {
   group: BottleGroupEntry;
   /** Bottle count and capacity are inventory details, shown to the admin only. */
@@ -19,34 +43,27 @@ export default function BottleGroupRow({
   const { alcoholPercentage, count: bottleCount, locations } = group;
   const hasStrength = alcoholPercentage !== null;
   const locationCount = locations.length;
+  const showCount = showInventory && bottleCount > 1;
   const moreLabel =
     locationCount > MAX_VISIBLE_LOCATIONS && `+${locationCount - MAX_VISIBLE_LOCATIONS}`;
 
   return (
-    <div className="px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-      {/* Keep locations beside short names. Move them below before breaking a long word. */}
-      <div className="grow basis-[min-content] min-w-0">
-        <div className="flex items-center gap-2">
+    <div className="bottle-row">
+      <div>
+        <div>
           <h3 className="min-w-0 text-lg font-medium wrap-break-word">{group.name}</h3>
-          {showInventory && bottleCount > 1 && (
-            <span className="bg-surface-2 text-fg-muted text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full">
-              ×{bottleCount}
-            </span>
-          )}
+          {showCount && <span>×{bottleCount}</span>}
         </div>
-        <div className="flex items-center gap-3 mt-1 text-sm text-fg-muted">
+        <div>
           {hasStrength && <span>{t('units.abv', { value: alcoholPercentage })}</span>}
           {hasStrength && showInventory && <span aria-hidden="true">•</span>}
           {showInventory && <span>{t('units.ml', { value: group.capacityMl })}</span>}
         </div>
       </div>
       {locationCount > 0 && (
-        <div className="flex items-center gap-1 flex-wrap justify-end max-w-xs">
+        <div ref={showCount ? fitCount : undefined}>
           {locations.slice(0, MAX_VISIBLE_LOCATIONS).map(({ name, count }) => (
-            <span
-              key={name}
-              className="bg-surface-2 text-fg-muted text-xs px-2 py-0.5 rounded-full"
-            >
+            <span key={name}>
               {name}
               {bottleCount > 1 && ` (${count})`}
             </span>
@@ -59,7 +76,6 @@ export default function BottleGroupRow({
                 label: moreLabel,
                 count: locationCount,
               })}
-              className="text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1"
             >
               {moreLabel}
             </button>
