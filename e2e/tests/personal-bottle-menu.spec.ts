@@ -1,9 +1,46 @@
-import { expect, test } from '../support/test';
+import type { Route } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, toSlug, uniqueName } from '../support/api';
+import { countLines, expectFitsScreen, expectTextFontLoaded } from '../support/layout';
 import { LANGUAGES, pickLanguage, type Language } from '../support/languages';
 import { clickAndSave, expectMenuItem } from '../support/menuEditor';
 
 test.use({ storageState: ADMIN_STATE_FILE });
+
+// Keep the published bottle intact. Add a layout fixture to the same guest response
+// without writing four more bottles to the database or loading a second menu.
+async function addGroupedBottles(route: Route) {
+  const response = await route.fetch();
+  const menu = await response.json();
+  const [entry] = menu.bottles;
+  const group = ['B57', 'B57', 'B57 bis', 'B57 bis'].map((location, index) => {
+    const id = -(index + 1);
+    return {
+      ...entry,
+      id,
+      bottleId: id,
+      bottle: { ...entry.bottle, id, name: 'Suze', alcoholPercentage: 20, location },
+    };
+  });
+  await route.fulfill({ response, json: { ...menu, bottles: [...menu.bottles, ...group] } });
+}
+
+async function expectCompactBottleGroup(page: Page) {
+  await page.setViewportSize({ width: 320, height: 812 });
+  const name = page.getByRole('heading', { name: 'Suze' });
+  const strength = page.getByText('20% vol.', { exact: true });
+  await expect(name).toBeVisible();
+  await expectTextFontLoaded(page);
+  await expectFitsScreen(page);
+  expect(await countLines(strength)).toBe(1);
+  const title = await name.boundingBox();
+  const degree = await strength.boundingBox();
+  for (const label of ['B57 (2)', 'B57 bis (2)']) {
+    const location = await page.getByText(label, { exact: true }).boundingBox();
+    expect(location!.x).toBeGreaterThan(degree!.x + degree!.width);
+    expect(location!.y).toBeLessThan(title!.y + title!.height);
+  }
+}
 
 test('the admin composes a personal aperitifs menu from bottles, and a guest reads it', async ({
   page,
@@ -65,7 +102,9 @@ test('the admin composes a personal aperitifs menu from bottles, and a guest rea
 
   const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const guestPage = await guest.newPage();
+  await guest.route(`**/api/public/menus/${toSlug(menuName)}`, addGroupedBottles);
   await guestPage.goto(`/menu/${toSlug(menuName)}`);
   await expect(guestPage.getByText(bottleName)).toBeVisible();
+  await expectCompactBottleGroup(guestPage);
   await guest.close();
 });

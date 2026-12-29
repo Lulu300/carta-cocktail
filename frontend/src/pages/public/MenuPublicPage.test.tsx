@@ -259,12 +259,18 @@ describe('MenuPublicPage', () => {
     it('lets an unbroken bottle name wrap alongside the count and locations', async () => {
       signIn();
       const name = 'Campari'.padEnd(63, 'a');
-      mockMenu(bottleMenu([1, 2].map((id) => menuBottle(id, { name, location: 'Bar' }))));
+      mockMenu(
+        bottleMenu(['Cave', 'Bar'].map((location, i) => menuBottle(i + 1, { name, location }))),
+      );
       renderMenu('aperitifs');
 
-      expect(await screen.findByRole('heading', { level: 3, name })).toHaveClass('wrap-anywhere');
+      expect(await screen.findByRole('heading', { level: 3, name })).toHaveClass(
+        'min-w-0',
+        'wrap-break-word',
+      );
       expect(await screen.findByText('×2')).toBeInTheDocument();
-      expect(screen.getByText('Bar (2)')).toBeInTheDocument();
+      expect(screen.getByText('Cave (1)')).toBeInTheDocument();
+      expect(screen.getByText('Bar (1)')).toBeInTheDocument();
     });
 
     it('finds "Apéro" when typing "apero"', async () => {
