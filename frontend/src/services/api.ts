@@ -33,6 +33,8 @@ import type {
   DeletionImpact,
   DeletionResponse,
   EntityResolutionAction,
+  EveningPlan,
+  EveningSimulation,
   ImportPreviewResponse,
   Ingredient,
   IngredientAvailabilityImpact,
@@ -78,6 +80,13 @@ import {
 } from './http';
 
 export { ApiError, availability, setUnauthorizedHandler };
+
+export function simulateEvening(plan: EveningPlan) {
+  return request<EveningSimulation>('/availability/evening', {
+    method: 'POST',
+    body: JSON.stringify(plan),
+  });
+}
 
 /** File name suggested by the Content-Disposition header, or `fallback` when the server sends none. */
 function attachmentFilename(res: Response, fallback: string): string {

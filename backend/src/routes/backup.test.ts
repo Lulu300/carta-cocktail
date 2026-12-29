@@ -15,7 +15,9 @@ import {
   cleanDatabase,
   seedRequiredData,
   seedIngredient,
+  seedBottle,
   seedCocktail,
+  seedCocktailUsing,
   seedCategory,
   seedMenu,
   addCocktailToMenu,
@@ -54,8 +56,9 @@ import {
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
 import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
-import { restoreInProgress, writesPaused } from '../services/maintenance';
-import { publishRestoreCopy } from '../services/restoreCopies';
+import * as availability from '../services/availabilityService';
+import { requireAccess, restoreInProgress, writesPaused } from '../services/maintenance';
+import * as restoreCopies from '../services/restoreCopies';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -65,6 +68,7 @@ import {
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
+import { expectDocumentedResponse } from '../test/documentedResponse';
 import { withDatabaseLock } from '../test/databaseLock';
 import { listLocalMigrations } from '../bootstrap/migrationState';
 import { MIGRATIONS_TABLE, migrationScript } from '../test/migrationReplay';
@@ -3253,7 +3257,7 @@ describe('pre-restore retention', () => {
     const source = dbPath + '.synthetic.db';
     fs.writeFileSync(source, bytes, { flag: 'wx' });
     try {
-      const copy = publishRestoreCopy(source, '20261229-080000010');
+      const copy = restoreCopies.publishRestoreCopy(source, '20261229-080000010');
       return path.basename(path.dirname(copy.file));
     } finally {
       fs.unlinkSync(source);
@@ -4990,6 +4994,86 @@ describe('concurrent backup restores and exports', () => {
     });
     return { held, release };
   }
+
+  it('simulates an evening on each side of a restore but never during the switch', async () => {
+    const saved = await seedBottle({ capacityMl: 600, remainingPercent: 100 });
+    const unit = await seedUnit();
+    const source = { sourceType: 'BOTTLE' as const, bottleId: saved.id };
+    const a = await seedCocktailUsing('A', unit.id, [{ ...source, quantity: 5 }]);
+    const b = await seedCocktailUsing('B', unit.id, [{ ...source, quantity: 4 }]);
+    const recipes = [
+      { cocktailId: a.id, glasses: 4 },
+      { cocktailId: b.id, glasses: 3 },
+    ];
+    const simulate = (headers: { Authorization: string }) =>
+      request.post('/api/availability/evening').set(headers).send({ recipes });
+    const session = await currentSessionHeader();
+    const reader = await seedApiToken({ scope: 'READ_ONLY' });
+    const writer = await seedApiToken({ scope: 'READ_WRITE' });
+
+    await withBackupFile(async (archive) => {
+      const live = await prisma.bottle.update({
+        where: { id: saved.id },
+        data: { remainingPercent: 50 },
+      });
+      const switching = holdNextRestore();
+      const retaining = gate();
+      const retain = restoreCopies.retainRestoreCopies;
+      vi.spyOn(restoreCopies, 'retainRestoreCopies').mockImplementationOnce(async (copy) => {
+        await retaining.wait();
+        await retain(copy);
+      });
+      // Keep preparation waiting for a previously admitted write.
+      const finishWrite = requireAccess('write');
+      const restoring = restoreBackup(archive);
+      try {
+        expect(writesPaused()).toBe(true);
+        const prepared = await simulate(session);
+        expect.soft(prepared.status).toBe(200);
+        expect.soft(prepared.body).toMatchObject({
+          feasible: false,
+          volumes: [{ sourceId: saved.id, requiredMl: 320, availableMl: 300, missingMl: 20 }],
+        });
+        expectDocumentedResponse(prepared);
+        for (const token of [reader, writer]) {
+          expectDocumentedResponse(await simulate(token.header).expect(403));
+        }
+        expect(await prisma.bottle.findMany()).toEqual([live]);
+        finishWrite();
+
+        await Promise.race([switching.held, restoring]);
+        const auth = vi.spyOn(prisma.user, 'findUnique');
+        const calculation = vi.spyOn(availability, 'simulateEvening');
+        const blocked = await simulate(session).expect(503);
+        expectDocumentedResponse(blocked);
+        for (const token of [reader, writer]) await simulate(token.header).expect(403);
+        expect(auth).not.toHaveBeenCalled();
+        expect(calculation).not.toHaveBeenCalled();
+        switching.release();
+
+        await Promise.race([retaining.held, restoring]);
+        expect(restoreInProgress()).toBe(true);
+        expect(writesPaused()).toBe(false);
+        expectDocumentedResponse(await simulate(session).expect(401));
+        for (const token of [reader, writer]) await simulate(token.header).expect(403);
+        const fresh = await currentSessionHeader();
+        const restored = await simulate(fresh).expect(200);
+        expect(calculation).toHaveBeenCalledTimes(1);
+        expectDocumentedResponse(restored);
+        expect(restored.body).toMatchObject({
+          feasible: true,
+          volumes: [{ sourceId: saved.id, requiredMl: 320, availableMl: 600, missingMl: 0 }],
+        });
+        expect(await prisma.bottle.findMany()).toEqual([saved]);
+        await request.get('/api/backup/export').set(fresh).expect(409);
+      } finally {
+        finishWrite();
+        switching.release();
+        retaining.release();
+        await restoring;
+      }
+    });
+  });
 
   it('refuses writes and photo replacements during the switch', async () => {
     const imagePath = await storeUploadedImage(await testImage());

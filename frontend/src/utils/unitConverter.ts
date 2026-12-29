@@ -83,7 +83,10 @@ function formatCount(quantity: number, language: string): string {
 }
 
 /** The abbreviation in the interface language: "tbsp" for "cs" in English. */
-export function unitAbbreviation(unit: Unit, language: string): string {
+export function unitAbbreviation(
+  unit: Pick<Unit, 'abbreviation' | 'abbreviationTranslations'>,
+  language: string,
+): string {
   return translationIn(unit.abbreviationTranslations, language) || unit.abbreviation;
 }
 
