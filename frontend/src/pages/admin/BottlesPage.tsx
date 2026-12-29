@@ -9,7 +9,11 @@ import { qk } from '../../queries/keys';
 import { useBottleStock } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
-import { useInvalidateQueries } from '../../queries/invalidate';
+import {
+  useCatalogUpdate,
+  useDeleteRecipeSource,
+  useInvalidateQueries,
+} from '../../queries/invalidate';
 import { groupBottles, isGroup, type BottleGroup } from '../../utils/bottleGrouping';
 import Button from '../../components/ui/Button';
 import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
@@ -132,7 +136,11 @@ export default function BottlesPage() {
     formErrorFeedback: 'dialog',
     editingId: bottleForm.editing?.id,
     key: qk.bottles,
-    api: bottlesApi,
+    api: {
+      ...bottlesApi,
+      update: useCatalogUpdate(bottlesApi.update, qk.bottles),
+      delete: useDeleteRecipeSource(bottlesApi.delete),
+    },
     invalidates: BOTTLE_DEPENDENT_KEYS,
     messages: {
       created: 'bottles.created',
