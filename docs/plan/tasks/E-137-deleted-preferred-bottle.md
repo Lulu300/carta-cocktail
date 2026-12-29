@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-132]
 touches: [frontend/src/pages/admin/BottlesPage.tsx, frontend/src/queries/invalidate.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/queries/invalidate.test.tsx, frontend/src/pages/admin/BottlesPage.test.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, docs/plan/tasks/E-142-reselect-deleted-bottle.md]
 sources: []
 branch: fix/E-137-deleted-preferred-bottle
-pr:
+pr: 502
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Comparer la réponse de suppression, le stock et le détail en cache avec les do
 
 ## Critères d'acceptation
 
-- [ ] Après suppression ordinaire de la seule bouteille préférée, rouvrir immédiatement la recette et changer son nom conserve la ligne de catégorie sans renvoyer l’identifiant supprimé.
-- [ ] Les autres préférences valides et les modifications du brouillon restent intactes. L’annulation et le refus de suppression préservent les préférences.
-- [ ] Aucune relecture superflue des usages d’unités, aucune écriture rejouée ni invalidation des clés invitées.
+- [x] Après suppression ordinaire de la seule bouteille préférée, rouvrir immédiatement la recette et changer son nom conserve la ligne de catégorie sans renvoyer l’identifiant supprimé.
+- [x] Les autres préférences valides et les modifications du brouillon restent intactes. L’annulation et le refus de suppression préservent les préférences.
+- [x] Aucune relecture superflue des usages d’unités, aucune écriture rejouée ni invalidation des clés invitées.
 
 ## Tests à ajouter ou adapter
 
@@ -75,3 +75,4 @@ Ne pas déduire d’un impact vide la liste des recettes qui préféraient la bo
 - 2026-12-29 — Sur `02703cdf` propre contre `b1f210bc` après #500, les 23 commandes du ciblé ordinaire réussissent, dont 557 tests Node, 3 340 tests Vitest, deux passages Smoke et 84 exécutions de parcours Playwright plus quatre préparations. Les piles principale, cartes, publique et mobile comptent 465, 205, 345 et 347 départs. Les 1 362 départs incluent 273 réponses 304 et six GET sans réponse. Au moins 135 requêtes libres sur 600 par pile, aucun 429 ni appel hors fenêtre.
 - 2026-12-29 — Sous MSW, le PUT de renommage seul envoie `[8]` dans chacun des deux cas où un GET du détail répond 429. Les deux 429 consécutifs du stock concernent la sonde retirée d’E-142 sur `5f97240e`, avec détail en 200. Recocher la 7 après succès et ajouter la 9 avant la réponse du DELETE (`d4e3b7e0`) restent à traiter dans E-142. Ces deux sondes capturent le PUT sans observer sa réponse.
 - 2026-12-29 — Les parcours standard couvrent séparément le forçage, les pénuries, les exports et le focus des imports. Seule la sonde Chromium retirée de `a3ecf8f6` établit la persistance après suppression ordinaire de l’unique bouteille préférée. Après relecture du détail en 200 et PUT de renommage en 200, un GET indépendant confirme le nouveau nom et la liste vide. Aucune persistance vérifiée après un 429 ou avec une seconde préférence.
+- 2026-12-29 — PR #502. Sur `95c01b8c` propre contre `5c9094ae` après #501, les 23 commandes du ciblé passent, dont 557 tests Node, 3 341 tests frontend, deux passages Smoke et 84 parcours Playwright plus quatre préparations. Les quatre profils comptent 466, 205, 344 et 346 départs, dont quatre GET sans réponse au total. Au moins 134 requêtes libres sur 600 par pile, aucun 429 ni appel hors fenêtre. Les huit témoins MSW couvrent le renommage seul et ses contrôles. Les deux modifications de préférences décrites dans E-142 restent à traiter séparément. La PR portera la validation complète et la relecture du dernier commit.
