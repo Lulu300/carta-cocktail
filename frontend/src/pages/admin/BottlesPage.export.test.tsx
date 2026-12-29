@@ -28,6 +28,16 @@ const rum = buildCategoryListItem({
 const gin = buildCategoryListItem({ id: 2, name: 'Gin' });
 // "gin" is also in this name: typing the word keeps more than picking the category
 const ginger = buildCategoryListItem({ id: 3, name: 'Ginger beer' });
+const mint = buildCategoryListItem({
+  id: 8,
+  name: 'Mint',
+  nameTranslations: { en: 'Mint crème', fr: 'Crème de menthe' },
+});
+const cocoa = buildCategoryListItem({
+  id: 9,
+  name: 'Cocoa',
+  nameTranslations: { en: 'White cre\u0300me', fr: 'Crème de cacao' },
+});
 
 const havana = { category: rum, name: 'Havana', location: 'Bar', remainingPercent: 100 };
 // Not in the order of any column, the two Havana bottles of the group apart
@@ -107,18 +117,94 @@ const linesOf = (ids: number[], stock: Bottle[]) =>
   });
 
 describe('export of the bottles shown', () => {
+  it.each([
+    ['searchbox', 'Search bottles'],
+    ['combobox', 'Filter by category'],
+    ['combobox', 'Filter by location'],
+  ])('keeps literal signs in the %s named %s until explicitly cleared', async (role, label) => {
+    const user = userEvent.setup();
+    const categories = ['A^B', 'AB'].map((name) => buildCategoryListItem({ name }));
+    const stock = categories.map((category, index) =>
+      buildBottle({ id: 41 + index, category, name: category.name, location: category.name }),
+    );
+    const { versions } = mockStock(stock);
+    mockApiResponse('get', '/api/categories', categories);
+    await renderStock();
+    const field = screen.getByRole(role, { name: label });
+    await user.type(field, '^');
+    if (role === 'combobox') {
+      expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
+      expect(screen.getByRole('option', { name: 'A^B' })).toBeVisible();
+    }
+    expect.soft(exportButton()).toHaveAccessibleName('Export 1 bottle');
+    expect.soft(await displayedBottles(user)).toEqual(['A^B @ A^B']);
+    expect(await exportedIds(user)).toEqual([41]);
+
+    await user.clear(field);
+    await user.type(field, 'AB');
+    expect(await displayedBottles(user)).toEqual(['AB @ AB']);
+    expect(await exportedIds(user)).toEqual([42]);
+    await user.clear(field);
+    expect(exportButton()).toHaveAccessibleName('Export 2 bottles');
+    expect(await exportedIds(user)).toEqual([41, 42]);
+    expect(versions).toEqual(Array(6).fill('v1'));
+  });
+
+  it('does not export all bottles for a lone combining accent', async () => {
+    const user = userEvent.setup();
+    const { versions } = mockStock(STOCK);
+    await renderStock();
+    const field = screen.getByRole('searchbox');
+    await user.type(field, '\u0301');
+    expect(screen.getByText('No results')).toBeVisible();
+    expect(exportButton()).toHaveAttribute('aria-disabled', 'true');
+    await user.click(exportButton());
+    expect(versions).toEqual([]);
+    await user.clear(field);
+    expect(exportButton()).toHaveAccessibleName('Export 7 bottles');
+  });
+
+  it('drops the highlight when translated suggestions swap places but keeps a confirmed category', async () => {
+    const user = userEvent.setup();
+    const { versions } = mockStock([
+      buildBottle({ id: 31, category: cocoa }),
+      buildBottle({ id: 32, category: mint }),
+    ]);
+    mockApiResponse('get', '/api/categories', [cocoa, mint]);
+    await renderStock();
+    const field = screen.getByRole('combobox', { name: 'Filter by category' });
+    await user.type(field, 'cr{ArrowDown}');
+    expect(screen.getByRole('option', { name: 'Mint crème' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const search = screen.getByRole('searchbox');
+    await user.click(search);
+    await act(() => i18n.changeLanguage('fr'));
+    expect(search).toHaveFocus();
+    await user.click(field);
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')[0]).toHaveTextContent(
+      'Crème de cacao',
+    );
+    expect.soft(field).not.toHaveAttribute('aria-activedescendant');
+    await user.keyboard('{Enter}');
+    expect(field).toHaveFocus();
+    expect.soft(field).toHaveValue('cr');
+    expect(window.location.search).toBe('');
+    expect(exportButton()).toHaveAccessibleName('Exporter 2 bouteilles');
+
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(field).toHaveValue('Crème de cacao');
+    await act(() => i18n.changeLanguage('en'));
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('White cre\u0300me');
+    expect(window.location.search).toBe('?categoryId=9');
+    expect(await exportedIds(user)).toEqual([31]);
+    expect(versions).toEqual(['v1', 'v1']);
+  });
+
   it('exports the displayed order after accent-insensitive filters and a language switch', async () => {
     const user = userEvent.setup();
-    const mint = buildCategoryListItem({
-      id: 8,
-      name: 'Mint',
-      nameTranslations: { en: 'Mint crème', fr: 'Crème de menthe' },
-    });
-    const cocoa = buildCategoryListItem({
-      id: 9,
-      name: 'Cocoa',
-      nameTranslations: { en: 'White cre\u0300me', fr: 'Crème de cacao' },
-    });
     const bottle = { name: 'Café', location: 'Étage', category: mint };
     const stock = [
       buildBottle({ ...bottle, id: 31, category: cocoa }),
@@ -128,7 +214,7 @@ describe('export of the bottles shown', () => {
       buildBottle({ ...bottle, id: 35, category: gin }),
       buildBottle({ ...bottle, id: 36, name: 'Thé' }),
     ];
-    mockApiResponse('get', '/api/bottles', stock);
+    const { versions } = mockStock(stock);
     mockApiResponse('get', '/api/categories', [cocoa, mint, gin]);
     await renderStock();
     await user.type(screen.getByRole('searchbox'), 'CAFE');
@@ -146,6 +232,7 @@ describe('export of the bottles shown', () => {
     await user.click(screen.getByRole('button', { name: 'Catégorie' }));
     expect(await displayedBottles(user)).toEqual(linesOf([32, 31, 33], stock));
     expect(await exportedIds(user)).toEqual([32, 31, 33]);
+    expect(versions).toEqual(Array(6).fill('v1'));
   });
 
   it('orders locations by label while retaining distinct spellings and the original stock order', async () => {
@@ -153,7 +240,7 @@ describe('export of the bottles shown', () => {
     const stock = ['Zinc', 'Étage', 'etage', 'Bar'].map((location, index) =>
       buildBottle({ id: 10 + index, name: location, location, category: rum }),
     );
-    mockApiResponse('get', '/api/bottles', stock);
+    const { versions } = mockStock(stock);
     await renderStock();
     const location = screen.getByRole('combobox', { name: 'Filter by location' });
     await user.click(location);
@@ -167,6 +254,7 @@ describe('export of the bottles shown', () => {
     await user.click(suggestions.getByRole('option', { name: 'Étage' }));
     expect(location).toHaveValue('Étage');
     expect(await exportedIds(user)).toEqual([11, 12]);
+    expect(versions).toEqual(['v1', 'v1']);
   });
 
   it('exports the whole stock in the order of the page: groups together, then the history', async () => {

@@ -56,3 +56,11 @@ Contrôle de C-105 avec l’API simulée. Pour « CAFE », « cReM » et « ÉTA
 Node 26.15.0, locale système suédoise, un seul processus de test à la fois. Les 78 cas ciblés passent dans huit fichiers, ainsi que le formatage, ESLint et les diagnostics TypeScript ciblés sur les 17 fichiers frontend modifiés. Les autres fichiers de tests de pages en cours de modification restent intacts.
 
 Reprise au créneau autorisé pour mesurer le JavaScript initial public au seuil inchangé, vérifier les fichiers exportés sur pile isolée, lancer les validations réelles puis ouvrir la PR et demander la relecture. Le chargement de l’administration reste différé.
+
+### 2026-12-29 · Deux corrections après relecture de `2fb18dd5`
+
+Onze des 17 cas ciblés échouent avant correction. Pour « ^ », les deux demandes d’export portent sur 41 et 42 (« A^B » et « AB »). Après le passage en français et la reprise du focus, Entrée valide la catégorie 9 à la place de la catégorie 8 surlignée en anglais.
+
+Les filtres littéraux retirent désormais les accents combinés à une lettre. Un signe autonome reste significatif, y compris un accent combinant isolé. La fonction `normalize` des cocktails retrouve son implémentation d’origine. Le filtre de catégorie annule le surlignage au changement de langue, sans déplacer le focus ni effacer un choix validé. Le clavier commun reste inchangé.
+
+Les 17 cas passent après correction. Pour le nom, la catégorie et l’emplacement, l’écran et les demandes JSON et CSV retiennent 41 pour « ^ », 42 pour « AB » et les deux après effacement. Le simulateur de C-105 fournit le témoin `v1` et contrôle son retour. Ces essais ne téléchargent ni ne décodent de fichier réel. La mesure du JS public et les essais sur pile isolée restent à faire au créneau autorisé, puis la nouvelle tête doit être relue.

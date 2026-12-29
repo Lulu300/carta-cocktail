@@ -4,17 +4,23 @@ type NamedEntity = { name: string; nameTranslations?: Record<string, string> | n
 
 export type LocalizeName = (entity: NamedEntity) => string;
 
-/** Keep punctuation for literal filters such as a menu address or a unit abbreviation. */
+/** Literal filters ignore accents on letters, never standalone signs such as ^ or a lone mark. */
 export function foldSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase();
+  return (
+    value
+      .normalize('NFD')
+      // Diacritic alone also matches spacing characters. Only strip combining diacritics after a letter.
+      .replace(/(\p{Letter})(?:(?=\p{Mark})\p{Diacritic})+/gu, '$1')
+      .toLowerCase()
+  );
 }
 
 /** Lower case, without accents or punctuation: "Apéro-Spritz!" becomes "apero spritz". */
 export function normalize(value: string): string {
-  return foldSearchText(value)
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
     .replace(/[^\p{Letter}\p{Number}]+/gu, ' ')
     .trim();
 }

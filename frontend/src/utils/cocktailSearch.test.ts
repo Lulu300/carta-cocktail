@@ -3,6 +3,7 @@ import { buildCocktail, buildCocktailIngredient, buildIngredient } from '../test
 import type { Cocktail } from '../types';
 import {
   buildSearchText,
+  foldSearchText,
   matchesCocktailSearch,
   matchesSearchText,
   normalize,
@@ -78,7 +79,27 @@ describe('matchesCocktailSearch', () => {
   });
 });
 
+describe('foldSearchText', () => {
+  it('folds accents on letters, including decomposed and stacked marks', () => {
+    expect(foldSearchText('CRÈME Cre\u0300me e\u0301\u0302')).toBe('creme creme e');
+  });
+
+  it.each(['^', '`', '´', '\u0301', '-', '.'])('preserves the literal sign %s', (sign) => {
+    expect(foldSearchText(sign)).toBe(sign);
+    expect(foldSearchText('A ' + sign + 'B')).toBe('a ' + sign + 'b');
+  });
+
+  it('distinguishes A^B from AB', () => {
+    expect(foldSearchText('A^B')).toBe('a^b');
+    expect(foldSearchText('AB')).toBe('ab');
+  });
+});
+
 describe('normalize', () => {
+  it('keeps the original cocktail handling of standalone diacritics', () => {
+    expect(normalize('A^B A`B A´B \u0301')).toBe('ab ab ab');
+  });
+
   it('drops accents, case and punctuation', () => {
     expect(normalize('Apéro-Spritz !')).toBe('apero spritz');
     expect(normalize('  Crème de Cassis  ')).toBe('creme de cassis');

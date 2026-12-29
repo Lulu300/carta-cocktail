@@ -30,7 +30,7 @@ export default function CategoryFilterInput({
   placeholder,
   className = '',
 }: CategoryFilterInputProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const localize = useLocalizedName();
   const compareText = useTextCompare();
   const [focused, setFocused] = useState(false);
@@ -57,7 +57,8 @@ export default function CategoryFilterInput({
 
   const combobox = useComboboxKeyboard({
     options: matchingCategories,
-    query: value,
+    // A language change can put another category at the highlighted index.
+    query: `${i18n.language}:${value}`,
     isOpen: isListShown,
     onOpen: () => setFocused(true),
     onClose: () => setFocused(false),
