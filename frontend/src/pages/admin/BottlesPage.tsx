@@ -9,11 +9,7 @@ import { qk } from '../../queries/keys';
 import { useBottleStock } from '../../queries/bottles';
 import { useCategories } from '../../queries/categories';
 import { useForcedDeleteCrudMutations } from '../../components/admin/useForcedDelete';
-import {
-  useCatalogUpdate,
-  useDeleteRecipeSource,
-  useInvalidateQueries,
-} from '../../queries/invalidate';
+import { useCatalogUpdate, useDeleteBottle, useInvalidateQueries } from '../../queries/invalidate';
 import { groupBottles, isGroup, type BottleGroup } from '../../utils/bottleGrouping';
 import Button from '../../components/ui/Button';
 import CategoryFilterInput from '../../components/ui/CategoryFilterInput';
@@ -139,7 +135,7 @@ export default function BottlesPage() {
     api: {
       ...bottlesApi,
       update: useCatalogUpdate(bottlesApi.update, qk.bottles),
-      delete: useDeleteRecipeSource(bottlesApi.delete),
+      delete: useDeleteBottle(),
     },
     invalidates: BOTTLE_DEPENDENT_KEYS,
     messages: {

@@ -9,6 +9,11 @@ export function requiredPercent(desiredStock: number, minimumPercent: number): n
   return (desiredStock - 1) * 100 + minimumPercent;
 }
 
+/** Even empty stock equals this threshold, and the server only alerts strictly below it. */
+export function hasUnreachableThreshold(desiredStock: number, minimumPercent: number): boolean {
+  return desiredStock === 1 && minimumPercent === 0;
+}
+
 /**
  * Stock levels in words. The API sums the remaining percentages of the bottles (100 is one
  * full bottle): the admin reads them as bottles, "1.15 bottles" rather than "115%".
@@ -18,9 +23,10 @@ export function useStockWording() {
 
   const bottleAmount = (percent: number) => t('shortages.bottleAmount', { count: percent / 100 });
 
-  /** When the alert goes off, or that it never does for a desired stock of 0. */
   const thresholdHint = (desiredStock: number, minimumPercent: number) => {
-    if (desiredStock < 1) return t('categories.noAlert');
+    if (desiredStock < 1 || hasUnreachableThreshold(desiredStock, minimumPercent)) {
+      return t('categories.noAlert');
+    }
     return t('shortages.thresholdHint', {
       count: desiredStock - 1,
       required: bottleAmount(requiredPercent(desiredStock, minimumPercent)),

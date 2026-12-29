@@ -60,6 +60,7 @@
     "desiredStockHint": "Number of bottles to keep in stock. 0: never an alert for this category.",
     "minimumPercent": "Threshold of the last bottle (%)",
     "minimumPercentHint": "The alert goes off when the last bottle falls below this level.",
+    "zeroThresholdHint": "Stock cannot fall below 0%.",
     "noAlert": "No alert for this category.",
     "bottleCount": "Bottles",
     "shortage": "Shortage",
