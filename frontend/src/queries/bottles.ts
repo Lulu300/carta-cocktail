@@ -6,7 +6,6 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { bottles as bottlesApi, type BottleStock } from '../services/api';
-import { readSessionToken, sessionGeneration } from '../services/sessionToken';
 import type { Bottle } from '../types';
 import { qk } from './keys';
 
@@ -68,10 +67,6 @@ function createDeletions(client: QueryClient) {
   }
 
   return {
-    get generation() {
-      readSessionToken();
-      return sessionGeneration;
-    },
     subscribe(notify: (deletedId?: number) => void) {
       listeners.add(notify);
       return () => {

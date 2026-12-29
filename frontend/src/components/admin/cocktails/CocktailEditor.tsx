@@ -68,21 +68,22 @@ interface SavedRecipe {
   deleted: ReadonlySet<number>;
 }
 
-// A paused mutation survives leaving the editor. Its own listener lasts only
-// until dispatch. A mounted editor still tracks the response and image upload.
+// useDeleteBottle already checks the login of each DELETE. A paused write
+// needs every removal confirmed on this client before it actually dispatches,
+// even if the editor unmounts or the login changes after validation.
 function trackSubmission(deletions: ReturnType<typeof useBottleDeletions>) {
-  const { generation } = deletions;
   const deleted = new Set<number>();
-  const record = (id?: number) => {
-    if (id !== undefined && generation === deletions.generation) deleted.add(id);
-  };
-  let unsubscribe: (() => void) | undefined = deletions.subscribe(record);
+  let unsubscribe: (() => void) | undefined = deletions.subscribe((id) => {
+    if (id !== undefined) deleted.add(id);
+  });
   function stop() {
     unsubscribe?.();
     unsubscribe = undefined;
   }
   function afterDispatch(id: number) {
-    if (!unsubscribe) record(id);
+    // The mounted editor also applies these removals to its draft. An older
+    // save or photo response must not restore them in the baseline or cache.
+    if (!unsubscribe) deleted.add(id);
   }
   return { deleted, afterDispatch, stop };
 }

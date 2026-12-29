@@ -8,6 +8,7 @@ import {
 import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation';
 import { ApiError, bottles, type DeleteOptions } from '../services/api';
 import { endedCurrentSession } from '../services/http';
+import { readSessionToken, sessionGeneration } from '../services/sessionToken';
 import type { Cocktail, CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
 import { bottleDeletions } from './bottles';
 import { qk } from './keys';
@@ -118,22 +119,25 @@ function forgetDeletedPreference(client: QueryClient, id: number) {
 export function useDeleteBottle() {
   const client = useQueryClient();
   return useDeleteRecipeSource(async (id, options) => {
-    const deletions = bottleDeletions(client);
-    const { generation } = deletions;
+    const authenticated = readSessionToken() !== null;
+    const generation = sessionGeneration;
+    const stillCurrent = () =>
+      (readSessionToken() !== null) === authenticated && generation === sessionGeneration;
     const result = await bottles.delete(id, options).catch((error: unknown) => {
-      // The 401 that ended the login must still explain the redirect on /login.
+      // Only a token-bearing 401 can end a login or refer to a rotated token.
+      // A request sent after external logout can still report its own refusal.
       const current =
-        error instanceof ApiError && error.status === 401
+        authenticated && error instanceof ApiError && error.status === 401
           ? endedCurrentSession(error)
-          : generation === deletions.generation;
+          : stillCurrent();
       if (!current) throw new CancelledError();
       throw error;
     });
-    if (generation !== deletions.generation) throw new CancelledError();
+    if (!stillCurrent()) throw new CancelledError();
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
     if (!options.force && result.deleted) {
-      deletions.confirm(id);
+      bottleDeletions(client).confirm(id);
       forgetDeletedPreference(client, id);
       refresh(client, { queryKey: qk.cocktails });
     }
