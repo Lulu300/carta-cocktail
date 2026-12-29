@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-110]
 touches: [frontend/src/queries/invalidate.ts, frontend/src/queries/keys.ts, frontend/src/queries/cocktails.ts, frontend/src/queries/queryClient.ts, frontend/src/pages/admin/CategoriesPage.tsx, frontend/src/pages/admin/IngredientsPage.tsx, frontend/src/pages/admin/UnitsPage.tsx, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/components/admin/ApiTokenSettings.tsx, frontend/src/components/admin/menus/AddCocktailModal.tsx, frontend/src/components/admin/menus/BottlesToAdd.tsx, frontend/src/components/admin/menus/ExcludedBottles.tsx, frontend/src/components/admin/LoadError.tsx, frontend/src/i18n/locales/admin/, frontend/src/queries/invalidate.test.tsx, frontend/src/components/admin/LoadError.test.tsx, frontend/src/components/admin/ApiTokenSettings.test.tsx, frontend/src/pages/admin/CocktailsPage.test.tsx, frontend/src/queries/apiTokens.ts, frontend/src/queries/crud.ts, frontend/src/queries/invalidateNavigation.test.tsx, frontend/src/components/admin/DataTable.tsx, frontend/src/components/admin/cocktails/useCocktailFilters.ts, frontend/src/components/admin/menus/useMenuMutation.ts, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/pages/admin/MenuBottleEditPage.test.tsx, frontend/src/services/sessionToken.ts, frontend/src/services/sessionToken.test.ts, frontend/src/components/admin/ApiTokenSettings.session.test.tsx, frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/contexts/AuthContext.tsx, frontend/src/contexts/AuthContext.storage.test.tsx, frontend/src/queries/invalidateConcurrent.test.tsx, frontend/src/pages/admin/UnitsPage.test.tsx, docs/plan/tasks/E-132-bottle-recipe-queries.md, docs/plan/tasks/E-133-ingredient-shortage-queries.md, docs/plan/tasks/E-134-unit-usage-accessible-name.md, docs/plan/tasks/E-135-settings-history-after-signout.md, docs/plan/tasks/E-136-api-token-retry-focus.md]
 sources: ["14-audit.md §S2"]
 branch: fix/E-117-admin-related-queries
-pr:
+pr: 485
 ---
 
 ## Contexte
@@ -28,8 +28,8 @@ Regrouper les invalidations par mutation avec `qk` et les aides existantes. Repr
 
 ## Critères d'acceptation
 
-- [ ] Retirer la dernière utilisation d’une unité permet de la supprimer sans attendre. Un renommage actualise les noms dans les recettes.
-- [ ] Un rafraîchissement raté est signalé sans effacer les listes encore utilisables. Une première lecture ratée ne simule pas une liste vide.
+- [x] Retirer la dernière utilisation d’une unité permet de la supprimer sans attendre. Un renommage actualise les noms dans les recettes.
+- [x] Un rafraîchissement raté est signalé sans effacer les listes encore utilisables. Une première lecture ratée ne simule pas une liste vide.
 
 ## Tests à ajouter ou adapter
 
@@ -70,3 +70,5 @@ Ne pas supprimer les protections serveur contre un choix périmé. Garder le cac
 - 2026-12-29 — Sur le même build, 18/18 parcours Chromium simulés à 375 px en français et anglais. Huit fermetures avec focus visible sur la réouverture sans tabulation, aucune écriture dans les 12 parcours de changement externe pendant saisie ou confirmation. Le déclencheur présent reprend le focus après Échap. À disparition du dernier usage, le dialogue se ferme, le document reprend le focus et Tab atteint un bouton visible. Sur 52 contrôles axe, seul l’écart suivi par E-134 est signalé, avec 16 contrastes indéterminés. Aucune conclusion sur les annonces vocales ou le quota réel. Restent la relecture indépendante, les vérifications effectives et les contrôles isolés.
 - 2026-12-29 — Fusion locale de [E-131](E-131-settings-drafts-act-warning.md) depuis `0a199536` dans `343c4cd8`, à partir de `c11438ca`. Les deux apports disjoints sont identiques avant et après intégration. E-131 modifie sa fiche et les attentes du test des brouillons dans `SettingsPage.test.tsx`. Les mesures précédentes restent attachées aux révisions indiquées. Aucune suite, construction ou mesure en navigateur sur cette fusion.
 - 2026-12-29 — Ajout documentaire de [E-136](E-136-api-token-retry-focus.md) à `touches`, identifiant libre et aucun doublon actif trouvé dans le plan local. Sur `0788db66` puis `17151eba`, après un 429 à la réouverture puis un nouvel essai réussi, le bouton « Réessayer » disparaît et le champ du nom se retrouve à 42 tabulations dans les quatre témoins par révision. Ce parcours sans confirmation de révocation reste distinct du retour à « Rouvrir ». E-136 attend E-117.
+- 2026-12-29 — Après intégration de C-116, vérification ciblée réelle sur `8dd7bad2` propre, base `dda7bbbf`. Les 23 commandes ont réussi, sans chemin hors périmètre. Parité Compose, 3 192 tests frontend sur 189 fichiers, Smoke et 86 tests Playwright avec les quatre préparations. Les 65 tests de Paramètres n’ont produit aucune sortie d’erreur et aucun avertissement React `act` n’a été relevé dans la suite. L’installation frontend signale une vulnérabilité modérée.
+- 2026-12-29 — Les profils Chromium principal, cartes, public et mobile ont émis respectivement 450, 188, 347 et 345 requêtes sur 600 par lancement. Une requête sans réponse incluse dans le profil public, aucune hors fenêtre, aucun 429. Les totaux par parcours concordent avec les quatre rapports. PR 485 ouverte. Les résultats complets du dernier commit et la relecture indépendante sont à consigner dans la PR.
