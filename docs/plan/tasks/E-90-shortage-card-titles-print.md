@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/index.css, frontend/src/components/admin/shortages/ShortageCard.tsx, e2e/tests/]
 sources: []
 branch: fix/E-90-shortage-card-titles-print
-pr:
+pr: 487
 ---
 
 ## Contexte
@@ -44,9 +44,9 @@ Les PDF du contrôle, produits avec les fonds imprimés, gardent le thème sombr
 
 ## Critères d'acceptation
 
-- [ ] Panneau fermé, le PDF de `/admin/shortages` contient le nom et le type de chaque catégorie.
-- [ ] L'habillage de l'application reste absent de l'impression d'une fiche recette.
-- [ ] L'impression de la liste des courses reste inchangée, valide ou non.
+- [x] Panneau fermé, le PDF de `/admin/shortages` contient le nom et le type de chaque catégorie.
+- [x] L'habillage de l'application reste absent de l'impression d'une fiche recette.
+- [x] L'impression de la liste des courses reste inchangée, valide ou non.
 
 ## Tests à ajouter ou adapter
 
@@ -69,3 +69,4 @@ Seul Chromium a été observé. Aucune impression sur papier n'a été faite.
 - 2026-12-29 — Sur `696f3b2b`, les 16 lignes de bouteille et les 16 lignes de cocktail rejoignent leurs sous-titres en page 3. Les huit PDF panneau fermé conservent une quatrième page vide.
 - 2026-12-29 — `1a77b7e9` intègre `31359821` après la PR #486, sans conflit ni différence dans les deux apports. `a357e26d` réduit le remplissage inférieur de la carte à 8 px en impression et conserve les 24 px à l’écran. Le parcours vérifie ces deux valeurs sans appel supplémentaire. Formatage des deux paquets, lint du composant, typage E2E et 57 tests Vitest ciblés réussis.
 - 2026-12-29 — Comparaison de `31359821` et `a357e26d` dans Chromium sur données synthétiques, français et anglais à 375 et 1024 px, avec et sans fonds. Sur `a357e26d`, les huit PDF panneau fermé comptent trois pages sans feuille vide. Noms et types visibles en page 1, contrastes estimés des titres de 14,19 avec fonds et 17,21 sans fonds. Les 16 lignes de bouteille et les 16 lignes de cocktail restent sous leurs sous-titres dans la bonne colonne en page 3. Les 24 paires écran et les 40 paires PDF des listes et recettes ont les mêmes pixels. Chargement public de 139 992 puis 139 981 octets gzip, précache de 20 fichiers vérifié sur chaque version. Restent les quotas après intégration, les validations ciblée et complète et la relecture indépendante.
+- 2026-12-29 — Validation ciblée de `e7677603` sur `31359821` réussie avant ouverture de la PR #487. Les 23 commandes passent, dont 3 192 tests frontend, les deux passages Smoke et les 87 tests Playwright sur quatre piles isolées. Les profils principal, menus, public et mobile consomment respectivement 458, 188, 345 et 346 appels sur 600, sans appel sans réponse, hors fenêtre ni refus 429. Le nouveau parcours coûte huit appels, celui de la recette reste à treize. Les preuves de validation complète et de CI sur la tête finale seront consignées dans la PR.
