@@ -13,8 +13,8 @@ import type {
 } from '../../../types';
 import { toast } from '../../ui/ToastStore';
 
-// An ingredient's availability decides whether the cocktails using it can be made.
-const REFRESHED_KEYS = [qk.ingredients, qk.availability];
+// Shortages also list recipes in availability order, even when bottle levels stay the same.
+const REFRESHED_KEYS = [qk.ingredients, qk.availability, qk.shortages];
 
 // Long enough to read the toast and reach its "Undo" button.
 export const UNDO_TOAST_DURATION_MS = 10_000;
