@@ -109,14 +109,17 @@ function decodeUpright(input: Buffer): Promise<DecodedImage> {
     .toBuffer({ resolveWithObject: true });
 }
 
+async function decodeStoredPhoto(content: Buffer): Promise<DecodedImage | null> {
+  try {
+    return await decodeUpright(content);
+  } catch {
+    return null;
+  }
+}
+
 /** Use the backfill decoder before dropping copies. A readable header can hide corrupt pixels. */
 export async function canDecodeStoredPhoto(content: Buffer): Promise<boolean> {
-  try {
-    await decodeUpright(content);
-    return true;
-  } catch {
-    return false;
-  }
+  return (await decodeStoredPhoto(content)) !== null;
 }
 
 /** Offline cleanup accepts only the formats and bounds the upload writer produces. */
@@ -143,24 +146,27 @@ function encodeVariant({ data, info }: DecodedImage, variant: ImageVariant): Pro
   return resized.flatten({ background: '#ffffff' }).jpeg({ quality: QUALITY }).toBuffer();
 }
 
-/**
- * Whether the backfill can make all these copies of a photo, whatever its size. A
- * photo that decodes is not enough: WebP holds no side above 16383 pixels.
- */
+// Widths are already bounded. WebP and the JPEG encoder also limit the
+// height after orientation and resizing, including the no-enlargement rule.
+const MAX_VARIANT_HEIGHT = { webp: 16_383, jpeg: 65_500 };
+
+/** Whether the backfill can make all these copies of a photo, whatever its size. */
 export async function canMakeVariants(
   imagePath: string,
   copies: readonly string[],
   content: Buffer,
 ): Promise<boolean> {
-  try {
-    const decoded = await decodeUpright(content);
-    for (const variant of DERIVED_VARIANTS) {
-      if (copies.includes(variantName(imagePath, variant))) await encodeVariant(decoded, variant);
-    }
-    return true;
-  } catch {
-    return false;
+  const decoded = await decodeStoredPhoto(content);
+  if (!decoded) return false;
+  const { width, height } = decoded.info;
+  for (const variant of DERIVED_VARIANTS) {
+    if (!copies.includes(variantName(imagePath, variant))) continue;
+    const resizedHeight = Math.round(height * Math.min(1, variant.width / width));
+    if (resizedHeight > MAX_VARIANT_HEIGHT[variant.format]) return false;
+    // An unexpected encoder failure must abort staging before the switch.
+    await encodeVariant(decoded, variant);
   }
+  return true;
 }
 
 /** Hidden name a copy is written under before it takes its own. */

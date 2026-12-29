@@ -53,7 +53,7 @@ export function AmbiguousMatches({
 }) {
   const { t } = useTranslation();
   return (
-    <p className={cx('text-xs', resolved ? 'text-fg-muted' : 'text-danger')}>
+    <p className={cx('text-xs wrap-anywhere', resolved ? 'text-fg-muted' : 'text-danger')}>
       {t('importMatches.pickOne', { names: matches.map((match) => match.name).join(', ') })}
     </p>
   );

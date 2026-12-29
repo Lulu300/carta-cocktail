@@ -11,8 +11,9 @@ import { useEntityMutation, type EntityMutation } from './crud';
 import { qk } from './keys';
 
 // qk.cocktails is the prefix of every qk.cocktail(id): one key refreshes the list and the recipes.
-// Shortages name the cocktails that use each category.
-const RECIPE_KEYS = [qk.cocktails, qk.availability, qk.shortages];
+// Units, ingredients and shortages list the recipes that use them.
+const RECIPE_KEYS = [qk.cocktails, qk.availability, qk.shortages, qk.units, qk.ingredients];
+const EXISTING_RECIPE_KEYS = [...RECIPE_KEYS, qk.menus];
 
 export function useCocktails(): UseQueryResult<Cocktail[], Error> {
   return useQuery({ queryKey: qk.cocktails, queryFn: ({ signal }) => cocktailsApi.list(signal) });
@@ -64,8 +65,7 @@ interface CocktailUpdate {
 export function useUpdateCocktail(): EntityMutation<CocktailUpdate, Cocktail> {
   return useEntityMutation({
     mutationFn: ({ id, data }: CocktailUpdate) => cocktailsApi.update(id, data),
-    // Menus show the names of their cocktails.
-    invalidates: [...RECIPE_KEYS, qk.menus],
+    invalidates: EXISTING_RECIPE_KEYS,
     invalidatesOnError: staleAfterRefusal,
     successMessage: 'cocktails.updated',
   });
@@ -86,8 +86,7 @@ export function useUploadCocktailImage(): EntityMutation<ImageUpload, CocktailRo
 export function useDeleteCocktail(): EntityMutation<number> {
   return useEntityMutation({
     mutationFn: (id: number) => cocktailsApi.delete(id),
-    // Menus list their cocktails and count them; shortages name the cocktails they touch.
-    invalidates: [qk.cocktails, qk.menus, qk.shortages],
+    invalidates: EXISTING_RECIPE_KEYS,
     successMessage: 'cocktails.deleted',
   });
 }

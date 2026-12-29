@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { restoreBackup, withBackupArchive } from './backupService';
 import {
@@ -27,7 +28,16 @@ it('keeps traffic out when even reconnecting to the previous database fails', as
     vi.spyOn(prisma, '$connect')
       .mockRejectedValueOnce(new Error('switch'))
       .mockRejectedValueOnce(new Error('rollback'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const rm = fs.rmSync;
+    vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (/\.db\.restore-\d{8}-\d{9}$/.test(String(target))) throw new Error('private');
+      rm(target, options);
+    });
     await expect(restoreBackup(zipPath)).rejects.toThrow('switch');
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Restore cleanup failed for the prepared database.',
+    );
     expect(logged).toHaveBeenCalledWith(
       expect.stringContaining('recovery failed'),
       new Error('rollback'),

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished, type Mock } from 'vitest';
+import { notifyManager } from '@tanstack/react-query';
 import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
 import { act, fireEvent } from '@testing-library/react';
@@ -748,6 +749,12 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     renderPage(client);
     const name = await screen.findByDisplayValue('My Bar');
+    // The embed form starts loading menus only once the settings have rendered.
+    await screen.findByLabelText('Code to paste in your website');
+
+    // Refetching updates the cache before TanStack Query notifies the page.
+    const waitForNotifications = () =>
+      new Promise<void>((resolve) => notifyManager.schedule(resolve));
     const release = holdApiResponse(
       'get',
       '/api/settings',
@@ -767,10 +774,14 @@ describe('SettingsPage', () => {
     await act(async () => {
       release();
       await refetch;
+      await waitForNotifications();
     });
     expect(client.getQueryData(qk.initialSettings)).toMatchObject({ siteName: 'Later' });
     mockNetworkError('get', '/api/settings');
-    await act(() => client.refetchQueries({ queryKey: qk.initialSettings }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: qk.initialSettings });
+      await waitForNotifications();
+    });
     expect(client.getQueryState(qk.initialSettings)?.status).toBe('error');
     expect(screen.getByLabelText(/Site Name/)).toHaveValue('');
     expect(screen.getByRole('button', { name: 'No icon' })).toHaveAttribute('aria-pressed', 'true');
@@ -1109,16 +1120,54 @@ describe('SettingsPage', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('shows the server message when the restore fails', async () => {
-    mockApiError('post', '/api/backup/import', 400, 'Import failed');
+  it.each([
+    {
+      language: 'en',
+      name: 'Restore Backup',
+      error:
+        'Restore refused. Foreign key violations: 3. No data was replaced. Check a copy of the backup as described in docs/operations.md.',
+    },
+    {
+      language: 'fr',
+      name: 'Restaurer une sauvegarde',
+      error:
+        'Restauration refusée. Nombre de violations de clés étrangères : 3. Aucune donnée remplacée. Vérifiez une copie de la sauvegarde en suivant docs/operations.md.',
+    },
+  ])(
+    'requests and shows the foreign key refusal in $language and keeps the admin signed in',
+    async ({ language, name, error }) => {
+      await i18n.changeLanguage(language);
+      mockApiResponse(
+        'post',
+        '/api/backup/import',
+        { error, details: { foreignKeyViolations: 3 } },
+        400,
+      );
 
-    await renderLoadedPage();
-    await selectBackupFileAndClickImport();
-    await answerRestoreDialog('Restore Backup');
+      let headers: Headers | undefined;
+      server.use(
+        http.post('/api/backup/import', ({ request }) => {
+          headers = request.headers;
+        }),
+      );
+      const restore = captureRequest('post', '/api/backup/import');
+      await renderLoadedPage();
+      chooseBackupFile();
+      await userEvent.click(screen.getByRole('button', { name }));
+      const dialog = await screen.findByRole('alertdialog', { name });
+      await userEvent.click(within(dialog).getByRole('button', { name }));
 
-    expect(await screen.findByText('Import failed')).toBeInTheDocument();
-    expect(toast.success).not.toHaveBeenCalled();
-  });
+      expect((await screen.findByRole('alert')).textContent).toBe(error);
+      expect(headers?.get('Accept-Language')).toBe(language);
+      expect(headers?.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
+      expect(restore.count()).toBe(1);
+      expect(await restore.body).toContain('name="backup"');
+      expect(assignLocation).not.toHaveBeenCalled();
+      expect(localStorage.getItem('token')).toBe('admin-token');
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
 
   // nginx gives up after 60 s on the export and 300 s on the restore, while the backend keeps working
   it.each(BACKUP_ACTIONS)(

@@ -2,11 +2,16 @@
 // last known session belongs to this document only, including a signed-out guest.
 let token: string | null = null;
 let memoryOnly = false;
+// Document-local only. A local token rotation keeps the session. A new login
+// (even as the same user), sign-out or observed external replacement ends it.
+export let sessionGeneration = 0;
 
 export function readSessionToken(): string | null {
   if (!memoryOnly) {
     try {
-      token = window.localStorage.getItem('token') || null;
+      const stored = window.localStorage.getItem('token') || null;
+      if (stored !== token) sessionGeneration++;
+      token = stored;
     } catch {
       memoryOnly = true;
     }
@@ -14,7 +19,8 @@ export function readSessionToken(): string | null {
   return token;
 }
 
-export function storeSessionToken(value: string, previous = token): void {
+export function storeSessionToken(value: string, previous = token, newSession?: boolean): void {
+  if (newSession) sessionGeneration++;
   if (!memoryOnly) {
     try {
       window.localStorage.setItem('token', value);
@@ -54,6 +60,7 @@ function eraseStoredToken(expected: string | null): boolean {
 }
 
 export function clearSessionToken(expected: string | null): void {
+  sessionGeneration++;
   token = null;
   // Neither a stale value nor another tab's session belongs in guest requests.
   memoryOnly = !eraseStoredToken(expected);

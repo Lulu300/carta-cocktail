@@ -1,12 +1,13 @@
 import type { Application, Request, RequestHandler, Router } from 'express';
 import { ConflictError } from '../errors';
-import { requireAccess, writesPaused } from '../services/maintenance';
+import { requireAccess, restoreInProgress } from '../services/maintenance';
 import { isReadMethod } from './auth';
 
 const requests = new WeakMap<Request, () => void>();
 
 // These POSTs only inspect data. Token permissions still follow the method.
 const readPosts = new Set([
+  '/availability/evening',
   '/bottles/export',
   '/cocktails/export',
   '/cocktails/import/preview',
@@ -30,7 +31,7 @@ export const maintenance: RequestHandler = (req, res, next) => {
   // for these requests, and it tracks that work until authentication settles.
   if (req.method === 'OPTIONS') return next();
   const backup = /^\/backup\/(import|export)\/?$/i.test(req.path);
-  if (backup && writesPaused()) throw new ConflictError('errors.restoreInProgress');
+  if (backup && restoreInProgress()) throw new ConflictError('errors.restoreInProgress');
   const read = isRead(req);
   requests.set(req, requireAccess(read ? 'read' : 'write'));
   // A busy response covers only the requested change. Authentication may already

@@ -25,7 +25,11 @@ import {
 import { testImage } from '../test/images';
 import { ApiToken, CreatedApiToken } from '../validation/apiTokens';
 import { LoginResponse, User } from '../validation/auth';
-import { CocktailAvailabilities, CocktailAvailability } from '../validation/availability';
+import {
+  CocktailAvailabilities,
+  CocktailAvailability,
+  EveningSimulation,
+} from '../validation/availability';
 import {
   BottleImportConfirmResponse,
   BottleImportPreviewResponse,
@@ -786,6 +790,18 @@ describe('response contracts of the menu bottle routes', () => {
 });
 
 describe('response contracts of the availability routes', () => {
+  it('POST /api/availability/evening answers EveningSimulation', async () => {
+    const { cocktail } = await seedRecipe();
+    const response = await request
+      .post('/api/availability/evening')
+      .set(authHeader())
+      .send({ recipes: [{ cocktailId: cocktail.id, glasses: 2 }] });
+    expect(response.status).toBe(200);
+    const result = expectContract(EveningSimulation, response.body);
+    expect(result.volumes).toHaveLength(2);
+    expect(result.checks).toHaveLength(1);
+  });
+
   it('GET /api/availability/cocktails answers CocktailAvailabilities, /:id CocktailAvailability', async () => {
     const { cocktail, ingredient } = await seedRecipe();
     await prisma.ingredient.update({ where: { id: ingredient.id }, data: { isAvailable: false } });

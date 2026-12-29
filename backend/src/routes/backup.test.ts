@@ -5,6 +5,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { DatabaseSync } from 'node:sqlite';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import type { PrismaClient } from '../generated/prisma/client';
@@ -14,7 +15,12 @@ import {
   cleanDatabase,
   seedRequiredData,
   seedIngredient,
+  seedBottle,
   seedCocktail,
+  seedCocktailUsing,
+  seedCategory,
+  seedMenu,
+  addCocktailToMenu,
   prisma,
   request,
   authHeader,
@@ -29,7 +35,9 @@ import {
 import app from '../app';
 import { configureSqlite, createPrismaClient, serveWithoutLockWait } from '../lib/prisma';
 import { resetRateLimits } from '../middleware/rateLimit';
-import { resolveDatabasePath } from '../lib/databasePath';
+import { PRISMA_DIR, resolveDatabasePath } from '../lib/databasePath';
+import en from '../i18n/en.json';
+import fr from '../i18n/fr.json';
 import { config } from '../config';
 import { MAX_IMAGE_BYTES } from '../services/cocktail/cocktailImage';
 import {
@@ -47,6 +55,10 @@ import {
   writeSessionFloor,
 } from '../services/sessionFloor';
 import { recordStartup } from '../services/upgradeNoticeService';
+import { UPLOADS_STAGING_PREFIX } from '../services/photoInventory';
+import * as availability from '../services/availabilityService';
+import { requireAccess, restoreInProgress, writesPaused } from '../services/maintenance';
+import * as restoreCopies from '../services/restoreCopies';
 import {
   backfillImageVariants,
   canDecodeStoredPhoto,
@@ -56,7 +68,10 @@ import {
   storeUploadedImage,
 } from '../services/cocktail/imageVariants';
 import { gate, type Hold } from '../test/gate';
+import { expectDocumentedResponse } from '../test/documentedResponse';
 import { withDatabaseLock } from '../test/databaseLock';
+import { listLocalMigrations } from '../bootstrap/migrationState';
+import { MIGRATIONS_TABLE, migrationScript } from '../test/migrationReplay';
 import { holdNextAuthentication } from '../test/restore';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
 import { removeSuiteUploadDir } from '../test/uploadDir';
@@ -202,6 +217,13 @@ async function runStatements(client: PrismaClient, sql: string[]): Promise<void>
   for (const statement of sql) await client.$executeRawUnsafe(statement);
 }
 
+// Keep all application tables and make integrity_check return a diagnostic row.
+const breakIntegrity = [
+  'CREATE TABLE Checked (value INTEGER CHECK (value > 0))',
+  'PRAGMA ignore_check_constraints = ON',
+  'INSERT INTO Checked VALUES (0)',
+];
+
 /** Writes a SQLite database made by `sql` and returns its bytes. */
 async function sqliteFileWith(sql: string[]): Promise<Buffer> {
   return (await withDatabaseFile(undefined, (client) => runStatements(client, sql))).bytes;
@@ -235,14 +257,16 @@ async function cocktailNames(): Promise<string[]> {
   return cocktails.map((cocktail) => cocktail.name);
 }
 
+const migrationNames = listLocalMigrations(path.join(PRISMA_DIR, 'migrations'));
+
 /** Marks the live database as migrated up to `migrationName`, as `prisma migrate deploy` would. */
 async function recordMigration(migrationName: string): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    'CREATE TABLE IF NOT EXISTS _prisma_migrations (id TEXT PRIMARY KEY, migration_name TEXT NOT NULL, finished_at DATETIME)',
-  );
-  await prisma.$executeRawUnsafe(
-    `INSERT INTO _prisma_migrations (id, migration_name, finished_at) VALUES ('${migrationName}', '${migrationName}', CURRENT_TIMESTAMP)`,
-  );
+  await prisma.$executeRawUnsafe(MIGRATIONS_TABLE);
+  for (const name of [...migrationNames.filter((item) => item < migrationName), migrationName]) {
+    await prisma.$executeRaw`INSERT INTO _prisma_migrations
+      (id, checksum, migration_name, finished_at, applied_steps_count)
+      VALUES (${name}, 'test', ${name}, CURRENT_TIMESTAMP, 1)`;
+  }
 }
 
 function uploadDirContent(): string[] {
@@ -265,13 +289,20 @@ function uploadEntries(backup: Buffer): string[] {
 
 function preRestoreCopies(): string[] {
   if (!fs.existsSync(preRestoreDir)) return [];
-  return fs.readdirSync(preRestoreDir).filter((name) => /^pre-restore-.*\.db$/.test(name));
+  return fs
+    .readdirSync(preRestoreDir)
+    .filter(
+      (name) =>
+        /^pre-restore-.*\.db$/.test(name) ||
+        (name.endsWith('.copy') && fs.existsSync(path.join(preRestoreDir, name, 'complete'))),
+    );
 }
 
 async function withNewCopy<T>(copiesBefore: string[], read: (client: PrismaClient) => Promise<T>) {
   const added = preRestoreCopies().filter((name) => !copiesBefore.includes(name));
   expect(added).toHaveLength(1);
-  const client = createPrismaClient(`file:${path.join(preRestoreDir, added[0])}`);
+  expect(added[0]).toMatch(/\.copy$/);
+  const client = createPrismaClient(`file:${path.join(preRestoreDir, added[0], 'copy.db')}`);
   try {
     expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([{ integrity_check: 'ok' }]);
     return await read(client);
@@ -304,7 +335,8 @@ afterAll(async () => {
   await configureSqlite(prisma, { SQLITE_WAL: 'false' });
   await teardownTestDatabase();
   for (const name of preRestoreCopies()) {
-    if (!preRestoreCopiesBefore.includes(name)) fs.rmSync(path.join(preRestoreDir, name));
+    if (!preRestoreCopiesBefore.includes(name))
+      fs.rmSync(path.join(preRestoreDir, name), { recursive: true });
   }
   if (fs.existsSync(preRestoreDir) && fs.readdirSync(preRestoreDir).length === 0)
     fs.rmdirSync(preRestoreDir);
@@ -2319,6 +2351,99 @@ describe('backup restore of namesakes of smaller photo copies', () => {
       },
     );
 
+    it.each([
+      ['OLD-960.WEBP', 'OLD-480.WEBP', '960 first'],
+      ['OLD-960.WEBP', 'OLD-480.WEBP', '480 first'],
+      // Exercise both the simulation and physical coexistence on case-insensitive hosts too.
+      ['other-960.webp', 'other-480.webp', '960 first'],
+    ])('checks the second root alias after skipping %s (%s, %s)', async (large, small, order) => {
+      const original = await testImage({ width: 960, height: 17000 });
+      await legacyPhotoWithoutCopies(original);
+      const [medium, thumbnail, preview] = derivedVariantNames('old.jpg');
+      const aliases = [large, small];
+      await writeNamesakes(aliases);
+      const sent = aliases.map(readUpload);
+      const archive = withLastEntries(
+        await exportBackup(),
+        inUploads(order === '960 first' ? aliases : [small, large]),
+      );
+      const retry = new AdmZip(Buffer.from(archive), { noSort: true });
+      retry.deleteFile(`uploads/${small}`);
+
+      // Get the expected bytes from a real backfill with just the first path occupied.
+      for (const alias of aliases) fs.unlinkSync(uploadedFile(alias));
+      const supplied = await writeStoredPhoto(
+        medium,
+        await testImage({ width: 90, format: 'webp' }),
+      );
+      await backfillImageVariants(prisma);
+      const expected = readUpload(thumbnail);
+      expect(await sharp(expected).metadata()).toMatchObject({
+        format: 'webp',
+        width: 480,
+        height: 8500,
+      });
+
+      const simulated = foldSpelling(large, medium, [small, thumbnail]);
+      await expectRefused(archive, /Two photo names/);
+      const restored = await importBackup(retry.toBuffer());
+      expect(restored.status).toBe(200);
+      expect(restored.body.skippedFiles).toBe(0);
+      await backfillImageVariants(prisma);
+      expect(uploadTree()).toEqual(['old.jpg', large, thumbnail, preview].sort());
+      expect(await referencedNames()).toEqual(['old.jpg']);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+      expect(readUpload(large)).toEqual(sent[0]);
+      expect(readUpload(medium)).toEqual(sent[0]);
+      expect(readUpload(thumbnail)).toEqual(expected);
+      expect(restoreLeftovers()).toEqual([]);
+
+      if (!simulated) return;
+      vi.restoreAllMocks();
+      // Without a 960 px copy the backfill fails before it can make the thumbnail.
+      const separate = await restoreInto(archive);
+      expect(separate.status).toBe(200);
+      expect(separate.body.skippedFiles).toBe(0);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases].sort());
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+
+      const withMedium = new AdmZip(Buffer.from(archive), { noSort: true });
+      withMedium.addFile(`uploads/${medium}`, supplied);
+      const together = await restoreInto(withMedium.toBuffer());
+      expect(together.status).toBe(200);
+      expect(together.body.skippedFiles).toBe(0);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases, medium, thumbnail, preview].sort());
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(readUpload('old.jpg').equals(original)).toBe(true);
+      expect(readUpload(medium)).toEqual(supplied);
+      expect(readUpload(thumbnail)).toEqual(expected);
+    });
+
+    it('checks the preview alias only when both impossible WebP paths are occupied', async () => {
+      await legacyPhotoWithoutCopies(await testImage({ width: 400, height: 17000 }));
+      const aliases = ['OLD-960.WEBP', 'OLD-480.WEBP'];
+      await writeNamesakes(aliases);
+      const sent = aliases.map(readUpload);
+      const both = await exportBackup();
+      const preview = await writeStoredPhoto('OLD-OG.JPG', await testImage());
+      const all = await exportBackup();
+      const gap = new AdmZip(Buffer.from(all));
+      gap.deleteFile('uploads/OLD-480.WEBP');
+      foldSpelling(
+        aliases[0],
+        'old-960.webp',
+        [aliases[1], 'old-480.webp'],
+        ['OLD-OG.JPG', 'old-og.jpg'],
+      );
+      expect((await restoreInto(gap.toBuffer())).status).toBe(200);
+      expect(readUpload('OLD-OG.JPG')).toEqual(preview);
+      await expectRefused(all, /Two photo names/);
+      expect((await restoreInto(both)).status).toBe(200);
+      expect(aliases.map(readUpload)).toEqual(sent);
+      expect(uploadTree()).toEqual(['old.jpg', ...aliases, 'old-og.jpg'].sort());
+    });
+
     it('refuses a root file in another Unicode form in the place of a legacy copy', async () => {
       const [, copy] = await storePhotos([{ name: `${NFC}.jpg` }]);
       const spelling = `${NFD}-480.webp`;
@@ -2557,6 +2682,137 @@ describe('backup restore of namesakes of smaller photo copies', () => {
         expect(previewImageName('old.jpg')).toBe('old.jpg');
       },
     );
+
+    it.each([
+      [400, 'old-480.webp', []],
+      [400, '.old-480.webp.partial', ['old-960.webp']],
+      // The 480 px copy would fit, but the missing 960 px copy stops the backfill first.
+      [960, 'old-480.webp', []],
+      [960, '.old-480.webp.partial', []],
+    ] as const)(
+      'restores a %i × 17000 photo with a folder at %s the backfill cannot reach',
+      async (width, folder, present) => {
+        const { original, copies } = await modernPhotoWithCopies();
+        const nested = `${folder}/${copies[1]}`;
+        await legacyPhotoWithoutCopies(await testImage({ width, height: 17000 }));
+        await writeNamesakes([...present, nested]);
+        const files = [original, ...copies, 'old.jpg', ...present, nested];
+        const expected = files.map(readUpload);
+        const archive = await exportBackup();
+        expect(uploadEntries(archive)).not.toContain(`uploads/${copies[1]}`);
+
+        const res = await restoreInto(archive);
+
+        expect(res.status, res.body.error).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        expect(await referencedNames()).toEqual([original, 'old.jpg']);
+        expect(await backfillImageVariants(prisma)).toEqual({ created: 0, failed: 1 });
+        expect(uploadTree()).toEqual(files.slice().sort());
+        expect(files.map(readUpload)).toEqual(expected);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['old-480.webp', 'file'],
+      ['.old-480.webp.partial', 'file'],
+      ['.old-480.webp.partial', 'folder'],
+    ])(
+      'refuses a folder at %s when the backfill skips a %s at the 960 px path',
+      async (folder, kind) => {
+        const { copies } = await modernPhotoWithCopies();
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        // Even a folder at the impossible 960 px copy lets the backfill reach 480 px.
+        const kept = kind === 'file' ? 'old-960.webp' : `old-960.webp/${copies[0]}`;
+        await writeNamesakes([kept]);
+        const existing = readUpload(kept);
+        const archive = await exportBackup();
+        await expectRefused(await withPhotos(archive, [`${folder}/${copies[1]}`]));
+
+        const res = await importBackup(archive);
+        expect(res.status).toBe(200);
+        expect(res.body.skippedFiles).toBe(0);
+        await backfillImageVariants(prisma);
+        expect(readUpload(kept)).toEqual(existing);
+        expect(await sharp(readUpload('old-480.webp')).metadata()).toMatchObject({
+          format: 'webp',
+          width: 480,
+          height: 8500,
+        });
+      },
+    );
+
+    it.each([
+      ['old-480.webp', 'OLD-480.WEBP', false],
+      ['old-og.jpg', 'OLD-OG.JPG', false],
+      ['old-480.webp', 'OLD-480.WEBP', true],
+      // Exercise coexistence even on a volume that ignores case.
+      ['old-480.webp', 'other-480.webp', false],
+    ] as const)(
+      'rechecks the root alias of %s after restoring a folder (%s, shared: %s)',
+      async (copy, alias, shared) => {
+        const { copies } = await modernPhotoWithCopies();
+        if (shared) {
+          await writeStoredPhoto(
+            'old.png',
+            await testImage({ width: 400, height: 17000, format: 'png' }),
+          );
+          await seedCocktail({ imagePath: 'old.png' });
+        }
+        await legacyPhotoWithoutCopies(await testImage({ width: 960, height: 17000 }));
+        const other = await writeStoredPhoto(alias, await testImage({ width: 81, format: 'webp' }));
+        const withoutFolder = await exportBackup();
+        const nested = `old-960.webp/${copies[0]}`;
+        await writeNamesakes([nested]);
+        const kept = readUpload(nested);
+        const archive = await exportBackup();
+        fs.unlinkSync(uploadedFile(alias));
+        const withoutAlias = await exportBackup();
+        await backfillImageVariants(prisma);
+        const expected = readUpload(copy);
+        expect(expected).not.toEqual(other);
+
+        const simulated = foldSpelling(alias, copy);
+        const first = await restoreInto(withoutFolder);
+        expect(first.status).toBe(200);
+        expect(readUpload(alias)).toEqual(other);
+        await expectRefused(archive, /Two photo names/);
+
+        vi.restoreAllMocks();
+        const restored = await restoreInto(simulated ? archive : withoutAlias);
+        expect(restored.status).toBe(200);
+        expect(restored.body.skippedFiles).toBe(0);
+        expect(readUpload(nested)).toEqual(kept);
+        expect(readUpload(copy)).toEqual(expected);
+        if (simulated) expect(readUpload(alias)).toEqual(other);
+        expect(restoreLeftovers()).toEqual([]);
+      },
+    );
+
+    it('rechecks the root alias of a preview only after both impossible WebP paths are occupied', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies(await testImage({ width: 400, height: 17000 }));
+      const alias = 'OLD-OG.JPG';
+      const sent = await writeStoredPhoto(alias, await testImage());
+      await writeNamesakes([`old-960.webp/${copies[0]}`]);
+      const first = await exportBackup();
+      const both = await withPhotos(first, [`old-480.webp/${copies[1]}`]);
+      foldSpelling(alias, 'old-og.jpg');
+
+      expect((await restoreInto(first)).status).toBe(200);
+      expect(readUpload(alias)).toEqual(sent);
+      await expectRefused(both, /Two photo names/);
+    });
+
+    it('reports an existing root alias collision before an invalid folder', async () => {
+      const { copies } = await modernPhotoWithCopies();
+      await legacyPhotoWithoutCopies();
+      await writeNamesakes(['OLD-480.WEBP']);
+      const archive = await withPhotos(await exportBackup(), [`old.jpg/${copies[1]}`]);
+      foldSpelling('OLD-480.WEBP', 'old-480.webp');
+
+      await expectRefused(archive, /Two photo names/);
+    });
 
     it('keeps a folder named like the temporary file of a copy already there', async () => {
       const {
@@ -2806,6 +3062,34 @@ describe('backup in WAL mode', () => {
   });
 });
 
+/** A refused restore and a successful retry must leave different rows, photos and access. */
+async function exportThenReplaceCocktail() {
+  const saved = await writeStoredPhoto('saved.jpg', await testImage());
+  await seedCocktail({ name: 'Saved', imagePath: 'saved.jpg' });
+  const backup = await exportBackup();
+  await prisma.cocktail.deleteMany();
+  emptyUploadDir();
+  const live = await writeStoredPhoto('live.jpg', await testImage({ width: 100 }));
+  const cocktail = await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
+  const session = await currentSessionHeader();
+  const { header: apiToken } = await seedApiToken();
+  const copiesBefore = preRestoreCopies();
+  const inode = fs.statSync(dbPath).ino;
+
+  async function expectLive() {
+    expect(fs.statSync(dbPath).ino).toBe(inode);
+    expect(await prisma.cocktail.findMany()).toEqual([cocktail]);
+    expect(uploadDirContent()).toEqual(['live.jpg']);
+    expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(live);
+    await request.get('/api/auth/me').set(session).expect(200);
+    expect(preRestoreCopies()).toEqual(copiesBefore);
+    expect(fs.existsSync(sessionFloorPath(dbPath))).toBe(false);
+    expect(restoreLeftovers()).toEqual([]);
+  }
+
+  return { backup, saved, session, apiToken, copiesBefore, inode, expectLive };
+}
+
 describe('restore and external writers', () => {
   const diagnostics = {
     delete: 'SQLite restore refused before replacement: the DELETE journal database is busy',
@@ -2872,17 +3156,8 @@ describe('restore and external writers', () => {
       vi.stubEnv('SQLITE_WAL', String(journal === 'wal'));
       expect(await configureSqlite()).toBe(journal);
       await serveWithoutLockWait();
-      const saved = await writeStoredPhoto('saved.jpg', await testImage());
-      await seedCocktail({ name: 'Saved', imagePath: 'saved.jpg' });
-      const backup = await exportBackup();
-      await prisma.cocktail.deleteMany();
-      emptyUploadDir();
-      const live = await writeStoredPhoto('live.jpg', await testImage({ width: 100 }));
-      await seedCocktail({ name: 'Live', imagePath: 'live.jpg' });
-      const session = await currentSessionHeader();
-      const { header } = await seedApiToken();
-      const copiesBefore = preRestoreCopies();
-      const inode = fs.statSync(dbPath).ino;
+      const { backup, saved, session, apiToken, copiesBefore, inode, expectLive } =
+        await exportThenReplaceCocktail();
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       const restore = () =>
         request
@@ -2890,17 +3165,6 @@ describe('restore and external writers', () => {
           .set(session)
           .set('Accept-Language', 'fr')
           .attach('backup', backup, 'backup.zip');
-
-      async function expectLive() {
-        expect(fs.statSync(dbPath).ino).toBe(inode);
-        expect(preRestoreCopies()).toEqual(copiesBefore);
-        expect(restoreLeftovers()).toEqual([]);
-        expect(await cocktailNames()).toEqual(['Live']);
-        expect(uploadDirContent()).toEqual(['live.jpg']);
-        expect(fs.readFileSync(uploadedFile('live.jpg'))).toEqual(live);
-        await request.get('/api/auth/me').set(session).expect(200);
-        expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
-      }
 
       await withDatabaseLock({ ingredient: 'Mint', finish }, async () => {
         const sideFile = dbPath + (journal === 'wal' ? '-wal' : '-journal');
@@ -2913,12 +3177,14 @@ describe('restore and external writers', () => {
         expect(fs.statSync(sideFile)).toMatchObject({ ino: before.ino, size: before.size });
         expect(await ingredientNames()).toEqual([]);
         await expectLive();
+        expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       });
 
       const expected = finish === 'commit' ? ['Mint'] : [];
       await expectLive();
+      expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       expect(await ingredientNames()).toEqual(expected);
-      await request.get('/api/units').set(header).expect(200);
+      await request.get('/api/units').set(apiToken).expect(200);
 
       await restore().expect(200);
       await backfillImageVariants(prisma);
@@ -2927,7 +3193,7 @@ describe('restore and external writers', () => {
       expect(fs.statSync(dbPath).ino).not.toBe(inode);
       expect(await prisma.$queryRaw`PRAGMA busy_timeout`).toEqual([{ timeout: 0n }]);
       await request.get('/api/auth/me').set(session).expect(401);
-      await request.get('/api/units').set(header).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
       await prisma.$disconnect();
       expect(await cocktailNames()).toEqual(['Saved']);
       expect(await ingredientNames()).toEqual([]);
@@ -2936,6 +3202,1438 @@ describe('restore and external writers', () => {
       expect(fs.existsSync(uploadedFile('live.jpg'))).toBe(false);
     },
   );
+});
+
+describe('pre-restore retention', () => {
+  const saved = preRestoreDir + '-saved';
+  const entry = (name: string) => path.join(preRestoreDir, name);
+  const file = (name: string) =>
+    name.endsWith('.copy') ? path.join(entry(name), 'copy.db') : entry(name);
+  const hash = (name: string) => crypto.hash('sha256', fs.readFileSync(file(name)));
+  const nameAt = (ms: number) => `pre-restore-20261229-080000${String(ms).padStart(3, '0')}.db`;
+  const generation = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.v1.copy';
+  const legacy = (ms: number, suffix = '') => nameAt(ms).slice(0, -3) + suffix + '.copy';
+  const proof = (name: string) =>
+    fs.readdirSync(entry(name)).find((item) => item.startsWith('owner-'))!;
+  const marker = (name: string) => path.join(entry(name), 'complete');
+  const now = new Date('2026-12-29T08:00:00.500Z');
+
+  beforeEach(() => {
+    // Other restore tests may already have filled the quota in this test database.
+    if (fs.existsSync(preRestoreDir)) fs.renameSync(preRestoreDir, saved);
+    fs.mkdirSync(preRestoreDir);
+    vi.useFakeTimers({ toFake: ['Date'], now });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    fs.rmSync(preRestoreDir, { recursive: true });
+    if (fs.existsSync(saved)) fs.renameSync(saved, preRestoreDir);
+  });
+
+  function populate(archive: string | Buffer, start = 100) {
+    const bytes = new AdmZip(archive).getEntry('database.db')!.getData();
+    const names = Array.from({ length: 10 }, (_, i) => nameAt(start + i));
+    for (const name of names) fs.writeFileSync(file(name), bytes);
+    return { names, bytes };
+  }
+
+  async function checkCopy(name: string, cocktail: string) {
+    const { result } = await withDatabaseFile(fs.readFileSync(file(name)), async (client) => {
+      expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([{ integrity_check: 'ok' }]);
+      return client.cocktail.findMany();
+    });
+    expect(result.map((row) => row.name)).toEqual([cocktail]);
+  }
+
+  function makeGeneration(name: string, bytes: Buffer) {
+    fs.mkdirSync(entry(name));
+    fs.writeFileSync(file(name), bytes, { flag: 'wx' });
+    fs.mkdirSync(marker(name));
+  }
+
+  function publishSynthetic(bytes: Buffer) {
+    const source = dbPath + '.synthetic.db';
+    fs.writeFileSync(source, bytes, { flag: 'wx' });
+    try {
+      const copy = restoreCopies.publishRestoreCopy(source, '20261229-080000010');
+      return path.basename(path.dirname(copy.file));
+    } finally {
+      fs.unlinkSync(source);
+    }
+  }
+
+  it('keeps the installation ownership key out of exports', async () => {
+    await withBackupFile(async (archive) => {
+      publishSynthetic(new AdmZip(archive).getEntry('database.db')!.getData());
+    });
+    const key = fs.readFileSync(path.join(path.dirname(dbPath), '.carta-restore.key'));
+    await withBackupFile(async (archive) => {
+      for (const entry of new AdmZip(archive).getEntries()) {
+        expect(entry.entryName).not.toContain('.carta-restore.key');
+        expect(entry.getData().includes(key.subarray(0, 32))).toBe(false);
+      }
+    });
+  });
+
+  const installationKey = path.join(path.dirname(dbPath), '.carta-restore.key');
+
+  function reportMultipleLinks(target: string, via: string, late: boolean) {
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    const active = () => !late || fs.existsSync(marker(generation(500)));
+    if (via === 'path')
+      return vi.spyOn(fs, 'lstatSync').mockImplementation((name, options) => {
+        const info = stat(name, options);
+        if (info && name === target && active())
+          Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+        return info;
+      });
+    return vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+      const info = fstat(fd, options);
+      const expected = stat(target, { bigint: true, throwIfNoEntry: false });
+      if (expected && BigInt(info.ino) === expected.ino && active())
+        Object.assign(info, { nlink: options?.bigint ? 2n : 2 });
+      return info;
+    });
+  }
+
+  describe.each(['first', 'reused'])('multiple links on %s publication', (phase) => {
+    const savedKey = installationKey + '.saved';
+    beforeEach(() => {
+      if (fs.existsSync(installationKey)) fs.renameSync(installationKey, savedKey);
+    });
+    afterEach(() => {
+      if (fs.existsSync(installationKey)) fs.unlinkSync(installationKey);
+      if (fs.existsSync(savedKey)) fs.renameSync(savedKey, installationKey);
+    });
+    it.each([
+      ['key', 'path', false],
+      ['key', 'descriptor', false],
+      ['copy', 'path', false],
+      ['copy', 'descriptor', false],
+      ['key', 'path', true],
+      ['key', 'descriptor', true],
+      ['copy', 'path', true],
+      ['copy', 'descriptor', true],
+    ] as const)(
+      'rejects a signal on the %s via its %s (after marker: %s)',
+      async (object, via, late) => {
+        await withBackupFile(async (archive) => {
+          const { names, bytes } = populate(archive);
+          if (phase === 'reused') names.unshift(publishSynthetic(bytes));
+          const before = names.map(hash);
+          const key = phase === 'reused' ? fs.readFileSync(installationKey) : undefined;
+          expect(fs.existsSync(installationKey)).toBe(phase === 'reused');
+          await seedCocktail({ name: 'Previous' });
+          const inode = fs.statSync(dbPath).ino;
+          const current = generation(500);
+          const target = object === 'key' ? installationKey : file(current);
+          const signal = reportMultipleLinks(target, via, late);
+          const diagnostic = object === 'key' ? 'installation key' : 'new copy';
+          await expect(restoreBackup(archive)).rejects.toEqual(
+            new Error(
+              `Pre-restore copy failed before replacement. Multiple links reported for the ${diagnostic}.`,
+            ),
+          );
+          signal.mockRestore();
+          expect(fs.statSync(dbPath).ino).toBe(inode);
+          expect(await cocktailNames()).toEqual(['Previous']);
+          await request.get('/api/health').expect(200);
+          expect(writesPaused()).toBe(false);
+          expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, current].sort());
+          expect(names.map(hash)).toEqual(before);
+          expect(fs.existsSync(marker(current))).toBe(false);
+          expect(fs.existsSync(file(current))).toBe(true);
+          if (key) expect(fs.readFileSync(installationKey).equals(key)).toBe(true);
+        });
+      },
+    );
+  });
+
+  it.each([0, undefined])('accepts a link count of %s for the key and new copy', async (count) => {
+    await withBackupFile(async (archive) => {
+      await seedCocktail({ name: 'Previous' });
+      const stat = fs.lstatSync;
+      vi.spyOn(fs, 'lstatSync').mockImplementation((name, options) => {
+        const info = stat(name, options);
+        if (info && (name === installationKey || name === file(generation(500))))
+          Object.assign(info, { nlink: options?.bigint && count === 0 ? 0n : count });
+        return info;
+      });
+      const fstat = fs.fstatSync;
+      vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+        const value = fstat(fd, options);
+        if (value.isFile())
+          Object.assign(value, { nlink: options?.bigint && count === 0 ? 0n : count });
+        return value;
+      });
+      await restoreBackup(archive);
+      expect(await cocktailNames()).toEqual([]);
+      await checkCopy(generation(500), 'Previous');
+    });
+  });
+
+  it.each(['path', 'descriptor'])('stops at a final proof link signal on the %s', async (via) => {
+    const archive = await exportBackup();
+    const { names, bytes } = populate(archive);
+    const first = publishSynthetic(bytes);
+    const receipt = proof(first);
+    const before = [first, ...names].map(hash);
+    const inode = fs.lstatSync(file(first), { bigint: true }).ino;
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    let reads = 0;
+    function observe(info: fs.BigIntStats) {
+      if (info.ino === inode && !fs.existsSync(marker(first)) && ++reads === 2) info.nlink = 2n;
+    }
+    if (via === 'path')
+      vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+        const info = stat(target, options);
+        if (info && options?.bigint) observe(info as fs.BigIntStats);
+        return info;
+      });
+    else
+      vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+        const info = fstat(fd, options);
+        if (options?.bigint) observe(info as fs.BigIntStats);
+        return info;
+      });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await seedCocktail({ name: 'Previous' });
+    expect((await importBackup(archive)).status).toBe(200);
+    expect(reads).toBe(2);
+    expect
+      .soft(warn.mock.calls)
+      .toEqual([['Pre-restore retention failed. Check the backups directory.']]);
+    expect(await cocktailNames()).toEqual([]);
+    await request.get('/api/health').expect(200);
+    expect(fs.readdirSync(preRestoreDir).sort()).toEqual([first, ...names, generation(500)]);
+    expect(fs.readdirSync(entry(first)).sort()).toEqual(['copy.db', receipt]);
+    expect(fs.readdirSync(path.join(entry(first), receipt))).toEqual([]);
+    expect([first, ...names].map(hash)).toEqual(before);
+    await checkCopy(generation(500), 'Previous');
+  });
+
+  const prepared = dbPath + '.restore-20261229-080000500';
+  const staging = path.join(config.uploadDir, UPLOADS_STAGING_PREFIX + '20261229-080000500');
+  const readOnly = () => Object.assign(new Error('EROFS private storage path'), { code: 'EROFS' });
+
+  function failMarkerChanges(current: string) {
+    const mkdir = fs.mkdirSync;
+    const rmdir = fs.rmdirSync;
+    vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+      if (target === marker(current)) throw readOnly();
+      rmdir(target);
+    });
+    vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+      if (target === path.join(entry(current), 'rejected')) throw readOnly();
+      return mkdir(target, options);
+    });
+  }
+
+  it.each(['installation key', 'new copy'])(
+    'keeps the late %s diagnostic on read-only storage',
+    async (object) => {
+      const archive = await exportBackup();
+      const { names, bytes } = populate(archive);
+      names.unshift(publishSynthetic(bytes));
+      const key = fs.readFileSync(installationKey);
+      const before = names.map(hash);
+      await seedCocktail({ name: 'Previous' });
+      const inode = fs.statSync(dbPath).ino;
+      const current = generation(500);
+      reportMultipleLinks(
+        object === 'new copy' ? file(current) : installationKey,
+        'descriptor',
+        true,
+      );
+      failMarkerChanges(current);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const rm = fs.rmSync;
+      const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (target === prepared || (target === prepared + '-wal' && fs.existsSync(marker(current))))
+          throw readOnly();
+        rm(target, options);
+      });
+      try {
+        const response = await importBackup(archive);
+        expect(response.status).toBe(500);
+        expect(response.body).toEqual({ error: en.errors.serverError });
+        expect
+          .soft(error.mock.calls)
+          .toEqual([
+            [
+              new Error(
+                `Pre-restore copy failed before replacement. Multiple links reported for the ${object}.`,
+              ),
+            ],
+          ]);
+        expect
+          .soft(warn.mock.calls)
+          .toEqual([
+            ['Could not withdraw the pre-restore marker. Isolate the generation.'],
+            ['Restore cleanup failed for the prepared database.'],
+            ['Restore cleanup failed for the prepared database side file.'],
+          ]);
+        const attempted = cleanup.mock.calls.map(([target]) => target);
+        const start = attempted.indexOf(prepared);
+        expect(attempted.slice(start, start + 5)).toEqual([
+          prepared,
+          prepared + '-wal',
+          prepared + '-shm',
+          prepared + '-journal',
+          staging,
+        ]);
+        expect.soft(fs.existsSync(staging)).toBe(false);
+        expect(fs.existsSync(prepared)).toBe(true);
+        expect(fs.statSync(dbPath).ino).toBe(inode);
+        expect(await cocktailNames()).toEqual(['Previous']);
+        await request.get('/api/health').expect(200);
+        expect(writesPaused()).toBe(false);
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, current]);
+        expect(names.map(hash)).toEqual(before);
+        expect(fs.readFileSync(installationKey).equals(key)).toBe(true);
+        expect(fs.existsSync(marker(current))).toBe(true);
+        await checkCopy(current, 'Previous');
+      } finally {
+        cleanup.mockRestore();
+        rm(prepared, { force: true });
+        rm(staging, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('keeps the committed restore and rotation on staging cleanup failure', async () => {
+    const archive = await exportBackup();
+    const { names } = populate(archive);
+    const rm = fs.rmSync;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (target === staging) throw readOnly();
+      rm(target, options);
+    });
+    try {
+      await seedCocktail({ name: 'Previous' });
+      expect((await importBackup(archive)).status).toBe(200);
+      expect(warn.mock.calls).toEqual([['Restore cleanup failed for the staged uploads.']]);
+      expect(await cocktailNames()).toEqual([]);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names.slice(1), generation(500)]);
+      await checkCopy(generation(500), 'Previous');
+    } finally {
+      cleanup.mockRestore();
+      rm(staging, { recursive: true, force: true });
+    }
+  });
+
+  it.each([false, true])(
+    'preserves the import outcome if ZIP cleanup fails (refused: %s)',
+    async (refused) => {
+      const archive = await exportBackup();
+      await seedCocktail({ name: 'Previous' });
+      if (refused) reportMultipleLinks(installationKey, 'path', false);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const rm = fs.rmSync;
+      let upload: string | undefined;
+      const cleanup = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (
+          path.dirname(String(target)) === os.tmpdir() &&
+          /^[a-f0-9]{32}$/.test(path.basename(String(target)))
+        ) {
+          upload = String(target);
+          throw readOnly();
+        }
+        rm(target, options);
+      });
+      try {
+        const response = await importBackup(archive);
+        expect(upload).toBeDefined();
+        expect(response.status).toBe(refused ? 500 : 200);
+        expect(await cocktailNames()).toEqual(refused ? ['Previous'] : []);
+        expect(warn.mock.calls).toEqual([['Restore cleanup failed for the uploaded ZIP.']]);
+        if (refused) {
+          expect(response.body).toEqual({ error: en.errors.serverError });
+          expect(error.mock.calls).toEqual([
+            [
+              new Error(
+                'Pre-restore copy failed before replacement. Multiple links reported for the installation key.',
+              ),
+            ],
+          ]);
+        } else expect(error).not.toHaveBeenCalled();
+      } finally {
+        cleanup.mockRestore();
+        if (upload) rm(upload, { force: true });
+      }
+    },
+  );
+
+  it('keeps live data and permits a retry when the key reports multiple links', async () => {
+    await withBackupFile(async (archive) => {
+      await seedCocktail({ name: 'Previous' });
+      const count = reportMultipleLinks(installationKey, 'path', false);
+      await expect(restoreBackup(archive)).rejects.toThrow('Pre-restore copy failed');
+      count.mockRestore();
+      expect(await cocktailNames()).toEqual(['Previous']);
+      expect(fs.readdirSync(entry(generation(500)))).toEqual(['copy.db']);
+      const before = hash(generation(500));
+      await restoreBackup(archive);
+      expect(await cocktailNames()).toEqual([]);
+      expect(hash(generation(500))).toBe(before);
+      await checkCopy(generation(500, '-000001'), 'Previous');
+    });
+  });
+
+  it('reserves across formats and ranks complete generations together with historical files', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      fs.writeFileSync(file(nameAt(500)), bytes);
+      const interrupted = legacy(500, '-000002');
+      fs.mkdirSync(entry(interrupted));
+      fs.writeFileSync(file(interrupted), 'private');
+      makeGeneration(legacy(500, '-000001'), bytes);
+      const next = generation(500, '-000003');
+      await restoreBackup(zipPath);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
+        [...names.slice(2), nameAt(500), legacy(500, '-000001'), interrupted, next].sort(),
+      );
+      expect(fs.readFileSync(file(interrupted), 'utf8')).toBe('private');
+      expect(fs.existsSync(marker(interrupted))).toBe(false);
+    });
+  });
+
+  it('does not let an unsigned namesake block valid retention', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      makeGeneration(generation(100), bytes);
+      const before = [...names.slice(1), generation(100)];
+      const digests = before.map(hash);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await restoreBackup(zipPath);
+      expect(warn.mock.calls).toEqual([['Pre-restore retention skipped questionable copies.']]);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...before, generation(500)].sort());
+      expect(before.map(hash)).toEqual(digests);
+      expect(fs.readdirSync(marker(generation(100)))).toEqual([]);
+    });
+  });
+
+  it('excludes incomplete, enriched and linked generations on both sides of the cutoff', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      const protectedNames: string[] = [];
+      for (const start of [10, 200]) {
+        const group = Array.from({ length: 8 }, (_, i) => legacy(start + i));
+        protectedNames.push(...group);
+        const [incomplete, extra, journal, marked, linked, alias, other, folder] = group;
+        for (const name of group.slice(0, -1)) makeGeneration(name, bytes);
+        fs.rmdirSync(marker(incomplete));
+        fs.writeFileSync(path.join(entry(extra), 'manual.zip'), 'private');
+        fs.writeFileSync(file(journal) + '-wal', 'private');
+        fs.writeFileSync(path.join(marker(marked), 'manual'), 'private');
+        fs.unlinkSync(file(linked));
+        fs.symlinkSync(file(names[5]), file(linked));
+        fs.linkSync(file(alias), file('manual-' + start));
+        fs.rmdirSync(marker(other));
+        fs.symlinkSync(marker(alias), marker(other));
+        fs.symlinkSync(entry(alias), entry(folder));
+      }
+      const original = protectedNames.map(hash);
+      const snapshot = () =>
+        protectedNames.map((name) => [
+          fs.lstatSync(entry(name)).isSymbolicLink(),
+          fs.readdirSync(entry(name)),
+          fs.lstatSync(file(name)).isSymbolicLink(),
+          fs.lstatSync(marker(name), { throwIfNoEntry: false })?.isSymbolicLink(),
+          fs.existsSync(marker(name)) && fs.readdirSync(marker(name)),
+        ]);
+      const before = snapshot();
+      await restoreBackup(zipPath);
+      expect(protectedNames.map(hash)).toEqual(original);
+      expect(snapshot()).toEqual(before);
+      expect(fs.existsSync(file(names[0]))).toBe(false);
+      for (const name of names.slice(1)) expect(fs.existsSync(file(name))).toBe(true);
+    });
+  });
+
+  it.each(['marker', 'payload', 'folder'])(
+    'stops pruning on %s removal failure and ignores debris on retry',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names, bytes } = populate(zipPath);
+        const first = publishSynthetic(bytes);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const rmdir = fs.rmdirSync;
+        const unlink = fs.unlinkSync;
+        vi.spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+          if (
+            (failure === 'marker' && target === marker(first)) ||
+            (failure === 'folder' && target === entry(first))
+          )
+            throw new Error('private');
+          return rmdir(target);
+        });
+        vi.spyOn(fs, 'unlinkSync').mockImplementation((target) => {
+          if (target === file(first)) {
+            expect(fs.existsSync(marker(first))).toBe(false);
+            if (failure === 'payload') throw new Error('private');
+          }
+          unlink(target);
+        });
+        await restoreBackup(zipPath);
+        expect(warn.mock.calls).toEqual([
+          ['Pre-restore retention failed. Check the backups directory.'],
+        ]);
+        expect(fs.existsSync(marker(first))).toBe(failure === 'marker');
+        expect(fs.existsSync(file(first))).toBe(failure !== 'folder');
+        expect(fs.existsSync(file(names[0]))).toBe(true);
+        vi.restoreAllMocks();
+        await restoreBackup(zipPath);
+        expect(fs.existsSync(entry(first))).toBe(failure !== 'marker');
+        expect(fs.existsSync(file(first))).toBe(failure === 'payload');
+        expect(preRestoreCopies()).toHaveLength(10);
+      });
+    },
+  );
+
+  it('cancels pruning when a generation changes during validation', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      const first = publishSynthetic(bytes);
+      const copy = fs.promises.copyFile;
+      const manual = path.join(entry(first), 'manual.zip');
+      vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (source, ...args) => {
+        await copy(source, ...args);
+        if (source === file(first)) fs.writeFileSync(manual, 'private');
+      });
+      await restoreBackup(zipPath);
+      expect(fs.readFileSync(manual, 'utf8')).toBe('private');
+      expect(preRestoreCopies().sort()).toEqual([...names, first, generation(500)].sort());
+    });
+  });
+
+  function simulateRenumbering() {
+    const stat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    const inodes = new Set<bigint>();
+    for (const name of fs.readdirSync(preRestoreDir)) {
+      inodes.add(stat(file(name), { bigint: true }).ino);
+    }
+    expect(inodes.size).toBe(10);
+    expect(inodes.has(0n)).toBe(false);
+    function renumber(info: fs.BigIntStats) {
+      if (inodes.has(info.ino)) info.ino += 10000000000n;
+    }
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const value = stat(target, options);
+      if (value && options?.bigint) renumber(value as fs.BigIntStats);
+      return value;
+    });
+    vi.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+      const value = fstat(fd, options);
+      if (options?.bigint) renumber(value as fs.BigIntStats);
+      return value;
+    });
+  }
+
+  function simulateStorage(mode: string) {
+    if (mode === 'normal' || mode === 'wal') return;
+    if (mode === 'unsupported links' || mode === 'renumbering between imports') {
+      vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw Object.assign(new Error('private'), { code: 'ENOTSUP' });
+      });
+      return;
+    }
+    const stat = fs.lstatSync;
+    const nlink = mode.startsWith('zero') ? 0n : 1n;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+      const value = stat(target, options);
+      if (!value || !options?.bigint || !String(target).startsWith(preRestoreDir)) return value;
+      if (mode === 'zero inode') Object.assign(value, { ino: 0n });
+      if (value.isFile()) {
+        Object.assign(value, { nlink: mode === 'missing count' ? undefined : nlink });
+        if (
+          mode === 'marker change' &&
+          fs.existsSync(path.join(path.dirname(String(target)), 'complete'))
+        ) {
+          const current = value as fs.BigIntStats;
+          current.ino += 100000n;
+          current.ctimeNs += 1n;
+        }
+      }
+      return value;
+    });
+  }
+
+  it.each(['ino', 'ctimeNs', 'substitution'])(
+    'checks closed payload bytes despite volatile %s',
+    async (mode) => {
+      await withBackupFile(async (zipPath) => {
+        await seedCocktail({ name: 'Previous' });
+        const current = generation(500);
+        const stat = fs.lstatSync;
+        let before: fs.BigIntStats | undefined;
+        let changed = false;
+        vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+          const value = stat(target, options);
+          if (target === file(current) && options?.bigint && value) {
+            before ??= value as fs.BigIntStats;
+            if (fs.existsSync(marker(current))) {
+              changed = true;
+              if (mode === 'substitution')
+                Object.assign(value, { ctimeNs: before.ctimeNs, mtimeNs: before.mtimeNs });
+              else Object.assign(value, { [mode]: before[mode as 'ino' | 'ctimeNs'] + 1n });
+            }
+          }
+          return value;
+        });
+        if (mode === 'substitution') {
+          const mkdir = fs.mkdirSync;
+          vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+            const result = mkdir(target, options);
+            if (target === marker(current)) {
+              const bytes = fs.readFileSync(file(current));
+              bytes[bytes.length - 1] ^= 1;
+              fs.writeFileSync(file(current), bytes);
+            }
+            return result;
+          });
+          await expect(restoreBackup(zipPath)).rejects.toThrow('Pre-restore copy failed');
+          expect(await cocktailNames()).toEqual(['Previous']);
+        } else {
+          await restoreBackup(zipPath);
+          expect(await cocktailNames()).toEqual([]);
+          await checkCopy(current, 'Previous');
+        }
+        expect(before).toBeDefined();
+        expect(changed).toBe(true);
+      });
+    },
+  );
+
+  it.each([
+    'normal',
+    'wal',
+    'unsupported links',
+    'zero count',
+    'constant count',
+    'missing count',
+    'zero inode',
+    'marker change',
+    'renumbering between imports',
+  ])('physically keeps ten distinct states after twelve successes with %s', async (mode) => {
+    simulateStorage(mode);
+    const journal = mode === 'wal' ? 'wal' : 'delete';
+    vi.stubEnv('SQLITE_WAL', String(mode === 'wal'));
+    try {
+      expect(await configureSqlite()).toBe(journal);
+      await serveWithoutLockWait();
+      await withBackupFile(async (zipPath) => {
+        const expected: string[] = [];
+        const hashes = new Map<string, string>();
+        for (let i = 0; i < 12; i++) {
+          if (i === 10 && mode === 'renumbering between imports') simulateRenumbering();
+          await seedCocktail({ name: `State ${i}` });
+          await restoreBackup(zipPath);
+          const suffix = i ? `-${String(i).padStart(6, '0')}` : '';
+          expected.push(generation(500, suffix));
+          expect(fs.readdirSync(entry(expected[i])).sort()).toEqual([
+            'complete',
+            'copy.db',
+            expect.stringMatching(/^owner-[0-9a-f]{32}-[0-9a-f]{64}$/),
+          ]);
+          expect(fs.readdirSync(marker(expected[i]))).toEqual([]);
+          expect(fs.readdirSync(path.join(entry(expected[i]), proof(expected[i])))).toEqual([]);
+          hashes.set(expected[i], hash(expected[i]));
+          expect.soft(fs.readdirSync(preRestoreDir).sort()).toEqual(expected.slice(-10).sort());
+        }
+        for (let i = 2; i < 12; i++) {
+          expect(hash(expected[i])).toBe(hashes.get(expected[i]));
+          await checkCopy(expected[i], `State ${i}`);
+        }
+        expect(await cocktailNames()).toEqual([]);
+        expect(await prisma.$queryRaw`PRAGMA journal_mode`).toEqual([{ journal_mode: journal }]);
+        if (['unsupported links', 'renumbering between imports'].includes(mode))
+          expect(fs.linkSync).not.toHaveBeenCalled();
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await configureSqlite(prisma, {});
+      await serveWithoutLockWait();
+    }
+  });
+
+  const tokenVersion = '20261011120000_user_token_version';
+  const beforeToken = migrationNames[migrationNames.indexOf(tokenVersion) - 1];
+  const latest = migrationNames[migrationNames.length - 1];
+
+  function initialCopy(name: string, change?: string, through?: string) {
+    const db = new DatabaseSync(file(name));
+    try {
+      if (through) {
+        expect(migrationNames).toContain(through);
+        db.exec(MIGRATIONS_TABLE);
+        for (const migration of migrationNames) {
+          const sql = migrationScript(migration);
+          db.exec(sql);
+          db.prepare(
+            `INSERT INTO _prisma_migrations
+            (id, checksum, migration_name, finished_at, applied_steps_count)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP, 1)`,
+          ).run(crypto.randomUUID(), crypto.hash('sha256', sql), migration);
+          if (migration === through) break;
+        }
+      } else db.exec(migrationScript('0_init'));
+      if (change) db.exec(change);
+      expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+      expect(db.prepare('PRAGMA foreign_key_check').get()).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  }
+
+  it.each([8, 207])('protects the four-table impostor at %i ms without counting it', async (ms) => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const impostor = nameAt(ms);
+      fs.writeFileSync(
+        file(impostor),
+        await sqliteFileWith([
+          'CREATE TABLE User(id, email, passwordHash)',
+          'CREATE TABLE Cocktail(id, name, imagePath)',
+          'CREATE TABLE Bottle(id, categoryId, capacityMl)',
+          'CREATE TABLE Menu(id, name, slug)',
+        ]),
+      );
+      const protectedFiles = [...names.slice(1), impostor];
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  it('keeps damaged baseline schemas out of the quota on both sides of the cutoff', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const changes = [
+        'DROP TABLE SiteSettings',
+        'ALTER TABLE Bottle DROP COLUMN name',
+        // Same columns but no relationship to Cocktail.
+        `DROP TABLE CocktailInstruction;
+         CREATE TABLE CocktailInstruction (
+           id INTEGER NOT NULL PRIMARY KEY, cocktailId INTEGER NOT NULL,
+           stepNumber INTEGER NOT NULL, text TEXT NOT NULL
+         )`,
+      ];
+      for (const start of [10, 210]) {
+        for (const [index, sql] of changes.entries()) {
+          const name = nameAt(start + index);
+          initialCopy(name, sql);
+          protectedFiles.push(name);
+        }
+      }
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  async function expectOutsideQuota(ms: number, change: string, through?: string) {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const suspect = nameAt(ms);
+      initialCopy(suspect, change, through);
+      const protectedFiles = [...names.slice(1), suspect];
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  }
+
+  it.each([8, 207])('protects a copy missing email uniqueness at %i ms', async (ms) => {
+    await expectOutsideQuota(
+      ms,
+      `DROP INDEX User_email_key;
+      INSERT INTO User(email, passwordHash) VALUES ('same@example.test', 'a'), ('same@example.test', 'b')`,
+    );
+  });
+
+  it.each([8, 207])('protects a copy missing the applied token version at %i ms', async (ms) => {
+    await expectOutsideQuota(ms, 'ALTER TABLE User DROP COLUMN tokenVersion', tokenVersion);
+  });
+
+  describe.each([
+    tokenVersion,
+    '20261225120000_menu_composition_version',
+    '20261126120000_app_state',
+  ])('pending migration with a surviving addition (%s)', (migration) => {
+    it.each([8, 207])('protects a rolled-back attempt at %i ms', async (ms) => {
+      await expectOutsideQuota(
+        ms,
+        `UPDATE _prisma_migrations SET rolled_back_at = CURRENT_TIMESTAMP WHERE migration_name = '${migration}'`,
+        migration,
+      );
+    });
+    it.each([8, 207])('protects a missing attempt at %i ms', async (ms) => {
+      await expectOutsideQuota(
+        ms,
+        `DELETE FROM _prisma_migrations WHERE migration_name = '${migration}'`,
+        migration,
+      );
+    });
+  });
+
+  describe.each([
+    ['20261124120000_category_type_relation', 'new_Category'],
+    ['20261010173910_schema_integrity', 'new_Bottle'],
+    ['20261010173910_schema_integrity', 'new_CocktailIngredient'],
+    ['20261010173910_schema_integrity', 'new_CocktailPreferredBottle'],
+  ])('pending rebuild %s leaving %s', (migration, table) => {
+    it.each([
+      [8, false],
+      [207, false],
+      [8, true],
+      [207, true],
+    ] as const)(
+      'keeps the residual table outside the quota at %i ms (rolled back: %s)',
+      async (ms, rolledBack) => {
+        const sql = migrationScript(migration);
+        const start = sql.indexOf('\nCREATE TABLE "' + table + '"');
+        expect(start).toBeGreaterThan(0);
+        const create = sql.slice(start, sql.indexOf(';', start) + 1);
+        const history = rolledBack
+          ? `INSERT INTO _prisma_migrations
+          (id, checksum, migration_name, rolled_back_at)
+          VALUES ('attempt', 'test', '${migration}', CURRENT_TIMESTAMP)`
+          : '';
+        await expectOutsideQuota(
+          ms,
+          create + history,
+          migrationNames[migrationNames.indexOf(migration) - 1],
+        );
+      },
+    );
+  });
+
+  it.each([
+    [8, 'CREATE INDEX NEW_CATEGORY ON User(email)'],
+    [207, 'CREATE VIEW new_category AS SELECT * FROM Category'],
+  ] as const)('protects a conflicting rebuild name at %i ms', async (ms, change) => {
+    await expectOutsideQuota(ms, change, tokenVersion);
+  });
+
+  const integrityMigration = '20261010173910_schema_integrity';
+  function throughIndex(name: string) {
+    const sql = migrationScript(integrityMigration);
+    const start = sql.indexOf('CREATE INDEX "' + name + '"');
+    expect(start).toBeGreaterThan(0);
+    return sql.slice(0, sql.indexOf(';', start) + 1);
+  }
+
+  it.each([
+    [8, false],
+    [207, false],
+    [8, true],
+    [207, true],
+  ] as const)(
+    'protects a surviving Category_type_idx at %i ms (rolled back: %s)',
+    async (ms, rolledBack) => {
+      const history = rolledBack
+        ? `INSERT INTO _prisma_migrations
+          (id, checksum, migration_name, rolled_back_at)
+          VALUES ('attempt', 'test', '${integrityMigration}', CURRENT_TIMESTAMP)`
+        : '';
+      await expectOutsideQuota(ms, throughIndex('Category_type_idx') + history, '0_init');
+    },
+  );
+
+  it.each([
+    ['CREATE INDEX BOTTLE_categoryId_idx ON User(email)', '0_init'],
+    ['CREATE VIEW Category_name_key AS SELECT * FROM User', '0_init'],
+    ['CREATE TABLE Unit_abbreviation_key (id)', '0_init'],
+    ['CREATE INDEX MenuBottleExclusion_bottleId_idx ON Category(name)', tokenVersion],
+    ['CREATE UNIQUE INDEX ApiToken_tokenHash_key ON User(email)', tokenVersion],
+  ])('protects another pending index conflict (%s)', async (sql, through) => {
+    await expectOutsideQuota(207, sql, through);
+  });
+
+  it('accepts indexes removed by the pending rebuild before recreation', async () => {
+    await withBackupFile(async (archive) => {
+      const { names } = populate(archive);
+      initialCopy(nameAt(7), throughIndex('CocktailIngredient_unitId_idx'), '0_init');
+      initialCopy(nameAt(8), undefined, tokenVersion);
+      await restoreBackup(archive);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
+    });
+  });
+
+  it('accepts conditional indexes and unrelated tables', async () => {
+    await withBackupFile(async (archive) => {
+      const { names } = populate(archive);
+      initialCopy(
+        nameAt(7),
+        'CREATE UNIQUE INDEX Category_name_key ON Category(name); CREATE TABLE new_Other(id)',
+        '0_init',
+      );
+      await restoreBackup(archive);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
+    });
+  });
+
+  it('requires complete unique column groups on the right table', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const replacements = [
+        'CREATE INDEX User_email_key ON User(email)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email) WHERE id > 0',
+        'CREATE UNIQUE INDEX User_email_key ON User(email COLLATE NOCASE)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email, id)',
+        'CREATE UNIQUE INDEX User_email_key ON User(email, lower(email))',
+        'CREATE TABLE Other(email TEXT); CREATE UNIQUE INDEX User_email_key ON Other(email)',
+      ];
+      for (const [i, sql] of replacements.entries()) {
+        const name = nameAt(200 + i);
+        initialCopy(name, 'DROP INDEX User_email_key; ' + sql);
+        protectedFiles.push(name);
+      }
+      initialCopy(
+        nameAt(7),
+        'DROP INDEX MenuBottle_menuId_bottleId_key; CREATE UNIQUE INDEX swapped ON MenuBottle(bottleId, menuId)',
+      );
+      initialCopy(
+        nameAt(8),
+        'DROP INDEX MenuCocktail_menuId_cocktailId_key; CREATE UNIQUE INDEX wrong ON MenuCocktail(menuId, cocktailId, position)',
+      );
+      protectedFiles.push(nameAt(8));
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  const rolledBack = `INSERT INTO _prisma_migrations
+    (id, checksum, migration_name, finished_at, rolled_back_at)
+    VALUES ('attempt', 'test', '${tokenVersion}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;
+
+  it('counts completed history before and after tokenVersion and ignores rolled-back attempts', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      initialCopy(nameAt(10), undefined, beforeToken);
+      initialCopy(nameAt(11), rolledBack, beforeToken);
+      initialCopy(nameAt(12), rolledBack, tokenVersion);
+      initialCopy(nameAt(13), undefined, tokenVersion);
+      initialCopy(nameAt(14), undefined, latest);
+      initialCopy(
+        nameAt(15),
+        rolledBack + "; UPDATE _prisma_migrations SET finished_at = NULL WHERE id = 'attempt'",
+        beforeToken,
+      );
+      const read = vi.spyOn(fs, 'readFileSync');
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...names.slice(1), generation(500)]);
+      for (const migration of migrationNames) {
+        const script = path.join(PRISMA_DIR, 'migrations', migration, 'migration.sql');
+        expect(read.mock.calls.filter(([source]) => source === script)).toHaveLength(1);
+      }
+    });
+  });
+
+  it('preserves ambiguous history and contradictions in later migrations', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const protectedFiles = names.slice(1);
+      const changes = [
+        `UPDATE _prisma_migrations SET migration_name = '0_init' WHERE migration_name = '${tokenVersion}'`,
+        "UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name = '0_init'",
+        "DELETE FROM _prisma_migrations WHERE migration_name = '0_init'",
+        "UPDATE _prisma_migrations SET migration_name = '../untrusted' WHERE migration_name = '0_init'",
+        'DELETE FROM _prisma_migrations',
+        'UPDATE _prisma_migrations SET rolled_back_at = CURRENT_TIMESTAMP',
+        'ALTER TABLE _prisma_migrations RENAME TO ledger; CREATE VIEW _prisma_migrations AS SELECT * FROM ledger',
+        'ALTER TABLE _prisma_migrations DROP COLUMN rolled_back_at',
+        'DROP INDEX ApiToken_tokenHash_key',
+        'ALTER TABLE Menu DROP COLUMN compositionVersion',
+        'DROP TABLE AppState',
+      ];
+      for (const [i, sql] of changes.entries()) {
+        const name = nameAt(200 + i);
+        initialCopy(name, sql, latest);
+        protectedFiles.push(name);
+      }
+      const hashes = protectedFiles.map(hash);
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([...protectedFiles, generation(500)].sort());
+      expect(protectedFiles.map(hash)).toEqual(hashes);
+    });
+  });
+
+  it('only reads the required migration scripts once the quota is exceeded', async () => {
+    await withBackupFile(async (zipPath) => {
+      initialCopy(nameAt(50), undefined, beforeToken);
+      const read = vi.spyOn(fs, 'readFileSync');
+      const scripts = () =>
+        read.mock.calls
+          .map(([source]) => String(source))
+          .filter((source) => path.basename(source) === 'migration.sql');
+      await restoreBackup(zipPath);
+      expect(scripts()).toEqual([]);
+      populate(zipPath);
+      await restoreBackup(zipPath);
+      expect(scripts()).toEqual(
+        migrationNames.map((name) => path.join(PRISMA_DIR, 'migrations', name, 'migration.sql')),
+      );
+      expect(fs.existsSync(file(nameAt(50)))).toBe(false);
+    });
+  });
+
+  it.each(['missing tables', 'missing indexes'])(
+    'preserves every copy when the bundled baseline is incomplete (%s)',
+    async (missing) => {
+      await withBackupFile(async (zipPath) => {
+        const { names } = populate(zipPath);
+        const hashes = names.map(hash);
+        const baselinePath = path.join(PRISMA_DIR, 'migrations/0_init/migration.sql');
+        const truncated =
+          missing === 'missing tables'
+            ? 'CREATE TABLE User(id INTEGER);'
+            : migrationScript('0_init').split('-- CreateIndex')[0];
+        const read = fs.readFileSync;
+        vi.spyOn(fs, 'readFileSync').mockImplementation((source, options) =>
+          source === baselinePath ? truncated : read(source, options),
+        );
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await restoreBackup(zipPath);
+        expect(warn.mock.calls).toEqual([
+          ['Pre-restore retention failed. Check the backups directory.'],
+        ]);
+        expect(preRestoreCopies().sort()).toEqual([...names, generation(500)]);
+        expect(names.map(hash)).toEqual(hashes);
+        expect(writesPaused()).toBe(false);
+      });
+    },
+  );
+
+  it('counts an unsuffixed 0_init copy without migration history until it ages out', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      const original = nameAt(99);
+      initialCopy(original);
+      const digest = hash(original);
+      // Eight newer existing copies, plus the next restore, leave one slot.
+      fs.renameSync(file(names[0]), file(nameAt(97)));
+      fs.renameSync(file(names[1]), file(nameAt(98)));
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([original, ...names.slice(2), generation(500)]);
+      expect(hash(original)).toBe(digest);
+      vi.setSystemTime(new Date(now.getTime() + 1));
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([
+        ...names.slice(2),
+        generation(500),
+        generation(501),
+      ]);
+    });
+  });
+
+  it('refuses a saturated timestamp even if earlier numbers are free', async () => {
+    await withBackupFile(async (zipPath) => {
+      const saturated = 'pre-restore-20261229-080000500-999999.db';
+      fs.writeFileSync(file(saturated), 'unknown');
+      const digest = hash(saturated);
+      await seedCocktail({ name: 'Previous' });
+      await expect(restoreBackup(zipPath)).rejects.toThrow('Pre-restore copy failed');
+      expect(fs.readdirSync(preRestoreDir)).toEqual([saturated]);
+      expect(hash(saturated)).toBe(digest);
+      expect(await cocktailNames()).toEqual(['Previous']);
+      vi.setSystemTime(new Date(now.getTime() + 1));
+      await restoreBackup(zipPath);
+      await checkCopy(generation(501), 'Previous');
+      expect(hash(saturated)).toBe(digest);
+    });
+  });
+
+  it('orders by valid UTC names and leaves questionable entries and their journals untouched', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names, bytes } = populate(zipPath);
+      fs.utimesSync(file(names[0]), now, new Date('2030-01-01'));
+      const foreign = await sqliteFileWith(['CREATE TABLE Other (id INTEGER PRIMARY KEY)']);
+      const namesakes = await sqliteFileWith(
+        ['User', 'Cocktail', 'Bottle', 'Menu'].map((name) => `CREATE TABLE ${name} (id INTEGER)`),
+      );
+      const corrupt = await withDatabaseFile(bytes, (client) =>
+        runStatements(client, breakIntegrity),
+      );
+      const broken = await withDatabaseFile(bytes, (client) =>
+        runStatements(client, [
+          'PRAGMA foreign_keys = OFF',
+          'CREATE TABLE Missing (id INTEGER REFERENCES User(id))',
+          'INSERT INTO Missing VALUES (-1)',
+        ]),
+      );
+      const untouched = new Map([
+        ['pre-migrate-20261229-080000.db', bytes],
+        ['pre-restore-manual.db', bytes],
+        ['pre-restore-20260230-080000000.db', bytes],
+        ['pre-restore-20261229-250000000.db', bytes],
+        ['pre-restore-20261229-080000000-000000.db', bytes],
+        ['archive.zip', fs.readFileSync(zipPath)],
+        [nameAt(1), foreign],
+        [nameAt(2), bytes],
+        [nameAt(3), broken.bytes],
+        [nameAt(6), namesakes],
+        [nameAt(7), corrupt.bytes],
+        [nameAt(200), Buffer.alloc(0)],
+        [nameAt(201), bytes.subarray(0, bytes.length - 1)],
+        [nameAt(202), Buffer.concat([bytes, Buffer.from('extra')])],
+        [nameAt(203), foreign],
+        [nameAt(204), broken.bytes],
+        [nameAt(205), Buffer.alloc(bytes.length, 1)],
+        [nameAt(206), corrupt.bytes],
+      ]);
+      for (const [i, suffix] of ['-wal', '-shm', '-journal'].entries()) {
+        untouched.set(nameAt(210 + i), bytes);
+        untouched.set(nameAt(210 + i) + suffix, Buffer.from('private journal'));
+      }
+      for (const [name, content] of untouched) fs.writeFileSync(file(name), content);
+      fs.linkSync(file(nameAt(2)), file(nameAt(220)));
+      fs.symlinkSync(file(names[5]), file(nameAt(4)));
+      fs.symlinkSync(file(names[5]), file(nameAt(221)));
+      fs.mkdirSync(file(nameAt(5)));
+      const before = fs.readdirSync(preRestoreDir);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await restoreBackup(zipPath);
+
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual(
+        [...before.filter((name) => name !== names[0]), generation(500)].sort(),
+      );
+      for (const [name, content] of untouched)
+        expect(fs.readFileSync(file(name)).equals(content)).toBe(true);
+      expect(fs.lstatSync(file(nameAt(4))).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(file(nameAt(2))).nlink).toBe(2);
+      expect(warn.mock.calls).toEqual([['Pre-restore retention skipped questionable copies.']]);
+    });
+  });
+
+  it('refuses a linked backup directory before replacing anything', async () => {
+    await withBackupFile(async (zipPath) => {
+      await seedCocktail({ name: 'Previous' });
+      const other = fs.mkdtempSync(preRestoreDir + '-other-');
+      fs.rmdirSync(preRestoreDir);
+      fs.symlinkSync(other, preRestoreDir);
+      try {
+        await expect(restoreBackup(zipPath)).rejects.toThrow();
+        expect(fs.readdirSync(other)).toEqual([]);
+        expect(await cocktailNames()).toEqual(['Previous']);
+        expect(writesPaused()).toBe(false);
+      } finally {
+        fs.rmSync(other, { recursive: true });
+      }
+    });
+  });
+
+  it('skips an occupied sidecar and rolls back from the suffixed copy', async () => {
+    await withBackupFile(async (zipPath) => {
+      const journal = file(nameAt(500) + '-wal');
+      fs.writeFileSync(journal, 'private');
+      await seedCocktail({ name: 'Previous' });
+      vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
+      await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
+      expect(fs.readFileSync(journal, 'utf8')).toBe('private');
+      expect(fs.existsSync(file(nameAt(500)))).toBe(false);
+      await checkCopy(generation(500, '-000001'), 'Previous');
+      expect(await cocktailNames()).toEqual(['Previous']);
+    });
+  });
+
+  it('publishes only a complete file and never overwrites a name taken during publication', async () => {
+    await withBackupFile(async (zipPath) => {
+      await seedCocktail({ name: 'Previous' });
+      const reserved = entry(generation(500));
+      const next = generation(500, '-000001');
+      const mkdir = fs.mkdirSync;
+      let published = false;
+      vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+        if (target === reserved) fs.writeFileSync(reserved, 'private', { flag: 'wx' });
+        if (target === marker(next)) {
+          expect(fs.readFileSync(file(next)).equals(fs.readFileSync(dbPath))).toBe(true);
+          expect(preRestoreCopies()).toEqual([]);
+          expect(options).not.toEqual(expect.objectContaining({ recursive: true }));
+          published = true;
+        }
+        return mkdir(target, options);
+      });
+      const copy = vi.spyOn(fs, 'copyFileSync');
+      await restoreBackup(zipPath);
+      expect(published).toBe(true);
+      expect(copy).toHaveBeenCalledWith(dbPath, file(next), fs.constants.COPYFILE_EXCL);
+      expect(fs.readFileSync(reserved, 'utf8')).toBe('private');
+      await checkCopy(generation(500, '-000001'), 'Previous');
+    });
+  });
+
+  it.each(['unsupported links', 'constant count', 'zero count', 'hidden alias'])(
+    'restores without pruning with %s',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names } = populate(zipPath);
+        await seedCocktail({ name: 'Previous' });
+        fs.unlinkSync(file(names[1]));
+        fs.linkSync(file(names[0]), file(names[1]));
+        const digests = names.map(hash);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        if (failure === 'unsupported links') {
+          vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+            throw Object.assign(new Error('private'), { code: 'ENOTSUP' });
+          });
+        } else {
+          const stat = fs.lstatSync;
+          vi.spyOn(fs, 'lstatSync').mockImplementation((target, options) => {
+            const value = stat(target, options);
+            if (
+              value?.isFile() &&
+              options?.bigint &&
+              String(target).startsWith(preRestoreDir) &&
+              (failure !== 'hidden alias' ||
+                path.basename(String(target)).startsWith('pre-restore-'))
+            ) {
+              Object.assign(value, { nlink: failure === 'zero count' ? 0n : 1n });
+            }
+            return value;
+          });
+        }
+        await restoreBackup(zipPath);
+        expect(await cocktailNames()).toEqual([]);
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+        expect(names.map(hash)).toEqual(digests);
+        expect(warn.mock.calls).toEqual([
+          [
+            failure === 'hidden alias'
+              ? 'Pre-restore retention failed. Check the backups directory.'
+              : 'Pre-restore retention skipped unverified historical copies.',
+          ],
+        ]);
+        await checkCopy(generation(500), 'Previous');
+      });
+    },
+  );
+
+  it.each(['write', 'short copy', 'publication', 'occupied marker', 'occupied payload'])(
+    'recovers without a purge after failed %s',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names } = populate(zipPath);
+        await seedCocktail({ name: 'Previous' });
+        const first = generation(500);
+        if (failure === 'publication' || failure === 'occupied marker') {
+          const mkdir = fs.mkdirSync;
+          vi.spyOn(fs, 'mkdirSync').mockImplementation((target, options) => {
+            if (target === marker(first)) {
+              if (failure === 'publication') throw new Error('marker failed');
+              fs.writeFileSync(target, 'private', { flag: 'wx' });
+            }
+            return mkdir(target, options);
+          });
+        } else {
+          const copy = fs.copyFileSync;
+          vi.spyOn(fs, 'copyFileSync').mockImplementationOnce((from, to, mode) => {
+            fs.writeFileSync(to, 'partial');
+            if (failure === 'occupied payload') return copy(from, to, mode);
+            if (failure === 'write') throw new Error('disk full');
+          });
+        }
+        await expect(restoreBackup(zipPath)).rejects.toThrow(
+          'Pre-restore copy failed before replacement. Check the backups directory.',
+        );
+        expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, first]);
+        if (failure === 'occupied marker')
+          expect(fs.readFileSync(marker(first), 'utf8')).toBe('private');
+        else expect(fs.existsSync(marker(first))).toBe(false);
+        if (failure === 'occupied payload')
+          expect(fs.readFileSync(file(first), 'utf8')).toBe('partial');
+        expect(await cocktailNames()).toEqual(['Previous']);
+        expect(writesPaused()).toBe(false);
+        await restoreBackup(zipPath);
+        await checkCopy(generation(500, '-000001'), 'Previous');
+        expect(fs.existsSync(file(first))).toBe(true);
+      });
+    },
+  );
+
+  it('keeps every previous copy and the rollback source when reconnection fails', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      await seedCocktail({ name: 'Previous' });
+      vi.spyOn(prisma, '$connect').mockRejectedValueOnce(new Error('connect failed'));
+      await expect(restoreBackup(zipPath)).rejects.toThrow('connect failed');
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+      await checkCopy(generation(500), 'Previous');
+      expect(await cocktailNames()).toEqual(['Previous']);
+      expect(writesPaused()).toBe(false);
+    });
+  });
+
+  it('keeps the current copy when the clock goes backwards', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath, 501);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await seedCocktail({ name: 'Previous' });
+      await restoreBackup(zipPath);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([generation(500), ...names]);
+      await checkCopy(generation(500), 'Previous');
+    });
+  });
+
+  it.each(['listing fails', 'validation copy fails', 'rollback copy changes'])(
+    'preserves all files after reconnect if %s',
+    async (failure) => {
+      await withBackupFile(async (zipPath) => {
+        const { names, bytes } = populate(zipPath);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const duplicate = vi.spyOn(fs.promises, 'copyFile');
+        const reconnect = prisma.$connect.bind(prisma);
+        vi.spyOn(prisma, '$connect').mockImplementationOnce(async () => {
+          await reconnect();
+          if (failure === 'listing fails') {
+            const read = fs.readdirSync;
+            vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
+              if (dir === preRestoreDir) throw new Error('private');
+              return read(dir, options);
+            });
+          } else if (failure === 'validation copy fails') {
+            duplicate.mockRejectedValueOnce(new Error('private'));
+          } else {
+            fs.renameSync(file(generation(500)), file('saved.db'));
+            fs.writeFileSync(file(generation(500)), bytes);
+          }
+        });
+        await seedCocktail({ name: 'Previous' });
+        await restoreBackup(zipPath);
+        expect(warn.mock.calls).toEqual([
+          ['Pre-restore retention failed. Check the backups directory.'],
+        ]);
+        if (failure === 'validation copy fails') expect(duplicate).toHaveBeenCalledOnce();
+        for (const [, target] of duplicate.mock.calls)
+          expect(fs.existsSync(path.dirname(String(target)))).toBe(false);
+        vi.restoreAllMocks();
+        expect(preRestoreCopies().sort()).toEqual([...names, generation(500)]);
+        expect(await cocktailNames()).toEqual([]);
+        expect(writesPaused()).toBe(false);
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'rejects concurrent backups before authentication throughout retention (deletion fails: %s)',
+    async (fail) => {
+      const stale = await currentSessionHeader();
+      const backup = await exportBackup();
+      const { names } = populate(backup);
+      const checking = gate();
+      const copy = fs.promises.copyFile;
+      vi.spyOn(fs.promises, 'copyFile').mockImplementationOnce(async (...args) => {
+        await checking.wait();
+        return copy(...args);
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      if (fail) {
+        const unlink = fs.unlinkSync;
+        vi.spyOn(fs, 'unlinkSync').mockImplementation((target) => {
+          if (target === file(names[0])) throw new Error('private');
+          unlink(target);
+        });
+      }
+      const restoring = importBackup(backup);
+      try {
+        await Promise.race([
+          checking.held,
+          restoring.then(() => {
+            throw new Error('Retention did not start');
+          }),
+        ]);
+        const fresh = await currentSessionHeader();
+        await request.get('/api/health').expect(200);
+        await request.get('/api/cocktails').set(fresh).expect(200);
+        await request.put('/api/settings').set(fresh).send({ siteName: 'Available' }).expect(200);
+        expect(() => beginExport()).toThrow('errors.restoreInProgress');
+        const auth = vi.spyOn(prisma.user, 'findUnique');
+        const upload = vi.spyOn(fs, 'createWriteStream');
+        for (const [headers, language, message] of [
+          [stale, 'fr', fr.errors.restoreInProgress],
+          [fresh, 'en', en.errors.restoreInProgress],
+        ] as const) {
+          const second = await request
+            .post('/api/backup/import')
+            .set(headers)
+            .set('Accept-Language', language)
+            .attach('backup', backup, 'backup.zip');
+          const download = await request
+            .get('/api/backup/export')
+            .set(headers)
+            .set('Accept-Language', language);
+          for (const response of [second, download]) {
+            expect.soft(response.status).toBe(409);
+            expect.soft(response.body).toEqual({ error: message });
+          }
+        }
+        expect.soft(auth).not.toHaveBeenCalled();
+        expect.soft(upload).not.toHaveBeenCalled();
+      } finally {
+        checking.release();
+        expect((await restoring).status).toBe(200);
+      }
+      expect(warn).toHaveBeenCalledTimes(fail ? 1 : 0);
+      expect(preRestoreCopies()).toHaveLength(fail ? 11 : 10);
+      expect((await prisma.siteSettings.findFirstOrThrow()).siteName).toBe('Available');
+      vi.restoreAllMocks();
+      expect((await requestExport()).status).toBe(200);
+      expect((await importBackup(backup)).status).toBe(200);
+      expect(preRestoreCopies()).toHaveLength(10);
+    },
+  );
+
+  it('resumes service before pruning and retries a failed deletion on the next success', async () => {
+    await withBackupFile(async (zipPath) => {
+      const { names } = populate(zipPath);
+      await seedCocktail({ name: 'Previous' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const unlink = fs.unlinkSync;
+      let paused: boolean | undefined;
+      let overlap: Promise<unknown> | undefined;
+      vi.spyOn(fs, 'unlinkSync').mockImplementation((target) => {
+        if (target !== file(names[0])) return unlink(target);
+        paused = writesPaused();
+        overlap = restoreBackup(zipPath).catch((error: unknown) => error);
+        throw new Error('private');
+      });
+      await restoreBackup(zipPath);
+      expect(paused).toBe(false);
+      expect(await overlap).toMatchObject({ status: 409 });
+      expect(warn.mock.calls).toEqual([
+        ['Pre-restore retention failed. Check the backups directory.'],
+      ]);
+      expect(await cocktailNames()).toEqual([]);
+      expect(fs.readdirSync(preRestoreDir).sort()).toEqual([...names, generation(500)]);
+      await checkCopy(generation(500), 'Previous');
+      vi.restoreAllMocks();
+      vi.setSystemTime(new Date(now.getTime() + 1));
+      await restoreBackup(zipPath);
+      expect(preRestoreCopies().sort()).toEqual([
+        ...names.slice(2),
+        generation(500),
+        generation(501),
+      ]);
+    });
+  });
 });
 
 describe('backup restore', () => {
@@ -2956,7 +4654,7 @@ describe('backup restore', () => {
     expect(await cocktailNames()).toEqual(['Mojito']);
     const list = await request.get('/api/cocktails').set(await currentSessionHeader());
     expect(list.status).toBe(200);
-    expect(preRestoreCopies().length).toBe(copiesBefore.length + 1);
+    expect(preRestoreCopies().filter((name) => !copiesBefore.includes(name))).toHaveLength(1);
     expect(restoreLeftovers()).toEqual([]);
   });
 
@@ -3096,7 +4794,7 @@ describe('backup restore', () => {
       const leftover = uploadDirContent().filter((name) => name.startsWith('.pre-restore-'));
       expect(leftover).toHaveLength(1);
       expect(uploadDirContent().filter((name) => !name.startsWith('.'))).toEqual(['restored.jpg']);
-      expect(warn).toHaveBeenCalled();
+      expect(warn.mock.calls).toEqual([['Restore cleanup failed for the previous uploads.']]);
     } finally {
       spy.mockRestore();
       warn.mockRestore();
@@ -3297,6 +4995,86 @@ describe('concurrent backup restores and exports', () => {
     return { held, release };
   }
 
+  it('simulates an evening on each side of a restore but never during the switch', async () => {
+    const saved = await seedBottle({ capacityMl: 600, remainingPercent: 100 });
+    const unit = await seedUnit();
+    const source = { sourceType: 'BOTTLE' as const, bottleId: saved.id };
+    const a = await seedCocktailUsing('A', unit.id, [{ ...source, quantity: 5 }]);
+    const b = await seedCocktailUsing('B', unit.id, [{ ...source, quantity: 4 }]);
+    const recipes = [
+      { cocktailId: a.id, glasses: 4 },
+      { cocktailId: b.id, glasses: 3 },
+    ];
+    const simulate = (headers: { Authorization: string }) =>
+      request.post('/api/availability/evening').set(headers).send({ recipes });
+    const session = await currentSessionHeader();
+    const reader = await seedApiToken({ scope: 'READ_ONLY' });
+    const writer = await seedApiToken({ scope: 'READ_WRITE' });
+
+    await withBackupFile(async (archive) => {
+      const live = await prisma.bottle.update({
+        where: { id: saved.id },
+        data: { remainingPercent: 50 },
+      });
+      const switching = holdNextRestore();
+      const retaining = gate();
+      const retain = restoreCopies.retainRestoreCopies;
+      vi.spyOn(restoreCopies, 'retainRestoreCopies').mockImplementationOnce(async (copy) => {
+        await retaining.wait();
+        await retain(copy);
+      });
+      // Keep preparation waiting for a previously admitted write.
+      const finishWrite = requireAccess('write');
+      const restoring = restoreBackup(archive);
+      try {
+        expect(writesPaused()).toBe(true);
+        const prepared = await simulate(session);
+        expect.soft(prepared.status).toBe(200);
+        expect.soft(prepared.body).toMatchObject({
+          feasible: false,
+          volumes: [{ sourceId: saved.id, requiredMl: 320, availableMl: 300, missingMl: 20 }],
+        });
+        expectDocumentedResponse(prepared);
+        for (const token of [reader, writer]) {
+          expectDocumentedResponse(await simulate(token.header).expect(403));
+        }
+        expect(await prisma.bottle.findMany()).toEqual([live]);
+        finishWrite();
+
+        await Promise.race([switching.held, restoring]);
+        const auth = vi.spyOn(prisma.user, 'findUnique');
+        const calculation = vi.spyOn(availability, 'simulateEvening');
+        const blocked = await simulate(session).expect(503);
+        expectDocumentedResponse(blocked);
+        for (const token of [reader, writer]) await simulate(token.header).expect(403);
+        expect(auth).not.toHaveBeenCalled();
+        expect(calculation).not.toHaveBeenCalled();
+        switching.release();
+
+        await Promise.race([retaining.held, restoring]);
+        expect(restoreInProgress()).toBe(true);
+        expect(writesPaused()).toBe(false);
+        expectDocumentedResponse(await simulate(session).expect(401));
+        for (const token of [reader, writer]) await simulate(token.header).expect(403);
+        const fresh = await currentSessionHeader();
+        const restored = await simulate(fresh).expect(200);
+        expect(calculation).toHaveBeenCalledTimes(1);
+        expectDocumentedResponse(restored);
+        expect(restored.body).toMatchObject({
+          feasible: true,
+          volumes: [{ sourceId: saved.id, requiredMl: 320, availableMl: 600, missingMl: 0 }],
+        });
+        expect(await prisma.bottle.findMany()).toEqual([saved]);
+        await request.get('/api/backup/export').set(fresh).expect(409);
+      } finally {
+        finishWrite();
+        switching.release();
+        retaining.release();
+        await restoring;
+      }
+    });
+  });
+
   it('refuses writes and photo replacements during the switch', async () => {
     const imagePath = await storeUploadedImage(await testImage());
     const cocktail = await seedCocktail({ imagePath });
@@ -3378,6 +5156,9 @@ describe('concurrent backup restores and exports', () => {
       await vi.waitFor(async () => {
         await request.get('/api/health').expect(200);
       });
+      // Health resumes before retention. The disconnected client has no
+      // response left to await, so explicitly drain the restore before teardown.
+      await vi.waitFor(() => expect(restoreInProgress()).toBe(false));
     }
     expect(await cocktailNames()).toEqual(['Recovered']);
     expect(restoreLeftovers()).toEqual([]);
@@ -3744,7 +5525,10 @@ describe('concurrent backup restores and exports', () => {
       await unreadExport.closed;
       authentication.release();
       expect((await importBackup(backup)).status).toBe(200);
-      expect(createDir).not.toHaveBeenCalled();
+      // The successful import creates its own staging and validation directories.
+      expect(
+        createDir.mock.calls.map(([prefix]) => path.basename(String(prefix))),
+      ).not.toContainEqual(expect.stringMatching(/^carta-snapshot-/));
     } finally {
       authentication.release();
       unreadExport.stop();
@@ -4191,11 +5975,22 @@ describe('backup and API tokens', () => {
 
   it('should restore a backup made before the table existed', async () => {
     const { header } = await seedApiToken();
+    // The manual audit flags these names, but neither breaks a foreign key.
+    await seedCategory({ name: 'Rum' });
+    await seedCategory({ name: 'RUM' });
+    const menu = await seedMenu();
+    const cocktail = await seedCocktail();
+    const entry = await addCocktailToMenu(menu.id, cocktail.id, { menuSectionId: null });
     const backup = await withDatabaseChanged(await exportBackup(), ['DROP TABLE "ApiToken"']);
+    await prisma.menuCocktail.deleteMany();
+    await prisma.category.deleteMany();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(200);
+    expect(res.body.restartRecommended).toBe(true);
+    expect(await prisma.menuCocktail.findMany()).toEqual([entry]);
+    expect(await prisma.category.count()).toBe(2);
     // Before the restart: "Sign out everywhere" still ends the sessions, without the table
     const session = await currentSessionHeader();
     const logoutAll = await request.post('/api/auth/logout-all').set(session);
@@ -4359,15 +6154,105 @@ describe('backup and the plurals of units (E-69)', () => {
 
 describe('backup import validation', () => {
   const validMetadata = JSON.stringify({ version: 1 });
+  const migrationsDir = path.join(PRISMA_DIR, 'migrations');
+
+  function traceMigrationReads(firstFailure?: Error) {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn');
+    const read = fs.readdirSync;
+    const phases: string[] = [];
+    vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
+      // Trace ZIP validation only. Retention lists scripts independently after reconnect.
+      if (dir === migrationsDir && writesPaused()) {
+        // Only the second lookup sees the photo staging directory.
+        const staged = read(config.uploadDir).some((name) =>
+          name.startsWith(UPLOADS_STAGING_PREFIX),
+        );
+        phases.push(staged ? 'after staging' : 'before staging');
+        if (firstFailure && phases.length === 1 && !staged) throw firstFailure;
+      }
+      return read(dir, options);
+    });
+
+    return {
+      error,
+      expectReads(...expected: string[]) {
+        expect(phases).toEqual(expected);
+        expect(warn).not.toHaveBeenCalled();
+      },
+    };
+  }
 
   // Multer gives the received archive a temporary name of 32 hex digits.
   function isReceivedArchive(file: string): boolean {
     return /^[0-9a-f]{32}$/.test(path.basename(file));
   }
 
+  function trackReceivedArchive() {
+    const stat = vi.spyOn(fs, 'statSync');
+    return () => {
+      const received = stat.mock.calls.map(([file]) => String(file)).find(isReceivedArchive);
+      expect(received).toBeDefined();
+      expect(fs.existsSync(received!)).toBe(false);
+    };
+  }
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each(['temporary folder', 'final folder', 'root alias'])(
+    'keeps live data on a transient encoder failure before a %s and permits retry',
+    async (obstacle) => {
+      const modern = await storeUploadedImage(await testImage());
+      await seedCocktail({ imagePath: modern });
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      const copy = 'saved-480.webp';
+      const alias = copy.toUpperCase();
+      const folder = obstacle === 'final folder' ? copy : `.${copy}.partial`;
+      const name =
+        obstacle === 'root alias' ? alias : `${folder}/${derivedVariantNames(modern)[0]}`;
+      const blocked = withEntries(backup, { [`uploads/${name}`]: 'different bytes' });
+      if (obstacle === 'root alias') foldSpelling(alias, copy);
+      const failure = new Error('Encoder failed on /private/photo');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const expectRemoved = trackReceivedArchive();
+      vi.spyOn(sharp.prototype, 'webp').mockImplementationOnce(() => {
+        throw failure;
+      });
+
+      const refused = await importBackup(blocked);
+      if (refused.status === 200) await backfillImageVariants(prisma);
+      expect(refused.status).toBe(500);
+      expect(refused.body).toEqual({ error: en.errors.serverError });
+      expect(log).toHaveBeenCalledExactlyOnceWith(failure);
+      expectRemoved();
+      expect(writesPaused()).toBe(false);
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      const retry = await importBackup(blocked);
+      expect(retry.status).toBe(400);
+      expect(retry.body.error).toBe(
+        obstacle === 'root alias'
+          ? en.errors.backupPhotoNameCollision
+          : en.errors.backupPhotoPathConflict,
+      );
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+      const restored = await importBackup(backup);
+      expect(restored.status).toBe(200);
+      await backfillImageVariants(prisma);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(await sharp(uploadedFile(copy)).metadata()).toMatchObject({
+        format: 'webp',
+        width: 64,
+      });
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
 
   it('should answer 400 JSON without a file', async () => {
     const res = await request.post('/api/backup/import').set(authHeader());
@@ -4424,6 +6309,19 @@ describe('backup import validation', () => {
         }),
     ],
     [
+      'whose database fails the integrity check',
+      async () => {
+        const backup = await withDatabaseChanged(await exportBackup(), breakIntegrity);
+        const bytes = new AdmZip(backup).getEntry('database.db')!.getData();
+        const { result } = await withDatabaseFile(
+          bytes,
+          (client) => client.$queryRaw`PRAGMA integrity_check`,
+        );
+        expect(result).toEqual([{ integrity_check: 'CHECK constraint failed in Checked' }]);
+        return backup;
+      },
+    ],
+    [
       'whose database misses the application tables',
       async () =>
         zipWith({
@@ -4435,13 +6333,17 @@ describe('backup import validation', () => {
     const backup = await buildBackup();
     await seedCocktail({ name: 'Mojito' });
     fs.writeFileSync(path.join(config.uploadDir, 'kept.jpg'), 'kept bytes');
+    const { expectReads, error } = traceMigrationReads();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe(
-      'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
-    );
+    expect(res.body).toEqual({
+      error:
+        'This file is not a Carta Cocktail backup: choose the ZIP archive downloaded with "Export Backup" from this application',
+    });
+    expectReads();
+    expect(error).not.toHaveBeenCalled();
     expect(await cocktailNames()).toEqual(['Mojito']);
     expect(uploadDirContent()).toEqual(['kept.jpg']);
     expect(restoreLeftovers()).toEqual([]);
@@ -4545,16 +6447,14 @@ describe('backup import validation', () => {
       await seedCocktail({ name: 'Live' });
       const copiesBefore = preRestoreCopies();
       const disconnect = vi.spyOn(prisma, '$disconnect');
-      const stat = vi.spyOn(fs, 'statSync');
+      const expectArchiveRemoved = trackReceivedArchive();
 
       const res = await importBackup(backup, language);
 
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: expect.stringMatching(message) });
       expect(disconnect).not.toHaveBeenCalled();
-      const received = stat.mock.calls.map(([file]) => String(file)).find(isReceivedArchive);
-      expect(received).toBeDefined();
-      expect(fs.existsSync(received!)).toBe(false);
+      expectArchiveRemoved();
       expect(await cocktailNames()).toEqual(['Archived', 'Live']);
       expect(uploadDirContent()).toEqual(['aa.jpg']);
       expect(fs.readFileSync(uploadedFile('aa.jpg'))).toEqual(jpeg);
@@ -4572,16 +6472,188 @@ describe('backup import validation', () => {
     },
   );
 
+  it.each([
+    [
+      'en',
+      'Restore refused. Foreign key violations: 3. No data was replaced. Check a copy of the backup as described in docs/operations.md.',
+    ],
+    [
+      'fr',
+      'Restauration refusée. Nombre de violations de clés étrangères : 3. Aucune donnée remplacée. Vérifiez une copie de la sauvegarde en suivant docs/operations.md.',
+    ],
+  ])(
+    'refuses broken foreign keys before switching and accepts a healthy retry (%s)',
+    async (language, error) => {
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      // Two missing parents on one row count separately. Only the extracted copy is damaged.
+      const broken = await withDatabaseChanged(backup, [
+        'PRAGMA foreign_keys = OFF',
+        'INSERT INTO MenuCocktail (menuId, cocktailId) VALUES (91001, 91002)',
+        "INSERT INTO CocktailInstruction (cocktailId, stepNumber, text) VALUES (91003, 1, 'Private recipe')",
+      ]);
+      await withDatabaseFile(
+        new AdmZip(broken).getEntry('database.db')!.getData(),
+        async (client) => {
+          expect(await client.$queryRaw`PRAGMA integrity_check`).toEqual([
+            { integrity_check: 'ok' },
+          ]);
+          expect(await client.$queryRaw`PRAGMA foreign_key_check`).toHaveLength(3);
+        },
+      );
+      const expectArchiveRemoved = trackReceivedArchive();
+      const disconnect = vi.spyOn(prisma, '$disconnect');
+
+      const refused = await importBackup(broken, language);
+
+      expect(refused.status).toBe(400);
+      expect(expectContract(ApiError, refused.body)).toEqual({
+        error,
+        details: { foreignKeyViolations: 3 },
+      });
+      expect(disconnect).not.toHaveBeenCalled();
+      expectArchiveRemoved();
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      const restored = await importBackup(backup, language);
+      await backfillImageVariants(prisma);
+      expect(restored.status).toBe(200);
+      expect(await cocktailNames()).toEqual(['Saved']);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+
+  it('detects an orphan before token removal even if a table shadows the SQLite check', async () => {
+    const backup = await withDatabaseChanged(await exportBackup(), [
+      'CREATE TABLE pragma_foreign_key_check (id INTEGER)',
+      'PRAGMA foreign_keys = OFF',
+      `INSERT INTO ApiToken (userId, name, tokenHash, lastFour, scope, expiresAt)
+       VALUES (91001, 'Private name', 'unused', '0000', 'READ_ONLY', 0)`,
+    ]);
+
+    const res = await importBackup(backup);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: en.errors.backupForeignKeyViolations.replace('{{foreignKeyViolations}}', '1'),
+      details: { foreignKeyViolations: 1 },
+    });
+  });
+
+  it('skips both enumerations when the migrations folder is missing', async () => {
+    await recordMigration(latestAppMigration()!);
+    const backup = await exportBackup();
+    const exists = fs.existsSync;
+    const checks = vi
+      .spyOn(fs, 'existsSync')
+      .mockImplementation((file) => (file === migrationsDir ? false : exists(file)));
+    const { expectReads, error } = traceMigrationReads();
+
+    const res = await importBackup(backup);
+    await backfillImageVariants(prisma);
+
+    expect(checks.mock.calls.filter(([file]) => file === migrationsDir)).toHaveLength(2);
+    expectReads();
+    expect(error).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      message: en.backup.restored,
+      skippedFiles: 0,
+      restartRecommended: false,
+    });
+  });
+
+  it('keeps the existing invalid backup response for a different migration read error', async () => {
+    const backup = await exportBackup();
+    const failure = Object.assign(new Error('Read failed'), { code: 'EIO' });
+    const { expectReads, error } = traceMigrationReads(failure);
+
+    const res = await importBackup(backup);
+
+    expectReads('before staging');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: en.errors.invalidBackup });
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['en', en],
+    ['fr', fr],
+  ] as const)(
+    'reports denied migration access before replacement and accepts a manual retry (%s)',
+    async (language, messages) => {
+      await recordMigration(latestAppMigration()!);
+      const { backup, saved, session, apiToken, expectLive } = await exportThenReplaceCocktail();
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+      const failure = Object.assign(new Error('Access denied to /private/migrations'), {
+        code: 'EACCES',
+        path: '/private/migrations',
+      });
+      const { expectReads, error } = traceMigrationReads(failure);
+      const expectArchiveRemoved = trackReceivedArchive();
+      const open = vi.spyOn(fs, 'openSync');
+      const mkdir = vi.spyOn(fs, 'mkdirSync');
+      const disconnect = vi.spyOn(prisma, '$disconnect');
+      const log = vi.spyOn(console, 'log');
+      const refused = await importBackup(backup, language);
+
+      expectReads('before staging');
+      expect.soft(refused.status).toBe(500);
+      expect.soft(refused.body).toEqual({ error: messages.errors.serverError });
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        new Error(
+          'Restore validation failed before replacement: access denied listing migrations (EACCES)',
+        ),
+      );
+      expect(error.mock.calls[0][0]).not.toHaveProperty('cause');
+      expect(error.mock.calls[0][0]).not.toHaveProperty('path');
+      expect(log).not.toHaveBeenCalled();
+      expect(mkdir.mock.calls.map(([dir]) => String(dir))).not.toContainEqual(
+        expect.stringContaining(UPLOADS_STAGING_PREFIX),
+      );
+      expect(disconnect).not.toHaveBeenCalled();
+      expectArchiveRemoved();
+      expect(open).toHaveBeenCalledWith(expect.stringContaining(`${dbPath}.restore-`), 'r');
+      await expectLive();
+      await request.get('/api/units').set(apiToken).expect(200);
+
+      // The same bytes now reach both lookups and replace the live data.
+      const restored = await importBackup(backup, language);
+      await backfillImageVariants(prisma);
+      expectReads('before staging', 'before staging', 'after staging');
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(restored.status).toBe(200);
+      expect(restored.body).toEqual({
+        message: messages.backup.restored,
+        skippedFiles: 0,
+        restartRecommended: false,
+      });
+      expect(await cocktailNames()).toEqual(['Saved']);
+      expect(fs.readFileSync(uploadedFile('saved.jpg'))).toEqual(saved);
+      expect(fs.existsSync(uploadedFile('live.jpg'))).toBe(false);
+      await request.get('/api/auth/me').set(session).expect(401);
+      await request.get('/api/units').set(apiToken).expect(401);
+      expect(restoreLeftovers()).toEqual([]);
+    },
+  );
+
   it('should answer 400 for a backup made by a newer version of the application', async () => {
     await recordMigration('99999999999999_future');
     const backup = await exportBackup();
     await prisma.$executeRawUnsafe('DROP TABLE _prisma_migrations');
     await seedCocktail({ name: 'Mojito' });
+    const { expectReads, error } = traceMigrationReads();
 
     const res = await importBackup(backup);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/newer version/);
+    expect(res.body).toEqual({ error: en.errors.backupSchemaTooNew });
+    expectReads('before staging');
+    expect(error).not.toHaveBeenCalled();
     expect(await cocktailNames()).toEqual(['Mojito']);
   });
 });

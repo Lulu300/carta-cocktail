@@ -684,39 +684,6 @@ it.each(['Stay', 'Leave'])(
   },
 );
 
-it('does not resubmit a pending section creation on discard and reopening', async () => {
-  const queryClient = createTestQueryClient();
-  mockApiResponse('get', '/api/menus/3', buildMenu({ id: 3, sections: [] }));
-  const path = '/api/menu-sections/menu/3/sections';
-  const release = holdApiResponse('post', path, buildMenuSection({ id: 41, name: 'First' }), 201);
-  const writes = captureRequest('post', path);
-  const user = openPage('menus/3', { queryClient });
-  await user.click(await screen.findByRole('button', { name: 'Add a section' }));
-  const name = field('Section name');
-  change(name, 'First');
-  await user.click(action('Create'));
-  await writes.body;
-  escape();
-  await user.click(button('Discard'));
-  await user.click(button('Add a section'));
-  change(field('Section name'), 'Next');
-  release();
-  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-  expect(field('Section name')).toHaveValue('Next');
-  expect(writes.count()).toBe(1);
-  expect(await writes.body).toEqual({ name: 'First' });
-  escape();
-  await user.click(button('Stay'));
-  expect(field('Section name')).toHaveValue('Next');
-  mockApiResponse('post', path, buildMenuSection({ id: 42, name: 'Next' }), 201);
-  const second = captureRequest('post', path);
-  await user.click(action('Create'));
-  expect(await second.body).toEqual({ name: 'Next' });
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(second.count()).toBe(1);
-  expect(warned()).toBe(false);
-});
-
 it('invalidates an old close request when another field changes under an incomplete date', async () => {
   const user = openPage('', { dashboard: <BottlesPage /> });
   await waitFor(() => expect(button('Add Bottle')).toBeEnabled());

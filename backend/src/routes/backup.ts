@@ -9,6 +9,7 @@ import { BadRequestError, PayloadTooLargeError } from '../errors';
 import {
   MAX_BACKUP_UPLOAD_BYTES,
   beginExport,
+  removeRestoreArtifact,
   withBackupArchive,
   restoreBackup,
 } from '../services/backupService';
@@ -87,7 +88,7 @@ router.post(
     },
     responses: { 200: BackupRestoreResult },
     errors: {
-      400: 'Missing, invalid or newer backup, missing main photos, conflicting photo names, a photo of a sub-folder that cannot be put back there, more than 5,000 entries or over 500 MiB extracted.',
+      400: 'Missing, invalid or newer backup, foreign key violations (count in details.foreignKeyViolations), missing main photos, conflicting photo names, a photo of a sub-folder that cannot be put back there, more than 5,000 entries or over 500 MiB extracted.',
       409: 'Another restore or an export is running.',
     },
   }),
@@ -110,7 +111,7 @@ router.post(
       const { skippedFiles, restartRecommended } = await restoreBackup(req.file.path);
       res.json({ message: req.t('backup.restored'), skippedFiles, restartRecommended });
     } finally {
-      fs.rmSync(req.file.path, { force: true });
+      removeRestoreArtifact(req.file.path, 'uploaded ZIP');
     }
   },
 );

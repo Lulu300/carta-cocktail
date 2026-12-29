@@ -363,7 +363,17 @@ test.describe('on a 375 px phone', () => {
     await expect(original).toBeVisible();
     const printedCount = page.getByText('4', { exact: true });
     await expect(printedCount).toBeHidden();
+    const banner = page.getByRole('banner');
+    const navigation = page.getByRole('navigation');
+    const footer = page.getByRole('contentinfo');
+    await expect(banner).toBeVisible();
+    await expect(navigation).toBeVisible();
+    await expect(footer).toBeVisible();
     await page.emulateMedia({ media: 'print' });
+    await expect(banner).toBeHidden();
+    await expect(navigation).toBeHidden();
+    await expect(footer).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1, name: cocktailName })).toBeVisible();
     await expect(scaledCup).toBeVisible();
     await expect(page.getByRole('term')).toHaveText('0.0096 cup', { useInnerText: true });
     await expect(page.getByText('Number of glasses')).toBeVisible();

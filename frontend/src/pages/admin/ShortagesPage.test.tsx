@@ -1,15 +1,32 @@
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
-import { render, screen, within } from '../../test/test-utils';
+import { render, renderHook, screen, waitFor, within } from '../../test/test-utils';
 import userEvent from '@testing-library/user-event';
+import { http } from 'msw';
 import i18n from '../../i18n';
+import { qk } from '../../queries/keys';
+import { createQueryClient } from '../../queries/queryClient';
+import { useShortages } from '../../queries/shortages';
 import { axe } from '../../test/axe';
-import { buildCategoryType, buildShortage, buildShortageBottle } from '../../test/factories';
+import {
+  buildCategoryType,
+  buildIngredientListItem,
+  buildMenuSummary,
+  buildPublicCocktail,
+  buildPublicMenu,
+  buildShortage,
+  buildShortageBottle,
+  buildUnit,
+} from '../../test/factories';
+import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import { server } from '../../test/msw/server';
 import {
   captureRequest,
+  holdApiResponse,
   mockApiError,
   mockApiPending,
   mockApiResponse,
 } from '../../test/msw/utils';
+import IngredientsPage from './IngredientsPage';
 import ShortagesPage from './ShortagesPage';
 
 const vodka = buildShortage({
@@ -70,6 +87,226 @@ function getSection(card: HTMLElement, name: string): HTMLElement {
 function bottleItems(card: HTMLElement): HTMLElement[] {
   return within(card).queryAllByRole('listitem');
 }
+
+describe('ingredient availability in shortages', () => {
+  afterEach(clearToasts);
+
+  // One full bottle is below the 2.3-bottle threshold but enough for both recipes.
+  // Only the Mule needs ginger. The server puts unavailable recipes first.
+  const mule = { id: 31, name: 'Moscow Mule' };
+  const bothAvailable = {
+    ...vodka,
+    cocktails: [vodka.cocktails[1]!, { ...mule, isAvailable: true }],
+  };
+  const previewPath = '/api/ingredients/availability-impact';
+  const bulkPath = '/api/ingredients/bulk-availability';
+  const switchPath = '/api/ingredients/7';
+  const shortagesPath = '/api/shortages';
+
+  function expectRecipes(available: boolean) {
+    const section = getSection(getCard('Vodka'), 'Cocktails that use it (2)');
+    const rows = within(section).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual(
+      available ? ['Cosmopolitan', 'Moscow Mule'] : ['Moscow MuleUnavailable', 'Cosmopolitan'],
+    );
+  }
+
+  async function prepare(action: 'switch' | 'bulk' | 'undo', available: boolean) {
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    const ginger = buildIngredientListItem({
+      id: 7,
+      name: 'Ginger',
+      isAvailable: !available,
+      cocktails: [mule],
+    });
+    const mint = buildIngredientListItem({ id: 8, name: 'Mint', isAvailable: !available });
+    mockApiResponse('get', '/api/ingredients', [ginger, mint]);
+    mockApiResponse('get', previewPath, {
+      ingredientIds: action === 'switch' ? [7] : [7, 8],
+      cocktails: [mule],
+    });
+    // Mint changed elsewhere after the preview. Only ginger can be undone.
+    mockApiResponse('post', bulkPath, { message: 'OK', updated: 1, ids: [7] });
+    const preview = captureRequest('get', previewPath);
+    const posts = captureRequest('post', bulkPath);
+    const page = renderWithFeedback(<IngredientsPage />, { queryClient });
+    const toggle = await screen.findByRole('switch', { name: 'Ginger', checked: !available });
+    const state = available ? 'available' : 'unavailable';
+    const next = { ...ginger, isAvailable: available };
+    const other = { ...mint, isAvailable: action === 'switch' ? !available : available };
+    mockApiResponse('get', '/api/ingredients', [next, other]);
+
+    async function confirmBulk() {
+      await user.click(screen.getByRole('button', { name: 'All ' + state }));
+      const dialog = await screen.findByRole('alertdialog', {
+        name: 'Make 2 ingredients ' + state + '?',
+      });
+      expect(dialog).toHaveTextContent('Moscow Mule');
+      expect(posts.count()).toBe(0);
+      await user.click(within(dialog).getByRole('button', { name: 'Make them ' + state }));
+      expect(await posts.body).toEqual({ available, ids: [7, 8] });
+      await screen.findByText('1 ingredient made ' + state);
+    }
+
+    if (action === 'undo') {
+      await confirmBulk();
+      await screen.findByRole('switch', { name: 'Ginger', checked: available });
+      mockApiResponse('get', '/api/ingredients', [ginger, other]);
+    }
+    const write =
+      action === 'switch' ? captureRequest('put', switchPath) : captureRequest('post', bulkPath);
+    async function change() {
+      if (action === 'switch') {
+        await user.click(toggle);
+        expect(await write.body).toEqual({ isAvailable: available });
+      } else if (action === 'bulk') {
+        await confirmBulk();
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Undo' }));
+        expect(await write.body).toEqual({ available: !available, ids: [7] });
+        await screen.findByText('Previous availability restored');
+      }
+      expect(preview.count()).toBe(1);
+      expect(Object.fromEntries((await preview.url).searchParams)).toEqual({
+        available: String(available),
+        ...(action === 'switch' && { ids: '7' }),
+      });
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      page.unmount();
+    }
+    return { queryClient, user, change, write };
+  }
+
+  describe.each(['inactive', 'sidebar', 'pending'] as const)('%s query', (mode) => {
+    it.each([
+      ['switch', false],
+      ['switch', true],
+      ['bulk', false],
+      ['bulk', true],
+      ['undo', false],
+      ['undo', true],
+    ] as const)('refreshes after %s (set available to %s)', async (action, available) => {
+      const { queryClient, change, write } = await prepare(action, available);
+      const after = action === 'undo' ? !available : available;
+      const previous = after ? vodka : bothAvailable;
+      const menu = { id: 1, name: 'Summer', slug: 'summer' };
+      const guests = [
+        [qk.publicMenus, [buildMenuSummary(menu)]],
+        [qk.publicUnits, [buildUnit()]],
+        [qk.publicMenu(menu.slug, 'guest'), buildPublicMenu(menu)],
+        [qk.publicCocktail(mule.id, 'guest'), buildPublicCocktail(mule)],
+      ] as const;
+      for (const [key, data] of guests) queryClient.setQueryData(key, structuredClone(data));
+      queryClient.setQueryData(qk.availability, {});
+      mockShortages([previous]);
+      const release =
+        mode === 'pending' ? holdApiResponse('get', shortagesPath, [previous]) : undefined;
+      const first = captureRequest('get', shortagesPath);
+      // AdminLayout keeps this hook mounted even when the shortages page closes.
+      if (mode !== 'inactive') renderHook(useShortages, { queryClient });
+      if (!release) {
+        const visit = render(<ShortagesPage />, { queryClient });
+        await screen.findByRole('article', { name: 'Vodka' });
+        expectRecipes(!after);
+        visit.unmount();
+      }
+      await first.url;
+      expect(first.count()).toBe(1);
+      mockShortages([after ? bothAvailable : vodka]);
+      const refresh = captureRequest('get', shortagesPath);
+      await change();
+      expect.soft(refresh.count()).toBe(mode === 'inactive' ? 0 : 1);
+      release?.();
+      render(<ShortagesPage />, { queryClient });
+      await screen.findByRole('article', { name: 'Vodka' });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect.soft(refresh.count()).toBe(1);
+      expect(write.count()).toBe(1);
+      expect(queryClient.getQueryState(qk.availability)?.isInvalidated).toBe(true);
+      for (const [key, data] of guests) {
+        const state = queryClient.getQueryState(key);
+        expect(state?.data).toEqual(data);
+        expect(state?.dataUpdateCount).toBe(1);
+        expect(state?.isInvalidated).toBe(false);
+      }
+      await waitFor(() => expectRecipes(after));
+    });
+  });
+
+  it('abandons the first read on unmount and reads once on return after a switch', async () => {
+    const { queryClient, change, write } = await prepare('switch', false);
+    const release = holdApiResponse('get', shortagesPath, [bothAvailable]);
+    const signals: AbortSignal[] = [];
+    server.use(
+      http.get(shortagesPath, ({ request }) => {
+        signals.push(request.signal);
+      }),
+    );
+    const visit = render(<ShortagesPage />, { queryClient });
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]!.aborted).toBe(false);
+    visit.unmount();
+    // The last observer left before the write, so the switch did not cause this abort.
+    expect(signals[0]!.aborted).toBe(true);
+    const state = () => queryClient.getQueryState(qk.shortages);
+    expect(state()).toMatchObject({
+      fetchStatus: 'idle',
+      dataUpdateCount: 0,
+      isInvalidated: false,
+    });
+
+    mockShortages([vodka]);
+    const reads = captureRequest('get', shortagesPath);
+    await change();
+    expect(state()).toMatchObject({ fetchStatus: 'idle', dataUpdateCount: 0, isInvalidated: true });
+    expect(reads.count()).toBe(0);
+    render(<ShortagesPage />, { queryClient });
+    await screen.findByRole('article', { name: 'Vodka' });
+    release();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(state()).toMatchObject({ data: [vodka], dataUpdateCount: 1, isInvalidated: false });
+    expectRecipes(false);
+    expect(reads.count()).toBe(1);
+    expect(write.count()).toBe(1);
+  });
+
+  it('keeps the last confirmed recipes after a refused switch', async () => {
+    mockApiError('put', switchPath, 409, 'Conflict');
+    const { queryClient, change, write } = await prepare('switch', false);
+    queryClient.setQueryData(qk.shortages, [bothAvailable]);
+    const confirmed = queryClient.getQueryState(qk.shortages);
+    const reads = captureRequest('get', shortagesPath);
+    await change();
+    expect(queryClient.getQueryCache().find({ queryKey: qk.shortages })?.isStale()).toBe(false);
+    expect(queryClient.getQueryState(qk.shortages)).toEqual(confirmed);
+    renderWithFeedback(<ShortagesPage />, { queryClient });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryState(qk.shortages)).toEqual(confirmed);
+    expect(screen.getByRole('alert')).toHaveTextContent('Conflict');
+    expectRecipes(true);
+    expect(reads.count()).toBe(0);
+    expect(write.count()).toBe(1);
+  });
+
+  it('retries a failed shortages read without resending the switch', async () => {
+    const { queryClient, user, change, write } = await prepare('switch', false);
+    queryClient.setQueryData(qk.shortages, [bothAvailable]);
+    mockApiError('get', shortagesPath, 429, 'Busy');
+    const failed = captureRequest('get', shortagesPath);
+    await change();
+    render(<ShortagesPage />, { queryClient });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(failed.count()).toBe(1);
+    mockShortages([vodka]);
+    const retried = captureRequest('get', shortagesPath);
+    await user.click(retry);
+    await screen.findByRole('article', { name: 'Vodka' });
+    expectRecipes(false);
+    expect(retried.count()).toBe(1);
+    expect(write.count()).toBe(1);
+  });
+});
 
 describe('ShortagesPage', () => {
   it('shows a card per short category, with its localized name and type badge', async () => {

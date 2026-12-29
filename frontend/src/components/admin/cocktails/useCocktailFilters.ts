@@ -62,16 +62,27 @@ export function useCocktailFilters(cocktails: Cocktail[], availabilities: Availa
     return [...tags].sort().map((tag) => ({ value: tag, label: tag }));
   }, [cocktails]);
 
-  const filteredCocktails = useMemo(
+  const candidates = useMemo(
     () =>
       cocktails.filter(
         (cocktail) =>
           matchesCocktailSearch(cocktail, search, localize, { includeNotes: true }) &&
-          matchesTags(cocktail, selectedTags) &&
-          matchesAvailabilityFilter(availabilities?.[cocktail.id], availabilityFilter),
+          matchesTags(cocktail, selectedTags),
       ),
-    [cocktails, search, selectedTags, availabilityFilter, availabilities, localize],
+    [cocktails, search, selectedTags, localize],
   );
+
+  const filteredCocktails = useMemo(
+    () =>
+      candidates.filter(({ id }) =>
+        matchesAvailabilityFilter(availabilities?.[id], availabilityFilter),
+      ),
+    [candidates, availabilityFilter, availabilities],
+  );
+  // An older availability response may lack a newly created recipe.
+  const missing = ({ id }: Cocktail) => !availabilities?.[id];
+  const partialResults = availabilityFilter !== 'all' && candidates.some(missing);
+  const partialCounts = cocktails.some(missing);
 
   const sortedCocktails = useMemo(
     () => sortCocktails(filteredCocktails, sort, availabilities),
@@ -99,6 +110,8 @@ export function useCocktailFilters(cocktails: Cocktail[], availabilities: Availa
     availabilityFilter,
     setAvailabilityFilter,
     countFor,
+    partialResults,
+    partialCounts,
     sort,
     setSort,
     filteredCocktails,

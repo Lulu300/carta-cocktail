@@ -19,7 +19,7 @@ import {
 } from '../pwa/menuRefresh';
 import { ApiError, publicReadApi as publicApi } from '../services/http';
 import type { PublicCocktail, PublicMenu, MenuSummary, Unit } from '../types';
-import { qk, type PublicViewer } from './keys';
+import { publicQk, type PublicViewer } from './publicKeys';
 
 // A menu rarely changes during an evening: a guest coming back from a cocktail
 // gets the menu from the cache, without a request on a saturated bar network.
@@ -102,7 +102,7 @@ export function usePublicMenus(): UseQueryResult<MenuSummary[], Error> {
   const path = '/api/public/menus';
   useGuestRefreshSync(viewer);
   return useQuery({
-    queryKey: qk.publicMenus,
+    queryKey: publicQk.publicMenus,
     queryFn: ({ signal }) =>
       runGuestRead(queryClient, viewer, path, (onResponse) =>
         publicApi.listMenus(signal, onResponse),
@@ -145,7 +145,7 @@ export function usePublicMenu(slug: string): UseQueryResult<PublicMenu | null, E
   const viewer = usePublicViewer();
   return usePublicDetail(
     viewer,
-    qk.publicMenu(slug, viewer),
+    publicQk.publicMenu(slug, viewer),
     `/api/public/menus/${slug}`,
     (signal, onResponse) => publicApi.getMenu(slug, signal, onResponse),
   );
@@ -159,14 +159,16 @@ export function useCachedPublicMenu(slug: string | undefined): PublicMenu | unde
   const viewer = usePublicViewer();
   const queryClient = useQueryClient();
   if (!slug) return undefined;
-  return queryClient.getQueryData<PublicMenu | null>(qk.publicMenu(slug, viewer)) ?? undefined;
+  return (
+    queryClient.getQueryData<PublicMenu | null>(publicQk.publicMenu(slug, viewer)) ?? undefined
+  );
 }
 
 export function usePublicCocktail(id: number): UseQueryResult<PublicCocktail | null, Error> {
   const viewer = usePublicViewer();
   return usePublicDetail(
     viewer,
-    qk.publicCocktail(id, viewer),
+    publicQk.publicCocktail(id, viewer),
     `/api/public/cocktails/${id}`,
     (signal, onResponse) => publicApi.getCocktail(id, signal, onResponse),
   );
@@ -182,7 +184,7 @@ export function usePublicUnits(enabled: boolean): UseQueryResult<Unit[], Error> 
   const path = '/api/public/units';
   useGuestRefreshSync(viewer);
   return useQuery({
-    queryKey: qk.publicUnits,
+    queryKey: publicQk.publicUnits,
     queryFn: ({ signal }) =>
       runGuestRead(queryClient, viewer, path, (onResponse) =>
         publicApi.listUnits(signal, onResponse),

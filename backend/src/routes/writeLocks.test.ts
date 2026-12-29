@@ -18,6 +18,7 @@ import {
   seedApiToken,
   seedCategory,
   seedCocktail,
+  seedFullCocktail,
   seedMenu,
 } from '../test/helpers';
 import { testImage, uploadedFile, writeStoredPhoto } from '../test/images';
@@ -268,6 +269,33 @@ it('keeps the existing read and backup errors when an exclusive lock also blocks
     await request.post('/api/backup/import').set(authHeader()).expect(500);
     expectBusy(await createUnit());
   });
+});
+
+it('treats a blocked evening simulation as a read under an exclusive lock', async () => {
+  expect(await configureSqlite(prisma, { SQLITE_WAL: 'false' })).toBe('delete');
+  await serveWithoutLockWait();
+  const { id } = await seedFullCocktail();
+  const stock = await prisma.bottle.findMany();
+  const session = authHeader();
+  const simulate = () =>
+    request
+      .post('/api/availability/evening')
+      .set(session)
+      .send({ recipes: [{ cocktailId: id, glasses: 1 }] });
+  const before = await simulate().expect(200);
+  await withDatabaseLock('exclusive', async () => {
+    for (const [language, error] of [
+      ['en', 'Internal server error'],
+      ['fr', 'Erreur interne du serveur'],
+    ]) {
+      const blocked = await simulate().set('Accept-Language', language);
+      expectLogged('P1008');
+      expect.soft(blocked.status).toBe(500);
+      expect.soft(blocked.body).toEqual({ error });
+    }
+  });
+  await simulate().expect(200, before.body);
+  expect(await prisma.bottle.findMany()).toEqual(stock);
 });
 
 it('keeps the serving timeout after replacing the database and reconnecting', async () => {

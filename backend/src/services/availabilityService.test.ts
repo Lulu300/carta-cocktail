@@ -18,6 +18,7 @@ import {
   calculateAllCocktailsAvailability,
   calculateAvailabilities,
   computeAvailability,
+  computeEvening,
   buildStockSnapshot,
   withManualSwitch,
   LOW_STOCK_THRESHOLD,
@@ -106,6 +107,149 @@ function categoryLine(
 ): RecipeLine {
   return line({ sourceType: 'CATEGORY', categoryId, quantity, unit, preferredBottleIds });
 }
+
+describe('computeEvening', () => {
+  function simulate(snapshot: StockSnapshot, ...orders: [number, RecipeLine[]][]) {
+    const recipes = orders.map(([glasses], index) => ({ cocktailId: index + 1, glasses }));
+    return computeEvening(
+      { recipes },
+      {
+        stock: snapshot,
+        recipes: new Map(orders.map(([, lines], index) => [index + 1, { offered: false, lines }])),
+      },
+    );
+  }
+
+  it('scales and pools repeated lines across recipes before comparing with the remaining stock', () => {
+    const snapshot = stock([bottle(1, { capacityMl: 600, remainingPercent: 50 })]);
+    const before = structuredClone(snapshot);
+    const first = [bottleLine(1, 2.5, CL), bottleLine(1, 25)];
+    const second = [bottleLine(1, 4, CL)];
+    expect(simulate(snapshot, [4, first]).feasible).toBe(true);
+    expect(simulate(snapshot, [3, second]).feasible).toBe(true);
+    expect(simulate(snapshot, [4, first], [3, second])).toMatchObject({
+      feasible: false,
+      volumes: [
+        { sourceType: 'BOTTLE', sourceId: 1, requiredMl: 320, availableMl: 300, missingMl: 20 },
+      ],
+      checks: [],
+    });
+    expect(snapshot).toEqual(before);
+    expect(first[0].quantity).toBe(2.5);
+  });
+
+  it.each([
+    [50, 0, 0, 10],
+    [60, 0, 0, 0],
+    [30, 30, 0, 0],
+    [20, 700, 10, 0],
+    [20, 35, 10, 5],
+  ])(
+    'checks named and total demands separately with %i + %i ml',
+    (named, other, directGap, totalGap) => {
+      const bottles = [bottle(1, { capacityMl: named })];
+      if (other) bottles.push(bottle(2, { capacityMl: other }));
+      const result = simulate(
+        stock(bottles),
+        [3, [categoryLine(RUM.id, 10, ML, [1])]],
+        [2, [bottleLine(1, 15)]],
+      );
+      expect(result).toMatchObject({
+        feasible: !directGap && !totalGap,
+        volumes: [
+          {
+            sourceType: 'CATEGORY',
+            requiredMl: 60,
+            availableMl: named + other,
+            missingMl: totalGap,
+          },
+          { sourceType: 'BOTTLE', requiredMl: 30, availableMl: named, missingMl: directGap },
+        ],
+        checks: [],
+      });
+    },
+  );
+
+  it('counts multiple named bottles once each in the category, including repeated generic lines', () => {
+    const result = simulate(
+      stock([bottle(1, { capacityMl: 30 }), bottle(2, { capacityMl: 40 })]),
+      [2, [bottleLine(1, 10), bottleLine(2, 15)]],
+      [1, [bottleLine(1, 10), categoryLine(1, 5), categoryLine(1, 10)]],
+    );
+    expect(result.volumes).toMatchObject([
+      { requiredMl: 30, missingMl: 0 },
+      { requiredMl: 30, missingMl: 0 },
+      { requiredMl: 75, missingMl: 5 },
+    ]);
+  });
+
+  it('keeps floating point noise out of a fractional serving', () => {
+    const result = simulate(stock([bottle(1, { capacityMl: 1, remainingPercent: 30 })]), [
+      3,
+      [bottleLine(1, 0.1)],
+    ]);
+    expect(result.feasible).toBe(true);
+    expect(result.volumes[0].missingMl).toBe(0);
+  });
+
+  it('refuses overflow in a scaled quantity or a combined volume', () => {
+    const snapshot = stock([bottle(1)]);
+    const large = bottleLine(1, Number.MAX_VALUE);
+    expect(() => simulate(snapshot, [2, [large]])).toThrow('errors.eveningAmountTooLarge');
+    expect(() => simulate(snapshot, [1, [large]], [1, [large]])).toThrow(
+      'errors.eveningAmountTooLarge',
+    );
+  });
+
+  it('cannot confirm a lone empty recipe, free ingredient or unmeasured line', () => {
+    const snapshot = stock([bottle(1)]);
+    for (const lines of [
+      [],
+      [line({ sourceType: 'INGREDIENT', ingredientId: 1 })],
+      [bottleLine(1, 1, GRAM)],
+    ]) {
+      const result = simulate(snapshot, [1, lines]);
+      expect(result.feasible).toBe(false);
+      expect(result.volumes).toEqual([]);
+      expect(result.checks).toHaveLength(1);
+    }
+  });
+
+  it('keeps every uncertain line with its recipe, even when measured stock is sufficient', () => {
+    const result = simulate(
+      stock([bottle(1)], [LIME, { ...LIME, id: 2, isAvailable: false }]),
+      [2, [bottleLine(1, 20), bottleLine(1, 1.5, GRAM), categoryLine(GIN.id, 1, SLICE)]],
+      [
+        3,
+        [
+          line({ sourceType: 'INGREDIENT', ingredientId: 1 }),
+          line({ sourceType: 'INGREDIENT', ingredientId: 2 }),
+          bottleLine(99, 4),
+          line({ sourceType: 'INVALID' }),
+        ],
+      ],
+      [1, []],
+    );
+    expect(result).toMatchObject({
+      feasible: false,
+      volumes: [{ requiredMl: 40, missingMl: 0 }],
+      checks: [
+        { cocktailId: 1, reason: 'unmeasured', name: 'Bottle 1', quantity: 3, unit: 'g' },
+        { cocktailId: 1, reason: 'noStock', name: 'Gin', quantity: 2 },
+        {
+          cocktailId: 2,
+          reason: 'ingredient',
+          nameTranslations: { fr: 'Citron vert' },
+          quantity: 3,
+        },
+        { cocktailId: 2, reason: 'unavailable' },
+        { cocktailId: 2, reason: 'unknownSource', quantity: 12 },
+        { cocktailId: 2, reason: 'unknownSource', quantity: 3 },
+        { cocktailId: 3, reason: 'emptyRecipe' },
+      ],
+    });
+  });
+});
 
 describe('computeAvailability', () => {
   it('treats a unit without ml factor as not measured: available while the bottle has stock', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, within, createTestQueryClient } from '../../test/test-utils';
+import { act, screen, waitFor, within, createTestQueryClient } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import userEvent from '@testing-library/user-event';
 import CocktailsPage from './CocktailsPage';
@@ -19,6 +19,7 @@ import {
   holdApiResponse,
   mockApiResponse,
   mockNetworkError,
+  mockRateLimited,
 } from '../../test/msw/utils';
 import type { Cocktail, CocktailAvailability, IngredientAvailability } from '../../types';
 
@@ -73,6 +74,7 @@ describe('CocktailsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(exportCocktailsAsZip).mockResolvedValue(undefined);
     mockCocktails([mojito, negroni]);
     mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
   });
@@ -381,6 +383,89 @@ describe('CocktailsPage', () => {
     );
   });
 
+  it.each(['Plan an evening', 'Batch export'])(
+    'returns keyboard focus to %s on cancellation',
+    async (name) => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      await screen.findByText('Mojito');
+      const button = (label: string) => screen.getByRole('button', { name: label });
+      await user.click(button(name));
+      button('Cancel').focus();
+      await user.keyboard('{Enter}');
+      expect(button(name)).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(screen.queryByTestId('import-wizard')).toBeNull();
+      expect(button('Cancel')).toBeVisible();
+      await user.click(button('Cancel'));
+      expect(button(name)).toHaveFocus();
+      await user.click(button('Import'));
+      expect(screen.getByTestId('import-wizard')).toBeVisible();
+    },
+  );
+
+  it('lets the search keep focus when an active batch export finishes', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(exportCocktailsAsZip).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    const batch = () => screen.getByRole('button', { name: 'Batch export' });
+    await user.click(batch());
+    await user.click(screen.getByText('Cancel'));
+    await user.click(batch());
+    await user.click(screen.getByLabelText('Select all'));
+    await user.click(screen.getByText('Export ZIP (2)'));
+    const search = screen.getByPlaceholderText('Search...');
+    await user.click(search);
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(batch()).toBeVisible();
+    expect(search).toHaveFocus();
+  });
+
+  it.each(['success', 'failure'])('keeps an evening open after a late ZIP %s', async (outcome) => {
+    let finish = () => {};
+    const pending = new Promise<void>((resolve, reject) => {
+      finish = () => (outcome === 'success' ? resolve() : reject(new Error('Old ZIP failed')));
+    });
+    vi.mocked(exportCocktailsAsZip).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    const click = (name: string) => user.click(screen.getByRole('button', { name }));
+    await click('Batch export');
+    await user.click(screen.getByRole('checkbox', { name: 'Mojito' }));
+    await click('Export ZIP (1)');
+    expect(exportCocktailsAsZip).toHaveBeenCalledWith([1]);
+    await click('Cancel');
+    await click('Plan an evening');
+    await user.click(screen.getByLabelText('Select all'));
+    await click('Set glass counts (2)');
+    const glasses = (name: string) =>
+      screen.getByRole('spinbutton', { name: 'Glasses of ' + name });
+    await user.clear(glasses('Mojito'));
+    await user.type(glasses('Mojito'), '4');
+    await user.clear(glasses('Negroni'));
+    await user.type(glasses('Negroni'), '3');
+    await act(async () => {
+      finish();
+      await pending.catch(() => {});
+    });
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(glasses('Mojito')).toHaveValue(4);
+    expect(glasses('Negroni')).toHaveValue(3);
+    expect(glasses('Negroni')).toHaveFocus();
+    expect(screen.queryByText('Old ZIP failed')).toBeNull();
+    await click('Close');
+    expect(screen.getByLabelText('Select all')).toBeChecked();
+  });
+
   it('reports a failed batch export in a toast and keeps the selection', async () => {
     const user = userEvent.setup();
     vi.mocked(exportCocktailsAsZip).mockRejectedValue(new Error('Export failed'));
@@ -455,6 +540,7 @@ describe('CocktailsPage', () => {
     await waitFor(() => {
       expect(exportCocktailsAsZip).toHaveBeenCalledWith([2]);
     });
+    expect(await screen.findByRole('button', { name: 'Batch export' })).toBeVisible();
   });
 
   it('lists the stock warnings, among them the category lines without an available preferred bottle', async () => {
@@ -568,6 +654,89 @@ describe('CocktailsPage', () => {
     describe('in the address', () => {
       afterEach(() => {
         window.history.replaceState({}, '', '/');
+      });
+
+      it('does not present a missing availability filter as an empty result', async () => {
+        const user = userEvent.setup();
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        mockNetworkError('get', '/api/availability/cocktails');
+        render(<CocktailsPage />);
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        expect(screen.queryByText('No results')).not.toBeInTheDocument();
+        mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
+        await user.click(retry);
+        expect(await screen.findByText('Mojito')).toBeVisible();
+        expect(screen.queryByText('Negroni')).not.toBeInTheDocument();
+      });
+
+      it.each([false, true])(
+        'distinguishes partial availability from zero results (known match: %s)',
+        async (known) => {
+          const user = userEvent.setup();
+          window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+          const queryClient = createTestQueryClient();
+          queryClient.setQueryData(qk.availability, known ? { 1: mockAvailabilities[1] } : {});
+          mockCocktails([mojito, negroni]);
+          mockRateLimited('get', '/api/availability/cocktails', 5);
+          const list = captureRequest('get', '/api/cocktails');
+          render(<CocktailsPage />, { queryClient });
+          const retry = await screen.findByRole('button', { name: 'Retry' });
+          expect.soft(screen.queryByText('No results')).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Can be made' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          if (known) expect(screen.getByText('Mojito')).toBeVisible();
+          expect(screen.getByText('Availability is unknown for some cocktails.')).toBeVisible();
+          const refused = captureRequest('get', '/api/availability/cocktails');
+          await user.click(retry);
+          await refused.body;
+          await waitFor(() => expect(retry).toBeEnabled());
+          expect(screen.queryByText('No results')).not.toBeInTheDocument();
+          mockApiResponse('get', '/api/availability/cocktails', mockAvailabilities);
+          await user.click(retry);
+          expect(await screen.findByRole('button', { name: 'Can be made (1)' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          expect(screen.getByText('Mojito')).toBeVisible();
+          expect(
+            screen.queryByText('Availability is unknown for some cocktails.'),
+          ).not.toBeInTheDocument();
+          expect(list.count()).toBe(1);
+        },
+      );
+
+      it('paginates known matches and keeps the selected ids when availability recovers', async () => {
+        const user = userEvent.setup();
+        window.history.pushState({}, '', cocktailsWithAvailabilityPath('available'));
+        const queryClient = createTestQueryClient();
+        queryClient.setQueryData(qk.availability, { 1: mockAvailabilities[1] });
+        mockCocktails([mojito, { ...negroni, name: 'Mojito II', tags: 'rum' }, spritz]);
+        mockRateLimited('get', '/api/availability/cocktails', 5);
+        render(<CocktailsPage />, { queryClient });
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        await user.type(screen.getByPlaceholderText('Search...'), 'Mojito');
+        await user.click(screen.getByRole('button', { name: 'Filter by tags' }));
+        await user.click(screen.getByRole('checkbox', { name: 'rum' }));
+        await user.keyboard('{Escape}');
+        expect(screen.getByText('Availability is unknown for some cocktails.')).toBeVisible();
+        expect(screen.getByText('1-1 of 1')).toBeVisible();
+        await user.click(screen.getByText('Batch export'));
+        await user.click(screen.getByLabelText('Select all'));
+        expect(screen.getByText(/Export ZIP \(1\)/)).toBeVisible();
+        mockApiResponse('get', '/api/availability/cocktails', {
+          1: mockAvailabilities[1],
+          2: buildAvailability({ cocktailId: 2, maxServings: 5 }),
+          3: buildAvailability({ cocktailId: 3, maxServings: 5 }),
+        });
+        await user.click(retry);
+        expect(await screen.findByText('1-2 of 2')).toBeVisible();
+        expect(screen.getByLabelText('Select all')).not.toBeChecked();
+        expect(screen.getByText(/Export ZIP \(1\)/)).toBeVisible();
+        expect(screen.getByPlaceholderText('Search...')).toHaveValue('Mojito');
+        await user.click(screen.getByText(/Export ZIP \(1\)/));
+        await waitFor(() => expect(exportCocktailsAsZip).toHaveBeenCalledWith([1]));
       });
 
       it('opens on the filter a link names, such as the dashboard tile', async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -18,6 +18,10 @@ describe('with a temporary folder', () => {
   });
 
   describe('latestAppMigration', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     it('should return the newest migration folder', () => {
       for (const name of ['0_init', '20261010173910_schema_integrity', '20260101000000_older']) {
         fs.mkdirSync(path.join(tmpDir, name));
@@ -27,13 +31,28 @@ describe('with a temporary folder', () => {
       expect(latestAppMigration(tmpDir)).toBe('20261010173910_schema_integrity');
     });
 
-    it('should return null without migrations', () => {
+    it('skips enumeration for a missing migrations folder but reads an empty one', () => {
+      const read = vi.spyOn(fs, 'readdirSync');
       expect(latestAppMigration(path.join(tmpDir, 'missing'))).toBeNull();
+      expect(read).not.toHaveBeenCalled();
+
       expect(latestAppMigration(tmpDir)).toBeNull();
+      expect(read).toHaveBeenCalledExactlyOnceWith(tmpDir, { withFileTypes: true });
     });
 
     it('should find the migrations shipped with the application', () => {
       expect(latestAppMigration()).toMatch(/^\d+_/);
+    });
+
+    it('propagates the original access error outside restore validation', () => {
+      const failure = Object.assign(new Error('Cannot list migrations'), { code: 'EACCES' });
+      const read = fs.readdirSync;
+      vi.spyOn(fs, 'readdirSync').mockImplementation((dir, options) => {
+        if (dir === tmpDir) throw failure;
+        return read(dir, options);
+      });
+
+      expect(() => latestAppMigration(tmpDir)).toThrow(failure);
     });
   });
 

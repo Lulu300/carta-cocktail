@@ -84,32 +84,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     validateStoredToken();
   }, [logout, validateStoredToken]);
 
-  const storeToken = useCallback(
-    (newToken: string) => {
-      storeSessionToken(newToken, token);
-      setToken(newToken);
-    },
-    [token],
-  );
-
   const login = useCallback(
     async (email: string, password: string) => {
       const data = await authApi.login(email, password);
       // Drop pre-login alerts (such as an expired-session toast shown on /login) before entering /admin.
       toast.clear();
-      storeToken(data.token);
+      storeSessionToken(data.token, token, true);
+      setToken(data.token);
       setUser(data.user);
     },
-    [storeToken],
+    [token],
   );
 
   // A password change revokes the previous token: keeping the new one keeps the admin logged in.
   const updateSession = useCallback(
     (updatedUser: User, newToken?: string) => {
-      if (newToken) storeToken(newToken);
+      if (newToken) {
+        storeSessionToken(newToken, token);
+        setToken(newToken);
+      }
       setUser(updatedUser);
     },
-    [storeToken],
+    [token],
   );
 
   const value = useMemo(

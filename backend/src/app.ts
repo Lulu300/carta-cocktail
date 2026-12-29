@@ -82,6 +82,8 @@ app.use('/api', apiLimiter);
 // server). Matched by Express like the routers below, case and trailing slash included. Before
 // the body parsers: refused without reading the body.
 const SESSION_ONLY_ROUTES = [
+  // Evening planning stays in the admin UI, outside MCP Code Mode's OpenAPI operations.
+  '/api/availability/evening',
   '/api/api-tokens',
   '/api/settings/profile',
   '/api/settings/code-mode',

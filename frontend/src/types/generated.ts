@@ -15,6 +15,8 @@ export const DEFAULT_API_TOKEN_LIFETIME_DAYS = 90 as const;
 
 export const MAX_API_TOKEN_NAME_LENGTH = 100 as const;
 
+export const MAX_EVENING_GLASSES = 999 as const;
+
 export const MENU_TYPES = ['COCKTAILS', 'APEROS', 'DIGESTIFS'] as const;
 
 export const SOURCE_KEYS = {
@@ -366,6 +368,44 @@ export type CocktailAvailability = {
 };
 
 export type CocktailAvailabilities = Record<string, CocktailAvailability>;
+
+export type EveningSimulation = {
+  feasible: boolean;
+  volumes: {
+    name: string;
+    nameTranslations: Record<string, string> | null;
+    sourceType: 'BOTTLE' | 'CATEGORY';
+    sourceId: number;
+    /** Category totals include the demands on named bottles in that category. */
+    requiredMl: number;
+    availableMl: number;
+    missingMl: number;
+  }[];
+  checks: (
+    | {
+        cocktailId: number;
+        reason: 'emptyRecipe';
+      }
+    | {
+        name: string;
+        nameTranslations: Record<string, string> | null;
+        cocktailId: number;
+        cocktailIngredientId: number;
+        quantity: number;
+        unit: string;
+        reason: 'ingredient' | 'unavailable' | 'unknownSource' | 'unmeasured' | 'noStock';
+        abbreviationTranslations?: Record<string, string> | null;
+        bottleId?: number;
+      }
+  )[];
+};
+
+export type EveningPlan = {
+  recipes: {
+    cocktailId: number;
+    glasses: number;
+  }[];
+};
 
 export type MenuSection = {
   id: number;

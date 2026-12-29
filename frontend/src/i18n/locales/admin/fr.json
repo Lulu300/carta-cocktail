@@ -353,7 +353,7 @@
     "usedIn_one": "{{count}} recette",
     "usedIn_other": "{{count}} recettes",
     "unused": "Inutilisée",
-    "showUsage_one": "Voir la recette qui utilise {{name}}",
+    "showUsage_one": "Voir {{count}} recette qui utilise {{name}}",
     "showUsage_other": "Voir les {{count}} recettes qui utilisent {{name}}",
     "usageTitle": "Recettes utilisant {{name}}",
     "cannotDeleteTitle": "Impossible de supprimer {{name}}",
@@ -413,6 +413,29 @@
     "import": "Importer",
     "selectAll": "Tout sélectionner",
     "batchExport": "Exporter en lot",
+    "evening": {
+      "title": "Simuler une soirée",
+      "choose": "Choisir les quantités ({{count}})",
+      "explanation": "Indiquez le nombre de verres de chaque cocktail. Cette simulation ne modifie pas le stock.",
+      "glasses": "Verres pour {{name}}",
+      "simulate": "Vérifier le stock",
+      "covered": "Le stock suffit pour la soirée.",
+      "short": "Le stock ne suffit pas pour la soirée.",
+      "warning": "Vérifiez ces ingrédients avant de confirmer la soirée.",
+      "categoryTotals": "Les totaux par catégorie incluent déjà les volumes demandés sur les bouteilles nommées. Ne les additionnez pas.",
+      "BOTTLE": "Bouteille · {{name}}",
+      "CATEGORY": "Catégorie · {{name}}",
+      "volumes": "{{required}} ml nécessaires · {{available}} ml en stock",
+      "missing": "Il manque {{amount}} ml",
+      "reason": {
+        "emptyRecipe": "Recette sans ingrédients",
+        "unknownSource": "Ingrédient non identifié",
+        "unmeasured": "Volume en ml impossible à calculer",
+        "noStock": "Stock épuisé et volume non mesurable",
+        "ingredient": "Quantité en stock non suivie",
+        "unavailable": "Ingrédient marqué indisponible"
+      }
+    },
     "filterByTags": "Filtrer par tags",
     "exportZip": "Exporter ZIP ({{count}})",
     "notFound": "Ce cocktail n'existe pas.",
@@ -538,6 +561,7 @@
       "withdrawn": "Retiré par vous"
     },
     "availabilityFilter": {
+      "partial": "La disponibilité de certains cocktails est inconnue.",
       "label": "Disponibilité",
       "all": "Tous",
       "available": "Réalisables",
@@ -648,6 +672,7 @@
       "exclude": "Retirer",
       "excludeTitle": "Retirer de cette carte ?",
       "excludeMessage": "{{name}} quitte cette carte et la synchronisation ne la remet plus. « Bouteilles retirées » permet de la remettre.",
+      "excluded": "Bouteilles retirées",
       "excludedTitle": "Bouteilles retirées ({{count}})",
       "noExcluded": "Aucune bouteille retirée de cette carte.",
       "restore": "Remettre",
@@ -784,6 +809,9 @@
     },
     "apiTokens": {
       "title": "Jetons d'API",
+      "sessionChanged": "Votre session a changé. Vérifiez la liste des jetons avant de réessayer.",
+      "signIn": "Connectez-vous pour rouvrir cette section.",
+      "reopen": "Rouvrir les jetons d'API",
       "description": "Un jeton permet à un script ou à un client MCP d'appeler l'API sans votre mot de passe : envoyez-le dans l'en-tête Authorization, sous la forme « Bearer carta_… ». Il ne peut ni changer le mot de passe, ni gérer les jetons, ni déconnecter partout, ni utiliser les sauvegardes. « Se déconnecter partout » et la restauration d'une sauvegarde suppriment tous les jetons.",
       "name": "Nom du jeton",
       "nameHint": "Ce qui l'utilise, par exemple « Home Assistant » ou « MCP sur mon portable »",
@@ -872,6 +900,7 @@
     "noIcon": "Aucune icône"
   },
   "common": {
+    "listRefreshError": "Impossible d’actualiser cette liste. Les dernières données disponibles restent affichées.",
     "dismissError": "Masquer l’erreur",
     "save": "Enregistrer",
     "cancel": "Annuler",

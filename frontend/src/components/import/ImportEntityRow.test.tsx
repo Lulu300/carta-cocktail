@@ -14,7 +14,14 @@ import ImportEntityRow from './ImportEntityRow';
 import { defaultCreateData, type ImportEntityType } from './importResolutions';
 import type { ExistingOption } from './useImportReferenceLists';
 import i18n from '../../i18n';
-import { buildCategory, buildCategoryType, buildUnit } from '../../test/factories';
+import {
+  buildBottleRef,
+  buildCategory,
+  buildCategoryRef,
+  buildCategoryType,
+  buildUnit,
+  buildUnitRef,
+} from '../../test/factories';
 
 interface HarnessProps {
   entity: ImportEntityResolution;
@@ -687,6 +694,91 @@ describe('ImportEntityRow - rows equal ignoring case', () => {
   });
 });
 
+describe('ImportEntityRow - unbroken names', () => {
+  const name = 'MangoRhumX'.repeat(8);
+  const other = name.toUpperCase();
+  const imported = name.toLowerCase();
+  const matches = [
+    { id: 1, name },
+    { id: 2, name: other },
+  ];
+
+  it.each(['categories', 'units'] as const)(
+    'wraps both candidates, the collision error and the exact match hint for %s',
+    async (type) => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const categories = matches.map((row) => buildCategory(row));
+      const units = matches.map(({ id, name: abbreviation }) =>
+        buildUnit({ id, name: 'Dose', abbreviation }),
+      );
+      const category = type === 'categories';
+      const ref = category
+        ? buildCategoryRef({ name: imported })
+        : buildUnitRef({ name: 'Dose', abbreviation: imported });
+      const label = (value: string) => (category ? value : `Dose (${value})`);
+      render(
+        <Harness
+          type={type}
+          entity={{ ref, status: 'ambiguous', existingMatch: null, ambiguousMatches: matches }}
+          existingOptions={category ? categories : units}
+          categories={categories}
+          units={units}
+          onChange={onChange}
+        />,
+      );
+
+      const notice = screen.getByText(
+        `Several existing ones differ only by case: ${name}, ${other}. Use one of them, or create it under another name.`,
+      );
+      expect.soft(notice).toHaveClass('wrap-anywhere');
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      const field = screen.getByRole('textbox', { name: category ? /^Name/ : /^Abbreviation/ });
+      const error = `Matches ${label(name)}, ${label(other)}, which differ only by case: use one of them, or change this value.`;
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(error);
+      expect.soft(screen.getByText(error).parentElement).toHaveClass('wrap-anywhere');
+      expect(notice).toHaveClass('text-danger');
+
+      await user.clear(field);
+      await user.paste(name);
+      const hint = `Already exists as "${label(name)}": it will be used as it is, and the other fields are ignored.`;
+      expect(field).toHaveFocus();
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(field).toHaveAccessibleDescription(hint);
+      expect.soft(screen.getByText(hint).parentElement).toHaveClass('wrap-anywhere');
+      expect.soft(notice).toHaveClass('text-fg-muted', 'wrap-anywhere');
+      expect(onChange).toHaveBeenLastCalledWith({
+        action: 'create',
+        data: expect.objectContaining({ [category ? 'name' : 'abbreviation']: name }),
+      });
+    },
+  );
+
+  it('wraps the full reuse label and selects the earlier bottle by key', async () => {
+    await i18n.changeLanguage('fr');
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const source = buildBottleRef({ name, key: '2', line: 2 });
+    const ref = buildBottleRef({ name, key: '3', line: 3 });
+    render(
+      <Harness
+        type="bottles"
+        entity={{ ref, status: 'ambiguous', existingMatch: null, ambiguousMatches: [] }}
+        reusable={[source]}
+        onChange={onChange}
+      />,
+    );
+    const label = `Réutiliser la création de ${name} · Rhum · Ligne 3`;
+    const reuse = screen.getByRole('button', { name: label, pressed: false });
+    expect.soft(screen.getByText(label)).toHaveClass('wrap-anywhere');
+    await user.click(reuse);
+    expect(reuse).toHaveAttribute('aria-pressed', 'true');
+    expect(reuse).toHaveAccessibleName(label);
+    expect(onChange).toHaveBeenLastCalledWith({ action: 'reuse_created', createdKey: '2' });
+  });
+});
+
 describe('ImportEntityRow - names of the file that differ only by case', () => {
   it('says which spellings share the choice, and which values are left out', () => {
     const entity: ImportEntityResolution = {
@@ -1226,6 +1318,44 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     await user.clear(screen.getByLabelText(/Abbreviation/));
     expectRowStatus(unitHeader, 'warning', 'To create');
   });
+
+  it.each(['matched', 'missing'] as const)(
+    'leaves no action pressed after losing reuse on a %s bottle',
+    async (status) => {
+      const user = userEvent.setup();
+      const matched = status === 'matched';
+      const entity: ImportEntityResolution = {
+        ...missingBottle,
+        status,
+        existingMatch: matched ? rhumBottles[0]! : null,
+      };
+      render(
+        <Harness
+          entity={entity}
+          type="bottles"
+          initial={{ action: 'reuse_created', explicit: true }}
+          existingOptions={rhumBottles}
+        />,
+      );
+      const header = screen.getByRole('button', { name: /^Havana 3/ });
+      if (matched) await user.click(header);
+      expectRowStatus(header, 'danger', 'Choice required');
+      expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+      expect(screen.queryByLabelText('Existing entry')).toBeNull();
+      expect(screen.queryByLabelText(/Capacity/)).toBeNull();
+
+      const action = screen.getByRole('button', { name: matched ? 'Use existing' : 'Create' });
+      await user.click(action);
+      expect(action).toHaveAttribute('aria-pressed', 'true');
+      if (matched) {
+        expect(screen.getByLabelText('Existing entry')).toHaveValue('101');
+        expectRowStatus(header, 'success', 'Match found');
+      } else {
+        expect(screen.getByLabelText(/Capacity/)).toHaveValue(700);
+        expectRowStatus(header, 'warning', 'To create');
+      }
+    },
+  );
 
   it('flags a matched or missing bottle with no effective resolution as choice required', () => {
     const matchedBottle: ImportEntityResolution = {
