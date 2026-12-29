@@ -124,3 +124,9 @@ Ces parcours ne prouvent pas la fidélité des octets. E-140 suit la perte du no
 Sur `d9bd4a34` propre contre `008e5c4c`, les 23 commandes passent, dont 3 345 tests frontend, deux passages Smoke et 88 exécutions Playwright. Après `read ETIMEDOUT`, une nouvelle tentative automatique de téléchargement de Chrome aboutit dans la même commande d’installation. Aucun parcours rejoué.
 
 Sur 1 361 départs, nginx consigne ensuite cinq GET en 499 après transmission d’octets, sans réponse amont. Ces relevés n’établissent ni le traitement par l’application ni un lien avec le téléchargement. Aucun 429 réel ni départ hors fenêtre, au moins 134 requêtes en réserve sur 600 par pile. Les 429 d’E-137 sont simulés sous MSW. Le complet et la relecture restent à faire sur la tête finale.
+
+### 2026-12-29 · Ciblé après C-125 (#504)
+
+Sur `59bb60c8` propre contre `6c0ba76e`, les deux audits tracés du verrou frontend réussissent sans alerte, en mode par défaut puis avec `--omit=dev`. Les 23 commandes du ciblé passent, dont 558 tests Node, 3 345 tests frontend, deux passages Smoke et 88 exécutions Playwright.
+
+Playwright télécharge FFmpeg au deuxième essai et Chrome Headless Shell au quatrième dans la même commande d’installation. Aucun parcours rejoué. Sur 1 364 départs applicatifs, nginx consigne deux GET en 499 après transmission d’octets, sans réponse amont. Aucun lien causal établi avec les téléchargements. Aucun 429 réel ni départ hors fenêtre, au moins 135 requêtes en réserve sur 600 par pile.
