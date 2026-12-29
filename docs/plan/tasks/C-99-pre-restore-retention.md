@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-97]
 touches: [.gitignore, backend/.dockerignore, backend/.gitignore, backend/src/bootstrap/migrationState.test.ts, backend/src/middleware/maintenance.ts, backend/src/routes/backup.test.ts, backend/src/routes/backup.ts, backend/src/routes/restoreMaintenance.test.ts, backend/src/services/backupService.ts, backend/src/services/maintenance.test.ts, backend/src/services/maintenance.ts, backend/src/services/restoreCopies.test.ts, backend/src/services/restoreCopies.ts, backend/src/services/restoreCopyFiles.ts, backend/src/services/restoreCopyMigrations.ts, backend/src/services/restoreCopyProof.ts, backend/src/services/restoreCopySchemas.ts, backend/src/test/migrationReplay.ts, docs/operations.md, docs/plan/tasks/D-86-backend-semver-audit.md]
 sources: ["14-audit.md §BE-07", "14-audit.md §Accords"]
 branch: feature/C-99-pre-restore-retention
-pr:
+pr: 494
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Publier une copie complète sans écraser une précédente. Identifier et vérif
 
 ## Critères d'acceptation
 
-- [ ] Après douze restaurations réussies sur des états distincts, les dix copies valides les plus récentes restent lisibles.
-- [ ] Les fichiers incomplets ne prennent aucune place dans ce quota. Une restauration échouée ne déclenche pas de purge et conserve son recours.
-- [ ] Aucun fichier étranger, lien, archive manuelle ou copie avant migration n’est supprimé. Une erreur de purge ne remet pas en cause une restauration validée.
+- [x] Après douze restaurations réussies sur des états distincts, les dix copies valides les plus récentes restent lisibles.
+- [x] Les fichiers incomplets ne prennent aucune place dans ce quota. Une restauration échouée ne déclenche pas de purge et conserve son recours.
+- [x] Aucun fichier étranger, lien, archive manuelle ou copie avant migration n’est supprimé. Une erreur de purge ne remet pas en cause une restauration validée.
 
 ## Tests à ajouter ou adapter
 
@@ -85,4 +85,6 @@ Rotation distincte de C-95. Ne jamais supprimer la copie en cours d’utilisatio
 - Après formatage, les 162 essais ciblés passent, dont les trois chemins de refus identifiés par la couverture initiale. Aucun partage réel qualifié. La nouvelle tête reste à relire indépendamment et à valider intégralement, couverture comprise, avant publication.
 - 2026-12-29 — Après la relecture favorable de `e452cf56`, fusion locale de `c52d5a8a` sans conflit. Sur `d005bfb4` propre, les 24 commandes du ciblé passent en une fois. 557 tests Node réussis, 3 565 succès backend dont les 523 cas de sauvegarde et les 63 du service de rétention. Six cas de photos ignorés sur le volume insensible à la casse. Deux passages Smoke et 87 exécutions Playwright réussis. Les quatre piles gardent au moins 134 requêtes de réserve sur 600, sans 429. Les cinq piles ont été libérées. La couverture de la future tête reste à mesurer lors du complet.
 - Extension de `touches` à la seule fiche [D-86](D-86-backend-semver-audit.md) pour suivre séparément l’alerte modérée de npm confirmée sur `d005bfb4` avec et sans dépendances de développement. Le manifeste et le verrou backend sont identiques à ceux de `c52d5a8a`. C-99 ne change aucune dépendance.
+- 2026-12-29 — Après #493, fusion locale de `841ee28d` sans conflit. Sur `c789230c` propre, les 24 commandes du ciblé passent. Les neuf variantes de douze restaurations conservent les dix derniers états vérifiés. Les refus sur la clé ou le nouveau recours, les liens tardifs, les échecs de reconnexion et les erreurs de purge sont couverts. 557 succès Node et 3 565 succès backend. Six cas de photos exigent un volume sensible à la casse. Aucun partage SMB ou NFS réel testé.
+- Deux passages Smoke et 88 exécutions Playwright réussis. Réserves de 135, 393, 256 et 254 requêtes sur 600, appels sans réponse compris, sans 429. Les cinq piles sont libérées. Les deux audits frontend sont vierges après D-85. D-86 reste distinct pour le backend avec #365. Les résultats du complet et de la CI du dernier commit seront consignés dans la PR #494.
 - Notes de version — **Rupture** (`breaking: true`, label `breaking`). Avant mise à niveau, épingler les deux images à la même version exacte vérifiée, sauvegarder les deux volumes à froid et archiver séparément toute provenance incertaine ou historique invérifiable. Adapter les collectes au plat sans suffixe et à `.v1.copy/` avec numéro éventuel, `copy.db`, `owner-…/` et `complete/` vides. Réserver un répertoire de base par installation, séparé des photos. Vérifier les décomptes sur le stockage avant mise à niveau. Plusieurs liens signalés sur la clé ou le nouveau recours bloquent l’import avant bascule, même à tort. Conserver les originaux, contrôler hors ligne puis reprendre sur support adapté. Préserver l’isolement permanent et sauvegarder confidentiellement `.carta-restore.key` avec le volume de base. Après mise à niveau, tester restauration et reprise isolées, surveiller journaux et espace. Après une alerte de nettoyage, vérifier le résultat de l’import et isoler les restes confidentiels hors ligne sans relancer un import réussi. **Passation à la tâche de release** — corriger `UPGRADING.md` lignes 785 et 804 pour la sélection exacte du recours, le duplicata contrôlé, les annexes, le plancher des sessions, les photos et le renouvellement de `JWT_SECRET` avant réouverture puis la révocation des jetons d’API. Voir le [guide d’exploitation](../../operations.md#copies-avant-restauration).
