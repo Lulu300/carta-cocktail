@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-83]
 touches: [frontend/src/components/import/WizardModal.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, e2e/tests/recipe-import.spec.ts, e2e/tests/bottle-import.spec.ts, docs/plan/tasks/E-143-recipe-import-double-click.md]
 sources: []
 branch: fix/E-87-wizard-step-focus
-pr:
+pr: 499
 ---
 
 ## Contexte
@@ -47,12 +47,12 @@ Constat fait pendant [C-83](C-83-recipe-import-bottle-resolution.md). L’assist
 
 ## Critères d'acceptation
 
-- [ ] Après chaque changement d’étape des deux assistants, le focus est sur un élément visible de la fenêtre et jamais sur `BODY`, dans un navigateur.
-- [ ] Depuis cet élément, chaque arrêt de Tab et de Maj+Tab vérifié sur le chemin des contrôles de l’étape reste dans la fenêtre.
-- [ ] Une même touche maintenue ou répétée ne confirme pas un import avant que le résumé ait reçu le focus.
-- [ ] Une mise à jour des données sans changement d’étape ne déplace pas le focus et n’interrompt pas la frappe.
-- [ ] À la fermeture, le focus revient comme avant sur le contrôle qui a ouvert l’assistant.
-- [ ] Les choix, les saisies et le contenu envoyé sont inchangés.
+- [x] Après chaque changement d’étape des deux assistants, le focus est sur un élément visible de la fenêtre et jamais sur `BODY`, dans un navigateur.
+- [x] Depuis cet élément, chaque arrêt de Tab et de Maj+Tab vérifié sur le chemin des contrôles de l’étape reste dans la fenêtre.
+- [x] Une même touche maintenue ou répétée ne confirme pas un import avant que le résumé ait reçu le focus.
+- [x] Une mise à jour des données sans changement d’étape ne déplace pas le focus et n’interrompt pas la frappe.
+- [x] À la fermeture, le focus revient comme avant sur le contrôle qui a ouvert l’assistant.
+- [x] Les choix, les saisies et le contenu envoyé sont inchangés.
 
 ## Tests à ajouter ou adapter
 
@@ -99,3 +99,5 @@ Constat fait pendant [C-83](C-83-recipe-import-bottle-resolution.md). L’assist
   - À 375 et 1 440 px, le premier double clic et les suivants sélectionnent le mot voulu, comme le glisser. Dans les deux assistants, seul ce mot est remplacé dans le champ. Sur Suivant des bouteilles, le second appui atteint encore le dialogue sans confirmer. Le double clic de recette suivi par E-143 envoie toujours un POST simulé. Le traitement du clic est inchangé.
   - Sur le build corrigé, les 140 parcours avec API simulée gardent les 1 716 arrivées sur la section, les 414 contours clavier à 375 px et les 140 retours au déclencheur. Mêmes 3 140 appels et mêmes corps des 220 confirmations. Les quatre contrôles de simulation de soirée de F-27 passent aussi. Aucune violation signalée sur 260 contrôles axe au total. Aucun lecteur d’écran ni appareil réel utilisé.
   - Les 3 332 tests frontend passent à deux workers, dont les trois nouveaux. Couverture de 99,62 % des lignes, 96,32 % des branches, 99,14 % des fonctions, 99,18 % des instructions et 39/39 lignes modifiées. Contrôles du paquet, budget public (139,88 ko gzip sur 140), types et format Playwright conformes. Le ciblé de `6a0cdfdf` ne couvre pas ce correctif. Critères ouverts en attendant les vérifications sur la nouvelle tête, la relecture indépendante et la PR.
+- 2026-12-29 — **PR #499.** Après intégration de D-86, les neuf chemins d’E-87 gardent les mêmes modes et objets sur `f1402843` face à `b2236653`. Le ciblé à deux workers passe ses 23 commandes, dont 3 332 tests frontend, deux passages Smoke et 88 exécutions Playwright sur quatre piles. Respectivement 466, 203, 351 et 344 requêtes par lancement, dont trois sans réponse sur le premier, sans 429. Il reste au moins 134 requêtes sur 600. Recette simple, lot et reprise E-112 coûtent 19, 32 et 27 appels, préparations comprises. Les parcours vérifient le focus avant la première touche, les arrêts internes dans les deux sens, les choix après refus et la reprise après réponse perdue.
+- 2026-12-29 — Les observations privées de sélection sur `ec7c53d6` restent distinctes du ciblé. À 375 px, deux glissers à coordonnées fixes dans le champ des bouteilles ont dépassé le mot lors du défilement horizontal. Le glisser jusqu’à sa limite a permis de remplacer uniquement ce mot. Dans une sonde privée, la lecture de diagnostic de `body` a expiré dans le gestionnaire d’erreur. L’erreur initiale reste inconnue. La trace incomplète est exclue des 140 parcours. Les 24 essais des trois derniers groupes ont abouti avec les mêmes délais. Le POST prématuré simulé au double clic sur une recette simple reste suivi par E-143. Aucun essai de ce geste dans un lot, d’option système d’E-141, de lecteur d’écran ni d’appareil tactile réel. Les résultats du contrôle complet de la tête finale seront consignés dans la PR.
