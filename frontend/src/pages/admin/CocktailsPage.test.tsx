@@ -383,6 +383,52 @@ describe('CocktailsPage', () => {
     );
   });
 
+  it.each(['Plan an evening', 'Batch export'])(
+    'returns keyboard focus to %s on cancellation',
+    async (name) => {
+      const user = userEvent.setup();
+      render(<CocktailsPage />);
+      await screen.findByText('Mojito');
+      const button = (label: string) => screen.getByRole('button', { name: label });
+      await user.click(button(name));
+      button('Cancel').focus();
+      await user.keyboard('{Enter}');
+      expect(button(name)).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(screen.queryByTestId('import-wizard')).toBeNull();
+      expect(button('Cancel')).toBeVisible();
+      await user.click(button('Cancel'));
+      expect(button(name)).toHaveFocus();
+      await user.click(button('Import'));
+      expect(screen.getByTestId('import-wizard')).toBeVisible();
+    },
+  );
+
+  it('lets the search keep focus when an active batch export finishes', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(exportCocktailsAsZip).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<CocktailsPage />);
+    await screen.findByText('Mojito');
+    const batch = () => screen.getByRole('button', { name: 'Batch export' });
+    await user.click(batch());
+    await user.click(screen.getByText('Cancel'));
+    await user.click(batch());
+    await user.click(screen.getByLabelText('Select all'));
+    await user.click(screen.getByText('Export ZIP (2)'));
+    const search = screen.getByPlaceholderText('Search...');
+    await user.click(search);
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(batch()).toBeVisible();
+    expect(search).toHaveFocus();
+  });
+
   it.each(['success', 'failure'])('keeps an evening open after a late ZIP %s', async (outcome) => {
     let finish = () => {};
     const pending = new Promise<void>((resolve, reject) => {
@@ -414,6 +460,7 @@ describe('CocktailsPage', () => {
     expect(screen.getByRole('dialog')).toBeVisible();
     expect(glasses('Mojito')).toHaveValue(4);
     expect(glasses('Negroni')).toHaveValue(3);
+    expect(glasses('Negroni')).toHaveFocus();
     expect(screen.queryByText('Old ZIP failed')).toBeNull();
     await click('Close');
     expect(screen.getByLabelText('Select all')).toBeChecked();

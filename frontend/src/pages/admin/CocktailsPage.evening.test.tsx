@@ -1,17 +1,28 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { axe } from '../../test/axe';
 import { buildCocktail } from '../../test/factories';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
+import { server } from '../../test/msw/server';
 import {
   captureRequest,
+  errorResponse,
   holdApiResponse,
   mockApiError,
   mockApiResponse,
   mockNetworkError,
+  readJsonObject,
 } from '../../test/msw/utils';
-import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import {
+  act,
+  createTestQueryClient,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
 import type { EveningSimulation } from '../../types';
 import CocktailsPage from './CocktailsPage';
 
@@ -313,6 +324,85 @@ describe('Evening simulation', () => {
     expect(form.getByText(french.gap)).toBeVisible();
   });
 
+  it.each([
+    [200, false],
+    [200, true],
+    [404, false],
+    [404, true],
+  ] as const)(
+    'keeps a retry returning %i with a same-turn stale dismissal: %s',
+    async (status, dismiss) => {
+      const { user, form, first, second, submit, queryClient } = await openPlanner();
+      const element = submit.closest('form');
+      if (!element) throw new Error('Missing evening form');
+      const posts: Record<string, unknown>[] = [];
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.post(endpoint, async ({ request }) => {
+          posts.push(await readJsonObject(request));
+          if (posts.length === 1) return errorResponse(404, 'First refusal');
+          if (posts.length === 2) {
+            await held;
+            if (status === 404) return errorResponse(404, 'Second refusal');
+            return HttpResponse.json(shortage);
+          }
+          return HttpResponse.json(covered);
+        }),
+      );
+      const mutations = () =>
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .map(({ state }) => state.status);
+      const drain = () => waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      const plan = {
+        recipes: [
+          { cocktailId: 1, glasses: 4 },
+          { cocktailId: 2, glasses: 3 },
+        ],
+      };
+      await user.clear(first);
+      await user.type(first, '4');
+      await user.clear(second);
+      await user.type(second, '3');
+      await user.click(submit);
+      await form.findByText('First refusal');
+      const oldDismiss = form.getByRole('button', { name: 'Dismiss error' });
+      first.focus();
+      // Both events reach the current form before React replaces its first error.
+      act(() => {
+        expect(fireEvent.submit(element)).toBe(false);
+        expect(oldDismiss).toBeInTheDocument();
+        if (dismiss) fireEvent.click(oldDismiss);
+        expect(dismiss ? submit : first).toHaveFocus();
+      });
+      await waitFor(() => expect(posts).toHaveLength(2));
+      fireEvent.submit(element);
+      expect(mutations()).toEqual(['error', 'pending']);
+      expect.soft(submit).toHaveAttribute('aria-busy', 'true');
+      release();
+      await drain();
+      const result = status === 200 ? 'success' : 'error';
+      expect(mutations()).toEqual(['error', result]);
+      expect(posts).toEqual([plan, plan]);
+      expect(first).toHaveValue(4);
+      expect(second).toHaveValue(3);
+      expect
+        .soft(form.getByRole(status === 200 ? 'status' : 'alert'))
+        .toHaveTextContent(status === 200 ? english.gap : 'Second refusal');
+      expect(form.queryByText('First refusal')).toBeNull();
+      await user.click(submit);
+      await drain();
+      expect.soft(mutations()).toEqual(['error', result, 'success']);
+      expect.soft(posts).toHaveLength(3);
+      expect(await form.findByText(english.covered)).toBeVisible();
+      expect(posts[2]).toEqual(plan);
+    },
+  );
+
   it('ignores a response that arrives after the new counts were checked', async () => {
     const { user, form, first, submit, queryClient } = await openPlanner();
     const release = holdApiResponse('post', endpoint, covered);
@@ -333,6 +423,44 @@ describe('Evening simulation', () => {
     expect(screen.queryByText(english.gap)).toBeNull();
     expect(screen.getByRole('spinbutton', { name: 'Glasses of Daiquiri' })).toHaveValue(4);
   });
+
+  it.each([200, 404])(
+    'keeps the reopened calculation locked when an earlier HTTP %i response arrives',
+    async (status) => {
+      const { user, form, submit, queryClient } = await openPlanner();
+      const releaseFirst = holdApiResponse(
+        'post',
+        endpoint,
+        status === 200 ? covered : { error: 'First refusal' },
+        status,
+      );
+      const firstPost = captureRequest('post', endpoint);
+      await user.click(submit);
+      await firstPost.body;
+      await user.click(form.getByRole('button', { name: 'Close' }));
+      await user.click(screen.getByRole('button', { name: 'Set glass counts (2)' }));
+      const retry = form.getByRole('button', { name: english.submit });
+      const releaseSecond = holdApiResponse('post', endpoint, shortage);
+      const secondPost = captureRequest('post', endpoint);
+      await user.click(retry);
+      await secondPost.body;
+      expect(queryClient.isMutating()).toBe(2);
+      releaseFirst();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(1));
+      expect(retry).toHaveFocus();
+      expect(retry).toHaveAttribute('aria-busy', 'true');
+      expect(form.getByRole('alert')).toBeEmptyDOMElement();
+      const element = retry.closest('form');
+      if (!element) throw new Error('Missing evening form');
+      fireEvent.submit(element);
+      releaseSecond();
+      expect(await form.findByText(english.gap)).toBeVisible();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(queryClient.getMutationCache().getAll()).toHaveLength(2);
+      expect(firstPost.count()).toBe(1);
+      expect(secondPost.count()).toBe(1);
+    },
+  );
 
   it.each([200, 404])(
     'detaches a pending HTTP %i response when reopening with a different selection',

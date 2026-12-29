@@ -21,7 +21,12 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
   // Two submit events can precede the pending render. Editing or closing detaches
   // the old request and its callbacks so the next plan can run immediately.
   const submitting = useRef(false);
-  const { reset } = simulation;
+  const { error, isError, reset } = simulation;
+  // The previous error can still be clicked before a retry renders as pending.
+  // Acknowledging it must not detach the retry or lose its onSettled callback.
+  const dismissError = () => {
+    if (!submitting.current) reset();
+  };
   const detach = useCallback(() => {
     submitting.current = false;
     reset();
@@ -104,7 +109,11 @@ export default function EveningPlanner({ cocktails }: { cocktails: CocktailRef[]
             {simulation.isPending && <Spinner aria-hidden="true" />}
             {t('cocktails.evening.simulate')}
           </Button>
-          <FormError mutation={simulation} detach={detach} focusErrorFrom={submit} />
+          <FormError
+            mutation={{ error, isError, reset: dismissError }}
+            detach={detach}
+            focusErrorFrom={submit}
+          />
           <div role="status">
             {simulation.isPending && t('common.loading')}
             {simulation.data && <EveningResults result={simulation.data} cocktails={selection} />}

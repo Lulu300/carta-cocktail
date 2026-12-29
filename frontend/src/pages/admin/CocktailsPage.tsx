@@ -64,6 +64,7 @@ export default function CocktailsPage() {
   const selection = useSelection<number>();
   const [showImport, setShowImport] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'export' | 'evening' | null>(null);
+  const [cancelledMode, setCancelledMode] = useState<typeof selectionMode>(null);
   const [isExporting, setIsExporting] = useState(false);
   const pendingExport = useRef<Promise<void> | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -110,10 +111,12 @@ export default function CocktailsPage() {
     invalidateQueries(IMPORT_KEYS);
   };
 
-  const exitSelectionMode = () => {
+  const exitSelectionMode = (cancelled: typeof selectionMode = null) => {
     // A ZIP may still finish downloading after the user starts a different selection.
     pendingExport.current = null;
     setIsExporting(false);
+    // Only an explicit cancellation returns focus. A ZIP can finish while the user is elsewhere.
+    setCancelledMode(cancelled);
     setSelectionMode(null);
     selection.clear();
   };
@@ -217,16 +220,26 @@ export default function CocktailsPage() {
                   {t('cocktails.exportZip', { count: selection.selected.size })}
                 </Button>
               )}
-              <Button variant="ghost" onClick={exitSelectionMode}>
+              <Button variant="ghost" onClick={() => exitSelectionMode(selectionMode)}>
                 {t('common.cancel')}
               </Button>
             </>
           ) : (
             <>
-              <Button variant="secondary" onClick={() => setSelectionMode('evening')}>
+              <Button
+                variant="secondary"
+                autoFocus={cancelledMode === 'evening'}
+                onClick={() => setSelectionMode('evening')}
+              >
                 {t('cocktails.evening.title')}
               </Button>
-              <Button variant="ghost" onClick={() => setSelectionMode('export')}>
+              {/* Mount a fresh trigger instead of reusing the ZIP button at this position. */}
+              <Button
+                key="batch-export"
+                variant="ghost"
+                autoFocus={cancelledMode === 'export'}
+                onClick={() => setSelectionMode('export')}
+              >
                 <Icon name="download" />
                 {t('cocktails.batchExport')}
               </Button>
