@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: haute
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [C-99]
 touches: [backend/src/services/backupService.ts, backend/src/services/maintenance.ts, backend/src/services/maintenance.test.ts, backend/src/index.ts, backend/docker-entrypoint.sh, backend/src/bootstrap/, backend/src/scripts/, backend/src/routes/backup.test.ts, backend/src/routes/restoreMaintenance.test.ts, backend/src/routes/restoreInterruption.test.ts, backend/src/test/restoreChild.ts, backend/src/index.test.ts, scripts/upgrade-test/test/, docs/operations.md]
 sources: []
 branch: feature/C-125-interrupted-restore-recovery
-pr:
+pr: 504
 ---
 
 ## Contexte
@@ -32,10 +32,10 @@ Les configurations Compose [locale](../../../docker-compose.yml) et [de producti
 
 ## Critères d'acceptation
 
-- [ ] En cas de doute après interruption, le lancement direct bloque avant écoute et travaux différés. L’entrypoint bloque avant toute migration, résolution du socle ou exécution du seed. Aucune lecture publique ou privée, écriture, requête MCP ou photo ne donne accès à un ensemble incertain, même après plusieurs redémarrages.
-- [ ] Un diagnostic exploitable sans données privées oriente vers la reprise hors ligne. Les deux volumes, annexes SQLite, recours, fichiers préparés ou mis de côté et éléments de sécurité nécessaires restent disponibles. En cas de doute, suspendre la rotation et tout nettoyage destructif. Ne jamais relancer l’import automatiquement.
-- [ ] Après succès confirmé ou retour arrière vérifié, les données et le contenu des photos correspondent au même état. Un redémarrage ordinaire reste possible. Une erreur de nettoyage ou de rotation ne défait pas un succès. En phase `retaining`, les lectures et écritures ordinaires reprennent et une sauvegarde concurrente reste refusée avec 409.
-- [ ] La procédure de reprise permet à l’opérateur de contrôler un état sain sur duplicata, de préserver les originaux et de rouvrir explicitement les accès après vérification, sans réappliquer automatiquement le ZIP.
+- [x] En cas de doute après interruption, le lancement direct bloque avant écoute et travaux différés. L’entrypoint bloque avant toute migration, résolution du socle ou exécution du seed. Aucune lecture publique ou privée, écriture, requête MCP ou photo ne donne accès à un ensemble incertain, même après plusieurs redémarrages.
+- [x] Un diagnostic exploitable sans données privées oriente vers la reprise hors ligne. Les deux volumes, annexes SQLite, recours, fichiers préparés ou mis de côté et éléments de sécurité nécessaires restent disponibles. En cas de doute, suspendre la rotation et tout nettoyage destructif. Ne jamais relancer l’import automatiquement.
+- [x] Après succès confirmé ou retour arrière vérifié, les données et le contenu des photos correspondent au même état. Un redémarrage ordinaire reste possible. Une erreur de nettoyage ou de rotation ne défait pas un succès. En phase `retaining`, les lectures et écritures ordinaires reprennent et une sauvegarde concurrente reste refusée avec 409.
+- [x] La procédure de reprise permet à l’opérateur de contrôler un état sain sur duplicata, de préserver les originaux et de rouvrir explicitement les accès après vérification, sans réappliquer automatiquement le ZIP.
 
 ## Tests à ajouter ou adapter
 
@@ -63,3 +63,4 @@ Uniquement sur **copies synthétiques isolées et jetables**, avec processus dé
 - 2026-12-29 — Ciblé réussi sur `6b7859034a48fae240355a04225fc99ca8e81658` face à `5c9094ae4f0e8180226afb9116d1ff2d3ade1af4` (24 commandes, validation complète en attente). Sur données synthétiques, les 44 cas de reprise comprennent 22 arrêts de l’enfant par SIGKILL (11 sur 22 en WAL et 11 sur 22 en DELETE). Ces arrêts ne simulent ni panne de stockage ni coupure de courant.
 - 2026-12-29 — Même ciblé sur piles isolées. Les deux passages Smoke vérifient après recréation du backend que la photo répond 200 avec un type image et que l’export répond 200 avec un type ZIP et un corps non vide. Playwright vérifie lors d’un import normal le rejet de l’ancienne session, les données et les octets de la photo d’origine après reconnexion, puis le 404 de sa remplaçante. Les 88 exécutions réunissent 84 parcours et quatre préparations de session. Les neuf appels de connexion sont inclus dans les totaux des quatre piles, avec au moins 134 requêtes libres sur 600 et aucun 429.
 - 2026-12-29 — Après #502, nouveau ciblé réussi sur `9b90082d494619cece2dec4eb819a9991ec255bb` face à `ba821b357f908be485b0fd6468906a153c0b83aa` (24 commandes). Les 44 cas de reprise incluent 22 arrêts de l’enfant par SIGKILL, 11 en WAL et 11 en DELETE, sans simulation de panne de stockage. En comptant les sept appels sans réponse dans leurs profils respectifs, la réserve minimale atteint 135 requêtes sur 600, sans aucun 429.
+- 2026-12-29 — Après #503, ciblé réussi sur `dcc08202fe99a26974d460dbfa31fbcde5cf0099` face à `008e5c4c16de3f490f1d1fcb9cfc1c0575d2ee6c` (24 commandes). Les 44 cas synthétiques incluent 22 arrêts par SIGKILL en WAL et DELETE. Les deux passages Smoke et les 84 parcours Playwright avec quatre préparations ont réussi, avec au moins 134 requêtes libres sur 600 et aucun 429. La reprise hors ligne concerne une paire douteuse ou bloquée. Elle ne s’impose pas lors d’une mise à niveau ordinaire. Preuves du contrôle complet de la tête finale dans la PR #504.
