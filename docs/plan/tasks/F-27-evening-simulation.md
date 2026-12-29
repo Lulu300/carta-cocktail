@@ -5,13 +5,13 @@ phase: F
 lane: frontend
 criticite: basse
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [F-23, F-24, C-77]
 touches: [backend/src/app.ts, backend/src/middleware/maintenance.ts, backend/src/services/availabilityService.ts, backend/src/routes/availability.ts, backend/src/validation/availability.ts, backend/src/contracts/frontendTypes.ts, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/services/api.ts, frontend/src/queries/evening.ts, frontend/src/components/admin/cocktails/, frontend/src/components/admin/FormError.tsx, frontend/src/pages/admin/CocktailsPage.tsx, frontend/src/i18n/locales/admin/, frontend/src/utils/unitConverter.ts, frontend/src/utils/glassCount.ts, frontend/src/pages/public/GlassCountField.tsx, docs/agents/api.md]
 sources: ["13-produit.md §6 · Vérifier"]
 branch: feature/F-27-evening-simulation
-pr:
+pr: 497
 ---
 
 ## Contexte
@@ -34,11 +34,11 @@ Simuler plusieurs recettes avec un nombre de verres par recette. Appliquer [C-77
 
 ## Critères d'acceptation
 
-- [ ] Avec 300 ml au total, quatre verres à 50 ml et trois à 40 ml passent séparément. Ensemble ils demandent 320 ml et il manque 20 ml.
-- [ ] Pour 30 ml nommés dans une recette et 30 ml de la même catégorie dans une autre, une seule bouteille de 50 ml laisse un manque de 10 ml. Avec 60 ml, les deux besoins sont couverts.
-- [ ] Une autre bouteille de la catégorie ne compense que la demande générique. Les préférences ne limitent pas la réserve de la catégorie.
-- [ ] Tout besoin non résolu reste visible et empêche d’annoncer la soirée réalisable, même si les besoins mesurés sont couverts.
-- [ ] Le stock reste inchangé après chaque simulation.
+- [x] Avec 300 ml au total, quatre verres à 50 ml et trois à 40 ml passent séparément. Ensemble ils demandent 320 ml et il manque 20 ml.
+- [x] Pour 30 ml nommés dans une recette et 30 ml de la même catégorie dans une autre, une seule bouteille de 50 ml laisse un manque de 10 ml. Avec 60 ml, les deux besoins sont couverts.
+- [x] Une autre bouteille de la catégorie ne compense que la demande générique. Les préférences ne limitent pas la réserve de la catégorie.
+- [x] Tout besoin non résolu reste visible et empêche d’annoncer la soirée réalisable, même si les besoins mesurés sont couverts.
+- [x] Le stock reste inchangé après chaque simulation.
 
 ## Tests à ajouter ou adapter
 
@@ -68,3 +68,4 @@ Conserver le calcul partagé des disponibilités. L’accord porte sur la simula
 - 2026-12-29 — Après intégration d’E-119, le ciblé sur `5001f33f7678e46019740c2f61f7790223c229a7` contre `eb6ac799fd63200c8caab64fef904416740d8243` réussit les 29 commandes sur arbre propre, avec deux workers frontend et `complete: false`. Les 557 contrôles Node, 3 601 tests backend et 3 300 frontend passent. Six cas de cocktails ignorés sur volume insensible à la casse. Les neuf suites associées hors `touches` passent, dont les deux suites CocktailsPage et les témoins directs de restauration et de verrou sur Express et SQLite. L’installation backend signale une alerte modérée sur le verrou suivi par D-86.
 - 2026-12-29 — Sur `5001f33f`, les deux passages Smoke et les 88 exécutions Playwright standard réussissent, dont quatre préparations. Préparations et parcours réunis, neuf requêtes de connexion donnent huit réponses 200 et une 401. Les profils principal, menus, public et mobile laissent respectivement 135, 395, 254 et 254 requêtes sur 600 par lancement. Les 1 362 départs incluent 283 réponses 304, sans 429, appel sans réponse ni départ hors fenêtre. Les exports JSON et CSV d’E-119 passent. Aucun POST de soirée dans ces parcours. Les deux POST sur pile et les trois lectures à 350 ml restent propres à la sonde retirée de `9aaaadee`.
 - 2026-12-29 — Construction locale distincte sur `5001f33f`. Les six scripts initiaux totalisent 139 876 octets gzip, soit 124 de marge. Les seuls scripts du précache de 20 fichiers totalisent 143 579 octets gzip. Le planificateur, la route et les 38 textes de soirée restent hors des deux ensembles. L’entrée servie par Smoke a une autre empreinte. Budget, couvertures globale et différentielle, vérification complète et nouvelle relecture restent à établir sur la tête finale.
+- 2026-12-29 — Après intégration d’E-126, le ciblé de `3a12720a74db676a9c68a4a71cab5d4e0f2b8221` contre `37e0b4c00f3e579bfa8ced3d8ba7c27aa53870b3` réussit les 29 commandes sur arbre propre. Les 557 contrôles Node, 3 601 tests backend et 3 324 frontend passent, dont les neuf suites associées hors périmètre et les témoins directs Express sur SQLite. Six cas de cocktails ignorés sur le volume insensible à la casse. Les deux passages Smoke et les 88 exécutions Playwright standard réussissent, dont les imports de recettes et les exports d’E-119. Réserves par lancement sur 600 de 134, 395, 256 et 253, en comptant un GET sans réponse sur le profil menus. Aucun 429 ni POST de soirée dans ces parcours. Le complet, les mesures sur le dernier commit et la relecture sont à suivre dans la PR #497.
