@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CancelledError } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw/server';
-import { createTestQueryClient, fireEvent, screen, waitFor, within } from '../../test/test-utils';
+import {
+  createTestQueryClient,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import { qk } from '../../queries/keys';
+import { createQueryClient } from '../../queries/queryClient';
+import { useUnits } from '../../queries/units';
 import { useShortages } from '../../queries/shortages';
 import { mockDownload } from '../../test/download';
 import {
@@ -12,6 +22,7 @@ import {
   buildCategoryListItem,
   buildCategoryType,
   buildShortage,
+  buildUnitListItem,
 } from '../../test/factories';
 import {
   captureRequest,
@@ -32,6 +43,7 @@ import {
   newBottlePath,
 } from '../../components/admin/bottles/bottleLinks';
 import BottlesPage from './BottlesPage';
+import UnitsPage from './UnitsPage';
 import i18n from '../../i18n';
 
 // The wizard has its own tests: here it only has to report an import or a close.
@@ -652,7 +664,10 @@ describe('BottlesPage', () => {
     it('keeps a refused bottle edit and restores focus after dismissal', async () => {
       const user = userEvent.setup();
       mockApiError('put', '/api/bottles/:id', 409, 'Conflict');
-      await renderLoadedPage();
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(qk.cocktails, []);
+      renderWithFeedback(<BottlesPage />, { queryClient });
+      await screen.findByText('Absolut');
       await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
       await user.type(nameInput(), ' Gold{Enter}');
       const modal = within(dialog());
@@ -662,6 +677,7 @@ describe('BottlesPage', () => {
       await user.click(dismiss);
       expect(modal.getByRole('button', { name: 'Save' })).toHaveFocus();
       expect(nameInput()).toHaveValue('Absolut Gold');
+      expect(queryClient.getQueryState(qk.cocktails)?.isInvalidated).toBe(false);
     });
 
     it('creates the bottle and keeps the form open on "save and duplicate"', async () => {
@@ -829,9 +845,139 @@ describe('BottlesPage', () => {
   });
 
   describe('deletion', () => {
+    const mule = { id: 4, name: 'Moscow Mule' };
+    const other = { id: 5, name: 'Daiquiri' };
+    const impact = { cocktails: [{ ...mule, removedLines: 2 }], bottles: [], menus: [] };
+    const dash = buildUnitListItem({ id: 1, name: 'Dash' });
+    const spoon = buildUnitListItem({ id: 2, name: 'Spoon', cocktails: [other] });
+    const before = [
+      { ...dash, cocktails: [mule] },
+      { ...spoon, cocktails: [mule, other] },
+    ];
+
+    function observeFreshUnits() {
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(qk.units, before);
+      const reads = captureRequest('get', '/api/units');
+      renderHook(useUnits, { queryClient });
+      const expectUnchanged = async () => {
+        await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+        expect(reads.count()).toBe(0);
+        expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
+      };
+      return { queryClient, expectUnchanged };
+    }
+
+    async function requestForcedDelete(
+      user: User,
+      queryClient: ReturnType<typeof createQueryClient>,
+    ) {
+      mockApiResponse('get', '/api/bottles/1/deletion-impact', impact);
+      const requests = mockItemInUse('/api/bottles/:id', impact);
+      const page = renderWithFeedback(<BottlesPage />, { queryClient });
+      await screen.findByText('Absolut');
+      await confirmDeletion(user);
+      const forced = within(
+        await screen.findByRole('alertdialog', { name: 'Delete “Absolut” anyway?' }),
+      );
+      expect(forced.getByText(/Moscow Mule: 2 lines removed/)).toBeVisible();
+      const submit = forced.getByRole('button', { name: 'Delete anyway' });
+      expect(submit).toBeDisabled();
+      expect(requests).toMatchObject([{ pathname: '/api/bottles/1', search: '' }]);
+      const accept = async () => {
+        await user.click(
+          forced.getByRole('checkbox', {
+            name: 'I understand that these recipes will be changed',
+          }),
+        );
+        await user.click(submit);
+      };
+      return {
+        page,
+        requests,
+        accept,
+        cancel: () => user.click(forced.getByRole('button', { name: 'Cancel' })),
+      };
+    }
+
+    function expectForcedBottleDeletion(requests: URL[]) {
+      expect(requests.map(({ pathname, search }) => pathname + search)).toEqual([
+        '/api/bottles/1',
+        '/api/bottles/1?force=true',
+      ]);
+    }
+
+    it('refreshes cached unit usages on the next visit after a forced bottle deletion', async () => {
+      const user = userEvent.setup();
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(qk.units, before);
+      mockApiResponse('get', '/api/units', [dash, spoon]);
+      const reads = captureRequest('get', '/api/units');
+      const { page, requests, accept } = await requestForcedDelete(user, queryClient);
+      expect(queryClient.getQueryState(qk.units)?.isInvalidated).toBe(false);
+      const reloaded = captureRequest('get', '/api/bottles');
+      await accept();
+      await screen.findByText('Bottle deleted: 1 cocktail changed.');
+      await waitFor(() => expect(reloaded.count()).toBe(1));
+      page.unmount();
+      expect(reads.count()).toBe(0);
+      renderWithFeedback(<UnitsPage />, { queryClient });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads.count()).toBe(1);
+      await user.click(
+        await screen.findByRole('button', { name: 'Show the 1 recipe that uses Spoon' }),
+      );
+      expect(screen.getByRole('link', { name: other.name })).toBeVisible();
+      expect(screen.queryByRole('link', { name: mule.name })).not.toBeInTheDocument();
+      await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
+
+      // Another writer may already have reused the unit.
+      const deletions = mockItemInUse('/api/units/1', {
+        ...impact,
+        cocktails: [{ ...other, removedLines: 1 }],
+      });
+      const row = screen.getByText('Unused').closest('tr')!;
+      await user.click(within(row).getByRole('button', { name: 'Delete' }));
+      const confirmation = within(await screen.findByRole('alertdialog'));
+      expect(deletions).toHaveLength(0);
+      await user.click(confirmation.getByRole('button', { name: 'Delete' }));
+      await screen.findByText(/Change the unit of these recipe lines first/);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(deletions.map((url) => url.search)).toEqual(['']);
+      expectForcedBottleDeletion(requests);
+    });
+
+    it('replaces an outstanding first usage read after a forced bottle deletion', async () => {
+      const queryClient = createQueryClient();
+      const user = userEvent.setup();
+      const { requests, accept } = await requestForcedDelete(user, queryClient);
+      const finish = holdApiResponse('get', '/api/units', before);
+      const signals: AbortSignal[] = [];
+      server.use(
+        http.get('/api/units', ({ request }) => {
+          signals.push(request.signal);
+        }),
+      );
+      const { result } = renderHook(useUnits, { queryClient });
+      await waitFor(() => expect(signals).toHaveLength(1));
+      const first = queryClient.getQueryCache().find({ queryKey: qk.units })!.promise;
+      mockApiResponse('get', '/api/units', [dash, spoon]);
+      const reads = captureRequest('get', '/api/units');
+      await accept();
+      await screen.findByText('Bottle deleted: 1 cocktail changed.');
+      finish();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads.count()).toBe(1);
+      await expect(first).rejects.toBeInstanceOf(CancelledError);
+      expect(signals[0]?.aborted).toBe(true);
+      expect(queryClient.getQueryState(qk.units)?.dataUpdateCount).toBe(1);
+      await waitFor(() => expect(result.current.data).toEqual([dash, spoon]));
+      expectForcedBottleDeletion(requests);
+    });
+
     it('deletes a bottle after confirmation and refreshes everything that shows bottles', async () => {
       const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
+      const { queryClient, expectUnchanged } = observeFreshUnits();
       const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
       renderWithFeedback(<BottlesPage />, { queryClient });
       await screen.findByText('Absolut');
@@ -840,7 +986,9 @@ describe('BottlesPage', () => {
       await confirmDeletion(user);
 
       expect(await screen.findByText('Bottle deleted')).toBeInTheDocument();
-      expect((await deleted.url).pathname).toBe('/api/bottles/1');
+      await expectUnchanged();
+      expect(deleted.count()).toBe(1);
+      expect(await deleted.url).toMatchObject({ pathname: '/api/bottles/1', search: '' });
       const refreshed = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
       expect(refreshed).toEqual([
         qk.bottles,
@@ -934,54 +1082,55 @@ describe('BottlesPage', () => {
       expect(deleted.count()).toBe(0);
     });
 
-    it('lists the cocktails of a bottle in use and deletes it anyway once the risks are accepted', async () => {
+    it.each([409, 200])(
+      'keeps unit usages when the forced DELETE removes no lines (HTTP %i)',
+      async (status) => {
+        const user = userEvent.setup();
+        const { queryClient, expectUnchanged } = observeFreshUnits();
+        const { requests, accept } = await requestForcedDelete(user, queryClient);
+        const path = '/api/bottles/1';
+        // The server recomputes the impact at deletion time.
+        const result = { deleted: true, message: 'Deleted', impact: { ...impact, cocktails: [] } };
+        mockApiResponse('delete', path, status === 409 ? { error: 'Conflict' } : result, status);
+        const forced = captureRequest('delete', path);
+        await accept();
+        await screen.findByText(status === 409 ? 'Conflict' : 'Bottle deleted');
+        await expectUnchanged();
+        expect(requests.map((url) => url.search)).toEqual(['']);
+        expect((await forced.url).search).toBe('?force=true');
+        expect(forced.count()).toBe(1);
+      },
+    );
+
+    it('retries only the usage read after a 429 following a forced bottle deletion', async () => {
       const user = userEvent.setup();
-      const requests = mockItemInUse('/api/bottles/:id', {
-        cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
-        bottles: [],
-        menus: [],
-      });
-      await renderLoadedPage();
-      const reloaded = captureRequest('get', '/api/bottles');
-
-      await confirmDeletion(user);
-
-      const forced = await screen.findByRole('alertdialog', { name: 'Delete “Absolut” anyway?' });
-      expect(forced).toHaveTextContent('Moscow Mule: 1 line removed');
-      const deleteAnyway = within(forced).getByRole('button', { name: 'Delete anyway' });
-      expect(deleteAnyway).toBeDisabled();
-      await user.click(
-        within(forced).getByRole('checkbox', {
-          name: 'I understand that these recipes will be changed',
-        }),
-      );
-      await user.click(deleteAnyway);
-
-      expect(await screen.findByText('Bottle deleted: 1 cocktail changed.')).toBeInTheDocument();
-      expect(requests.map((url) => `${url.pathname}${url.search}`)).toEqual([
-        '/api/bottles/1',
-        '/api/bottles/1?force=true',
-      ]);
-      await waitFor(() => expect(reloaded.count()).toBe(1));
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(qk.units, before);
+      const { page, requests, accept } = await requestForcedDelete(user, queryClient);
+      mockApiError('get', '/api/units', 429, 'Busy');
+      const refused = captureRequest('get', '/api/units');
+      await accept();
+      await screen.findByText('Bottle deleted: 1 cocktail changed.');
+      page.unmount();
+      renderWithFeedback(<UnitsPage />, { queryClient });
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(refused.count()).toBe(1);
+      expect(
+        screen.getByRole('button', { name: 'Show the 1 recipe that uses Dash' }),
+      ).toBeVisible();
+      mockApiResponse('get', '/api/units', [dash, spoon]);
+      const reads = captureRequest('get', '/api/units');
+      await user.click(retry);
+      await screen.findByText('Unused');
+      expect(reads.count()).toBe(1);
+      expectForcedBottleDeletion(requests);
     });
 
     it('keeps a bottle in use when the forced deletion is cancelled', async () => {
       const user = userEvent.setup();
-      const requests = mockItemInUse(
-        '/api/bottles/:id',
-        {
-          cocktails: [{ id: 4, name: 'Moscow Mule', removedLines: 1 }],
-          bottles: [],
-          menus: [],
-        },
-        'This bottle is used by cocktails',
-      );
-      await renderLoadedPage();
-
-      await confirmDeletion(user);
-      await user.click(
-        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
-      );
+      const { queryClient, expectUnchanged } = observeFreshUnits();
+      const { requests, cancel } = await requestForcedDelete(user, queryClient);
+      await cancel();
 
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent(
@@ -989,7 +1138,8 @@ describe('BottlesPage', () => {
         ),
       );
       expect(screen.getByRole('alert')).toBeEmptyDOMElement();
-      expect(requests).toHaveLength(1);
+      await expectUnchanged();
+      expect(requests.map(({ pathname, search }) => pathname + search)).toEqual(['/api/bottles/1']);
       expect(screen.getByText('Absolut')).toBeInTheDocument();
     });
   });
