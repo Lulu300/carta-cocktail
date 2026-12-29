@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [C-116]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/test/volume.ts]
 sources: []
-branch:
-pr:
+branch: fix/C-124-second-root-copy-alias
+pr: 486
 ---
 
 ## Contexte
@@ -32,10 +32,10 @@ pr:
 
 ## Critères d'acceptation
 
-- [ ] Le comportement avant correction est établi sur la base et la tête relue, avec les octets des deux alias et de la copie témoin.
-- [ ] Si le volume confond les graphies, le second alias entraîne HTTP 400 `errors.backupPhotoNameCollision` avant bascule. Base, photos, session et jeton d’API restent utilisables, sans copie préalable ni résidu de préparation.
-- [ ] Sur ce même volume, la reprise après retrait du seul second alias réussit avec `skippedFiles = 0`. Le premier garde ses octets et le WebP de 480 × 8 500 provient de la photo.
-- [ ] Quand les graphies coexistent, l’import conserve les deux fichiers et leurs octets sans refus. Les copies produites correspondent aux chemins réellement disponibles.
+- [x] Le comportement avant correction est établi sur la base et la tête relue, avec les octets des deux alias et de la copie témoin.
+- [x] Si le volume confond les graphies, le second alias entraîne HTTP 400 `errors.backupPhotoNameCollision` avant bascule. Base, photos, session et jeton d’API restent utilisables, sans copie préalable ni résidu de préparation.
+- [x] Sur ce même volume, la reprise après retrait du seul second alias réussit avec `skippedFiles = 0`. Le premier garde ses octets et le WebP de 480 × 8 500 provient de la photo.
+- [x] Quand les graphies coexistent, l’import conserve les deux fichiers et leurs octets sans refus. Les copies produites correspondent aux chemins réellement disponibles.
 
 ## Tests à ajouter ou adapter
 
@@ -52,3 +52,36 @@ Tester la collision sur un volume réellement insensible. Sur volume distinctif,
 ### 2026-12-28 · Signalement pendant la seconde relecture de C-116
 
 Le coordinateur a confirmé l’arrêt au premier alias par lecture des deux révisions. Scénario non exécuté, aucun correctif engagé. Reprise après intégration de C-116.
+
+### 2026-12-29 · Reproduction et correction locales
+
+**Mesure physique sur le Mac.** Node 26.15.0, SQLite de test et images synthétiques. Le volume confond chacune des deux paires de noms. Les fichiers suivis de chaque copie privée ont été comparés aux objets Git de sa révision. Pour chaque ordre, la sonde a rejoué les mêmes octets du ZIP sur les quatre révisions. L’export contient `metadata.json`, `database.db`, `uploads/old.jpg` (JPEG de 960 × 17 000), `uploads/OLD-960.WEBP` et `uploads/OLD-480.WEBP`. Seul ce dernier fichier manque dans la copie de reprise. L’export initial reste intact.
+
+| Révision | 960 puis 480 | 480 puis 960 | Reprise dans les deux ordres |
+| --- | --- | --- | --- |
+| `00f4357edba4cb8df5ba68472859e0e0cc0ff6d9` | 200 | 200 | 200 |
+| `1283286380591c56e522b91846243ed10130e5a6` | 200 | 200 | 200 |
+| `dda7bbbf51ed7138728c97cdb2fc9e022c1a7dcf` | 200 | 200 | 200 |
+| `e4ed17716943474c7c6cac8e1b7a6e25bf0cc660` | 400 | 400 | 200 |
+
+Avant correction, dès la réponse et après rattrapage, les chemins exacts donnent les octets étrangers des deux alias. La recette active est remplacée et ses anciens accès reçoivent 401. Tous les imports acceptés indiquent `skippedFiles = 0`. À la reprise, le premier fichier garde ses octets. Le 480 absent à la réponse est ensuite recréé en WebP de 480 × 8 500.
+
+| Contenu | Octets | SHA-256 |
+| --- | ---: | --- |
+| `OLD-960.WEBP` | 86 | `f774ae942d57bac5d5d9619cfb5c3b14cb574d05968a8f04af41ef671f8dac06` |
+| `OLD-480.WEBP` | 88 | `91933118c12cdc1c9c8a3a8212962809619cba1c315e7ed225396cd3bc8dfd70` |
+| `old-480.webp` recréé | 7 350 | `a73d2703ba00b5ba9c287f21b152539b7e2116df20d0dc755a450cce20e397ff` |
+
+**Correction.** Pour chaque alias racine sans rôle propre, `requireFreeCopyNames` demande à `canMakeVariants` de produire les copies précédentes réellement absentes puis la copie occupée. Le rattrapage saute les chemins précédents occupés, même si leur encodage aurait échoué. Le contrôle lit la source une fois par photo concernée et peut la décoder à nouveau pour un alias suivant. Il garde les alias pour le contrôle des dossiers de C-116. Les deux refus donnent `errors.backupPhotoNameCollision` avant bascule. Recette et photos actives intactes, intégrité SQLite vérifiée, session et jeton à 200, aucune copie préalable ajoutée ni préparation restante. La reprise sur la même instance réussit.
+
+**Tests.** Les quatre nouveaux scénarios recevaient 200 au lieu de 400 sur la base. Après deux dépassements du délai local et un nouvel essai isolé en dépassement, les deux cas concernés passent avec un délai de commande allongé. Après formatage, les 13 cas ciblés de `backup.test.ts` passent ensemble avec les délais habituels et un seul worker. Ils couvrent aussi l’aperçu JPEG après deux WebP impossibles, les chemins manquants, un original prioritaire, un fichier aplati, les dossiers, le partage et une panne d’encodage.
+
+**Limite et reprise.** La collision de casse est physique sur ce Mac. Avec deux noms distincts en `other-`, `foldSpelling` simule les deux rapprochements, puis les doublures sont retirées. Les fichiers coexistent réellement. Sans le 960 exact, aucune copie n’est produite. Avec lui, le 480 attendu et l’aperçu apparaissent à côté des deux fichiers conservés. Le même contrôle sans doublures pour les deux casses reste à exécuter sur un volume Linux sensible. Critères ouverts, aucune PR. Sur signal du coordinateur, poursuivre les contrôles au-delà des simulations de `verify`, puis la publication et la relecture indépendante.
+
+**Notes de version.** Sur un volume qui confond les noms, une restauration jusque-là acceptée peut recevoir HTTP 400 si un second fichier racine occupe la place d’une miniature que le rattrapage peut recréer.
+
+### 2026-12-29 · Validation ciblée et coexistence sur Linux
+
+Sur `8b686324e196d599987e17983e9171d16b5fd33b`, après intégration de `5966eeb12ff6ccc7c894a08247104584da185785`, les deux passages ciblés ont réussi les 3 379 tests backend exécutés sur le Mac. Six cas de C-117 nécessitent un volume sensible à la casse. Les quatre nouveaux tests passent dans les délais ordinaires. Au premier passage, le parcours du thème public a dépassé 30 s sur Chromium malgré l’état attendu dans la trace avant échéance. Le mobile est passé en 1 s. Cause inconnue. La reprise intégrale à l’identique a réussi les 24 commandes et les 86 parcours, dont le thème en 931 ms et 1,3 s.
+
+Le [backend Linux](https://github.com/Lulu300/carta-cocktail/actions/runs/52441011904/job/162223793801) a exécuté les 3 389 tests sans omission sur la fusion de test `dd8288463e2e0f1413684c83fe373ecfa34ccafa` de ces deux révisions. Pour chaque ordre, la collision est simulée. Après retrait des doublures, les deux imports physiques réussissent sans fichier ignoré. Sans le 960 exact, le journal signale l’échec WebP et le test vérifie l’absence de copies. Avec lui, le journal signale deux créations. Les assertions vérifient les deux casses côte à côte, les octets des alias, de l’original, du 960 fourni et du 480 recréé ainsi que la présence de l’aperçu. Le bilan du commit final et la relecture indépendante relèvent de la [PR 486](https://github.com/Lulu300/carta-cocktail/pull/486).
