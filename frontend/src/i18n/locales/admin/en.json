@@ -538,6 +538,7 @@
       "withdrawn": "Withdrawn by you"
     },
     "availabilityFilter": {
+      "partial": "Availability is unknown for some cocktails.",
       "label": "Availability",
       "all": "All",
       "available": "Can be made",
@@ -648,6 +649,7 @@
       "exclude": "Remove",
       "excludeTitle": "Remove from this menu?",
       "excludeMessage": "{{name}} leaves this menu and the sync no longer adds it back. \"Removed bottles\" puts it back.",
+      "excluded": "Removed bottles",
       "excludedTitle": "Removed bottles ({{count}})",
       "noExcluded": "No bottle removed from this menu.",
       "restore": "Put back",
@@ -784,6 +786,9 @@
     },
     "apiTokens": {
       "title": "API tokens",
+      "sessionChanged": "Your session has changed. Check the token list before trying again.",
+      "signIn": "Sign in to reopen this section.",
+      "reopen": "Reopen API tokens",
       "description": "A token lets a script or an MCP client call the API without your password: send it in the Authorization header, as \"Bearer carta_…\". It cannot change the password, manage tokens, sign out everywhere or use the backups. \"Sign out everywhere\" and a backup restore delete every token.",
       "name": "Token name",
       "nameHint": "What uses it, such as \"Home Assistant\" or \"MCP on my laptop\"",
@@ -872,6 +877,7 @@
     "noIcon": "No icon"
   },
   "common": {
+    "listRefreshError": "Could not refresh this list. Showing the last available data.",
     "dismissError": "Dismiss error",
     "save": "Save",
     "cancel": "Cancel",

@@ -1,11 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor, within } from '../../test/test-utils';
+import { createTestQueryClient, render, screen, waitFor, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import { server } from '../../test/msw/server';
-import { captureRequest, mockApiError, readJsonObject } from '../../test/msw/utils';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiError,
+  mockApiResponse,
+  readJsonObject,
+} from '../../test/msw/utils';
 import { buildApiToken } from '../../test/factories';
+import { createQueryClient } from '../../queries/queryClient';
 import { ConfirmProvider } from '../../contexts/ConfirmContext';
 import { toast } from '../ui/ToastStore';
 import type { ApiToken, CreatedApiToken } from '../../types';
@@ -36,11 +43,12 @@ function mockTokenStore(initial: ApiToken[]) {
   );
 }
 
-function renderSection() {
+function renderSection(queryClient = createTestQueryClient()) {
   return render(
     <ConfirmProvider>
       <ApiTokenSettings />
     </ConfirmProvider>,
+    { queryClient },
   );
 }
 
@@ -58,6 +66,73 @@ afterEach(() => {
 });
 
 describe('ApiTokenSettings', () => {
+  it('does not show a late secret or reuse a draft in the next session', async () => {
+    const user = userEvent.setup();
+    const client = createQueryClient();
+    localStorage.setItem('token', 'first');
+    mockApiResponse('get', '/api/api-tokens', [buildApiToken({ name: 'Previous account' })]);
+    const release = holdApiResponse(
+      'post',
+      '/api/api-tokens',
+      {
+        ...buildApiToken({ name: 'Earlier' }),
+        token: NEW_TOKEN,
+      },
+      201,
+    );
+    const post = captureRequest('post', '/api/api-tokens');
+    const first = renderSection(client);
+    await screen.findByText('Previous account');
+    await user.type(screen.getByLabelText(/Token name/), 'Earlier');
+    await user.click(screen.getByRole('button', { name: 'Create token' }));
+    await post.body;
+    first.unmount();
+    localStorage.removeItem('token');
+    localStorage.setItem('token', 'second');
+    mockApiError('get', '/api/api-tokens', 429, 'Busy');
+    const reads = captureRequest('get', '/api/api-tokens');
+    renderSection(client);
+    expect.soft(screen.queryByText('Previous account')).not.toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByRole('alert')).toHaveTextContent('An error occurred');
+    const draft = screen.getByLabelText(/Token name/);
+    expect(draft).toHaveValue('');
+    await user.type(draft, 'Current');
+    release();
+    await waitFor(() => expect(client.isMutating() + client.isFetching()).toBe(0));
+    expect(screen.queryByLabelText('New token')).not.toBeInTheDocument();
+    expect(screen.queryByText('Previous account')).not.toBeInTheDocument();
+    expect(reads.count()).toBe(1);
+    mockApiResponse('get', '/api/api-tokens', [buildApiToken({ name: 'Current account' })]);
+    await user.click(retry);
+    expect(await screen.findByText('Current account')).toBeVisible();
+    expect(draft).toHaveValue('Current');
+    expect(post.count()).toBe(1);
+  });
+
+  it('keeps the previous list, one-time secret and new draft when the read after creation fails', async () => {
+    const user = userEvent.setup();
+    const previous = buildApiToken({ id: 21, name: 'Existing' });
+    mockTokenStore([previous]);
+    const post = captureRequest('post', '/api/api-tokens');
+    renderSection();
+    await screen.findByText('Existing');
+    mockApiError('get', '/api/api-tokens', 429, 'Busy');
+    const name = screen.getByLabelText(/Token name/);
+    await user.type(name, 'New script');
+    await user.click(screen.getByRole('button', { name: 'Create token' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(within(tokenList()).getByText('Existing')).toBeVisible();
+    expect(screen.getByLabelText('New token')).toHaveValue(NEW_TOKEN);
+    await user.type(name, 'Next draft');
+    mockApiResponse('get', '/api/api-tokens', [previous, buildApiToken({ name: 'New script' })]);
+    await user.click(retry);
+    expect(await within(tokenList()).findByText('New script')).toBeVisible();
+    expect(name).toHaveValue('Next draft');
+    expect(screen.getByLabelText('New token')).toHaveValue(NEW_TOKEN);
+    expect(post.count()).toBe(1);
+  });
+
   it('lists each token with its access, last characters, dates and use, without its secret', async () => {
     mockTokenStore([
       buildApiToken({

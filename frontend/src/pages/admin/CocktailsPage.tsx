@@ -16,7 +16,7 @@ import MultiSelectDropdown from '../../components/ui/MultiSelectDropdown';
 import Pagination from '../../components/ui/Pagination';
 import SearchInput from '../../components/ui/SearchInput';
 import Select from '../../components/ui/Select';
-import LoadError from '../../components/admin/LoadError';
+import { QueryError } from '../../components/admin/LoadError';
 import { useConfirmDelete } from '../../components/admin/useConfirmDelete';
 import CocktailCard from '../../components/admin/cocktails/CocktailCard';
 import CocktailListItem from '../../components/admin/cocktails/CocktailListItem';
@@ -68,11 +68,15 @@ export default function CocktailsPage() {
   const cocktails = useMemo(() => cocktailsQuery.data ?? [], [cocktailsQuery.data]);
   const filters = useCocktailFilters(cocktails, availabilityQuery.data);
   const { filteredCocktails } = filters;
+  const needsAvailability = filters.partialResults && !availabilityQuery.data;
   const pagination = usePagination(filters.sortedCocktails);
   const availabilityOptions = AVAILABILITY_FILTERS.map((filter) => ({
     value: filter,
     label: t(`cocktails.availabilityFilter.${filter}`),
-    count: filter === 'all' || !availabilityQuery.data ? undefined : filters.countFor(filter),
+    count:
+      filter === 'all' || !cocktailsQuery.data || filters.partialCounts
+        ? undefined
+        : filters.countFor(filter),
   }));
 
   const filteredIds = filteredCocktails.map((cocktail) => cocktail.id);
@@ -109,15 +113,18 @@ export default function CocktailsPage() {
   };
 
   const renderCocktails = () => {
-    if (cocktailsQuery.isPending)
+    if (cocktailsQuery.isLoadingError || (needsAvailability && availabilityQuery.isLoadingError))
+      return null;
+    if (cocktailsQuery.isPending || needsAvailability)
       return (
         <p role="status" className="text-center py-12 text-fg-muted">
           {t('common.loading')}
         </p>
       );
-    if (cocktailsQuery.isError) return <LoadError onRetry={() => cocktailsQuery.refetch()} />;
     if (filteredCocktails.length === 0)
-      return <div className="text-center py-12 text-fg-muted">{t('common.noResults')}</div>;
+      return filters.partialResults ? null : (
+        <div className="text-center py-12 text-fg-muted">{t('common.noResults')}</div>
+      );
 
     const Item = viewMode === 'grid' ? CocktailCard : CocktailListItem;
     return (
@@ -237,9 +244,17 @@ export default function CocktailsPage() {
         />
       </div>
 
-      {availabilityQuery.isError && <LoadError onRetry={() => availabilityQuery.refetch()} />}
+      <QueryError query={availabilityQuery} label={t('cocktails.availabilityFilter.label')} />
+      <QueryError query={cocktailsQuery} label={t('cocktails.title')} />
+      {filters.partialResults && availabilityQuery.data && (
+        <p role="status">{t('cocktails.availabilityFilter.partial')}</p>
+      )}
       <LiveResultCount
-        count={cocktailsQuery.isSuccess && filters.isFiltered ? filteredCocktails.length : null}
+        count={
+          cocktailsQuery.data && !filters.partialResults && filters.isFiltered
+            ? filteredCocktails.length
+            : null
+        }
       />
       {renderCocktails()}
 

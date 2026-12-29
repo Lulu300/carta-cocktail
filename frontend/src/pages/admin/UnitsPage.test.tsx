@@ -222,7 +222,6 @@ describe('UnitsPage', () => {
     expect(await updated.body).toEqual({
       name: 'Centilitre',
       abbreviation: 'cl',
-      conversionFactorToMl: 10,
       nameTranslations: null,
       ...NO_PLURAL,
       menuDisplay: 'ABBREVIATION',
