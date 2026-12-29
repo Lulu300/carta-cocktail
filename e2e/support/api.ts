@@ -114,6 +114,10 @@ export class AdminApi {
     return this.send('post', '/api/categories', { name, type });
   }
 
+  createUnit(name: string, abbreviation: string): Promise<Entity> {
+    return this.send('post', '/api/units', { name, abbreviation });
+  }
+
   private bottlePayload(name: string, categoryId: number, fields: BottleFields) {
     return {
       name,
