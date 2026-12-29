@@ -5,13 +5,13 @@ phase: C
 lane: backend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [C-110]
 touches: [backend/src/services/backupService.ts, backend/src/routes/backup.test.ts, backend/src/services/cocktail/imageVariants.ts, backend/src/services/cocktail/imageVariants.test.ts, docs/plan/tasks/C-124-second-root-copy-alias.md]
 sources: []
 branch: fix/C-116-folder-before-unmakeable-copy
-pr:
+pr: 484
 ---
 
 ## Contexte
@@ -32,8 +32,8 @@ Piste, à confirmer avant tout code : utiliser la capacité réelle de créer la
 
 ## Critères d'acceptation
 
-- [ ] Un dossier à la place d’une copie impossible à créer n’empêche plus la restauration, ou la fiche est abandonnée avec sa raison.
-- [ ] Un dossier à la place d’une copie que le rattrapage peut créer, ou de son fichier temporaire, reste refusé avant toute bascule.
+- [x] Un dossier à la place d’une copie impossible à créer n’empêche plus la restauration, ou la fiche est abandonnée avec sa raison.
+- [x] Un dossier à la place d’une copie que le rattrapage peut créer, ou de son fichier temporaire, reste refusé avant toute bascule.
 
 ## Tests à ajouter ou adapter
 
@@ -92,3 +92,9 @@ La seconde relecture de `1283286380591c56e522b91846243ed10130e5a6` lève les deu
 **Contrôles locaux.** Avec un seul worker, les deux témoins seuls prennent 4,16 s pour la commande complète, avec un maximum résident de 637 Mio. Les quatre fichiers de tests de sauvegarde, variantes et partage passent sans exclusion, 448 réussites en 60,23 s sous Vitest. Le maximum résident de la commande complète atteint 1 083 Mio. Format, types, lint et compilation backend passent. La couverture globale indiquée plus haut reste celle de `f64d2aa7`.
 
 **Reprise sur signal du coordinateur.** Les témoins du 480, du JPEG et de la copie partagée retirent déjà les doublures avant de réimporter les deux graphies si le volume les distingue. Vérifier cette coexistence physique sous Linux sur un volume sensible à la casse, avec Node 26, un compte non privilégié et la suite sans filtre ni préchargement. Poursuivre ensuite la validation et la relecture sur la tête à publier. Aucune reprise automatique.
+
+### 2026-12-29 · Validation ciblée et PR 484
+
+Après intégration de la PR 483, la vérification ciblée de `e0d2cdae18068e85d8a73c42331b536b872f99d0` sur `0a199536935ac68a4e852efd0758cf5654dd0aee` réussit ses 24 commandes. Les dossiers sans copie réalisable laissent restaurer les homonymes. Un obstacle final ou temporaire à une copie réalisable entraîne toujours un refus avant bascule. Les tests vérifient les octets, les accès et la reprise.
+
+Les 3 375 réussites backend incluent les droits à l’export et les trois tests de performance. Seuls six cas de C-117 sont ignorés sur le volume local qui confond les casses. Smoke et les 86 parcours passent sans 429. Le profil le plus chargé utilise 441 requêtes sur 600. La [PR 484](https://github.com/Lulu300/carta-cocktail/pull/484) recueille les preuves de la vérification complète et du passage Linux sur la révision finale. C-124 reste distincte.
