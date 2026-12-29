@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  act,
   createTestQueryClient,
   render,
   screen,
@@ -8,6 +9,7 @@ import {
   within,
 } from '../../test/test-utils';
 import { getFileInput as fileInput } from '../../test/fileInput';
+import { openPage, uploadImport } from '../../test/unsavedChanges';
 import { mockDownload } from '../../test/download';
 import { qk } from '../../queries/keys';
 import userEvent from '@testing-library/user-event';
@@ -158,6 +160,26 @@ describe('ImportBottlesWizard', () => {
     ).toBeInTheDocument();
   });
 
+  it('focuses a rejected drop when it removes Next but leaves ordinary selections alone', async () => {
+    const user = openPage('bottles', { bottles: <BottlesPage /> });
+    await uploadImport(user, new File(['x'], 'first.csv'));
+    const drop = screen.getByRole('button', { name: /Drop a CSV/ });
+    drop.focus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+    fireEvent.drop(drop, { dataTransfer: { files: [new File(['x'], 'bad.txt')] } });
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.getByRole('region', { name: /Unsupported file format/ })).toHaveFocus();
+    drop.focus();
+    fireEvent.drop(drop, { dataTransfer: { files: [new File(['x'], 'second.csv')] } });
+    expect(drop).toHaveTextContent('second.csv');
+    expect(drop).toHaveFocus();
+    await act(() => i18n.changeLanguage('fr'));
+    expect(drop).toHaveFocus();
+    await act(() => i18n.changeLanguage('en'));
+  });
+
   describe('file size', () => {
     // MAX_BOTTLE_IMPORT_BYTES of backend/src/utils/bottlesImport.ts, the largest import file it accepts
     const BACKEND_LIMIT = 10 * 1024 * 1024;
@@ -206,6 +228,12 @@ describe('ImportBottlesWizard', () => {
       expect(await screen.findByText('The file or request is too large')).toBeInTheDocument();
       expect(screen.queryByText('first.json')).not.toBeInTheDocument();
       expect(screen.queryByText('Next')).not.toBeInTheDocument();
+      const drop = screen.getByRole('button', { name: /Drop a CSV/ });
+      drop.focus();
+      fireEvent.drop(drop, { dataTransfer: { files: [fileOfSize(BACKEND_LIMIT + 1)] } });
+      expect(
+        screen.getByRole('region', { name: 'The file or request is too large' }),
+      ).toHaveFocus();
     });
   });
 
@@ -1386,6 +1414,40 @@ describe('bottle import recovery', () => {
   const button = (name: string) => screen.getByRole('button', { name });
   const focused = (name: string) => expect(screen.getByRole('region', { name })).toHaveFocus();
 
+  it('keeps focus during translation and moves it off Next before another Enter', async () => {
+    const release = holdApiResponse('post', preview, samplePreview);
+    const attempts = captureRequest('post', confirm);
+    const user = userEvent.setup();
+    render(<ImportBottlesWizard onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await user.upload(fileInput(), new File(['x'], 'bottles.json'));
+    await user.click(button('Next'));
+    focused('Loading...');
+    release();
+    const name = await screen.findByLabelText('Name');
+    focused('Check the rows');
+    await user.clear(name);
+    await user.keyboard('Rh');
+    await act(() => i18n.changeLanguage('fr'));
+    expect(screen.getByRole('region', { name: 'Vérifier les lignes' })).toContainElement(name);
+    expect(name).toHaveFocus();
+    await user.keyboard('um');
+    expect(name).toHaveValue('Rhum');
+    await act(() => i18n.changeLanguage('en'));
+    expect(name).toHaveFocus();
+    for (const keys of ['{Enter}{Enter}', '{Enter>6/}']) {
+      button('Next').focus();
+      await user.keyboard(keys);
+      focused('Import summary');
+      expect(attempts.count()).toBe(0);
+      await user.click(button('Back'));
+      focused('Check the rows');
+    }
+    await user.click(button('Back'));
+    focused('Choose a file');
+    expect(screen.getByRole('dialog')).toBe(dialog);
+  });
+
   it.each([400, 409, 413, 429])(
     'keeps the edited category, skipped row and file on %i and submits only the correction',
     async (status) => {
@@ -1444,6 +1506,26 @@ describe('bottle import recovery', () => {
       expect(onImported).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('protects only presses continuing a gesture from the previous step', async () => {
+    render(<ImportBottlesWizard onClose={vi.fn()} />);
+    const user = await previewWith(samplePreview);
+    const dialog = screen.getByRole('dialog');
+    await user.click(button('Next'));
+    focused('Import summary');
+    // The old button's position can now be over the dialog itself.
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
+    expect(fireEvent.mouseDown(dialog, { detail: 3 })).toBe(false);
+    expect(fireEvent.mouseDown(dialog, { detail: 1 })).toBe(true);
+    focused('Import summary');
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(true);
+    await user.click(button('Back'));
+    focused('Check the rows');
+    expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
+    const name = screen.getByLabelText('Name');
+    expect(fireEvent.mouseDown(name, { detail: 1 })).toBe(true);
+    expect(fireEvent.mouseDown(name, { detail: 2 })).toBe(true);
+  });
 
   it('ignores a double click and closes off Back while a confirmation is pending', async () => {
     const release = holdApiResponse('post', confirm, importDone);
