@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-117]
-touches: [frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/contexts/AuthContext.storage.test.tsx]
+touches: [frontend/src/components/admin/ApiTokenSettings.open.test.tsx, frontend/src/contexts/AuthContext.storage.test.tsx, frontend/src/components/admin/ApiTokenSettings.history.test.tsx]
 sources: []
-branch:
+branch: feature/E-135-settings-history-after-signout
 pr:
 ---
 
@@ -46,3 +46,4 @@ Diagnostic uniquement. Un refus simulé ne démontre aucun droit serveur. Une na
 ## Journal
 
 - 2026-12-29 — Observation distincte de [E-117](E-117-admin-related-queries.md) sur `0788db66`, Chromium sans fenêtre et API simulée. Aucun essai sur pile ni mesure de quota.
+- 2026-12-29 — Départ de `5966eeb1`. Ajout du [test de navigation](../../../frontend/src/components/admin/ApiTokenSettings.history.test.tsx) à `touches` pour isoler le montage de l’application et de sa route protégée des essais de la section seule et du stockage. Aucun changement de production.
