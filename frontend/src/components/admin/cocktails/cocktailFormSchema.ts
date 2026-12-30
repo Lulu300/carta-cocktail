@@ -189,19 +189,21 @@ export function sameRecipe(a: CocktailFormValues, b: CocktailFormValues): boolea
   return recipeFields.every((key) => sameField(key, a, b));
 }
 
+export function changedRecipeFields(a: CocktailFormValues, b: CocktailFormValues) {
+  return recipeFields.filter((key) => !sameField(key, a, b));
+}
+
 /** A return to the original value after Save is an edit too. Keep each edited
  * list together: after a removal its positions no longer identify the same rows. */
 export function fieldsToRefresh(
   original: CocktailFormValues,
-  submitted: CocktailFormValues,
+  changed: ReadonlySet<keyof CocktailFormValues>,
   draft: CocktailFormValues,
   incoming: CocktailFormValues,
 ) {
   return recipeFields.filter(
     (key) =>
-      !sameField(key, draft, incoming) &&
-      sameField(key, draft, original) &&
-      sameField(key, draft, submitted),
+      !changed.has(key) && !sameField(key, draft, incoming) && sameField(key, draft, original),
   );
 }
 

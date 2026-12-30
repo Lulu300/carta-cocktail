@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -27,6 +28,27 @@ export function useCocktail(id: number | undefined): UseQueryResult<CocktailDeta
     queryFn: ({ signal }) => cocktailsApi.get(id as number, signal),
     enabled: id !== undefined,
   });
+}
+
+// Like useBottleReads, count reads when they start. A GET already in flight
+// at dispatch cannot settle a lost PUT. Local cache edits are not reads.
+export function useCocktailReads(detail?: CocktailDetail) {
+  const cache = useQueryClient().getQueryCache();
+  const id = detail?.id;
+  const started = useRef(0);
+  const [last, setLast] = useState<{ data: unknown; number: number }>();
+  useLayoutEffect(() => {
+    if (id === undefined) return;
+    const query = cache.find({ queryKey: qk.cocktail(id) });
+    return cache.subscribe((event) => {
+      if (event.type !== 'updated' || event.query !== query) return;
+      if (event.action.type === 'fetch') started.current++;
+      if (event.action.type === 'success' && !event.action.manual)
+        setLast({ data: query.state.data, number: started.current });
+    });
+  }, [cache, id]);
+  // The cache can notify before the form receives the new detail.
+  return { started, completed: last && last.data === detail ? last.number : 0 };
 }
 
 /**
