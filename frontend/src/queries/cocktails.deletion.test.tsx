@@ -524,6 +524,8 @@ async function saveBeforeDeletion(refused = false) {
   expect(stockReads.count()).toBe(1);
   expect(queryClient.getQueryData(detail)).toEqual(drink(eight));
   checkDraft('Summer', [8, 9]);
+  const saveButton = () => screen.getByRole('button', { name: /Save/ });
+  expect(saveButton()).toBeDisabled();
   expect(warned()).toBe(true);
   expect(put.count()).toBe(1);
 
@@ -534,7 +536,7 @@ async function saveBeforeDeletion(refused = false) {
     await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
     expect(queryClient.getQueryData(detail)).toEqual(fresh);
     expect(reads.count()).toBe(1);
-    expect.soft(button('Save')).toBeDisabled();
+    expect.soft(saveButton()).toBeDisabled();
     expect(put.count()).toBe(1);
   };
   const saveAgain = async (next: typeof recipe, ids: number[]) => {
