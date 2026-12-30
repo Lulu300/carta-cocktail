@@ -26,17 +26,27 @@ export default function PublicLayout() {
       <SkipLink />
       <header
         className={cx(
-          'h-[var(--header-h)] bg-surface border-b border-line sticky top-0 z-10',
+          'h-[var(--header-h)] bg-surface border-b border-line sticky top-0 z-10 max-sm:px-[max(16px,4vw)]',
           PAGE_GUTTER,
         )}
       >
-        <nav aria-label={t('nav.main')} className="h-full flex items-center justify-between gap-3">
+        {/* Keep the controls and gaps at their usual size while the text grows, including
+            just above sm where the dashboard label returns. The 44 px trigger is centred:
+            open the menu 2 px below the header, clear of the second line of the site name. */}
+        <nav
+          aria-label={t('nav.main')}
+          className={cx(
+            'h-full flex items-center justify-between gap-3 max-lg:[--spacing:4px]',
+            'max-lg:[&_[role=menu]]:w-[min(12rem,75vw,320px)] max-lg:[&_[role=menu]]:mt-[calc(var(--header-h)/2-20px)]',
+            '[&_[role=menuitemradio]]:-outline-offset-2',
+          )}
+        >
           <Link
             to="/"
             // On a phone, the dashboard link of a signed-in admin takes room: a smaller name
             // stays on one line. Two lines rather than a cut name if it is still too long.
             className={cx(
-              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold',
+              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold -mx-1 px-1 -outline-offset-2',
               user ? 'text-lg' : 'text-[1.375rem]',
             )}
           >

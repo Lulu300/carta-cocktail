@@ -1,9 +1,16 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
-import { AdminApi, uniqueName } from '../support/api';
-import { countLines, expectFitsScreen, writeText } from '../support/layout';
+import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
+import { tabKey } from '../support/keyboard';
+import {
+  countLines,
+  expectFitsScreen,
+  expectTextFontLoaded,
+  isFocusRingCovered,
+  writeText,
+} from '../support/layout';
 
-/** The narrowest phone the menu is designed for. */
+/** The usual phone size, with a second pass at 320 px for tight layouts. */
 const PHONE = { width: 375, height: 812 };
 
 /** What a printed recipe card leaves to the page: 15 × 10 cm less its margins, in CSS pixels. */
@@ -46,6 +53,58 @@ async function expectUnclippedText(element: Locator) {
     return found;
   });
   expect(cuts, 'boxes that cut the text').toEqual([]);
+}
+
+/** The document can fit even when the home link is clipped or the language menu opens off the left. */
+async function expectPhoneHeader(page: Page, signedIn: boolean) {
+  const banner = page.getByRole('banner');
+  const home = banner.getByRole('link', { name: 'Carta Cocktail' });
+  const theme = banner.getByRole('button', { name: 'Light theme' });
+  const language = banner.getByRole('button', { name: 'Change language' });
+  const dashboard = banner.getByRole('link', { name: 'Dashboard' });
+  await expect(home).toHaveAttribute('href', '/');
+  if (signedIn) await expect(dashboard).toHaveAttribute('href', '/admin');
+  else await expect(banner.getByRole('link')).toHaveCount(1);
+  await expectTextFontLoaded(page);
+  expect(
+    await page.evaluate(() =>
+      [...document.fonts].some(
+        (face) => face.family.includes('Cormorant') && face.status === 'loaded',
+      ),
+    ),
+  ).toBe(true);
+
+  for (const width of [320, PHONE.width]) {
+    await page.setViewportSize({ ...PHONE, width });
+    for (const size of ['', '200%']) {
+      await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+      await expectFitsScreen(page);
+      await expectWholeName(home, 'Carta Cocktail');
+      await home.focus();
+      const name = (await home.boundingBox())!;
+      let right = name.x + name.width;
+      for (const control of signedIn ? [theme, language, dashboard] : [theme, language]) {
+        await page.keyboard.press(tabKey(page));
+        await expect(control).toBeFocused();
+        const box = (await control.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(right);
+        right = box.x + box.width;
+        expect(right + 4).toBeLessThanOrEqual(width);
+        expect(await isFocusRingCovered(control)).toBe(false);
+      }
+      await language.press('Enter');
+      const menu = banner.getByRole('menu');
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(name.y + name.height);
+      await expect(menu.getByRole('menuitemradio', { checked: true })).toBeFocused();
+      await expectUnclippedText(menu);
+      await page.keyboard.press('Escape');
+      await expect(language).toBeFocused();
+    }
+  }
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 }
 
 /** The list can extend down the page. Tab must reach every choice without scrolling sideways. */
@@ -324,6 +383,7 @@ test.describe('on a 375 px phone', () => {
     const cocktailTitle = page.getByRole('heading', { level: 2, name: cocktailName });
     await expectWholeName(cocktailTitle, cocktailName);
     await expect(page.getByTestId('public-cocktails-list-view')).toBeVisible();
+    await expectPhoneHeader(page, false);
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     await expectWholeName(cocktailTitle, cocktailName);
     await expectFitsScreen(page);
@@ -419,17 +479,22 @@ test.describe('on a 375 px phone', () => {
   });
 });
 
-test('a menu opens as photo cards on a wider screen', async ({ page, request }) => {
-  const cocktailName = uniqueName('Negroni');
-  const menu = await createMenuWith(request, cocktailName);
+test.describe('with the dashboard link', () => {
+  test.use({ storageState: ADMIN_STATE_FILE });
 
-  await page.goto(`/menu/${menu.slug}`);
-  await expect(page.getByText(cocktailName)).toBeVisible();
-  await expect(page.getByTestId('public-cocktails-grid-view')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  test('a menu opens as photo cards on a wider screen', async ({ page, request }) => {
+    const cocktailName = uniqueName('Negroni');
+    const menu = await createMenuWith(request, cocktailName);
+
+    await page.goto(`/menu/${menu.slug}`);
+    await expect(page.getByText(cocktailName)).toBeVisible();
+    await expect(page.getByTestId('public-cocktails-grid-view')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expectPhoneHeader(page, true);
+  });
 });
 
 test('the photo grid holds 1, 2, 4 and 4 columns at 375, 768, 1280 and 1920 px', async ({
