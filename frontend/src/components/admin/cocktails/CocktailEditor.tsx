@@ -138,6 +138,17 @@ function canRefresh(read: number, saved: boolean, failed?: FailedUpdate) {
   return failed ? read > failed.after : !saved;
 }
 
+interface AutomaticRemoval {
+  result: CocktailFormValues;
+  revision: CocktailFormValues;
+}
+
+// Keep an accepted departure only for the exact result of an automatic
+// removal. An edit before or after it must still cancel that departure.
+function draftRevision(draft: CocktailFormValues, removal?: AutomaticRemoval) {
+  return removal && sameRecipe(removal.result, draft) ? removal.revision : draft;
+}
+
 function useRecipeForm(cocktail?: CocktailDetail) {
   // The POST can finish before history restores and replaces the creation entry.
   const recipeId = useRef(cocktail?.id);
@@ -167,6 +178,16 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   });
   const { getValues, setValue, reset, resetDefaultValues } = form;
   const { isSubmitting } = form.formState;
+  const draft = useWatch({ control: form.control, compute: (values) => ({ ...values }) });
+  const [automatic, setAutomatic] = useState<AutomaticRemoval>();
+  const rememberRemoval = useEffectEvent(
+    (current: CocktailFormValues, updated: CocktailFormValues) => {
+      // getValues can already include an edit or another removal awaiting render.
+      const before = sameRecipe(current, draft) ? draft : structuredClone(current);
+      const result = structuredClone(updated);
+      setAutomatic((previous) => ({ result, revision: draftRevision(before, previous) }));
+    },
+  );
 
   useLayoutEffect(
     () =>
@@ -183,6 +204,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         const filtered = withoutDeletedPreferences(reference, deleted);
         const defaults = withoutDeletedPreferences(original, deleted);
         if (filtered === reference && current === updated && defaults === original) return;
+        if (updated !== current) rememberRemoval(current, updated);
         // Check before setValue mutates the rows returned by getValues.
         // Removing the last difference on either side must not answer an
         // exit question while a PUT could have saved different values.
@@ -334,6 +356,8 @@ function useRecipeForm(cocktail?: CocktailDetail) {
 
   return {
     form,
+    draft,
+    revision: draftRevision(draft, automatic),
     removals,
     submit,
     completed,
@@ -357,16 +381,25 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   const [imageFile, setImageFile] = useState<File | null>(null);
 
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
-  const { form, removals, submit, completed, acceptSaved, baseline, recordFailure, awaitingRead } =
-    useRecipeForm(cocktail);
+  const {
+    form,
+    draft,
+    revision,
+    removals,
+    submit,
+    completed,
+    acceptSaved,
+    baseline,
+    recordFailure,
+    awaitingRead,
+  } = useRecipeForm(cocktail);
   const {
     control,
     register,
     formState: { errors, isSubmitting },
   } = form;
-  const draft = useWatch({ control, compute: (values) => ({ ...values }) });
   const recipeChanged = awaitingRead || !sameRecipe(draft, baseline);
-  const guard = useUnsavedChanges(recipeChanged, draft);
+  const guard = useUnsavedChanges(recipeChanged, revision);
   useUnsavedChanges(imageFile !== null, imageFile);
 
   // Run after dirty flags have committed, and never from a departed editor's
