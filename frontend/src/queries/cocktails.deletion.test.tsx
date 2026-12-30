@@ -107,8 +107,10 @@ async function duringPreview({
   create = false,
   status = 200,
   twice = false,
+  stale = false,
 } = {}) {
   const queryClient = createQueryClient();
+  if (stale) queryClient.setQueryData(qk.cocktail(42), initial, { updatedAt: 1 });
   const guard = vi.spyOn(navigation, 'useUnsavedChanges');
   const draft = () =>
     guard.mock.calls
@@ -147,6 +149,8 @@ async function duringPreview({
       </>
     ),
   });
+  const oldRead = stale ? holdApiResponse('get', path, initial) : undefined;
+  const startedRead = stale ? captureRequest('get', path) : undefined;
   const row = (await screen.findByText(seven.name)).closest('tr')!;
   await user.click(within(row).getByRole('button', { name: 'Delete' }));
   await started.url;
@@ -158,6 +162,7 @@ async function duringPreview({
   await user.click(link('Cocktails'));
   await user.click(link(create ? 'Create recipe' : 'Edit recipe'));
   await screen.findByRole('textbox', { name: /Name/ });
+  if (startedRead) await startedRead.url;
   const accept = async (open: () => void) => {
     open();
     const dialog = within(await screen.findByRole('alertdialog'));
@@ -186,7 +191,17 @@ async function duringPreview({
     expect(second.count()).toBe(1);
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   };
-  return { user, queryClient, confirm, finish, release, draft, confirmSecond, finishSecond };
+  return {
+    user,
+    queryClient,
+    confirm,
+    finish,
+    release,
+    draft,
+    confirmSecond,
+    finishSecond,
+    oldRead,
+  };
 }
 
 it.each([
@@ -517,34 +532,79 @@ function retrySave(user: ReturnType<typeof openPage>, put: ReturnType<typeof cap
   };
 }
 
-async function requestUnitsBeforeDeletion({ status = 200, extra = false, refused = false } = {}) {
-  const initial = drink(eight);
-  const { user, queryClient, confirm, release, draft } = await duringPreview({ initial, status });
+type ExitVariant =
+  'pending' | 'pending refusal' | 'reference only' | 'previous success' | 'earlier read';
+
+async function requestUnitsBeforeDeletion({
+  status = 200,
+  extra = false,
+  refused = false,
+  variant,
+}: { status?: number; extra?: boolean; refused?: boolean; variant?: ExitVariant } = {}) {
+  const referenceOnly = variant === 'reference only';
+  const initial = referenceOnly ? drink(seven, eight) : drink(eight);
+  const { user, queryClient, confirm, release, draft, oldRead } = await duringPreview({
+    initial: variant === 'previous success' ? { ...initial, name: 'Original' } : initial,
+    status,
+    stale: variant === 'earlier read',
+  });
   const detail = qk.cocktail(42);
-  expect(queryClient.getQueryData(detail)).toEqual(initial);
   expect(warned()).toBe(false);
+  if (variant === 'previous success') {
+    change(nameField(), 'Spritz');
+    mockApiResponse('get', path, initial);
+    const saved = holdApiResponse('put', path, initial);
+    const first = captureRequest('put', path);
+    await user.click(button('Save'));
+    expect(await first.body).toMatchObject({ ...expected([8]), name: 'Spritz' });
+    change(nameField(), 'Summer');
+    saved();
+    await screen.findByText('Cocktail updated');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(nameField()).toHaveValue('Summer');
+    expect(first.count()).toBe(1);
+    clearToasts();
+  }
+  expect(queryClient.getQueryData(detail)).toEqual(initial);
   change(nameField(), 'Summer');
-  await user.click(box(seven)!);
+  if (!referenceOnly) await user.click(box(seven)!);
   await user.click(box(nine)!);
-  const fail = refused
-    ? holdApiResponse('put', path, { error: 'Recipe refused' }, 400)
-    : holdLostResponse();
+  const respond =
+    variant === 'pending'
+      ? holdApiResponse('put', path, { ...drink(eight, seven, nine), name: 'Summer' })
+      : refused || variant === 'pending refusal'
+        ? holdApiResponse('put', path, { error: 'Recipe refused' }, 400)
+        : holdLostResponse();
   const put = captureRequest('put', path);
   await user.click(button('Save'));
-  expect(await put.body).toMatchObject(expected([8, 7, 9]));
+  expect(await put.body).toMatchObject(expected(referenceOnly ? [7, 8, 9] : [8, 7, 9]));
   await confirm();
-  fail();
-  await waitFor(() => expect(button('Save')).toBeEnabled());
-  expect(
-    queryClient
-      .getMutationCache()
-      .getAll()
-      .some((m) => m.state.status === 'error'),
-  ).toBe(true);
+  if (variant !== 'pending' && variant !== 'pending refusal') {
+    respond();
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expect(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .some((m) => m.state.status === 'error'),
+    ).toBe(true);
+  }
+  if (oldRead) {
+    const pending = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+    await act(async () => {
+      oldRead();
+      await expect(pending).resolves.toEqual(initial);
+    });
+    await waitFor(() => expect(queryClient.getQueryState(detail)?.fetchStatus).toBe('idle'));
+  }
   change(nameField(), 'Spritz');
   await user.click(box(nine)!);
+  if (referenceOnly) await user.click(box(seven)!);
   if (extra) change(description(), 'Later');
-  expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8, 7]).ingredients });
+  expect(draft()).toMatchObject({
+    name: 'Spritz',
+    ingredients: expected(referenceOnly ? [8] : [8, 7]).ingredients,
+  });
   expect(warned()).toBe(true);
   await user.click(link('Units'));
   expect(button('Stay')).toBeVisible();
@@ -558,10 +618,18 @@ async function requestUnitsBeforeDeletion({ status = 200, extra = false, refused
     mockApiResponse('get', stock, [eight, nine]);
     release();
     await screen.findByText('Bottle deleted');
-    expect(await screen.findByText(notice)).toBeVisible();
-    await waitFor(() =>
-      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients }),
-    );
+    await waitFor(() => {
+      if (screen.queryByText('Unit list')) return;
+      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
+      expect(box(seven)).toBeNull();
+      expect(box(eight)).toBeChecked();
+    });
+    if (window.location.pathname === '/admin/units') {
+      await screen.findByText('Unit list');
+      expect(exitState()).toEqual(editing);
+    }
+    if (referenceOnly) expect(screen.queryByText(notice)).toBeNull();
+    else expect(await screen.findByText(notice)).toBeVisible();
     await reads.url;
     await waitFor(() =>
       expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] }),
@@ -569,12 +637,12 @@ async function requestUnitsBeforeDeletion({ status = 200, extra = false, refused
     expect(box(seven)).toBeNull();
     expect(box(eight)).toBeChecked();
     expect(box(nine)).not.toBeChecked();
-    expect(queryClient.getQueryData(detail)).toEqual(initial);
+    expect(queryClient.getQueryData(detail)).toEqual(drink(eight));
     expect(queryClient.isFetching({ queryKey: detail })).toBe(1);
     expect(put.count()).toBe(1);
     return reads;
   };
-  return { user, queryClient, detail, initial, draft, release, remove, put };
+  return { user, queryClient, detail, initial, draft, release, remove, put, respond };
 }
 
 function exitState() {
@@ -595,6 +663,57 @@ const editing = {
   location: '/admin/cocktails/42',
 };
 const left = { stay: false, name: undefined, warned: false, units: true, location: '/admin/units' };
+
+it.each<ExitVariant>([
+  'pending',
+  'pending refusal',
+  'reference only',
+  'previous success',
+  'earlier read',
+])('protects the pending exit on removal (%s)', async (variant) => {
+  const { user, detail, queryClient, put, remove, draft, respond } =
+    await requestUnitsBeforeDeletion({ variant });
+  const fresh = { ...drink(eight, nine), name: 'Summer' };
+  const deliver = holdApiResponse(
+    'get',
+    path,
+    variant === 'pending refusal' ? drink(eight) : fresh,
+  );
+  try {
+    const reads = await remove();
+    expect(exitState()).toEqual(editing);
+    expect(reads.count()).toBe(1);
+    if (variant === 'pending' || variant === 'pending refusal')
+      expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+    if (variant === 'pending refusal') {
+      respond();
+      await screen.findByText('Recipe refused');
+      await screen.findByText('Unit list');
+      expect(exitState()).toEqual(left);
+      expect(put.count()).toBe(1);
+      return;
+    }
+    await user.click(button('Stay'));
+    expect(exitState()).toEqual({ ...editing, stay: false });
+    const observed = vi.spyOn(cocktails, 'useCocktail');
+    deliver();
+    await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
+    if (variant === 'pending') {
+      respond();
+      await screen.findByText('Cocktail updated');
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+    }
+    expect(queryClient.getQueryData(detail)).toEqual(fresh);
+    expect(exitState()).toEqual({ ...editing, stay: false });
+    expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
+    expect(box(nine)).not.toBeChecked();
+    expect(Boolean(screen.queryByText(notice))).toBe(variant !== 'reference only');
+    await retrySave(user, put)(drink(eight), [8]);
+  } finally {
+    respond();
+    deliver();
+  }
+});
 
 it.each([
   { choice: 'Stay', extra: false, early: false },
@@ -1043,6 +1162,97 @@ it('keeps restored fields when a second PUT is refused before the delayed deleti
   await saveAgain(drink(eight), [8]);
 });
 
+async function replaceReadAfterSecondRemoval(
+  queryClient: ReturnType<typeof createQueryClient>,
+  finishSecond: () => Promise<void>,
+  deliver: () => void,
+  fresh: typeof recipe,
+) {
+  const detail = qk.cocktail(42);
+  const first = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+  expect(first).toBeDefined();
+  mockApiResponse('get', stock, [nine]);
+  mockApiResponse('get', path, fresh);
+  const replacements = captureRequest('get', path);
+  const observed = vi.spyOn(cocktails, 'useCocktail');
+  await finishSecond();
+  deliver();
+  await expect(first).rejects.toThrow('CancelledError');
+  await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
+  expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [nine] });
+  return replacements;
+}
+
+it('keeps restored fields on a lost retry after a refused PUT and two removals', async () => {
+  const { user, queryClient, confirm, release, draft, confirmSecond, finishSecond } =
+    await duringPreview({ twice: true });
+  const detail = qk.cocktail(42);
+  change(description(), 'Later');
+  await confirm();
+  const refuse = holdApiResponse('put', path, { error: 'Unknown preference' }, 400);
+  const put = captureRequest('put', path);
+  await user.click(button('Save'));
+  expect(await put.body).toMatchObject({
+    ...expected([7, 8]),
+    name: 'Spritz',
+    description: 'Later',
+  });
+  const deliver = holdApiResponse('get', path, drink(eight));
+  const reads = captureRequest('get', path);
+  mockApiResponse('get', stock, [eight, nine]);
+  release();
+  await reads.url;
+  await screen.findByText(notice);
+  await waitFor(() =>
+    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] }),
+  );
+  expect(queryClient.getQueryData(detail)).toEqual(drink(eight));
+  expect(draft()).toMatchObject({
+    name: 'Spritz',
+    ingredients: expected([8]).ingredients,
+    description: 'Later',
+  });
+  refuse();
+  await screen.findByText('Unknown preference');
+  await waitFor(() => expect(button('Save')).toBeEnabled());
+  change(nameField(), 'Summer');
+  await user.click(box(nine)!);
+  expect(put.count()).toBe(1);
+  const lose = holdLostResponse();
+  const retry = captureRequest('put', path);
+  await user.click(button('Save'));
+  expect(await retry.body).toMatchObject({ ...expected([8, 9]), description: 'Later' });
+  await confirmSecond();
+  const fresh = { ...drink(nine), name: 'Summer', description: 'Later' };
+  expect(reads.count()).toBe(1);
+  const replacements = await replaceReadAfterSecondRemoval(
+    queryClient,
+    finishSecond,
+    deliver,
+    fresh,
+  );
+  expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+  expect(draft()).toMatchObject({ ...expected([9]), description: 'Later' });
+  change(nameField(), 'Spritz');
+  await user.click(box(nine)!);
+  const restored = { ...expected([]), name: 'Spritz', description: 'Later' };
+  expect(draft()).toMatchObject(restored);
+  lose();
+  await waitFor(() => expect(button('Save')).toBeEnabled());
+  expect(queryClient.getQueryData(detail)).toEqual(fresh);
+  expect.soft(draft()).toMatchObject(restored);
+  expect.soft(nameField()).toHaveValue('Spritz');
+  expect(description()).toHaveValue('Later');
+  expect(box(seven)).toBeNull();
+  expect(box(eight)).toBeNull();
+  expect.soft(box(nine)).not.toBeChecked();
+  expect.soft(box(nine)).toHaveFocus();
+  expect(screen.getByText(notice)).toBeVisible();
+  expect.soft(warned()).toBe(true);
+  expect([put.count(), retry.count(), replacements.count()]).toEqual([1, 1, 1]);
+  await retrySave(user, retry)({ ...drink(), description: 'Later' }, []);
+});
+
 it.each([false, true])(
   'keeps both removals when another deletion supersedes the read after a lost PUT (retry refused: %s)',
   async (retrying) => {
@@ -1070,18 +1280,13 @@ it.each([false, true])(
       expect(await retry.body).toMatchObject({ ...expected([8]), name: 'Spritz' });
     }
     expect(reads.count()).toBe(1);
-    const first = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
-    expect(first).toBeDefined();
-    mockApiResponse('get', stock, [nine]);
     const fresh = { ...drink(nine), name: 'Summer' };
-    mockApiResponse('get', path, fresh);
-    const replacements = captureRequest('get', path);
-    const observed = vi.spyOn(cocktails, 'useCocktail');
-    await finishSecond();
-    deliver();
-    await expect(first).rejects.toThrow('CancelledError');
-    await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
-    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [nine] });
+    const replacements = await replaceReadAfterSecondRemoval(
+      queryClient,
+      finishSecond,
+      deliver,
+      fresh,
+    );
     if (retrying) {
       expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
       expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([]).ingredients });
