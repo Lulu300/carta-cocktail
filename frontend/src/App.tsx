@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './contexts/AuthContext';
 import { ApiError } from './services/http';
@@ -14,6 +14,7 @@ import MenuPublicPage from './pages/public/MenuPublicPage';
 import CocktailPublicPage from './pages/public/CocktailPublicPage';
 import { lazyWithAdminMessages } from './i18n/lazyWithAdminMessages';
 import NotFoundPage from './pages/public/NotFoundPage';
+import type { AdminPageName, AdminPages } from './components/layout/AdminLayout';
 
 // Guests scanning a menu QR code only need the public pages: everything behind
 // /login and /admin is split into on-demand chunks to keep the first load small,
@@ -21,22 +22,23 @@ import NotFoundPage from './pages/public/NotFoundPage';
 
 const AdminLayout = lazyWithAdminMessages(() => import('./components/layout/AdminLayout'));
 const LoginPage = lazyWithAdminMessages(() => import('./pages/auth/LoginPage'));
-const DashboardPage = lazyWithAdminMessages(() => import('./pages/admin/DashboardPage'));
-const CocktailFormPage = lazyWithAdminMessages(() => import('./pages/admin/CocktailFormPage'));
-const adminPages = {
-  categories: lazyWithAdminMessages(() => import('./pages/admin/CategoriesPage')),
-  bottles: lazyWithAdminMessages(() => import('./pages/admin/BottlesPage')),
-  ingredients: lazyWithAdminMessages(() => import('./pages/admin/IngredientsPage')),
-  units: lazyWithAdminMessages(() => import('./pages/admin/UnitsPage')),
-  cocktails: lazyWithAdminMessages(() => import('./pages/admin/CocktailsPage')),
-  'cocktails/new': CocktailFormPage,
-  'cocktails/:id': CocktailFormPage,
-  menus: lazyWithAdminMessages(() => import('./pages/admin/MenusPage')),
-  'menus/:id': lazyWithAdminMessages(() => import('./pages/admin/MenuEditPage')),
-  'menus/:id/bottles': lazyWithAdminMessages(() => import('./pages/admin/MenuBottleEditPage')),
-  shortages: lazyWithAdminMessages(() => import('./pages/admin/ShortagesPage')),
-  settings: lazyWithAdminMessages(() => import('./pages/admin/SettingsPage')),
-  api: lazyWithAdminMessages(() => import('./pages/admin/ApiDocsPage')),
+
+// The only definition of the admin addresses: the router needs them before any admin code loads,
+// so that an unknown one shows the 404 page. The pages themselves are in AdminLayout.
+const adminRoutes: Record<string, AdminPageName> = {
+  categories: 'categories',
+  bottles: 'bottles',
+  ingredients: 'ingredients',
+  units: 'units',
+  cocktails: 'cocktails',
+  'cocktails/new': 'cocktailForm',
+  'cocktails/:id': 'cocktailForm',
+  menus: 'menus',
+  'menus/:id': 'menuEdit',
+  'menus/:id/bottles': 'menuBottleEdit',
+  shortages: 'shortages',
+  settings: 'settings',
+  api: 'api',
 };
 
 function RouteFallback() {
@@ -101,6 +103,12 @@ function ProtectedRoute() {
   return <Navigate to="/login" replace state={{ from: location }} />;
 }
 
+/** The page of an admin route, from the ones AdminLayout hands to its outlet. */
+function AdminPage({ name }: { name: AdminPageName }) {
+  const Page = useOutletContext<AdminPages>()[name];
+  return <Page />;
+}
+
 export default function App() {
   // Router navigations run in a transition, so moving between admin pages keeps
   // the current page on screen while the next chunk loads: one boundary is enough.
@@ -136,9 +144,9 @@ export default function App() {
               </OutsideFrameOnly>
             }
           >
-            <Route index element={<DashboardPage />} />
-            {Object.entries(adminPages).map(([path, Page]) => (
-              <Route key={path} path={path} element={<Page />} />
+            <Route index element={<AdminPage name="dashboard" />} />
+            {Object.entries(adminRoutes).map(([path, name]) => (
+              <Route key={path} path={path} element={<AdminPage name={name} />} />
             ))}
           </Route>
         </Routes>
