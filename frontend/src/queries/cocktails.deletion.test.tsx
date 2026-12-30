@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { Link } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import * as navigation from '../hooks/useUnsavedChanges';
 import BottlesPage from '../pages/admin/BottlesPage';
 import { bottles as bottlesApi } from '../services/api';
@@ -676,17 +676,97 @@ async function waitForRemoval(draft: ExitDraft, name: string, deleted: Bottle, k
   }
 }
 
-async function requestUnitsBeforeDeletion({
-  status = 200,
-  extra = false,
-  variant,
-}: { status?: number; extra?: boolean; variant?: ExitVariant } = {}) {
+async function pauseUpdate(user: ReturnType<typeof openPage>, client: Client) {
+  onlineManager.setOnline(false);
+  await user.click(button('Save'));
+  const update = await waitFor(() => {
+    const paused = client
+      .getMutationCache()
+      .getAll()
+      .filter((m) => m.state.isPaused);
+    expect(paused).toHaveLength(1);
+    return paused[0]!;
+  });
+  expect(update.state.variables).toMatchObject({ id: 42 });
+  return update;
+}
+
+// Hold only the inverse traversal. Let the browser deliver both the return
+// and any subsequent replay, including the popstate hidden from the router.
+async function holdRecipeBack() {
+  const entry = () => ({ idx: history.state.idx, key: history.state.key, path: location.pathname });
+  const origin = entry();
+  const delivered: ReturnType<typeof entry>[] = [];
+  const observe = () => delivered.push(entry());
+  window.addEventListener('popstate', observe, true);
+  onTestFinished(() => window.removeEventListener('popstate', observe, true));
+  const travel = history.go.bind(history);
+  const go = vi.spyOn(history, 'go').mockImplementationOnce(() => {});
+  history.back();
+  await screen.findByRole('alertdialog');
+  await waitFor(() => expect(go.mock.calls).toEqual([[1]]));
+  const list = entry();
+  expect(list).toMatchObject({ idx: origin.idx - 1, path: '/admin/cocktails' });
+  expect(delivered).toEqual([list]);
+  return async () => {
+    expect(go.mock.calls).toEqual([[1]]);
+    expect(delivered).toEqual([list]);
+    travel(1);
+    await waitFor(() => expect(delivered[1]).toEqual(origin));
+    if (go.mock.calls.length > 1) await screen.findByRole('link', { name: 'Edit recipe' });
+    return { go, delivered, list, origin };
+  };
+}
+
+async function submitAfterCreation(variant?: ExitVariant) {
+  const initial = drink(eight);
+  const page = await duringPreview({ initial, create: true });
+  const { user, queryClient, draft } = page;
+  const { menus, ...created } = initial;
+  const complete = holdApiResponse('post', '/api/cocktails', created, 201);
+  const post = captureRequest('post', '/api/cocktails');
+  onTestFinished(() => {
+    expect(post.count()).toBe(1);
+  });
+  const respond = holdExitSave(variant);
+  const put = captureRequest('put', path);
+  const field = nameField();
+  change(field, 'Spritz');
+  await addCategory(user);
+  await user.click(box(eight)!);
+  await user.click(button('Save'));
+  expect(await post.body).toMatchObject({ ...expected([8]), name: 'Spritz' });
+  change(field, 'Summer');
+  await user.click(box(seven)!);
+  await user.click(box(nine)!);
+  expect(location.pathname).toBe('/admin/cocktails/new');
+  const restore = await holdRecipeBack();
+  complete();
+  await screen.findByText('Cocktail created');
+  await waitFor(() => expect(button('Save')).toBeEnabled());
+  expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(initial);
+  await user.click(button('Stay'));
+  const update = await pauseUpdate(user, queryClient);
+  expect(location.pathname).toBe('/admin/cocktails');
+  expect([post.count(), put.count()]).toEqual([1, 0]);
+  await restore();
+  await screen.findByText('Edit Cocktail');
+  expect(location.pathname).toBe(editing.location);
+  expect(nameField()).toBe(field);
+  expect(draft()).toMatchObject({ name: 'Summer', ingredients: expected([8, 7, 9]).ingredients });
+  expect(update.state.isPaused).toBe(true);
+  expect([post.count(), put.count()]).toEqual([1, 0]);
+  await act(async () => onlineManager.setOnline(true));
+  expect(await put.body).toMatchObject(expected([8, 7, 9]));
+  expect(update.state).toMatchObject({ isPaused: false, status: 'pending' });
+  return { ...page, initial, put, respond };
+}
+
+async function startExitSave(variant: ExitVariant | undefined, status: number, created: boolean) {
+  if (created) return submitAfterCreation(variant);
+  const page = await openExitDraft(variant, status);
+  const { user } = page;
   const referenceOnly = variant === 'reference only';
-  const { user, queryClient, confirm, release, draft, oldRead, initial } = await openExitDraft(
-    variant,
-    status,
-  );
-  const detail = qk.cocktail(42);
   change(nameField(), 'Summer');
   if (!referenceOnly) await user.click(box(seven)!);
   await user.click(box(nine)!);
@@ -694,6 +774,19 @@ async function requestUnitsBeforeDeletion({
   const put = captureRequest('put', path);
   await user.click(button('Save'));
   expect(await put.body).toMatchObject(expected(referenceOnly ? [7, 8, 9] : [8, 7, 9]));
+  return { ...page, put, respond };
+}
+
+async function requestUnitsBeforeDeletion({
+  status = 200,
+  extra = false,
+  variant,
+  created = false,
+}: { status?: number; extra?: boolean; variant?: ExitVariant; created?: boolean } = {}) {
+  const referenceOnly = variant === 'reference only';
+  const { user, queryClient, confirm, release, draft, oldRead, initial, put, respond } =
+    await startExitSave(variant, status, created);
+  const detail = qk.cocktail(42);
   await confirm();
   if (variant !== 'pending' && variant !== 'pending refusal')
     await finishFailedSave(queryClient, respond);
@@ -754,9 +847,16 @@ it.each<ExitVariant>([
   'previous success',
   'earlier read',
   'earlier rename',
-])('protects the pending exit on removal (%s)', async (variant) => {
+])('protects the pending exit on removal (%s)', (variant) => checkPendingExit(variant));
+
+it.each<ExitVariant>(['pending', 'pending refusal'])(
+  'protects a PUT validated before creation route replacement (%s)',
+  (variant) => checkPendingExit(variant, true),
+);
+
+async function checkPendingExit(variant: ExitVariant, created = false) {
   const { user, detail, queryClient, put, remove, draft, respond } =
-    await requestUnitsBeforeDeletion({ variant });
+    await requestUnitsBeforeDeletion({ variant, created });
   const fresh = { ...drink(eight, nine), name: 'Summer' };
   const deliver = holdApiResponse(
     'get',
@@ -799,7 +899,7 @@ it.each<ExitVariant>([
     respond();
     deliver();
   }
-});
+}
 
 it.each([
   { choice: 'Stay', extra: false, early: false },
@@ -928,16 +1028,7 @@ it.each(['Stay', 'Leave'])(
     const fresh = { ...drink(eight, nine), name: 'Summer' };
     const resume = holdApiResponse('put', path, fresh);
     const put = captureRequest('put', path);
-    onlineManager.setOnline(false);
-    await user.click(button('Save'));
-    const update = await waitFor(() => {
-      const paused = queryClient
-        .getMutationCache()
-        .getAll()
-        .find((m) => m.state.isPaused);
-      expect(paused).toBeDefined();
-      return paused!;
-    });
+    const update = await pauseUpdate(user, queryClient);
     expect(put.count()).toBe(0);
     change(nameField(), 'Spritz');
     await user.click(box(nine)!);
