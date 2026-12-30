@@ -63,6 +63,7 @@ interface CocktailEditorProps {
 }
 
 interface RecipeSubmission {
+  id: number | undefined;
   data: () => CocktailInput;
   sent: CocktailFormValues;
   deleted: ReadonlySet<number>;
@@ -138,6 +139,8 @@ function canRefresh(read: number, saved: boolean, failed?: FailedUpdate) {
 }
 
 function useRecipeForm(cocktail?: CocktailDetail) {
+  // The POST can finish before history restores and replaces the creation entry.
+  const recipeId = useRef(cocktail?.id);
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
   const { started, completed: read } = useCocktailReads(cocktail);
   const deletions = useBottleDeletions();
@@ -208,6 +211,21 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     [deletions, getValues, setValue, resetDefaultValues, acceptReference],
   );
 
+  const refreshFields = useCallback(
+    (original: CocktailFormValues, values: CocktailFormValues, failed?: FailedUpdate) => {
+      if (sameRecipe(original, values)) return;
+      if (!failed?.removed) {
+        reset(values, { keepDirtyValues: true });
+        return;
+      }
+      // A full reset would also remount edited rows and drop keyboard focus.
+      const fields = fieldsToRefresh(original, failed.changed, getValues(), values);
+      for (const key of fields) setValue(key, values[key]);
+      resetDefaultValues(values);
+    },
+    [reset, getValues, setValue, resetDefaultValues],
+  );
+
   useEffect(() => {
     if (!values) return;
     // A GET started after dispatch can already show the write. Use it for
@@ -231,20 +249,12 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     failedSubmission.current = undefined;
     setAwaitingRead(false);
     acceptReference(values, false);
-    if (sameRecipe(original, values)) return;
-    if (!failed?.removed) {
-      reset(values, { keepDirtyValues: true });
-      return;
-    }
-    // A full reset would also remount edited rows and drop keyboard focus.
-    const fields = fieldsToRefresh(original, failed.changed, getValues(), values);
-    for (const key of fields) setValue(key, values[key]);
-    resetDefaultValues(values);
-  }, [values, reset, acceptReference, isSubmitting, getValues, setValue, resetDefaultValues, read]);
+    refreshFields(original, values, failed);
+  }, [values, acceptReference, isSubmitting, refreshFields, read]);
 
-  function recordFailure(error: unknown, { sent, deleted, after }: RecipeSubmission) {
+  function recordFailure(error: unknown, { id, sent, deleted, after }: RecipeSubmission) {
     writing.current = undefined;
-    if (!values) return;
+    if (id === undefined) return;
     const refused = isConfirmedRefusal(error);
     if (refused && !failedSubmission.current && !deleted.size) return;
     // Keep at most one mark per field across retries. A refused retry
@@ -265,6 +275,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   }
 
   function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
+    recipeId.current = saved.id;
     writing.current = undefined;
     failedSubmission.current = undefined;
     setAwaitingRead(false);
@@ -301,6 +312,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         // A validated PUT can resume after departure. Protect later edits
         // while offline, but only count reads started after dispatch.
         const snapshot: RecipeSubmission = {
+          id: recipeId.current,
           sent: withoutDeletedPreferences(sent, deleted),
           deleted,
           after: Infinity,
@@ -310,7 +322,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
             return toCocktailInput(withoutDeletedPreferences(valid, deleted));
           },
         };
-        if (values) writing.current = snapshot;
+        if (snapshot.id !== undefined) writing.current = snapshot;
         saved = await save(snapshot);
       })(event);
     } finally {
@@ -343,8 +355,6 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   const formKey = useCocktailFormKey();
   const offeredHelpId = useId();
   const [imageFile, setImageFile] = useState<File | null>(null);
-  // This keyed editor can still receive a submit before history returns to its entry.
-  const recipeId = useRef(cocktail?.id);
 
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const { form, removals, submit, completed, acceptSaved, baseline, recordFailure, awaitingRead } =
@@ -380,13 +390,11 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
   const saveRecipe = async (snapshot: RecipeSubmission) => {
-    const { data } = snapshot;
+    const { id, data } = snapshot;
     let saved: Cocktail;
     try {
-      const id = recipeId.current;
       saved =
         id === undefined ? await create.mutateAsync(data) : await update.mutateAsync({ id, data });
-      recipeId.current = saved.id;
     } catch (error) {
       recordFailure(error, snapshot);
       return;
