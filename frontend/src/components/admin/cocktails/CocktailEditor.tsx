@@ -100,6 +100,7 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     defaultValues: values ?? EMPTY_COCKTAIL_FORM,
   });
   const { getValues, setValue, reset, resetDefaultValues } = form;
+  const { isSubmitting } = form.formState;
 
   useLayoutEffect(
     () =>
@@ -132,11 +133,13 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
   );
 
   useEffect(() => {
-    // Once a write succeeds, its response wins over refetches during image upload.
-    if (savedValues || !values || sameRecipe(previous.current, values)) return;
+    // A refetch can see the write before its response. Edits back to the old
+    // defaults look clean to keepDirtyValues. Defer the reset until refusal,
+    // or let acceptSaved compare the live draft with the submitted snapshot.
+    if (isSubmitting || savedValues || !values || sameRecipe(previous.current, values)) return;
     previous.current = values;
     reset(values, { keepDirtyValues: true });
-  }, [values, reset, savedValues]);
+  }, [values, reset, savedValues, isSubmitting]);
   function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
     previous.current = confirmed;
