@@ -1,8 +1,8 @@
 import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
+import * as forms from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
-import * as navigation from '../hooks/useUnsavedChanges';
 import BottlesPage from '../pages/admin/BottlesPage';
 import { bottles as bottlesApi } from '../services/api';
 import { storeSessionToken } from '../services/sessionToken';
@@ -23,6 +23,9 @@ import { bottleDeletions, refreshBottleStock } from './bottles';
 import * as cocktails from './cocktails';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
+
+// Allow spying on the real hook without changing the read-only module namespace.
+vi.mock(import('react-hook-form'), async (original) => ({ ...(await original()) }));
 
 afterEach(() => {
   onlineManager.setOnline(true);
@@ -143,12 +146,12 @@ async function duringPreview({
   const queryClient = createQueryClient();
   if (staleName)
     queryClient.setQueryData(qk.cocktail(42), { ...initial, name: staleName }, { updatedAt: 1 });
-  const guard = vi.spyOn(navigation, 'useUnsavedChanges');
+  const watch = vi.spyOn(forms, 'useWatch');
   const draft = () =>
-    guard.mock.calls
-      .slice()
+    watch.mock.results
+      .map(({ value }) => value)
       .reverse()
-      .find(([, value]) => !!value && typeof value === 'object' && 'ingredients' in value)?.[1];
+      .find((value) => !!value && typeof value === 'object' && 'ingredients' in value);
   mockApiResponse('get', stock, bottles);
   mockApiResponse('get', '/api/categories', [buildCategoryListItem({ id: 1 })]);
   mockApiResponse('get', '/api/units', [buildUnit({ id: 1, abbreviation: 'cl' })]);
@@ -744,7 +747,7 @@ async function submitAfterCreation(variant?: ExitVariant) {
   complete();
   await screen.findByText('Cocktail created');
   await waitFor(() => expect(button('Save')).toBeEnabled());
-  expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(initial);
+  expect(queryClient.getQueryData(qk.cocktail(42))).toEqual({ ...created, menus });
   await user.click(button('Stay'));
   const update = await pauseUpdate(user, queryClient);
   expect(location.pathname).toBe('/admin/cocktails');
@@ -1015,31 +1018,38 @@ it('keeps the exit question if a prior GET matches the draft during the next PUT
   }
 });
 
+async function pauseBeforeExit(removed = true) {
+  const page = await duringPreview({ initial: drink(eight), status: removed ? 200 : 409 });
+  const { user, queryClient, confirm, draft } = page;
+  const post = captureRequest('post', '/api/cocktails');
+  await confirm();
+  change(nameField(), 'Summer');
+  await user.click(box(seven)!);
+  await user.click(box(nine)!);
+  const fresh = { ...drink(...(removed ? [eight, nine] : [eight, seven, nine])), name: 'Summer' };
+  const resume = holdApiResponse('put', path, fresh);
+  const put = captureRequest('put', path);
+  const update = await pauseUpdate(user, queryClient);
+  expect(put.count()).toBe(0);
+  change(nameField(), 'Spritz');
+  await user.click(box(nine)!);
+  expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8, 7]).ingredients });
+  mockApiResponse('get', stock, removed ? [eight, nine] : bottles);
+  mockApiResponse('get', path, drink(eight));
+  const reads = captureRequest('get', path);
+  const checkPaused = () => {
+    expect(update.state.isPaused).toBe(true);
+    expect([put.count(), reads.count(), post.count()]).toEqual([0, 0, 0]);
+  };
+  return { ...page, update, resume, put, post, fresh, checkPaused };
+}
+
 it.each(['Stay', 'Leave'])(
   'protects the pending exit while the valid PUT is paused (%s)',
   async (choice) => {
-    const { user, queryClient, confirm, release, draft } = await duringPreview({
-      initial: drink(eight),
-    });
-    await confirm();
-    change(nameField(), 'Summer');
-    await user.click(box(seven)!);
-    await user.click(box(nine)!);
-    const fresh = { ...drink(eight, nine), name: 'Summer' };
-    const resume = holdApiResponse('put', path, fresh);
-    const put = captureRequest('put', path);
-    const update = await pauseUpdate(user, queryClient);
-    expect(put.count()).toBe(0);
-    change(nameField(), 'Spritz');
-    await user.click(box(nine)!);
+    const { user, queryClient, release, draft, update, resume, put, fresh, checkPaused } =
+      await pauseBeforeExit();
     await requestUnits(user, draft, 'Spritz', [8, 7]);
-    mockApiResponse('get', stock, [eight, nine]);
-    mockApiResponse('get', path, drink(eight));
-    const reads = captureRequest('get', path);
-    const checkPaused = () => {
-      expect(update.state.isPaused).toBe(true);
-      expect([put.count(), reads.count()]).toEqual([0, 0]);
-    };
     const checkDestination = () => {
       expect(exitState()).toEqual(choice === 'Leave' ? left : { ...editing, stay: false });
       if (choice === 'Leave') return;
@@ -1077,6 +1087,72 @@ it.each(['Stay', 'Leave'])(
       expect(replacement.count()).toBe(1);
       await waitFor(() => expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(fresh));
       await retrySave(user, put)(drink(eight), [8]);
+    } finally {
+      resume();
+      await act(async () => onlineManager.setOnline(true));
+    }
+  },
+);
+
+it.each(['refused', 'removed', 'removed then typed'])(
+  'replays an accepted Back unless the user edits again (%s)',
+  async (mode) => {
+    const removed = mode !== 'refused';
+    const typed = mode === 'removed then typed';
+    const { user, queryClient, release, draft, update, resume, put, post, fresh, checkPaused } =
+      await pauseBeforeExit(removed);
+    const field = nameField();
+    try {
+      const restore = await holdRecipeBack();
+      await user.click(button('Leave'));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      checkPaused();
+      release();
+      if (removed) {
+        await waitForRemoval(draft, 'Spritz', seven, eight);
+        expect(screen.getByText(notice)).toBeVisible();
+        expect(box(nine)).not.toBeChecked();
+      } else {
+        await screen.findByText('Old refusal');
+        expect(screen.queryByText(notice)).toBeNull();
+        expect(box(seven)).toBeChecked();
+      }
+      expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(eight));
+      expect(field).toHaveValue('Spritz');
+      if (typed) await user.type(field, 'X');
+      checkPaused();
+      const { go, delivered, list, origin } = await restore();
+      const checkRoute = () => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect
+          .soft({
+            path: location.pathname,
+            connected: field.isConnected,
+            list: !!screen.queryByRole('link', { name: 'Edit recipe' }),
+          })
+          .toEqual({ path: typed ? origin.path : list.path, connected: typed, list: !typed });
+        if (typed) {
+          expect(nameField()).toHaveValue('SpritzX');
+          expect(draft()).toMatchObject({
+            name: 'SpritzX',
+            ingredients: expected([8]).ingredients,
+          });
+        }
+      };
+      expect.soft(delivered).toEqual(typed ? [list, origin] : [list, origin, list]);
+      expect.soft(go.mock.calls).toEqual(typed ? [[1]] : [[1], [-1]]);
+      checkRoute();
+      checkPaused();
+      await act(async () => onlineManager.setOnline(true));
+      expect(await put.body).toMatchObject(expected(removed ? [8, 9] : [8, 7, 9]));
+      expect(update.state).toMatchObject({ status: 'pending', isPaused: false });
+      checkRoute();
+      mockApiResponse('get', path, fresh);
+      resume();
+      await waitFor(() => expect(update.state.status).toBe('success'));
+      if (typed) await waitFor(() => expect(button('Save')).toBeEnabled());
+      expect([put.count(), post.count()]).toEqual([1, 0]);
+      checkRoute();
     } finally {
       resume();
       await act(async () => onlineManager.setOnline(true));

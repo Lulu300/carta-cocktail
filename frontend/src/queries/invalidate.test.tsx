@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CancelledError } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
+import * as forms from 'react-hook-form';
 import { Route, Routes } from 'react-router-dom';
 import { server } from '../test/msw/server';
 import userEvent from '@testing-library/user-event';
 import CocktailForm from '../components/admin/cocktails/CocktailForm';
 import type { CocktailFormValues } from '../components/admin/cocktails/cocktailFormSchema';
-import * as navigation from '../hooks/useUnsavedChanges';
 import i18n from '../i18n';
 import { updateMenu, useMenuMutation } from '../components/admin/menus/useMenuMutation';
 import { menus, units } from '../services/api';
@@ -54,6 +54,8 @@ import { useMenu } from './menus';
 import { useShortages } from './shortages';
 import { createQueryClient } from './queryClient';
 import { useUnits } from './units';
+
+vi.mock(import('react-hook-form'), async (original) => ({ ...(await original()) }));
 
 afterEach(clearToasts);
 
@@ -684,12 +686,12 @@ describe('ordinary deletion of a preferred bottle', () => {
   }
 
   function watchEditor({ queryClient, user, units }: Deletion) {
-    // The guard compares the live draft, including ids with no visible checkbox.
-    const guard = vi.spyOn(navigation, 'useUnsavedChanges');
-    onTestFinished(() => guard.mockRestore());
+    // Observe the form itself, including ids with no visible checkbox.
+    const watch = vi.spyOn(forms, 'useWatch');
+    onTestFinished(() => watch.mockRestore());
     const draft = () =>
-      guard.mock.calls
-        .map(([, value]) => value)
+      watch.mock.results
+        .map(({ value }) => value)
         .reverse()
         .find(
           (value): value is CocktailFormValues =>
