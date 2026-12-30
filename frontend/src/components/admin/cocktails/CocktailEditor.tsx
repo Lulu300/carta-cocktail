@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -119,16 +120,42 @@ function differsFromDraft(
   );
 }
 
+function filterWrites(
+  deleted: ReadonlySet<number>,
+  pending?: RecipeSubmission,
+  failed?: FailedUpdate,
+) {
+  if (pending) pending.sent = withoutDeletedPreferences(pending.sent, deleted);
+  if (!failed) return;
+  if (failed.unconfirmed && failed.unconfirmed !== 'multiple')
+    failed.unconfirmed = withoutDeletedPreferences(failed.unconfirmed, deleted);
+  failed.removed = true;
+}
+
+// A success owns the reference until another failed update can be settled.
+function canRefresh(read: number, saved: boolean, failed?: FailedUpdate) {
+  return failed ? read > failed.after : !saved;
+}
+
 function useRecipeForm(cocktail?: CocktailDetail) {
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
   const { started, completed: read } = useCocktailReads(cocktail);
   const deletions = useBottleDeletions();
-  const [savedValues, setSavedValues] = useState<CocktailFormValues>();
+  const [baseline, setBaseline] = useState(values ?? EMPTY_COCKTAIL_FORM);
+  // Only an accepted detail can become the exit reference. Two removals
+  // may arrive before React renders the first, so update the ref in sync.
+  const accepted = useRef({ values: baseline, original: baseline, saved: false });
+  const acceptReference = useCallback(
+    (values: CocktailFormValues, saved: boolean, original = values) => {
+      accepted.current = { values, saved, original };
+      setBaseline(values);
+    },
+    [],
+  );
   const [completed, setCompleted] = useState<SavedRecipe>();
   const [removals, setRemovals] = useState(0);
-  const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
   const failedSubmission = useRef<FailedUpdate | undefined>(undefined);
-  const writing = useRef<CocktailFormValues | undefined>(undefined);
+  const writing = useRef<RecipeSubmission | undefined>(undefined);
   const [awaitingRead, setAwaitingRead] = useState(false);
   const submission = useRef<ReturnType<typeof trackSubmission> | null>(null);
   const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
@@ -144,24 +171,22 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         if (id === undefined) return;
         submission.current?.afterDispatch(id);
         const deleted = new Set([id]);
-        if (writing.current) writing.current = withoutDeletedPreferences(writing.current, deleted);
+        const pending = writing.current;
         const failed = failedSubmission.current;
-        if (failed) {
-          if (failed.unconfirmed && failed.unconfirmed !== 'multiple')
-            failed.unconfirmed = withoutDeletedPreferences(failed.unconfirmed, deleted);
-          failed.removed = true;
-        }
+        filterWrites(deleted, pending, failed);
         const current = getValues();
         const updated = withoutDeletedPreferences(current, deleted);
-        const baseline = withoutDeletedPreferences(previous.current, deleted);
-        if (baseline === previous.current && current === updated) return;
+        const { values: reference, saved, original } = accepted.current;
+        const filtered = withoutDeletedPreferences(reference, deleted);
+        const defaults = withoutDeletedPreferences(original, deleted);
+        if (filtered === reference && current === updated && defaults === original) return;
         // Check before setValue mutates the rows returned by getValues.
         // Removing the last difference on either side must not answer an
         // exit question while a PUT could have saved different values.
         if (
-          !sameRecipe(current, previous.current) &&
-          sameRecipe(updated, baseline) &&
-          differsFromDraft(updated, failed?.unconfirmed, writing.current)
+          !sameRecipe(current, reference) &&
+          sameRecipe(updated, filtered) &&
+          differsFromDraft(updated, failed?.unconfirmed, pending?.sent)
         )
           setAwaitingRead(true);
         let removed = false;
@@ -177,26 +202,27 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         });
         if (removed) setRemovals((count) => count + 1);
         // A reset would remount every field array and lose keyboard focus.
-        previous.current = baseline;
-        setSavedValues((saved) => saved && baseline);
-        resetDefaultValues(previous.current);
+        acceptReference(filtered, saved, defaults);
+        resetDefaultValues(defaults);
       }),
-    [deletions, getValues, setValue, resetDefaultValues],
+    [deletions, getValues, setValue, resetDefaultValues, acceptReference],
   );
 
   useEffect(() => {
-    // A refetch can see the write before its response, even if the response
-    // is lost. Wait for the outcome before applying any refreshed fields.
-    if (isSubmitting || !values) return;
+    if (!values) return;
+    // A GET started after dispatch can already show the write. Use it for
+    // exits, but keep the original for field comparisons until the outcome.
+    const { original, saved } = accepted.current;
+    if (isSubmitting) {
+      if (writing.current && read > writing.current.after) acceptReference(values, false, original);
+      return;
+    }
     const failed = failedSubmission.current;
-    if (failed && read <= failed.after) return;
-    if (savedValues && !failed) return;
+    if (!canRefresh(read, saved, failed)) return;
     failedSubmission.current = undefined;
     setAwaitingRead(false);
-    setSavedValues(undefined);
-    const original = previous.current;
+    acceptReference(values, false);
     if (sameRecipe(original, values)) return;
-    previous.current = values;
     if (!failed?.removed) {
       reset(values, { keepDirtyValues: true });
       return;
@@ -205,7 +231,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     const fields = fieldsToRefresh(original, failed.changed, getValues(), values);
     for (const key of fields) setValue(key, values[key]);
     resetDefaultValues(values);
-  }, [values, reset, savedValues, isSubmitting, getValues, setValue, resetDefaultValues, read]);
+  }, [values, reset, acceptReference, isSubmitting, getValues, setValue, resetDefaultValues, read]);
 
   function recordFailure(error: unknown, { sent, deleted, after }: RecipeSubmission) {
     writing.current = undefined;
@@ -223,7 +249,8 @@ function useRecipeForm(cocktail?: CocktailDetail) {
       removed: false,
       after,
     });
-    for (const key of changedRecipeFields(previous.current, filtered)) failed.changed.add(key);
+    for (const key of changedRecipeFields(accepted.current.original, filtered))
+      failed.changed.add(key);
     if (deleted.size) failed.removed = true;
     if (!refused) {
       failed.unconfirmed = possibleWrite(failed.unconfirmed, filtered);
@@ -236,8 +263,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     failedSubmission.current = undefined;
     setAwaitingRead(false);
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
-    previous.current = confirmed;
-    setSavedValues(confirmed);
+    acceptReference(confirmed, true);
     // A fresh stock read may already have allowed a new choice with the same id.
     reset(confirmed, {
       keepDirtyValues: false,
@@ -266,17 +292,19 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     let saved: Cocktail | undefined;
     try {
       await form.handleSubmit(async (valid) => {
+        // A validated PUT can resume after departure. Protect later edits
+        // while offline, but only count reads started after dispatch.
         const snapshot: RecipeSubmission = {
-          sent,
+          sent: withoutDeletedPreferences(sent, deleted),
           deleted,
-          after: 0,
+          after: Infinity,
           data() {
             pending.stop();
             snapshot.after = started.current;
-            writing.current = withoutDeletedPreferences(sent, deleted);
             return toCocktailInput(withoutDeletedPreferences(valid, deleted));
           },
         };
+        if (values) writing.current = snapshot;
         saved = await save(snapshot);
       })(event);
     } finally {
@@ -294,7 +322,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     acceptSaved,
     recordFailure,
     awaitingRead,
-    baseline: savedValues ?? values ?? EMPTY_COCKTAIL_FORM,
+    baseline,
   };
 }
 
