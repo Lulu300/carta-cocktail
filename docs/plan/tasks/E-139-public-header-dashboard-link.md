@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: []
 touches: [frontend/src/components/layout/PublicLayout.tsx, frontend/src/components/layout/PublicLayout.test.tsx, e2e/tests/public-layout.spec.ts]
 sources: []
-branch:
+branch: feature/E-139-public-header-dashboard-link
 pr:
 ---
 
@@ -45,3 +45,6 @@ Mesures sur le build dans Chromium sans interface, réponses synthétiques, nom 
 ## Journal
 
 - 2026-12-29 — Fiche issue des témoins de E-96, identifiant réservé par le coordinateur. Aucun changement de l’en-tête dans E-96.
+- 2026-12-30 — Sur `6888be57`, 12 cas sur 12 avec session à 320 px et 200 % placent le bord du tableau de bord à 338 px. Le lien d’accueil dispose de 0 px à 320 et de 5 px à 375. Dans les deux rôles, le panneau des langues sort à gauche à 200 %. Les assertions géométriques isolées échouent sur la largeur avec session et sur la coupe de « Carta Cocktail » sans session.
+- 2026-12-30 — Sur `906d6ce8`, les espacements de la navigation restent compacts pendant que le texte grandit. Hauteur commune et feuille partagée inchangées. Chromium sans interface, réponses locales synthétiques, français et anglais, clair et sombre, deux rôles, liste, grille et bouteilles, racine à 100 et 200 % à 320 et 375 px. Dans les 96 cas sans recherche, « 🍸 Carta » tient sur une ligne, sans débordement ni commande recouverte. À 320 px, cibles de 44 × 44, 46 × 44 et 44 × 44 px, bord droit à 304. Panneau, clavier, restitution du focus et ancres contrôlés. Le champ actif dépasse toujours à 200 % ([E-98](E-98-search-count-200-percent.md)). La limite de deux lignes demeure pour les noms longs.
+- 2026-12-30 — Les contrôles réutilisent deux visites du parcours existant. La visite avec session ajoute deux requêtes sur la simulation, quota réel à contrôler sur pile. Deux constructions identiques par version sous Node 26. JS initial gzip niveau 9 de 139 972 à 140 068 octets, soit **68 octets au-dessus du plafond**. CSS de 13 930 à 14 102 octets, précache de 20 fichiers sans code administrateur. Remesurer après [E-144](E-144-public-js-headroom-after-menu.md) avant validation complète et relecture.
