@@ -87,12 +87,28 @@ async function expectTextFits(labels: Locator) {
   expect(cuts).toEqual([]);
 }
 
-async function expectLocationDetails(page: Page, name: string, last: string) {
+function locationButton(page: Page, name: string) {
   const row = page
     .locator('.bottle-row')
     .filter({ has: page.getByRole('heading', { name, exact: true }) });
-  const more = row.getByRole('button', { name: '+1 – Show all 4 locations' });
+  return row.getByRole('button', { name: '+1 – Show all 4 locations' });
+}
+
+async function expectLocationFocus(more: Locator) {
+  await expect(more).toBeFocused();
+  await expect(more).toHaveCSS('outline-style', 'solid');
+  expect(await isFocusRingCovered(more)).toBe(false);
+  const gap = await more.evaluate((button) => {
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    return Math.min(left, innerWidth - right, top, innerHeight - bottom);
+  });
+  expect(gap, 'space for the 2px focus ring and its 2px offset').toBeGreaterThanOrEqual(4);
+}
+
+async function expectLocationDetails(page: Page, name: string, last: string) {
+  const more = locationButton(page, name);
   await tabTo(page, more);
+  await expectLocationFocus(more);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name, exact: true });
   const close = dialog.getByRole('button', { name: 'Close' });
@@ -108,11 +124,18 @@ async function expectLocationDetails(page: Page, name: string, last: string) {
   await page.keyboard.press('End');
   await expect(details.last()).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
-  await expect(more).toBeFocused();
-  expect(await isFocusRingCovered(more)).toBe(false);
+  await expectLocationFocus(more);
 }
 
 async function expectLongLocations(page: Page) {
+  // Let Tab bring the first button into view with just its bottom edge outside the viewport.
+  const bottom = await locationButton(page, longName).evaluate(
+    (button) => button.getBoundingClientRect().bottom,
+  );
+  await page.setViewportSize({ width: 320, height: Math.floor(bottom) - 1 });
+  await expectLocationDetails(page, longName, 'D');
+  await page.keyboard.press('Shift+Tab');
+  await page.setViewportSize({ width: 320, height: 812 });
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   await expectTextFontLoaded(page);
   const badge = page.getByText(longLocation + ' (2)', { exact: true });

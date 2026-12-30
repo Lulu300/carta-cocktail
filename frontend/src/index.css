@@ -383,6 +383,8 @@
 
     & > button {
       @apply text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1;
+      /* Leave room for the 4px focus ring and offset, plus a pixel for scroll rounding. */
+      scroll-margin-bottom: 5px;
     }
   }
 
