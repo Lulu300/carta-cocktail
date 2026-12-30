@@ -36,6 +36,7 @@ import TagList from './TagList';
 import {
   EMPTY_COCKTAIL_FORM,
   cocktailFormSchema,
+  fieldsToRefresh,
   fromCocktail,
   sameRecipe,
   toCocktailInput,
@@ -94,6 +95,7 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
   const [completed, setCompleted] = useState<SavedRecipe>();
   const [removals, setRemovals] = useState(0);
   const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
+  const failedSubmission = useRef<CocktailFormValues | undefined>(undefined);
   const submission = useRef<ReturnType<typeof trackSubmission> | null>(null);
   const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
     resolver: zodResolver(cocktailFormSchema),
@@ -108,6 +110,8 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
         if (id === undefined) return;
         submission.current?.afterDispatch(id);
         const deleted = new Set([id]);
+        if (failedSubmission.current)
+          failedSubmission.current = withoutDeletedPreferences(failedSubmission.current, deleted);
         const current = getValues();
         const updated = withoutDeletedPreferences(current, deleted);
         let removed = false;
@@ -133,14 +137,23 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
   );
 
   useEffect(() => {
-    // A refetch can see the write before its response. Edits back to the old
-    // defaults look clean to keepDirtyValues. Defer the reset until refusal,
-    // or let acceptSaved compare the live draft with the submitted snapshot.
+    // A refetch can see the write before its response, even if the response
+    // is lost. Wait for the outcome before applying any refreshed fields.
     if (isSubmitting || savedValues || !values || sameRecipe(previous.current, values)) return;
+    const original = previous.current;
     previous.current = values;
-    reset(values, { keepDirtyValues: true });
-  }, [values, reset, savedValues, isSubmitting]);
+    if (!failedSubmission.current) {
+      reset(values, { keepDirtyValues: true });
+      return;
+    }
+    // A full reset would also remount edited rows and drop keyboard focus.
+    const fields = fieldsToRefresh(original, failedSubmission.current, getValues(), values);
+    failedSubmission.current = undefined;
+    for (const key of fields) setValue(key, values[key]);
+    resetDefaultValues(values);
+  }, [values, reset, savedValues, isSubmitting, getValues, setValue, resetDefaultValues]);
   function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
+    failedSubmission.current = undefined;
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
     previous.current = confirmed;
     setSavedValues(confirmed);
@@ -177,6 +190,10 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
           return toCocktailInput(withoutDeletedPreferences(valid, deleted));
         };
         saved = await save({ data, deleted, sent });
+        // The deletion GET may outlast even a refused retry. Only the save
+        // that overlapped the deletion supplies the snapshot for that read.
+        if (!saved && deleted.size)
+          failedSubmission.current = withoutDeletedPreferences(sent, deleted);
       })(event);
     } finally {
       pending.stop();

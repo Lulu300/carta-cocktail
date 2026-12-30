@@ -175,16 +175,33 @@ function sameOrder<T>(a: T[], b: T[], matches: (left: T, right: T) => boolean): 
   );
 }
 
+const recipeFields = cocktailFormSchema.keyof().options;
+
 /** Only preferred bottles are unordered. Ingredient rows and instructions keep their positions. */
+function sameField(key: keyof CocktailFormValues, a: CocktailFormValues, b: CocktailFormValues) {
+  if (key === 'ingredients') return sameOrder(a.ingredients, b.ingredients, sameLine);
+  if (key === 'instructions')
+    return sameOrder(a.instructions, b.instructions, (left, right) => left.text === right.text);
+  return a[key] === b[key];
+}
+
 export function sameRecipe(a: CocktailFormValues, b: CocktailFormValues): boolean {
-  return (
-    a.name === b.name &&
-    a.description === b.description &&
-    a.notes === b.notes &&
-    a.tags === b.tags &&
-    a.isAvailable === b.isAvailable &&
-    sameOrder(a.ingredients, b.ingredients, sameLine) &&
-    sameOrder(a.instructions, b.instructions, (left, right) => left.text === right.text)
+  return recipeFields.every((key) => sameField(key, a, b));
+}
+
+/** A return to the original value after Save is an edit too. Keep each edited
+ * list together: after a removal its positions no longer identify the same rows. */
+export function fieldsToRefresh(
+  original: CocktailFormValues,
+  submitted: CocktailFormValues,
+  draft: CocktailFormValues,
+  incoming: CocktailFormValues,
+) {
+  return recipeFields.filter(
+    (key) =>
+      !sameField(key, draft, incoming) &&
+      sameField(key, draft, original) &&
+      sameField(key, draft, submitted),
   );
 }
 
