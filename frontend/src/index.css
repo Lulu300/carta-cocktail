@@ -336,6 +336,8 @@
 /* Use the whole row for the name and inventory when the locations cannot fit beside them. */
 @utility bottle-row {
   @apply flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6;
+  /* The temporary compact layout during a refit must not scroll the trigger under the toolbar. */
+  overflow-anchor: none;
 
   & h3 {
     @apply min-w-0 text-lg font-medium wrap-break-word;
@@ -360,7 +362,7 @@
       @apply flex items-center gap-2;
 
       & > span {
-        @apply font-semibold tabular-nums;
+        @apply font-semibold tabular-nums rounded-full;
       }
     }
 
@@ -370,7 +372,14 @@
   }
 
   & > div + div {
-    @apply flex items-center gap-1 flex-wrap justify-end max-w-xs;
+    @apply flex items-center gap-1 flex-wrap justify-end;
+    max-width: min(100%, var(--container-xs));
+
+    & > span {
+      @apply max-w-full wrap-break-word;
+      /* Keep the ends round on one line without curving into a multiline label. */
+      border-radius: 0.625rem;
+    }
 
     & > button {
       @apply text-fg-muted hover:text-fg underline underline-offset-2 text-xs px-1;
@@ -379,7 +388,31 @@
 
   & > div:first-child > div:first-child > span,
   & > div + div > span {
-    @apply bg-surface-2 text-fg-muted text-xs px-2 py-0.5 rounded-full;
+    @apply bg-surface-2 text-fg-muted text-xs px-2 py-0.5;
+  }
+}
+
+@utility location-dialog {
+  /* The close button takes focus before the list mounts. Leave room for it from the start. */
+  & > div {
+    padding-inline: min(1.5rem, 10%);
+    column-gap: min(1rem, 16px);
+  }
+
+  & h2 {
+    @apply wrap-anywhere;
+  }
+
+  & li {
+    @apply flex items-center justify-between gap-2 px-3 py-2 bg-surface-2 rounded-control;
+  }
+
+  & li > span:first-child {
+    @apply text-fg-soft wrap-anywhere;
+  }
+
+  & li > span + span {
+    @apply font-semibold tabular-nums;
   }
 }
 
