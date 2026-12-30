@@ -72,6 +72,7 @@ export default function CocktailForm({ id }: CocktailFormProps) {
   return (
     <CocktailEditor
       cocktail={cocktailQuery.data}
+      detailReadAt={cocktailQuery.isStale ? undefined : cocktailQuery.dataUpdatedAt}
       availability={isEdit ? availabilityQuery.data?.[id] : undefined}
       lists={{
         categories: categoriesQuery.data ?? [],

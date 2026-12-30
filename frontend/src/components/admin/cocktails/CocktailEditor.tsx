@@ -22,6 +22,7 @@ import {
   useUploadCocktailImage,
 } from '../../../queries/cocktails';
 import PageContainer from '../PageContainer';
+import { isConfirmedRefusal } from '../menus/compositionVersion';
 import Button from '../../ui/Button';
 import Card from '../../ui/Card';
 import Field from '../../ui/Field';
@@ -54,6 +55,7 @@ const LIST_PATH = '/admin/cocktails';
 interface CocktailEditorProps {
   /** The cocktail to edit, or undefined to create one. */
   cocktail?: CocktailDetail;
+  detailReadAt?: number;
   availability?: CocktailAvailability;
   lists: RecipeLists;
 }
@@ -89,13 +91,21 @@ function trackSubmission(deletions: ReturnType<typeof useBottleDeletions>) {
   return { deleted, afterDispatch, stop };
 }
 
-function useRecipeForm(values: CocktailFormValues | undefined) {
+interface FailedUpdate {
+  sent: CocktailFormValues;
+  unconfirmed: boolean;
+  removed: boolean;
+}
+
+function useRecipeForm(values: CocktailFormValues | undefined, detailReadAt?: number) {
   const deletions = useBottleDeletions();
   const [savedValues, setSavedValues] = useState<CocktailFormValues>();
   const [completed, setCompleted] = useState<SavedRecipe>();
   const [removals, setRemovals] = useState(0);
   const previous = useRef(values ?? EMPTY_COCKTAIL_FORM);
-  const failedSubmission = useRef<CocktailFormValues | undefined>(undefined);
+  const failedSubmission = useRef<FailedUpdate | undefined>(undefined);
+  const lastRead = useRef(detailReadAt);
+  const [awaitingRead, setAwaitingRead] = useState(false);
   const submission = useRef<ReturnType<typeof trackSubmission> | null>(null);
   const form = useForm<CocktailFormValues, unknown, ValidCocktailForm>({
     resolver: zodResolver(cocktailFormSchema),
@@ -110,8 +120,11 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
         if (id === undefined) return;
         submission.current?.afterDispatch(id);
         const deleted = new Set([id]);
-        if (failedSubmission.current)
-          failedSubmission.current = withoutDeletedPreferences(failedSubmission.current, deleted);
+        const failed = failedSubmission.current;
+        if (failed) {
+          failed.sent = withoutDeletedPreferences(failed.sent, deleted);
+          failed.removed = true;
+        }
         const current = getValues();
         const updated = withoutDeletedPreferences(current, deleted);
         let removed = false;
@@ -128,6 +141,15 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
         if (removed) setRemovals((count) => count + 1);
         // A reset would remount every field array and lose keyboard focus.
         const baseline = withoutDeletedPreferences(previous.current, deleted);
+        // Removing the last draft-only preference must not answer an open
+        // exit question if the PUT could have saved different values.
+        if (
+          removed &&
+          failed?.unconfirmed &&
+          sameRecipe(updated, baseline) &&
+          !sameRecipe(failed.sent, updated)
+        )
+          setAwaitingRead(true);
         if (baseline === previous.current && current === updated) return;
         previous.current = baseline;
         setSavedValues((saved) => saved && baseline);
@@ -139,19 +161,50 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
   useEffect(() => {
     // A refetch can see the write before its response, even if the response
     // is lost. Wait for the outcome before applying any refreshed fields.
-    if (isSubmitting || savedValues || !values || sameRecipe(previous.current, values)) return;
+    if (isSubmitting || savedValues || !values) return;
+    // Filtering the cache locally invalidates it. Only a fresh read can
+    // confirm an unchanged recipe, even when Query shares the same object.
+    const refreshed = detailReadAt !== undefined && lastRead.current !== detailReadAt;
+    if (refreshed) lastRead.current = detailReadAt;
+    const failed = failedSubmission.current;
+    const unchanged = sameRecipe(previous.current, values);
+    if (unchanged && !refreshed) return;
+    failedSubmission.current = undefined;
+    setAwaitingRead(false);
+    if (unchanged) return;
     const original = previous.current;
     previous.current = values;
-    if (!failedSubmission.current) {
+    if (!failed?.removed) {
       reset(values, { keepDirtyValues: true });
       return;
     }
     // A full reset would also remount edited rows and drop keyboard focus.
-    const fields = fieldsToRefresh(original, failedSubmission.current, getValues(), values);
-    failedSubmission.current = undefined;
+    const fields = fieldsToRefresh(original, failed.sent, getValues(), values);
     for (const key of fields) setValue(key, values[key]);
     resetDefaultValues(values);
-  }, [values, reset, savedValues, isSubmitting, getValues, setValue, resetDefaultValues]);
+  }, [
+    values,
+    reset,
+    savedValues,
+    isSubmitting,
+    getValues,
+    setValue,
+    resetDefaultValues,
+    detailReadAt,
+  ]);
+
+  function recordFailure(error: unknown, { sent, deleted }: RecipeSubmission) {
+    const unconfirmed = !isConfirmedRefusal(error);
+    // A DELETE already in flight can finish after the PUT fails. Keep the
+    // first unresolved click through a refused retry, even across removals.
+    if (!values || savedValues || (!unconfirmed && !deleted.size)) return;
+    failedSubmission.current ??= {
+      sent: withoutDeletedPreferences(sent, deleted),
+      unconfirmed,
+      removed: deleted.size > 0,
+    };
+  }
+
   function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
     failedSubmission.current = undefined;
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
@@ -190,10 +243,6 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
           return toCocktailInput(withoutDeletedPreferences(valid, deleted));
         };
         saved = await save({ data, deleted, sent });
-        // The deletion GET may outlast even a refused retry. Only the save
-        // that overlapped the deletion supplies the snapshot for that read.
-        if (!saved && deleted.size)
-          failedSubmission.current = withoutDeletedPreferences(sent, deleted);
       })(event);
     } finally {
       pending.stop();
@@ -208,11 +257,18 @@ function useRecipeForm(values: CocktailFormValues | undefined) {
     submit,
     completed,
     acceptSaved,
+    recordFailure,
+    awaitingRead: !savedValues && awaitingRead,
     baseline: savedValues ?? values ?? EMPTY_COCKTAIL_FORM,
   };
 }
 
-export default function CocktailEditor({ cocktail, availability, lists }: CocktailEditorProps) {
+export default function CocktailEditor({
+  cocktail,
+  detailReadAt,
+  availability,
+  lists,
+}: CocktailEditorProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const errorText = useErrorText();
@@ -228,14 +284,15 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
-  const { form, removals, submit, completed, acceptSaved, baseline } = useRecipeForm(values);
+  const { form, removals, submit, completed, acceptSaved, baseline, recordFailure, awaitingRead } =
+    useRecipeForm(values, detailReadAt);
   const {
     control,
     register,
     formState: { errors, isSubmitting },
   } = form;
   const draft = useWatch({ control, compute: (values) => ({ ...values }) });
-  const recipeChanged = !sameRecipe(draft, baseline);
+  const recipeChanged = awaitingRead || !sameRecipe(draft, baseline);
   const guard = useUnsavedChanges(recipeChanged, draft);
   useUnsavedChanges(imageFile !== null, imageFile);
 
@@ -267,7 +324,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
       saved =
         id === undefined ? await create.mutateAsync(data) : await update.mutateAsync({ id, data });
       recipeId.current = saved.id;
-    } catch {
+    } catch (error) {
+      recordFailure(error, snapshot);
       return;
     }
     acceptSaved(saved, snapshot);
