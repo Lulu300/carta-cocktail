@@ -183,6 +183,14 @@ describe('public bundle', () => {
     expect(files).not.toContain('/src/i18n/admin.ts');
   });
 
+  // The name of a lazy chunk, and those of the files to preload with it, are written where the
+  // import() is: the admin pages are declared in AdminLayout.tsx, which guests never download.
+  it('leaves the list of the admin pages out of the first load', () => {
+    const ADMIN_PAGE_IMPORT = /\bimport\(\s*['"][^'"]*\/pages\/admin\//;
+    expect(files.filter((path) => ADMIN_PAGE_IMPORT.test(sources.get(path)!))).toEqual([]);
+    expect(sources.get('/src/components/layout/AdminLayout.tsx')).toMatch(ADMIN_PAGE_IMPORT);
+  });
+
   it('holds every key used by the first load', () => {
     expect([...usedKeys].filter((key) => !publicKeys.has(key))).toEqual([]);
   });

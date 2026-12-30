@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
+import { lazyWithAdminMessages } from '../../i18n/lazyWithAdminMessages';
 import { useShortages } from '../../queries/shortages';
 import { UnsavedChangesContext, useAdminNavigation } from '../../hooks/useUnsavedChanges';
 import ConfirmDialog from '../ui/ConfirmDialog';
@@ -25,6 +26,26 @@ import BackHomeLink from './BackHomeLink';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import SiteName from './SiteName';
 import SkipLink, { MAIN_CONTENT_ID } from './SkipLink';
+
+// Declared here rather than in App.tsx: the names of their chunks and of the files to preload with
+// each one would weigh on the first load of every guest. App.tsx gives them their addresses.
+const adminPages = {
+  dashboard: lazyWithAdminMessages(() => import('../../pages/admin/DashboardPage')),
+  categories: lazyWithAdminMessages(() => import('../../pages/admin/CategoriesPage')),
+  bottles: lazyWithAdminMessages(() => import('../../pages/admin/BottlesPage')),
+  ingredients: lazyWithAdminMessages(() => import('../../pages/admin/IngredientsPage')),
+  units: lazyWithAdminMessages(() => import('../../pages/admin/UnitsPage')),
+  cocktails: lazyWithAdminMessages(() => import('../../pages/admin/CocktailsPage')),
+  cocktailForm: lazyWithAdminMessages(() => import('../../pages/admin/CocktailFormPage')),
+  menus: lazyWithAdminMessages(() => import('../../pages/admin/MenusPage')),
+  menuEdit: lazyWithAdminMessages(() => import('../../pages/admin/MenuEditPage')),
+  menuBottleEdit: lazyWithAdminMessages(() => import('../../pages/admin/MenuBottleEditPage')),
+  shortages: lazyWithAdminMessages(() => import('../../pages/admin/ShortagesPage')),
+  settings: lazyWithAdminMessages(() => import('../../pages/admin/SettingsPage')),
+  api: lazyWithAdminMessages(() => import('../../pages/admin/ApiDocsPage')),
+};
+export type AdminPages = typeof adminPages;
+export type AdminPageName = keyof AdminPages;
 
 const navItems = [
   { path: '/admin', key: 'dashboard', icon: '📊' },
@@ -242,7 +263,7 @@ function AdminShell({ onLogout, onReload }: { onLogout: () => void; onReload: ()
               fullScreen={false}
               backLink={<BackHomeLink to="/admin" label={t('nav.dashboard')} />}
             >
-              <Outlet />
+              <Outlet context={adminPages} />
             </RouteErrorBoundary>
           </main>
         </div>
