@@ -5,8 +5,9 @@ import { setErrorDescriber } from '../components/ui/ToastStore';
 import { refusalMessage } from '../utils/refusalDetails';
 
 // Messages of the login page and the admin, kept out of the public first load.
-// App.tsx loads this module with every chunk behind /login and /admin and waits for it,
-// so the messages are registered when evaluating it, before those chunks first render.
+// lazyWithAdminMessages loads this module with a lazy chunk and waits for both: App.tsx uses it
+// for the login page and AdminLayout, then AdminLayout.tsx for each admin page. The messages are
+// registered when evaluating this module, before any of those chunks first renders.
 const ADMIN_MESSAGES = { en, fr } satisfies Record<TranslatedLanguage, typeof en>;
 
 for (const [language, messages] of Object.entries(ADMIN_MESSAGES)) {
