@@ -84,12 +84,12 @@ function drink(...preferences: Bottle[]) {
   };
 }
 
-function expected(ids: number[]) {
+function expected(ids: number[], quantity = 2) {
   return {
     name: 'Summer',
     description: null,
     ingredients: [
-      { sourceType: 'CATEGORY', categoryId: 1, quantity: 2, unitId: 1, preferredBottleIds: ids },
+      { sourceType: 'CATEGORY', categoryId: 1, quantity, unitId: 1, preferredBottleIds: ids },
     ],
   };
 }
@@ -664,12 +664,18 @@ async function requestUnits(
   expect(exitState()).toEqual({ ...editing, name });
 }
 
-async function waitForRemoval(draft: ExitDraft, name: string, deleted: Bottle, kept: Bottle) {
+async function waitForRemoval(
+  draft: ExitDraft,
+  name: string,
+  deleted: Bottle,
+  kept: Bottle,
+  quantity = 2,
+) {
   await screen.findByText('Bottle deleted');
   await waitFor(() => {
     // Report an unexpected departure directly instead of timing out on the missing form.
     if (screen.queryByText('Unit list')) return;
-    expect(draft()).toMatchObject({ name, ingredients: expected([kept.id]).ingredients });
+    expect(draft()).toMatchObject({ name, ingredients: expected([kept.id], quantity).ingredients });
     expect(box(deleted)).toBeNull();
     expect(box(kept)).toBeChecked();
   });
@@ -1108,7 +1114,7 @@ it.each(['Stay', 'Leave'])(
   },
 );
 
-it.each(['refused', 'removed', 'removed then typed'])(
+it.each(['refused', 'removed', 'removed then typed', 'quantity cleared before Back'])(
   'replays an accepted Back unless the user edits again (%s)',
   async (mode) => {
     const removed = mode !== 'refused';
@@ -1116,14 +1122,26 @@ it.each(['refused', 'removed', 'removed then typed'])(
     const { user, queryClient, release, draft, update, resume, put, post, fresh, checkPaused } =
       await pauseBeforeExit(removed);
     const field = nameField();
+    const quantity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Qty' });
+    const cleared = mode === 'quantity cleared before Back';
     try {
+      if (cleared) {
+        await user.clear(quantity);
+        expect(quantity.value).toBe('');
+        expect(quantity.valueAsNumber).toBeNaN();
+        expect(draft()).toMatchObject({
+          name: 'Spritz',
+          ingredients: expected([8, 7], Number.NaN).ingredients,
+        });
+      }
       const restore = await holdRecipeBack();
       await user.click(button('Leave'));
       expect(screen.queryByRole('alertdialog')).toBeNull();
       checkPaused();
       release();
       if (removed) {
-        await waitForRemoval(draft, 'Spritz', seven, eight);
+        await waitForRemoval(draft, 'Spritz', seven, eight, cleared ? Number.NaN : 2);
+        if (cleared) expect(screen.getByRole('spinbutton', { name: 'Qty' })).toHaveValue(null);
         expect(screen.getByText(notice)).toBeVisible();
         expect(box(nine)).not.toBeChecked();
       } else {
