@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { Link } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as navigation from '../hooks/useUnsavedChanges';
@@ -42,6 +42,7 @@ const notice = 'The deleted bottle was removed from your draft’s preferences. 
 const box = (bottle: Bottle) => screen.queryByRole('checkbox', { name: bottle.name });
 const nameField = () => screen.getByRole('textbox', { name: /Name/ });
 const description = () => screen.getByRole('textbox', { name: 'Description' });
+const notes = () => screen.getByRole('textbox', { name: 'Notes' });
 
 // Keep only the identity of the synthetic login, never a request header.
 function observeLogin(method: 'delete' | 'put' | 'post', url: string) {
@@ -481,7 +482,24 @@ it.each([
   expect([write.count(), other.count()]).toEqual([1, 0]);
 });
 
-async function saveBeforeDeletion(refused = false) {
+function holdLostResponse() {
+  let release!: () => void;
+  const lost = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.put(path, async () => {
+      await lost;
+      return HttpResponse.error();
+    }),
+  );
+  return release;
+}
+
+async function saveBeforeDeletion(
+  outcome: 'success' | 'refused' | 'lost' = 'success',
+  submittedNote: string | null = null,
+) {
   const { user, queryClient, confirm, release, draft } = await duringPreview();
   const detail = qk.cocktail(42);
   const checkDraft = (name: string, ids: number[]) => {
@@ -496,21 +514,33 @@ async function saveBeforeDeletion(refused = false) {
   expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([7, 8]).ingredients });
   expect(warned()).toBe(false);
   change(nameField(), 'Summer');
+  expect(notes()).toHaveValue('');
+  if (submittedNote) change(notes(), submittedNote);
   await user.click(box(nine)!);
   const saved = { ...drink(seven, eight, nine), name: 'Summer' };
-  const respond = refused
-    ? holdApiResponse('put', path, { error: 'Recipe refused' }, 400)
-    : holdApiResponse('put', path, saved);
+  const respond =
+    outcome === 'lost'
+      ? holdLostResponse()
+      : outcome === 'refused'
+        ? holdApiResponse('put', path, { error: 'Recipe refused' }, 400)
+        : holdApiResponse('put', path, saved);
   const put = captureRequest('put', path);
   await user.click(button('Save'));
-  expect(await put.body).toMatchObject(expected([7, 8, 9]));
+  expect(await put.body).toMatchObject({ ...expected([7, 8, 9]), notes: submittedNote });
 
   // On success the PUT already took effect. The DELETE and its detail
   // read see that write even though the client still awaits its response.
   await confirm();
-  const fresh = refused
-    ? { ...drink(eight), notes: 'Updated notes' }
-    : { ...drink(eight, nine), name: 'Summer' };
+  const fresh =
+    outcome === 'refused'
+      ? {
+          ...drink(eight),
+          notes: 'Updated notes',
+          instructions: submittedNote
+            ? [{ id: 1, stepNumber: 1, cocktailId: 42, text: 'Chill' }]
+            : [],
+        }
+      : { ...drink(eight, nine), name: 'Summer' };
   const deliver = holdApiResponse('get', path, fresh);
   const reads = captureRequest('get', path);
   mockApiResponse('get', stock, [eight, nine]);
@@ -529,17 +559,28 @@ async function saveBeforeDeletion(refused = false) {
   expect(warned()).toBe(true);
   expect(put.count()).toBe(1);
 
-  const refresh = async () => {
+  const refresh = async (pending = true) => {
     // Wait for the real query observer to render the new data as well as the cache write.
     const observed = vi.spyOn(cocktails, 'useCocktail');
     deliver();
     await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
     expect(queryClient.getQueryData(detail)).toEqual(fresh);
     expect(reads.count()).toBe(1);
-    expect.soft(saveButton()).toBeDisabled();
+    expect.soft(saveButton().hasAttribute('disabled')).toBe(pending);
     expect(put.count()).toBe(1);
   };
-  const saveAgain = async (next: typeof recipe, ids: number[]) => {
+  const fail = async () => {
+    respond();
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expect(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .filter((mutation) => mutation.state.status === 'error'),
+    ).toHaveLength(1);
+    expect(put.count()).toBe(1);
+  };
+  const saveAgain = async (next: typeof recipe, ids?: number[]) => {
     expect(put.count()).toBe(1);
     expect(button('Save')).toBeEnabled();
     mockApiResponse('get', path, next);
@@ -547,7 +588,8 @@ async function saveBeforeDeletion(refused = false) {
     const retry = captureRequest('put', path);
     await user.click(button('Save'));
     expect(await retry.body).toMatchObject({
-      ...expected(ids),
+      ingredients: ids ? expected(ids).ingredients : [],
+      instructions: next.instructions.map(({ text }) => ({ text })),
       name: next.name,
       description: next.description,
       notes: next.notes,
@@ -556,7 +598,20 @@ async function saveBeforeDeletion(refused = false) {
     expect([put.count(), retry.count()]).toEqual([1, 1]);
     expect(warned()).toBe(false);
   };
-  return { user, queryClient, detail, fresh, respond, refresh, checkDraft, put, saveAgain };
+  return {
+    user,
+    queryClient,
+    detail,
+    fresh,
+    respond,
+    refresh,
+    checkDraft,
+    put,
+    saveAgain,
+    fail,
+    draft,
+    deliver,
+  };
 }
 
 it.each([
@@ -598,7 +653,7 @@ it.each([
 );
 
 it('applies the deletion GET after a refused PUT and allows an explicit retry', async () => {
-  const { respond, refresh, checkDraft, fresh, saveAgain } = await saveBeforeDeletion(true);
+  const { respond, refresh, checkDraft, fresh, saveAgain } = await saveBeforeDeletion('refused');
   await refresh();
   change(description(), 'Later');
   respond();
@@ -609,6 +664,121 @@ it('applies the deletion GET after a refused PUT and allows an explicit retry', 
   expect(warned()).toBe(true);
   const next = { ...drink(eight, nine), name: 'Summer', description: 'Later', notes: fresh.notes };
   await saveAgain(next, [8, 9]);
+});
+
+it.each([
+  ['GET', 'edit', 'error'],
+  ['edit', 'GET', 'error'],
+  ['edit', 'error', 'GET'],
+  ['error', 'edit', 'GET'],
+])('keeps restored fields after a lost PUT response (%s, %s, %s)', async (...order) => {
+  const { user, queryClient, detail, fresh, refresh, fail, checkDraft, saveAgain } =
+    await saveBeforeDeletion('lost');
+  let edited = false;
+  let pending = true;
+  let received = false;
+  for (const action of order) {
+    if (action === 'GET') {
+      await refresh(pending);
+      received = true;
+    } else if (action === 'error') {
+      await fail();
+      pending = false;
+    } else {
+      change(nameField(), 'Spritz');
+      await user.click(box(nine)!);
+      edited = true;
+    }
+    if (edited) {
+      checkDraft('Spritz', [8]);
+      expect.soft(box(nine)).toHaveFocus();
+      if (received) expect.soft(warned()).toBe(true);
+    }
+  }
+  expect(queryClient.getQueryData(detail)).toEqual(fresh);
+  await saveAgain(drink(eight), [8]);
+});
+
+it.each([true, false])(
+  'keeps an explicit note clear on a refused PUT (GET first: %s)',
+  async (readFirst) => {
+    const { queryClient, detail, fresh, refresh, fail, checkDraft, saveAgain, draft, user } =
+      await saveBeforeDeletion('refused', 'Submitted note');
+    if (readFirst) await refresh();
+    await user.clear(notes());
+    expect(notes()).toHaveValue('');
+    await fail();
+    if (!readFirst) await refresh(false);
+    expect(queryClient.getQueryData(detail)).toEqual(fresh);
+    expect(fresh.notes).toBe('Updated notes');
+    expect.soft(notes()).toHaveValue('');
+    expect.soft(draft()).toMatchObject({ notes: '' });
+    expect(notes()).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Step 1' })).toHaveValue('Chill');
+    checkDraft('Summer', [8, 9]);
+    expect(warned()).toBe(true);
+    await saveAgain(
+      { ...drink(eight, nine), name: 'Summer', instructions: fresh.instructions },
+      [8, 9],
+    );
+  },
+);
+
+it('keeps a removed row and a new step while accepting an untouched note after refusal', async () => {
+  const { user, refresh, fail, draft, saveAgain, queryClient, detail, fresh } =
+    await saveBeforeDeletion('refused');
+  await user.click(within(box(nine)!.closest('li')!).getByRole('button', { name: 'Delete' }));
+  await user.click(button('Add Step'));
+  const step = screen.getByRole('textbox', { name: 'Step 2' });
+  await user.type(step, 'Stir');
+  await fail();
+  await refresh(false);
+  await screen.findByDisplayValue('Updated notes');
+  expect(queryClient.getQueryData(detail)).toEqual(fresh);
+  expect.soft(step).toHaveFocus();
+  expect.soft(draft()).toMatchObject({
+    name: 'Summer',
+    ingredients: [],
+    instructions: [{ text: '' }, { text: 'Stir' }],
+    notes: fresh.notes,
+  });
+  expect(warned()).toBe(true);
+  expect(screen.getByText(notice)).toBeVisible();
+  await saveAgain({
+    ...fresh,
+    name: 'Summer',
+    ingredients: [],
+    instructions: [{ id: 1, stepNumber: 1, cocktailId: 42, text: 'Stir' }],
+  });
+});
+
+it('leaves a lost PUT clean when the deletion GET confirms the unchanged draft', async () => {
+  const { refresh, fail, checkDraft, put } = await saveBeforeDeletion('lost');
+  await fail();
+  await refresh(false);
+  checkDraft('Summer', [8, 9]);
+  expect(warned()).toBe(false);
+  expect(put.count()).toBe(1);
+});
+
+it('discards the delayed deletion GET when a voluntary retry succeeds first', async () => {
+  const { fail, user, saveAgain, queryClient, detail, deliver } = await saveBeforeDeletion('lost');
+  await fail();
+  const pending = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+  expect(pending).toBeDefined();
+  change(nameField(), 'Winter');
+  await user.click(box(nine)!);
+  const next = { ...drink(eight), name: 'Winter' };
+  await saveAgain(next, [8]);
+  deliver();
+  await expect(pending).rejects.toThrow('CancelledError');
+  await user.click(link('Edit recipe'));
+  await screen.findByDisplayValue('Winter');
+  expect(queryClient.getQueryData(detail)).toEqual(next);
+  expect(box(seven)).toBeNull();
+  expect(box(eight)).toBeChecked();
+  expect(box(nine)).not.toBeChecked();
+  expect(warned()).toBe(false);
 });
 
 it.each(['A', 'B'])(
