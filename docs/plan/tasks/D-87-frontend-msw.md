@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: [D-85]
-touches: [frontend/package.json, frontend/package-lock.json, docs/plan/tasks/E-140-multipart-file-content.md, docs/plan/tasks/D-88-jsdom-vitest-multipart.md]
+touches: [frontend/package.json, frontend/package-lock.json, docs/plan/tasks/E-140-multipart-file-content.md, docs/plan/tasks/D-88-jsdom-vitest-multipart.md, docs/plan/tasks/B-30-minimatch-patch.md]
 sources: []
 branch: chore/D-87-frontend-msw
 pr:
@@ -139,4 +139,4 @@ Sur 1 360 départs, nginx consigne quatre GET en 499 sans réponse amont, contre
 
 Les deux audits du verrou frontend étaient à zéro le 29 décembre sur cette tête. Le 30 décembre, sur la même tête puis sur une copie du manifeste et du verrou de la base, `npm audit --package-lock-only --ignore-scripts --json` signale une alerte modérée GHSA-p9q2-3w37-w9wr (code 1). Seule la copie de développement `minimatch` 11.0.10 à la racine est signalée. La copie 5.1.9 sous `filelist` reste hors de la plage signalée. Les deux versions sont inchangées. Avec `--omit=dev`, aucune alerte des deux côtés (code 0). Le suivi de minimatch reste hors de D-87. Le complet et la relecture restent à faire sur la tête finale.
 
-Le 30 décembre, la fiche [B-30](B-30-minimatch-patch.md) consigne ce constat indépendant pour les deux verrous. Sur la base `6888be57`, l’avis subsiste avec `--omit=dev` côté serveur via `archiver` et `readdir-glob`. Côté frontend, il concerne uniquement les outils de développement. B-30 reste à faire et attend la libération du verrou frontend. D-87 ne modifie aucune résolution de minimatch.
+Le 30 décembre, la fiche [B-30](B-30-minimatch-patch.md) consigne ce constat indépendant pour les deux verrous. Sur la base `6888be57`, l’avis subsiste avec `--omit=dev` côté serveur via `archiver` et `readdir-glob`. Côté frontend, il concerne uniquement les outils de développement. B-30 reste à faire et attend la libération du verrou frontend. D-87 ne modifie aucune résolution de minimatch. L’extension de `touches` se limite au dépôt de la fiche de suivi B-30 en `todo`.
