@@ -1012,6 +1012,10 @@ describe('ordinary deletion of a preferred bottle', () => {
       const { rename, save } = watchEditor(deletion);
       await rename();
       await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Ice');
+      expect(queryClient.getQueryState(qk.bottles)).toMatchObject({
+        data: { bottles: [removed, kept] },
+        error: null,
+      });
       if (state === 'refused') mockApiError('get', stockPath, 429, 'Busy');
       else
         mockApiResponse(
@@ -1031,7 +1035,11 @@ describe('ordinary deletion of a preferred bottle', () => {
       await act(async () => {
         await queryClient.invalidateQueries({ queryKey: qk.bottles });
       });
-      if (state === 'moved and empty') {
+      if (state === 'incomplete') {
+        expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [kept] });
+      } else if (state === 'refused') {
+        expect(queryClient.getQueryState(qk.bottles)?.error).toMatchObject({ status: 429 });
+      } else {
         expect(
           await screen.findByRole('checkbox', { name: 'Beefeater (now in Rum)' }),
         ).toBeChecked();
