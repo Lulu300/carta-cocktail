@@ -806,12 +806,26 @@ async function requestUnitsBeforeDeletion({
   // only once the remaining preference is visible in the actual draft.
   const remove = async () => {
     const reads = captureRequest('get', path);
-    mockApiResponse('get', stock, [eight, nine]);
+    const deliverStock = holdApiResponse('get', stock, [eight, nine]);
+    const stockRead = captureRequest('get', stock);
+    if (created) onTestFinished(() => deliverStock());
+    else deliverStock();
     release();
     await waitForRemoval(draft, 'Spritz', seven, eight);
     if (referenceOnly) expect(screen.queryByText(notice)).toBeNull();
     else expect(await screen.findByText(notice)).toBeVisible();
     await reads.url;
+    if (created) {
+      await stockRead.url;
+      expect(exitState()).toEqual(editing);
+      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
+      expect(box(nine)).not.toBeChecked();
+      expect(queryClient.isFetching({ queryKey: qk.bottles, exact: true })).toBe(1);
+      expect(queryClient.isFetching({ queryKey: detail })).toBe(1);
+      expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+      expect(put.count()).toBe(1);
+      deliverStock();
+    }
     await waitForRemainingStock(queryClient);
     expect(box(seven)).toBeNull();
     expect(box(eight)).toBeChecked();
