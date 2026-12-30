@@ -5,13 +5,13 @@ phase: D
 lane: deps
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [D-85]
 touches: [frontend/package.json, frontend/package-lock.json, docs/plan/tasks/E-140-multipart-file-content.md, docs/plan/tasks/D-88-jsdom-vitest-multipart.md, docs/plan/tasks/B-30-minimatch-patch.md, docs/plan/tasks/E-149-recipe-import-lost-auto-match.md]
 sources: []
 branch: chore/D-87-frontend-msw
-pr:
+pr: 509
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Passer la seule dépendance directe de développement MSW à `^3.0.13` et vérif
 
 ## Critères d'acceptation
 
-- [ ] Seul MSW change parmi les dépendances directes. Le verrou résout MSW 3.0.13 et conserve la correction de D-85 (semver 6.3.2), la copie imbriquée 7.8.6 déjà présente, jsdom 31.0.1 et Vitest 5.1.2.
-- [ ] Les témoins JSON et ZIP, les neuf fichiers de tests et les utilitaires MSW passent avant et après. La sonde de fidélité est comptée séparément et ses six comparaisons négatives sont identiques sur les deux versions.
-- [ ] Les deux audits frontend, la suite frontend, la construction, le budget public et le précache sont vérifiés. Les deux suivis sont distincts.
+- [x] Seul MSW change parmi les dépendances directes. Le verrou résout MSW 3.0.13 et conserve la correction de D-85 (semver 6.3.2), la copie imbriquée 7.8.6 déjà présente, jsdom 31.0.1 et Vitest 5.1.2.
+- [x] Les témoins JSON et ZIP, les neuf fichiers de tests et les utilitaires MSW passent avant et après. La sonde de fidélité est comptée séparément et ses six comparaisons négatives sont identiques sur les deux versions.
+- [x] Les deux audits frontend, la suite frontend, la construction, le budget public et le précache sont vérifiés. Les deux suivis sont distincts.
 
 ## Tests à ajouter ou adapter
 
@@ -142,3 +142,13 @@ Les deux audits du verrou frontend étaient à zéro le 29 décembre sur cette t
 Le 30 décembre, la fiche [B-30](B-30-minimatch-patch.md) consigne ce constat indépendant pour les deux verrous. Sur la base `6888be57`, l’avis subsiste avec `--omit=dev` côté serveur via `archiver` et `readdir-glob`. Côté frontend, il concerne uniquement les outils de développement. B-30 reste à faire et attend la libération du verrou frontend. D-87 ne modifie aucune résolution de minimatch. L’extension de `touches` se limite au dépôt de la fiche de suivi B-30 en `todo`.
 
 Le 30 décembre 2026, l’extension de `touches` se limite au dépôt en `todo` de la fiche [E-149](E-149-recipe-import-lost-auto-match.md) sur la perte d’une correspondance automatique au résumé d’import, observée sur une copie de test sans lien causal établi avec la mise à jour de MSW.
+
+### 2026-12-31 · Ciblé après #508 et clôture dans la PR #509
+
+Sur `9a7e10e63359f9c21ea4a057ee3a8efca83ef9bf` propre contre `b7dc913b68bdcf89e3a99b7e87b2a0bd037d7c24`, les 23 commandes du ciblé passent sans chemin hors périmètre. Les 558 tests Node, les 3 367 tests frontend de 194 fichiers avec deux workers, les deux passages Smoke et les 88 exécutions Playwright réussissent. La construction séparée mesure 138 587 octets gzip sur 140 000 et 20 fichiers précachés sans code d’administration.
+
+Les quatre piles comptent 465, 207, 346 et 347 départs, dont neuf connexions au total. Quatre GET du profil principal restent sans réponse amont après transmission d’octets par nginx. Aucun 429 réel ni départ hors fenêtre et au moins 135 places libres par pile sur 600.
+
+L’audit du verrou frontend avec les outils de développement signale quatre paquets au niveau modéré (code 1). Les entrées de minimatch 11.0.10, glob 14.0.6 et ses parents workbox-build 7.4.1 et vite-plugin-pwa 2.0.0 sont identiques à la base. Avec `--omit=dev`, aucune alerte (code 0). B-30 suit minimatch. La chaîne de glob reste à examiner séparément.
+
+La sonde de fidélité du 29 décembre précède `f268b9a5` et reste distincte des tests suivis. D-88 reste bloquée, E-140, B-30 et E-149 restent à faire. La PR porte les résultats du complet et de la CI sur le dernier commit.
