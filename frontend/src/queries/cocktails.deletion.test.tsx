@@ -577,6 +577,14 @@ async function renderDetail(deliver: () => void, fresh: typeof recipe) {
   await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
 }
 
+async function finishDelayedSave(respond: () => void) {
+  respond();
+  await screen.findByText('Cocktail updated');
+  await waitFor(() => {
+    if (window.location.pathname === editing.location) expect(button('Save')).toBeEnabled();
+  });
+}
+
 async function finishFailedSave(client: Client, respond: () => void) {
   respond();
   await waitFor(() => expect(button('Save')).toBeEnabled());
@@ -783,11 +791,7 @@ it.each<ExitVariant>([
     checkDraft();
     if (variant === 'pending') {
       expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
-      respond();
-      await screen.findByText('Cocktail updated');
-      await waitFor(() => {
-        if (window.location.pathname === editing.location) expect(button('Save')).toBeEnabled();
-      });
+      await finishDelayedSave(respond);
       checkDraft();
     }
     await retrySave(user, put)(drink(eight), [8]);
@@ -897,9 +901,7 @@ it('keeps the exit question if a prior GET matches the draft during the next PUT
     await renderDetail(deliver, fresh);
     expect(exitState()).toEqual(staying);
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
-    saved();
-    await screen.findByText('Cocktail updated');
-    await waitFor(() => expect(button('Save')).toBeEnabled());
+    await finishDelayedSave(saved);
     expect(exitState()).toEqual(staying);
     expect(draft()).toMatchObject({ name: 'Summer', ingredients: expected([9]).ingredients });
     expect(box(seven)).toBeNull();
@@ -928,12 +930,14 @@ it.each(['Stay', 'Leave'])(
     const put = captureRequest('put', path);
     onlineManager.setOnline(false);
     await user.click(button('Save'));
-    const paused = () =>
-      queryClient
+    const update = await waitFor(() => {
+      const paused = queryClient
         .getMutationCache()
         .getAll()
-        .some((m) => m.state.isPaused);
-    await waitFor(() => expect(paused()).toBe(true));
+        .find((m) => m.state.isPaused);
+      expect(paused).toBeDefined();
+      return paused!;
+    });
     expect(put.count()).toBe(0);
     change(nameField(), 'Spritz');
     await user.click(box(nine)!);
@@ -941,35 +945,46 @@ it.each(['Stay', 'Leave'])(
     mockApiResponse('get', stock, [eight, nine]);
     mockApiResponse('get', path, drink(eight));
     const reads = captureRequest('get', path);
+    const checkPaused = () => {
+      expect(update.state.isPaused).toBe(true);
+      expect([put.count(), reads.count()]).toEqual([0, 0]);
+    };
+    const checkDestination = () => {
+      expect(exitState()).toEqual(choice === 'Leave' ? left : { ...editing, stay: false });
+      if (choice === 'Leave') return;
+      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
+      expect(box(seven)).toBeNull();
+      expect(box(eight)).toBeChecked();
+      expect(box(nine)).not.toBeChecked();
+      expect(screen.getByText(notice)).toBeVisible();
+    };
     try {
       release();
       await waitForRemoval(draft, 'Spritz', seven, eight);
       expect(exitState()).toEqual(editing);
       expect(screen.getByText(notice)).toBeVisible();
       expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(eight));
-      expect(paused()).toBe(true);
-      expect([put.count(), reads.count()]).toEqual([0, 0]);
+      checkPaused();
       await user.click(button(choice));
-      const staying = { ...editing, stay: false };
       if (choice === 'Leave') await screen.findByText('Unit list');
-      expect(exitState()).toEqual(choice === 'Leave' ? left : staying);
+      checkDestination();
+      checkPaused();
       await act(async () => onlineManager.setOnline(true));
       expect(await put.body).toMatchObject(expected([8, 9]));
+      expect(update.state).toMatchObject({ isPaused: false, status: 'pending' });
+      checkDestination();
+      if (choice === 'Stay') expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
       mockApiResponse('get', path, fresh);
-      resume();
+      const replacement = captureRequest('get', path);
+      if (choice === 'Stay') await renderDetail(resume, fresh);
+      else resume();
       await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(update.state.status).toBe('success');
       expect(put.count()).toBe(1);
-      if (choice === 'Leave') {
-        expect(exitState()).toEqual(left);
-        return;
-      }
+      checkDestination();
+      if (choice === 'Leave') return;
+      expect(replacement.count()).toBe(1);
       await waitFor(() => expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(fresh));
-      expect(exitState()).toEqual(staying);
-      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
-      expect(box(seven)).toBeNull();
-      expect(box(eight)).toBeChecked();
-      expect(box(nine)).not.toBeChecked();
-      expect(screen.getByText(notice)).toBeVisible();
       await retrySave(user, put)(drink(eight), [8]);
     } finally {
       resume();
