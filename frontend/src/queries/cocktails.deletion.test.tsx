@@ -993,6 +993,70 @@ it.each(['Stay', 'Leave'])(
   },
 );
 
+it('keeps the exit question after a 400 when an earlier read contradicts the initial name', async () => {
+  const { user, queryClient, confirm, release, draft, oldRead, initial } = await openExitDraft(
+    'earlier rename',
+    200,
+  );
+  const detail = qk.cocktail(42);
+  expect(nameField()).toHaveValue('Original');
+  await confirm();
+  change(nameField(), 'Summer');
+  await user.click(box(seven)!);
+  await user.click(box(nine)!);
+  const refuse = holdExitSave('pending refusal');
+  const put = captureRequest('put', path);
+  await user.click(button('Save'));
+  expect(await put.body).toMatchObject(expected([8, 7, 9]));
+  await oldRead!();
+  expect(queryClient.getQueryData(detail)).toEqual(initial);
+  expect(nameField()).toHaveValue('Summer');
+  expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+  change(nameField(), 'Original');
+  await user.click(box(nine)!);
+  await requestUnits(user, draft, 'Original', [8, 7]);
+  const deliver = holdApiResponse('get', path, initial);
+  const reads = captureRequest('get', path);
+  mockApiResponse('get', stock, [eight, nine]);
+  const checkDraft = (stay = true) => {
+    expect(exitState()).toEqual({ ...editing, name: 'Original', stay });
+    expect(draft()).toMatchObject({ name: 'Original', ingredients: expected([8]).ingredients });
+    expect(box(seven)).toBeNull();
+    expect(box(eight)).toBeChecked();
+    expect(box(nine)).not.toBeChecked();
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(queryClient.getQueryData(detail)).toEqual(initial);
+    expect([put.count(), reads.count()]).toEqual([1, 1]);
+  };
+  try {
+    release();
+    await waitForRemoval(draft, 'Original', seven, eight);
+    await reads.url;
+    await waitForRemainingStock(queryClient);
+    const pending = pendingDetail(queryClient);
+    checkDraft();
+    refuse();
+    await screen.findByText('Recipe refused');
+    await waitFor(() => {
+      if (window.location.pathname === editing.location) expect(button('Save')).toBeEnabled();
+      else expect(screen.getByText('Unit list')).toBeVisible();
+    });
+    checkDraft();
+    expect(queryClient.isFetching({ queryKey: detail })).toBe(1);
+    await act(async () => {
+      deliver();
+      await expect(pending).resolves.toEqual(initial);
+    });
+    checkDraft();
+    await user.click(button('Stay'));
+    checkDraft(false);
+    await retrySave(user, put)({ ...initial, name: 'Original' }, [8]);
+  } finally {
+    refuse();
+    deliver();
+  }
+});
+
 it('clears the draft-only removal warning when a fresh GET confirms the original recipe', async () => {
   const { user, detail, queryClient, initial, remove, put } = await requestUnitsBeforeDeletion();
   await user.click(button('Stay'));
