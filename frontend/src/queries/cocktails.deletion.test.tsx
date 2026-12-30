@@ -644,6 +644,15 @@ it('clears the draft-only removal warning when a fresh GET confirms the original
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(queryClient.getQueryData(detail)).toEqual(initial);
   await waitFor(() => expect(warned()).toBe(false));
+  // The earlier click must no longer suppress ordinary detail updates.
+  const later = { ...initial, name: 'Evening' };
+  mockApiResponse('get', path, later);
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: detail });
+  });
+  await screen.findByDisplayValue('Evening');
+  expect(queryClient.getQueryData(detail)).toEqual(later);
+  expect(warned()).toBe(false);
   await user.click(link('Units'));
   await screen.findByText('Unit list');
   expect(exitState()).toEqual(left);
@@ -713,7 +722,11 @@ it('resumes the pending exit on an actual recipe save', async () => {
 
 async function saveBeforeDeletion(
   outcome: 'success' | 'refused' | 'lost' = 'success',
-  { submittedNote = null, twice = false }: { submittedNote?: string | null; twice?: boolean } = {},
+  {
+    submittedNote = null,
+    twice = false,
+    failEarly = false,
+  }: { submittedNote?: string | null; twice?: boolean; failEarly?: boolean } = {},
 ) {
   const { user, queryClient, confirm, release, draft, confirmSecond, finishSecond } =
     await duringPreview({ twice });
@@ -744,9 +757,21 @@ async function saveBeforeDeletion(
   await user.click(button('Save'));
   expect(await put.body).toMatchObject({ ...expected([7, 8, 9]), notes: submittedNote });
 
-  // On success the PUT already took effect. The DELETE and its detail
-  // read see that write even though the client still awaits its response.
+  // A lost response can precede or follow the deletion of a preference
+  // from the recipe the server just saved.
   await confirm();
+  const fail = async () => {
+    respond();
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expect(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .filter((mutation) => mutation.state.status === 'error'),
+    ).toHaveLength(1);
+    expect(put.count()).toBe(1);
+  };
+  if (failEarly) await fail();
   const fresh =
     outcome === 'refused'
       ? {
@@ -771,7 +796,8 @@ async function saveBeforeDeletion(
   expect(queryClient.getQueryData(detail)).toEqual(drink(eight));
   checkDraft('Summer', [8, 9]);
   const saveButton = () => screen.getByRole('button', { name: /Save/ });
-  expect(saveButton()).toBeDisabled();
+  if (failEarly) expect(saveButton()).toBeEnabled();
+  else expect(saveButton()).toBeDisabled();
   expect(warned()).toBe(true);
   expect(put.count()).toBe(1);
 
@@ -783,17 +809,6 @@ async function saveBeforeDeletion(
     expect(queryClient.getQueryData(detail)).toEqual(fresh);
     expect(reads.count()).toBe(1);
     expect.soft(saveButton().hasAttribute('disabled')).toBe(pending);
-    expect(put.count()).toBe(1);
-  };
-  const fail = async () => {
-    respond();
-    await waitFor(() => expect(button('Save')).toBeEnabled());
-    expect(
-      queryClient
-        .getMutationCache()
-        .getAll()
-        .filter((mutation) => mutation.state.status === 'error'),
-    ).toHaveLength(1);
     expect(put.count()).toBe(1);
   };
   return {
@@ -981,6 +996,21 @@ it('discards the delayed deletion GET when a voluntary retry succeeds first', as
   expect(warned()).toBe(false);
 });
 
+it('keeps edits made after a late DELETE when the PUT response was already lost', async () => {
+  const { user, refresh, checkDraft, saveAgain } = await saveBeforeDeletion('lost', {
+    failEarly: true,
+  });
+  change(nameField(), 'Spritz');
+  await user.click(box(nine)!);
+  checkDraft('Spritz', [8]);
+  expect(box(nine)).toHaveFocus();
+  await refresh(false);
+  checkDraft('Spritz', [8]);
+  expect.soft(box(nine)).toHaveFocus();
+  expect.soft(warned()).toBe(true);
+  await saveAgain(drink(eight), [8]);
+});
+
 it('keeps restored fields when a second PUT is refused before the delayed deletion GET', async () => {
   const { fail, user, refresh, checkDraft, put, saveAgain } = await saveBeforeDeletion('lost');
   await fail();
@@ -999,36 +1029,48 @@ it('keeps restored fields when a second PUT is refused before the delayed deleti
   await saveAgain(drink(eight), [8]);
 });
 
-it('keeps both removals when another deletion supersedes the read after a lost PUT', async () => {
-  const {
-    user,
-    fail,
-    confirmSecond,
-    finishSecond,
-    deliver,
-    draft,
-    queryClient,
-    detail,
-    saveAgain,
-  } = await saveBeforeDeletion('lost', { twice: true });
-  await fail();
-  change(nameField(), 'Spritz');
-  await user.click(box(nine)!);
-  await confirmSecond();
-  mockApiResponse('get', stock, [nine]);
-  const fresh = { ...drink(nine), name: 'Summer' };
-  mockApiResponse('get', path, fresh);
-  await finishSecond();
-  deliver();
-  expect(queryClient.getQueryData(detail)).toEqual(fresh);
-  expect(box(seven)).toBeNull();
-  expect(box(eight)).toBeNull();
-  expect(box(nine)).not.toBeChecked();
-  expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([]).ingredients });
-  expect(screen.getByText(notice)).toBeVisible();
-  expect(warned()).toBe(true);
-  await saveAgain(drink(), []);
-});
+it.each([false, true])(
+  'keeps both removals when another deletion supersedes the read after a lost PUT (retry refused: %s)',
+  async (retrying) => {
+    const { user, fail, confirmSecond, finishSecond, deliver, draft, queryClient, detail, put } =
+      await saveBeforeDeletion('lost', { twice: true });
+    await fail();
+    change(nameField(), 'Spritz');
+    await user.click(box(nine)!);
+    await confirmSecond();
+    expect(put.count()).toBe(1);
+    const refuse = holdApiResponse('put', path, { error: 'Unknown preference' }, 400);
+    const retry = captureRequest('put', path);
+    if (retrying) {
+      await user.click(button('Save'));
+      expect(await retry.body).toMatchObject({ ...expected([8]), name: 'Spritz' });
+    }
+    mockApiResponse('get', stock, [nine]);
+    const fresh = { ...drink(nine), name: 'Summer' };
+    mockApiResponse('get', path, fresh);
+    const observed = vi.spyOn(cocktails, 'useCocktail');
+    await finishSecond();
+    deliver();
+    await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
+    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [nine] });
+    if (retrying) {
+      expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([]).ingredients });
+    }
+    refuse();
+    if (retrying) await screen.findByText('Unknown preference');
+    expect(queryClient.getQueryData(detail)).toEqual(fresh);
+    expect(box(seven)).toBeNull();
+    expect(box(eight)).toBeNull();
+    expect.soft(box(nine)).not.toBeChecked();
+    expect.soft(nameField()).toHaveValue('Spritz');
+    expect.soft(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([]).ingredients });
+    expect(screen.getByText(notice)).toBeVisible();
+    expect.soft(warned()).toBe(true);
+    expect([put.count(), retry.count()]).toEqual([1, retrying ? 1 : 0]);
+    await retrySave(user, retrying ? retry : put)(drink(), []);
+  },
+);
 
 it.each(['A', 'B'])(
   'keeps an explicit new match in %s after an already dispatched PUT returns the old id',
