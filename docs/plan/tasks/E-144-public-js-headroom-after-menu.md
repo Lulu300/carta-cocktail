@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-96]
 touches: [frontend/src/App.tsx, frontend/src/App.test.tsx, frontend/src/components/layout/AdminLayout.tsx, frontend/src/components/layout/AdminLayout.test.tsx, frontend/src/i18n/bundles.test.ts, frontend/src/i18n/admin.ts, frontend/vite.config.ts, docs/agents/frontend.md]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch: feature/E-144-public-js-headroom-after-menu
-pr:
+pr: 508
 ---
 
 ## Contexte
@@ -28,9 +28,9 @@ Essayer en priorité de déplacer le registre des pages dans [AdminLayout](../..
 
 ## Critères d'acceptation
 
-- [ ] Pour toute modification retenue, le gain dépasse la variation observée entre constructions. La PR donne les SHA, poids par script, totaux et marge minimale sous le plafond inchangé de 140 000 octets gzip niveau 9.
-- [ ] Aucune requête supplémentaire ni nouvelle étape séquentielle à froid ou en navigation. Les pages admin restent chargées individuellement, hors entrée invitée et précache.
-- [ ] Les accès directs, paramètres, gardes de session et d’iframe, erreurs, retours après connexion et brouillons restent fonctionnels. La carte et la recette se rouvrent hors ligne et se rafraîchissent à la reconnexion.
+- [x] Pour toute modification retenue, le gain dépasse la variation observée entre constructions. La PR donne les SHA, poids par script, totaux et marge minimale sous le plafond inchangé de 140 000 octets gzip niveau 9.
+- [x] Aucune requête supplémentaire ni nouvelle étape séquentielle à froid ou en navigation. Les pages admin restent chargées individuellement, hors entrée invitée et précache.
+- [x] Les accès directs, paramètres, gardes de session et d’iframe, erreurs, retours après connexion et brouillons restent fonctionnels. La carte et la recette se rouvrent hors ligne et se rafraîchissent à la reconnexion.
 
 ## Tests à ajouter ou adapter
 
@@ -52,3 +52,5 @@ Préserver les contrats et caches de [C-79](C-79-public-performance-baseline.md)
 - 2026-12-29 — `App.test.tsx` utilise désormais le vrai cadre. Ses tests de comportement passent aussi sur l’ancien produit. Seuls y échouent les deux contrôles de structure adaptés, dont celui de `bundles.test.ts` qui interdit la liste des pages admin dans le premier chargement. Lint, formatage et types réussis. Couverture à deux workers sur `09b4bbdc`, 3 367 tests dans 194 fichiers, 99,72 % des lignes, 96,32 % des branches et 18 lignes modifiées sur 18.
 - 2026-12-29 — Relecture locale de `84e7f0e2`, un constat mineur. Extension de `touches` à `vite.config.ts`, `i18n/admin.ts` et `docs/agents/frontend.md`, dont les explications situaient encore les pages admin et leurs listes de préchargement dans `App.tsx` et l’entrée. Commentaires et guide seulement, aucune logique modifiée. Le guide indique où déclarer une page et son adresse. Les neuf scripts invités cités plus haut sont ceux de `/assets/`. `theme-init.js`, inchangé et hors budget, s’y ajoute.
 - 2026-12-29 — Reprise avec les vérifications réelles `--targeted` puis `--full`, qui rejoueront les parcours sur piles isolées, la PR, la CI et la relecture indépendante. Les critères restent ouverts jusque-là. Refaire la mesure si la base avance.
+- 2026-12-30 — PR #508 sur `6888be57`. La contre-lecture de `e6ede663` confirme la correction des explications. Deux constructions de cette tête donnent les mêmes 220 fichiers hors cartes de sources que `09b4bbdc`, avec 138 587 octets pour les six scripts du budget, hors `theme-init.js`. Les 116 tests ciblés du routage, du cadre et des traductions passent. La couverture et les onze parcours simulés du 29 restent ceux de `09b4bbdc`.
+- 2026-12-30 — Sur `e6ede663`, les 23 commandes du ciblé à deux workers passent, dont 3 367 tests frontend, les deux passages Smoke et 88 exécutions Playwright sur quatre piles isolées. Les parcours publics vérifient la réouverture hors ligne et le rafraîchissement après reconnexion sur ordinateur et mobile. Dans l’ordre principal, cartes, public et mobile, 467, 205, 345 et 348 départs API, connexions et deux requêtes mobiles sans réponse comprises. Au moins 133 places libres sur 600, aucun 429 ni départ hors fenêtre. Piles libérées. La PR consigne la validation complète, la CI et la relecture de la tête de clôture.
