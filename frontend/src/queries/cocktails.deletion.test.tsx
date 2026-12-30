@@ -20,6 +20,7 @@ import { act, screen, waitFor, within } from '../test/test-utils';
 import { button, change, link, openPage, recipe, warned } from '../test/unsavedChanges';
 import type { Bottle } from '../types';
 import { bottleDeletions, refreshBottleStock } from './bottles';
+import * as cocktails from './cocktails';
 import { qk } from './keys';
 import { createQueryClient } from './queryClient';
 
@@ -478,6 +479,134 @@ it.each([
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
   expect(link('Edit recipe')).toBeVisible();
   expect([write.count(), other.count()]).toEqual([1, 0]);
+});
+
+async function saveBeforeDeletion(refused = false) {
+  const { user, queryClient, confirm, release, draft } = await duringPreview();
+  const detail = qk.cocktail(42);
+  const checkDraft = (name: string, ids: number[]) => {
+    expect.soft(nameField()).toHaveValue(name);
+    expect.soft(draft()).toMatchObject({ name, ingredients: expected(ids).ingredients });
+    expect(box(seven)).toBeNull();
+    expect(box(eight)).toBeChecked();
+    expect.soft(box(nine)).toHaveProperty('checked', ids.includes(9));
+    expect(screen.getByText(notice).closest('[role="status"]')).toBeVisible();
+  };
+  expect(queryClient.getQueryData(detail)).toEqual(drink(seven, eight));
+  expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([7, 8]).ingredients });
+  expect(warned()).toBe(false);
+  change(nameField(), 'Summer');
+  await user.click(box(nine)!);
+  const saved = { ...drink(seven, eight, nine), name: 'Summer' };
+  const respond = refused
+    ? holdApiResponse('put', path, { error: 'Recipe refused' }, 400)
+    : holdApiResponse('put', path, saved);
+  const put = captureRequest('put', path);
+  await user.click(button('Save'));
+  expect(await put.body).toMatchObject(expected([7, 8, 9]));
+
+  // On success the PUT already took effect. The DELETE and its detail
+  // read see that write even though the client still awaits its response.
+  await confirm();
+  const fresh = refused
+    ? { ...drink(eight), notes: 'Updated notes' }
+    : { ...drink(eight, nine), name: 'Summer' };
+  const deliver = holdApiResponse('get', path, fresh);
+  const reads = captureRequest('get', path);
+  mockApiResponse('get', stock, [eight, nine]);
+  const stockReads = captureRequest('get', stock);
+  release();
+  await screen.findByText('Bottle deleted');
+  await reads.url;
+  await waitFor(() =>
+    expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] }),
+  );
+  expect(stockReads.count()).toBe(1);
+  expect(queryClient.getQueryData(detail)).toEqual(drink(eight));
+  checkDraft('Summer', [8, 9]);
+  expect(warned()).toBe(true);
+  expect(put.count()).toBe(1);
+
+  const refresh = async () => {
+    // Wait for the real query observer to render the new data as well as the cache write.
+    const observed = vi.spyOn(cocktails, 'useCocktail');
+    deliver();
+    await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
+    expect(queryClient.getQueryData(detail)).toEqual(fresh);
+    expect(reads.count()).toBe(1);
+    expect.soft(button('Save')).toBeDisabled();
+    expect(put.count()).toBe(1);
+  };
+  const saveAgain = async (next: typeof recipe, ids: number[]) => {
+    expect(put.count()).toBe(1);
+    expect(button('Save')).toBeEnabled();
+    mockApiResponse('get', path, next);
+    mockApiResponse('put', path, next);
+    const retry = captureRequest('put', path);
+    await user.click(button('Save'));
+    expect(await retry.body).toMatchObject({
+      ...expected(ids),
+      name: next.name,
+      description: next.description,
+      notes: next.notes,
+    });
+    await screen.findByRole('link', { name: 'Edit recipe' });
+    expect([put.count(), retry.count()]).toEqual([1, 1]);
+    expect(warned()).toBe(false);
+  };
+  return { user, queryClient, detail, fresh, respond, refresh, checkDraft, put, saveAgain };
+}
+
+it.each([
+  { edit: 'name', name: 'Spritz', ids: [8, 9] },
+  { edit: 'name and preferences', name: 'Spritz', ids: [8] },
+  { edit: 'none', name: 'Summer', ids: [8, 9] },
+])(
+  'handles the deletion GET before the PUT response (later edits: $edit)',
+  async ({ name, ids }) => {
+    const { user, queryClient, detail, fresh, respond, refresh, checkDraft, put, saveAgain } =
+      await saveBeforeDeletion();
+    const edited = name !== 'Summer';
+    if (edited) change(nameField(), name);
+    if (!ids.includes(9)) await user.click(box(nine)!);
+    checkDraft(name, ids);
+    await refresh();
+    checkDraft(name, ids);
+    if (edited) expect.soft(warned()).toBe(true);
+    respond();
+    await screen.findByText('Cocktail updated');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(detail)).toEqual(fresh);
+    expect(put.count()).toBe(1);
+    expect.soft(warned()).toBe(edited);
+    if (!edited) {
+      await user.click(await screen.findByRole('link', { name: 'Edit recipe' }));
+      await screen.findByDisplayValue('Summer');
+      expect(warned()).toBe(false);
+      expect(box(seven)).toBeNull();
+      expect(box(eight)).toBeChecked();
+      expect(box(nine)).toBeChecked();
+      expect(put.count()).toBe(1);
+      return;
+    }
+    expect(screen.queryByRole('link', { name: 'Edit recipe' })).toBeNull();
+    checkDraft(name, ids);
+    await saveAgain(ids.includes(9) ? drink(eight, nine) : drink(eight), ids);
+  },
+);
+
+it('applies the deletion GET after a refused PUT and allows an explicit retry', async () => {
+  const { respond, refresh, checkDraft, fresh, saveAgain } = await saveBeforeDeletion(true);
+  await refresh();
+  change(description(), 'Later');
+  respond();
+  await screen.findByText('Recipe refused');
+  await screen.findByDisplayValue('Updated notes');
+  checkDraft('Summer', [8, 9]);
+  expect(description()).toHaveValue('Later');
+  expect(warned()).toBe(true);
+  const next = { ...drink(eight, nine), name: 'Summer', description: 'Later', notes: fresh.notes };
+  await saveAgain(next, [8, 9]);
 });
 
 it.each(['A', 'B'])(
