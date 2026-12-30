@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: review
 owner: agent
 depends_on: [E-96]
 touches: [frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/index.css, frontend/src/components/ui/Modal.tsx, frontend/src/components/ui/Modal.test.tsx, e2e/tests/personal-bottle-menu.spec.ts]
 sources: []
-branch:
+branch: feature/E-145-public-location-text-and-dialog
 pr:
 ---
 
@@ -51,3 +51,7 @@ Conserver la limite de 140 000 octets JS gzip et le précache public. Éviter le
 ## Journal
 
 - 2026-12-29 — Suivi distinct relevé pendant E-96. À reprendre après son intégration.
+- 2026-12-30 — Sur le build de `6888be57` après E-96, à 320 px et 200 %, la carte coupe 100,56 px des 20 lettres du lieu de « Pisco ». Le titre de 63 lettres décale le dialogue de 1 202 px dès la prise de focus. Pour « Gin », le dernier lieu porte la largeur à 1 380 px sur 254 sans déplacement initial. Les trois contrôles échouent séparément avec la même réponse invitée simulée.
+- 2026-12-30 — Sur `e0e1e4cc`, les pastilles restent dans la carte et les deux dialogues tiennent dans 254 px sans décalage. La rangée est exclue de l’ancrage du défilement pour que son essai de disposition compacte ne déplace pas le bouton sous la barre fixe. Les styles du dialogue restent propres aux emplacements. Aucun changement de `Modal`, du regroupement ou des saisies.
+- 2026-12-30 — Chromium 1255, API simulée, 320 et 375 px, racine à 100 et 200 %, français et anglais, invité et aperçu, sombre et clair. Aucune coupe ou collision mesurée sur 352 rangées, géométrie inchangée sur les 256 témoins aux lieux ordinaires. Les 128 ouvertures préservent la largeur dès le focus, les quantités, leur ordre et le retour visible au bouton après Échap. Aucune alerte de console ou de ResizeObserver. Le débordement de 18 px de l’en-tête administrateur à 320 px et 200 % relève toujours d’E-139.
+- 2026-12-30 — Le parcours de bouteilles passe de 145 à 220 lignes pour réutiliser sa réponse invitée sans autre navigation ni écriture. Aucun appel supplémentaire observé pendant les gestes sur API simulée. La feuille de style passe de 758 à 791 lignes pour garder le style local et la page de 274 à 272. JavaScript initial gzip niveau 9 de 139 972 à 139 963 octets sur 140 000, CSS de 13 930 à 14 056, précache conforme de 20 fichiers. Relecture, vérification complète sur pile isolée et coût réel du parcours restent à contrôler.
