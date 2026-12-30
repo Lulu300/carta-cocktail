@@ -550,7 +550,31 @@ async function requestUnitsBeforeDeletion({ status = 200, extra = false, refused
   expect(button('Stay')).toBeVisible();
   expect(screen.queryByText('Unit list')).toBeNull();
   expect(window.location.pathname).toBe('/admin/cocktails/42');
-  return { user, queryClient, detail, initial, draft, release, put };
+
+  // The DELETE toast can precede the editor render. Measure the exit guard
+  // only once the remaining preference is visible in the actual draft.
+  const remove = async () => {
+    const reads = captureRequest('get', path);
+    mockApiResponse('get', stock, [eight, nine]);
+    release();
+    await screen.findByText('Bottle deleted');
+    expect(await screen.findByText(notice)).toBeVisible();
+    await waitFor(() =>
+      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients }),
+    );
+    await reads.url;
+    await waitFor(() =>
+      expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] }),
+    );
+    expect(box(seven)).toBeNull();
+    expect(box(eight)).toBeChecked();
+    expect(box(nine)).not.toBeChecked();
+    expect(queryClient.getQueryData(detail)).toEqual(initial);
+    expect(queryClient.isFetching({ queryKey: detail })).toBe(1);
+    expect(put.count()).toBe(1);
+    return reads;
+  };
+  return { user, queryClient, detail, initial, draft, release, remove, put };
 }
 
 function exitState() {
@@ -580,28 +604,14 @@ it.each([
 ])(
   'keeps the exit choice after a lost PUT then a draft-only removal ($choice, extra $extra, early $early)',
   async ({ choice, extra, early }) => {
-    const { user, queryClient, detail, initial, draft, release, put } =
+    const { user, queryClient, detail, initial, draft, remove, put } =
       await requestUnitsBeforeDeletion({ extra });
     if (early) await user.click(button('Stay'));
     const fresh = { ...drink(eight, nine), name: 'Summer' };
     const deliver = holdApiResponse('get', path, fresh);
-    const reads = captureRequest('get', path);
-    mockApiResponse('get', stock, [eight, nine]);
     try {
-      release();
-      await screen.findByText('Bottle deleted');
-      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-      expect(put.count()).toBe(1);
-      expect(queryClient.getQueryData(detail)).toEqual(initial);
-      if (early) expect.soft(exitState()).toEqual({ ...editing, stay: false });
-      else expect(exitState()).toEqual(editing);
-      await reads.url;
-      await waitFor(() =>
-        expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] }),
-      );
-      expect(queryClient.isFetching({ queryKey: detail })).toBe(1);
-      expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([8]).ingredients });
-      expect(screen.getByText(notice)).toBeVisible();
+      const reads = await remove();
+      expect(exitState()).toEqual({ ...editing, stay: !early });
       if (!early) await user.click(button(choice));
       if (choice === 'Leave') {
         await screen.findByText('Unit list');
@@ -609,6 +619,7 @@ it.each([
         expect(put.count()).toBe(1);
         return;
       }
+      expect(exitState()).toEqual({ ...editing, stay: false });
       const observed = vi.spyOn(cocktails, 'useCocktail');
       deliver();
       await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
@@ -631,22 +642,24 @@ it.each([
 );
 
 it('clears the draft-only removal warning when a fresh GET confirms the original recipe', async () => {
-  const { user, detail, queryClient, initial, release, put } = await requestUnitsBeforeDeletion();
+  const { user, detail, queryClient, initial, remove, put } = await requestUnitsBeforeDeletion();
   await user.click(button('Stay'));
   const deliver = holdApiResponse('get', path, initial);
-  const reads = captureRequest('get', path);
-  mockApiResponse('get', stock, [eight, nine]);
-  release();
-  await screen.findByText('Bottle deleted');
-  await reads.url;
-  expect.soft(exitState()).toEqual({ ...editing, stay: false });
-  deliver();
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const reads = await remove();
+  const pending = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+  expect(pending).toBeDefined();
+  expect(exitState()).toEqual({ ...editing, stay: false });
+  await act(async () => {
+    deliver();
+    await expect(pending).resolves.toEqual(initial);
+  });
+  expect(reads.count()).toBe(1);
   expect(queryClient.getQueryData(detail)).toEqual(initial);
   await waitFor(() => expect(warned()).toBe(false));
   // The earlier click must no longer suppress ordinary detail updates.
   const later = { ...initial, name: 'Evening' };
   mockApiResponse('get', path, later);
+  const laterReads = captureRequest('get', path);
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: detail });
   });
@@ -656,7 +669,7 @@ it('clears the draft-only removal warning when a fresh GET confirms the original
   await user.click(link('Units'));
   await screen.findByText('Unit list');
   expect(exitState()).toEqual(left);
-  expect([reads.count(), put.count()]).toEqual([1, 1]);
+  expect([laterReads.count(), put.count()]).toEqual([1, 1]);
 });
 
 it('keeps the exit choice and the draft-only preference when DELETE is refused', async () => {
@@ -821,6 +834,7 @@ async function saveBeforeDeletion(
     checkDraft,
     put,
     saveAgain: retrySave(user, put),
+    reads,
     fail,
     draft,
     deliver,
@@ -1032,8 +1046,18 @@ it('keeps restored fields when a second PUT is refused before the delayed deleti
 it.each([false, true])(
   'keeps both removals when another deletion supersedes the read after a lost PUT (retry refused: %s)',
   async (retrying) => {
-    const { user, fail, confirmSecond, finishSecond, deliver, draft, queryClient, detail, put } =
-      await saveBeforeDeletion('lost', { twice: true });
+    const {
+      user,
+      fail,
+      confirmSecond,
+      finishSecond,
+      deliver,
+      draft,
+      queryClient,
+      detail,
+      put,
+      reads,
+    } = await saveBeforeDeletion('lost', { twice: true });
     await fail();
     change(nameField(), 'Spritz');
     await user.click(box(nine)!);
@@ -1045,12 +1069,17 @@ it.each([false, true])(
       await user.click(button('Save'));
       expect(await retry.body).toMatchObject({ ...expected([8]), name: 'Spritz' });
     }
+    expect(reads.count()).toBe(1);
+    const first = queryClient.getQueryCache().find({ queryKey: detail })!.promise;
+    expect(first).toBeDefined();
     mockApiResponse('get', stock, [nine]);
     const fresh = { ...drink(nine), name: 'Summer' };
     mockApiResponse('get', path, fresh);
+    const replacements = captureRequest('get', path);
     const observed = vi.spyOn(cocktails, 'useCocktail');
     await finishSecond();
     deliver();
+    await expect(first).rejects.toThrow('CancelledError');
     await waitFor(() => expect(observed.mock.results.at(-1)?.value.data).toEqual(fresh));
     expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [nine] });
     if (retrying) {
@@ -1058,7 +1087,10 @@ it.each([false, true])(
       expect(draft()).toMatchObject({ name: 'Spritz', ingredients: expected([]).ingredients });
     }
     refuse();
-    if (retrying) await screen.findByText('Unknown preference');
+    if (retrying) {
+      await screen.findByText('Unknown preference');
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+    }
     expect(queryClient.getQueryData(detail)).toEqual(fresh);
     expect(box(seven)).toBeNull();
     expect(box(eight)).toBeNull();
@@ -1068,6 +1100,7 @@ it.each([false, true])(
     expect(screen.getByText(notice)).toBeVisible();
     expect.soft(warned()).toBe(true);
     expect([put.count(), retry.count()]).toEqual([1, retrying ? 1 : 0]);
+    expect(replacements.count()).toBe(1);
     await retrySave(user, retrying ? retry : put)(drink(), []);
   },
 );
