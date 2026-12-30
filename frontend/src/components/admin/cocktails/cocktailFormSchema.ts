@@ -105,7 +105,8 @@ function sameLine(a: StoredLineValues, b: StoredLineValues): boolean {
     a.bottleId === b.bottleId &&
     a.categoryId === b.categoryId &&
     a.ingredientId === b.ingredientId &&
-    a.quantity === b.quantity &&
+    // Both snapshots of a cleared number input hold NaN, even without another edit.
+    (a.quantity === b.quantity || (Number.isNaN(a.quantity) && Number.isNaN(b.quantity))) &&
     a.unitId === b.unitId &&
     sameIds(a.preferredBottleIds, b.preferredBottleIds)
   );
