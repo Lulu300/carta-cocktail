@@ -218,7 +218,16 @@ function useRecipeForm(cocktail?: CocktailDetail) {
       return;
     }
     const failed = failedSubmission.current;
-    if (!canRefresh(read, saved, failed)) return;
+    if (!canRefresh(read, saved, failed)) {
+      // A refused PUT saved nothing. Compare exits with the last known
+      // detail before releasing the guard, but keep the edits for the
+      // next read. An older GET cannot settle a lost response.
+      if (failed && !failed.unconfirmed) {
+        if (!saved) acceptReference(values, false, original);
+        setAwaitingRead(false);
+      }
+      return;
+    }
     failedSubmission.current = undefined;
     setAwaitingRead(false);
     acceptReference(values, false);
@@ -237,10 +246,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     writing.current = undefined;
     if (!values) return;
     const refused = isConfirmedRefusal(error);
-    if (refused && !failedSubmission.current?.unconfirmed) {
-      setAwaitingRead(false);
-      if (!failedSubmission.current && !deleted.size) return;
-    }
+    if (refused && !failedSubmission.current && !deleted.size) return;
     // Keep at most one mark per field across retries. A refused retry
     // cannot settle an earlier lost response or move its read boundary.
     const filtered = withoutDeletedPreferences(sent, deleted);
