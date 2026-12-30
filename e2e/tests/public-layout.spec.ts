@@ -2,13 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { tabKey } from '../support/keyboard';
-import {
-  countLines,
-  expectFitsScreen,
-  expectTextFontLoaded,
-  isFocusRingCovered,
-  writeText,
-} from '../support/layout';
+import { countLines, expectFitsScreen, expectTextFontLoaded, writeText } from '../support/layout';
 
 /** The usual phone size, with a second pass at 320 px for tight layouts. */
 const PHONE = { width: 375, height: 812 };
@@ -55,6 +49,95 @@ async function expectUnclippedText(element: Locator) {
   expect(cuts, 'boxes that cut the text').toEqual([]);
 }
 
+/** The home and option rings are inset. A DOM focus check alone misses a clipped or absent outline. */
+async function expectHeaderFocus(control: Locator) {
+  await expect(control).toBeFocused();
+  const focus = await control.evaluate((node) => {
+    const { outlineStyle, outlineWidth, outlineOffset, outlineColor } = getComputedStyle(node);
+    const width = parseFloat(outlineWidth);
+    const reach = width + parseFloat(outlineOffset);
+    const box = node.getBoundingClientRect();
+    const parent = node.closest('[role="menu"], header')!;
+    const clip = parent.getBoundingClientRect();
+    // The language panel clips at the inside of its border.
+    const inset = parent.clientTop;
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const sides = [
+      [box.left - reach + width / 2, y],
+      [box.right + reach - width / 2, y],
+      [x, box.top - reach + width / 2],
+      [x, box.bottom + reach - width / 2],
+    ];
+    return {
+      visible: node.matches(':focus-visible'),
+      outlineStyle,
+      outlineColor,
+      width,
+      space: Math.min(
+        box.left - Math.max(clip.left + inset, 0),
+        box.top - Math.max(clip.top + inset, 0),
+        Math.min(clip.right - inset, document.documentElement.clientWidth) - box.right,
+        Math.min(clip.bottom - inset, innerHeight) - box.bottom,
+      ),
+      reach,
+      uncovered: sides.every(([left, top]) => {
+        const painted = document.elementFromPoint(left, top);
+        return node.contains(painted) || painted?.contains(node);
+      }),
+      box: { left: box.left, right: box.right, width: box.width, height: box.height },
+    };
+  });
+  expect(focus.visible).toBe(true);
+  expect(focus.outlineStyle).toBe('solid');
+  expect(focus.outlineColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(focus.width).toBeGreaterThanOrEqual(2);
+  expect(focus.space, 'room for the target and its outline').toBeGreaterThanOrEqual(
+    Math.max(0, focus.reach),
+  );
+  expect(focus.uncovered).toBe(true);
+  return focus.box;
+}
+
+async function expectLanguagePanel(page: Page, language: Locator, crossBreakpoints: boolean) {
+  const banner = page.getByRole('banner');
+  const menu = banner.getByRole('menu');
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('menuitemradio', { checked: true })).toBeFocused();
+  // Keep the panel open across both changes of button layout and back to the phone.
+  const widths = crossBreakpoints ? [320, 639, 640, 1023, 1024, 320] : [page.viewportSize()!.width];
+  for (const width of widths) {
+    if (width !== page.viewportSize()!.width) await page.setViewportSize({ ...PHONE, width });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    const header = (await banner.boundingBox())!;
+    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+    await expectUnclippedText(menu);
+  }
+  for (const name of ['English (US)', 'English (UK)', 'Français']) {
+    await expectHeaderFocus(menu.getByRole('menuitemradio', { name }));
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.keyboard.press('Escape');
+  await expectHeaderFocus(language);
+}
+
+async function tabThroughHeader(page: Page, home: Locator, controls: Locator[]) {
+  const tab = tabKey(page);
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press(tab);
+  let { right } = await expectHeaderFocus(home);
+  await expectFitsScreen(page);
+  await expectWholeName(home, 'Carta Cocktail');
+  for (const control of controls) {
+    await page.keyboard.press(tab);
+    const box = await expectHeaderFocus(control);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.left).toBeGreaterThanOrEqual(right);
+    right = box.right;
+  }
+}
+
 /** The document can fit even when the home link is clipped or the language menu opens off the left. */
 async function expectPhoneHeader(page: Page, signedIn: boolean) {
   const banner = page.getByRole('banner');
@@ -74,37 +157,47 @@ async function expectPhoneHeader(page: Page, signedIn: boolean) {
     ),
   ).toBe(true);
 
-  for (const width of [320, PHONE.width]) {
+  const viewport = page.viewportSize()!;
+  const storedTheme = await page.evaluate(() => localStorage.getItem('theme'));
+  const tab = tabKey(page);
+  const back = () => page.keyboard.press('Shift+' + tab);
+  const controls = signedIn ? [theme, language, dashboard] : [theme, language];
+  // Both visits start in the default dark theme. Walk back to the skip link after
+  // each pass and switch twice per size so the recipe journey keeps its theme.
+  await page.keyboard.press(tab);
+  for (const [width, size] of [
+    [320, '14px'],
+    [320, '12px'],
+    [320, ''],
+    [320, '200%'],
+    [PHONE.width, ''],
+    [PHONE.width, '200%'],
+  ] as const) {
     await page.setViewportSize({ ...PHONE, width });
-    for (const size of ['', '200%']) {
-      await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
-      await expectFitsScreen(page);
-      await expectWholeName(home, 'Carta Cocktail');
-      await home.focus();
-      const name = (await home.boundingBox())!;
-      let right = name.x + name.width;
-      for (const control of signedIn ? [theme, language, dashboard] : [theme, language]) {
-        await page.keyboard.press(tabKey(page));
-        await expect(control).toBeFocused();
-        const box = (await control.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(box.x).toBeGreaterThanOrEqual(right);
-        right = box.x + box.width;
-        expect(right + 4).toBeLessThanOrEqual(width);
-        expect(await isFocusRingCovered(control)).toBe(false);
-      }
-      await language.press('Enter');
-      const menu = banner.getByRole('menu');
-      await expect(menu).toBeInViewport({ ratio: 1 });
-      expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(name.y + name.height);
-      await expect(menu.getByRole('menuitemradio', { checked: true })).toBeFocused();
-      await expectUnclippedText(menu);
-      await page.keyboard.press('Escape');
+    await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+    for (const light of [false, true]) {
+      await tabThroughHeader(page, home, controls);
+      await expect(theme).toHaveAttribute('aria-pressed', String(light));
+      expect(await page.evaluate(() => document.documentElement.dataset.theme === 'light')).toBe(
+        light,
+      );
+      if (signedIn) await back();
       await expect(language).toBeFocused();
+      await expectLanguagePanel(page, language, width === 320 && size === '' && !light);
+      await back();
+      await expect(theme).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(theme).toHaveAttribute('aria-pressed', String(!light));
+      await back();
+      await back();
     }
   }
-  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.evaluate((stored) => {
+    document.documentElement.style.fontSize = '';
+    if (stored === null) localStorage.removeItem('theme');
+  }, storedTheme);
+  await page.setViewportSize(viewport);
+  await page.keyboard.press(tab);
 }
 
 /** The list can extend down the page. Tab must reach every choice without scrolling sideways. */
