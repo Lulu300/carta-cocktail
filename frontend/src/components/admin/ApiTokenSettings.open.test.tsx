@@ -58,15 +58,19 @@ function notifySessionChange(remove: boolean) {
   });
 }
 
-async function openWithSiteDraft(user: ReturnType<typeof userEvent.setup>) {
+async function openWithSiteDraft(
+  user: ReturnType<typeof userEvent.setup>,
+  queryClient?: ReturnType<typeof createQueryClient>,
+) {
   render(
     <AppProviders>
       <ConfirmProvider>
         <SettingsPage />
       </ConfirmProvider>
     </AppProviders>,
+    { queryClient },
   );
-  const site = await screen.findByLabelText(/Site Name/);
+  const site = await screen.findByLabelText<HTMLInputElement>(/Site Name/);
   await user.clear(site);
   await user.type(site, 'Unsaved name');
   return site;
@@ -253,7 +257,101 @@ describe('keyboard retry', () => {
     await user.keyboard(keys);
   }
 
-  it('does not create on held Enter but accepts a new press after release', async () => {
+  it.each(['first read', 'refresh'])(
+    'ignores a distinct Enter before the retry settles (%s)',
+    async (phase) => {
+      const user = userEvent.setup();
+      const client = createQueryClient();
+      const key = qk.apiTokens(currentTokenSession());
+      if (phase === 'refresh') mockApiResponse('get', path, [previous]);
+      else mockRateLimited('get', path, 5);
+      const site = await openWithSiteDraft(user, client);
+      if (phase === 'refresh') {
+        await screen.findByText(previous.name);
+        mockRateLimited('get', path, 5);
+        await act(() => client.invalidateQueries({ queryKey: key }));
+      }
+      await screen.findByRole('button', { name: 'Retry' });
+      const name = screen.getByLabelText<HTMLInputElement>(/Token name/);
+      await user.type(name, 'Draft');
+      const finish = holdApiResponse('get', path, [next]);
+      const reads = captureRequest('get', path);
+      const creates = captureRequest('post', path);
+      await retryFromName(user);
+      await reads.body;
+      expect(name).toHaveFocus();
+
+      const snapshot = () => ({
+        posts: creates.count(),
+        reads: reads.count(),
+        focused: document.activeElement === name,
+        nameIntact: name.value === 'Draft',
+        siteIntact: site.value === 'Unsaved name',
+        created: screen.queryByLabelText('New token') !== null,
+      });
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      const pending = snapshot();
+      finish();
+      await screen.findByText(next.name);
+      await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+      const intact = {
+        posts: 0,
+        reads: 1,
+        focused: true,
+        nameIntact: true,
+        siteIntact: true,
+        created: false,
+      };
+      expect({ pending, settled: snapshot() }).toEqual({ pending: intact, settled: intact });
+    },
+  );
+
+  it.each(['edit and undo', 'leave and return', 'Create button', 'pointer retry', 'initial read'])(
+    'allows creation during a pending read after %s',
+    async (action) => {
+      const user = userEvent.setup();
+      const retrying = action !== 'initial read';
+      if (retrying) {
+        mockRateLimited('get', path, 5);
+        open();
+        await screen.findByRole('button', { name: 'Retry' });
+      }
+      const finish = holdApiResponse('get', path, []);
+      const reads = captureRequest('get', path);
+      if (!retrying) open();
+      const name = screen.getByLabelText(/Token name/);
+      await user.type(name, 'Draft');
+      if (action === 'pointer retry') {
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        await user.click(name);
+      } else if (retrying) await retryFromName(user);
+      await reads.body;
+      if (action === 'edit and undo') await user.keyboard('x{Backspace}');
+      if (action === 'leave and return') {
+        await user.tab();
+        expect(name).not.toHaveFocus();
+        await user.tab({ shift: true });
+      }
+      expect(name).toHaveFocus();
+      expect(name).toHaveValue('Draft');
+      mockApiResponse('get', path, [next]);
+      const refresh = captureRequest('get', path);
+      const creates = captureRequest('post', path);
+      try {
+        if (action === 'Create button')
+          await user.click(screen.getByRole('button', { name: 'Create token' }));
+        else await user.keyboard('{Enter}');
+        await screen.findByLabelText('New token');
+        await screen.findByText(next.name);
+        expect([reads.count(), creates.count(), refresh.count()]).toEqual([1, 1, 1]);
+      } finally {
+        finish();
+      }
+    },
+  );
+
+  it('does not create on held Enter but accepts a new press after the response', async () => {
     const user = userEvent.setup();
     mockRateLimited('get', path, 5);
     open();
@@ -265,6 +363,7 @@ describe('keyboard retry', () => {
     const creates = captureRequest('post', path);
     await retryFromName(user, '{Enter>2/}');
     await reads.body;
+    expect(fireEvent.keyDown(name, { key: 'Enter', isComposing: true })).toBe(true);
     finish();
     await screen.findByText('No API token yet.');
     expect(creates.count()).toBe(0);
@@ -326,6 +425,7 @@ describe('keyboard retry', () => {
     finish();
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
     expect(name).toHaveFocus();
+    expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(true);
     expect(reads.count()).toBe(1);
     mockApiResponse('get', path, []);
     const last = captureRequest('get', path);
