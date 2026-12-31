@@ -1,6 +1,7 @@
 import {
   queryOptions,
   useQuery,
+  useQueryClient,
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
@@ -27,4 +28,75 @@ export function useBottles(): UseQueryResult<Bottle[], Error> {
 export async function refreshBottleStock(client: QueryClient) {
   await client.cancelQueries({ queryKey: qk.bottles });
   return client.fetchQuery({ ...stockQuery, staleTime: 0, retry: false, networkMode: 'always' });
+}
+
+// Keep confirmations separate from the stock/version pair. A manual stock
+// write would also look like a completed reference read to the import wizard.
+function createDeletions(client: QueryClient) {
+  const listeners = new Set<(deletedId?: number) => void>();
+  const cache = client.getQueryCache();
+  let excluded = new Set<number>();
+  let stop: (() => void) | undefined;
+
+  function replaceExclusions(next: Set<number>) {
+    excluded = next;
+    if (!excluded.size) {
+      stop?.();
+      stop = undefined;
+    }
+    listeners.forEach((notify) => notify());
+  }
+
+  // The client may retain the same stale list across logins. A token
+  // replacement does not renew the stock or make old choices safe.
+  function watchStock() {
+    const stock = cache.find({ queryKey: qk.bottles });
+    if (!stock) return;
+    // Like useBottleReads, count from dispatch. A second DELETE may finish
+    // between dispatch and delivery, even if both reads have identical data.
+    let atStart: ReadonlySet<number> = new Set();
+    stop = cache.subscribe((event) => {
+      if (event.query !== stock) return;
+      if (event.type === 'removed') replaceExclusions(new Set());
+      else if (event.type === 'updated') {
+        if (event.action.type === 'fetch') atStart = excluded;
+        if (event.action.type !== 'success' || event.action.manual) return;
+        replaceExclusions(new Set([...excluded].filter((id) => !atStart.has(id))));
+      }
+    });
+  }
+
+  return {
+    subscribe(notify: (deletedId?: number) => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
+    getSnapshot: (): ReadonlySet<number> => excluded,
+    currentChoice(id: number) {
+      if (excluded.has(id)) return;
+      return client.getQueryData(stockQuery.queryKey)?.bottles.find((bottle) => bottle.id === id);
+    },
+    confirm(id: number) {
+      if (!stop) watchStock();
+      if (stop) excluded = new Set(excluded).add(id);
+      listeners.forEach((notify) => notify(id));
+    },
+  };
+}
+
+const deletions = new WeakMap<QueryClient, ReturnType<typeof createDeletions>>();
+
+export function bottleDeletions(client: QueryClient) {
+  let current = deletions.get(client);
+  if (!current) {
+    current = createDeletions(client);
+    deletions.set(client, current);
+  }
+  return current;
+}
+
+export function useBottleDeletions() {
+  return bottleDeletions(useQueryClient());
 }

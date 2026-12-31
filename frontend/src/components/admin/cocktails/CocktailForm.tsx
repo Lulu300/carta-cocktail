@@ -5,6 +5,7 @@ import { useCategories } from '../../../queries/categories';
 import { useCocktail } from '../../../queries/cocktails';
 import { useCocktailsAvailability } from '../../../queries/availability';
 import { useIngredients } from '../../../queries/ingredients';
+import { usePreviousLoginDetail } from '../../../queries/invalidate';
 import { isNotFoundError } from '../../../queries/public';
 import { useUnits } from '../../../queries/units';
 import EmptyState from '../../ui/EmptyState';
@@ -20,6 +21,14 @@ interface CocktailFormProps {
   id?: number;
 }
 
+function useOpeningRecipe(id: number | undefined) {
+  const query = useCocktail(id);
+  // Background reads of an open editor still preserve everything typed.
+  const previous = usePreviousLoginDetail(id);
+  const failed = previous ? !query.isFetching && query.isError : hasFailedWithoutData(query);
+  return { query, failed, pending: previous || query.isPending };
+}
+
 /**
  * Loads the cocktail and the lists its lines point to, each on its own: a list
  * that reloads never touches the cocktail, nor what the admin is typing.
@@ -27,7 +36,7 @@ interface CocktailFormProps {
 export default function CocktailForm({ id }: CocktailFormProps) {
   const { t } = useTranslation();
   const isEdit = id !== undefined;
-  const cocktailQuery = useCocktail(id);
+  const { query: cocktailQuery, failed, pending } = useOpeningRecipe(id);
   const availabilityQuery = useCocktailsAvailability({ enabled: isEdit });
   const categoriesQuery = useCategories();
   const bottlesQuery = useBottles();
@@ -35,9 +44,7 @@ export default function CocktailForm({ id }: CocktailFormProps) {
   const unitsQuery = useUnits();
   const listQueries = [categoriesQuery, bottlesQuery, ingredientsQuery, unitsQuery];
 
-  // Only a first load that fails replaces the form. A failed background refetch keeps
-  // the loaded data in TanStack Query, and the form stays with what the admin typed.
-  if (isEdit && hasFailedWithoutData(cocktailQuery)) {
+  if (isEdit && failed) {
     if (!isNotFoundError(cocktailQuery.error))
       return <LoadError onRetry={() => cocktailQuery.refetch()} />;
     return (
@@ -61,7 +68,7 @@ export default function CocktailForm({ id }: CocktailFormProps) {
     return <LoadError onRetry={() => failedLists.forEach((query) => void query.refetch())} />;
   }
   // The selects only show a stored id once their options exist: the form waits for every list.
-  if ((isEdit && cocktailQuery.isPending) || listQueries.some((query) => query.isPending)) {
+  if ((isEdit && pending) || listQueries.some((query) => query.isPending)) {
     return (
       <p role="status" className="text-center py-12 text-fg-muted">
         {t('common.loading')}
