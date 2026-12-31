@@ -45,6 +45,14 @@ it('ignores only the order of preferences when comparing recipe drafts', () => {
   expect(sameRecipe(initial, { ...initial, instructions: [...steps].reverse() })).toBe(false);
 });
 
+it('distinguishes a cleared quantity from an untouched or filled one', () => {
+  const withQuantity = (quantity: number | null) => formWith([{ ...EMPTY_ROW, quantity }]);
+  const cleared = withQuantity(Number.NaN);
+  expect(sameRecipe(cleared, structuredClone(cleared))).toBe(true);
+  expect(sameRecipe(cleared, withQuantity(null))).toBe(false);
+  expect(sameRecipe(cleared, withQuantity(2))).toBe(false);
+});
+
 /** Error messages by path, e.g. { 'ingredients.0.bottleId': 'validation.sourceRequired' }. */
 function errorsOf(values: CocktailFormValues): Record<string, string> {
   const result = cocktailFormSchema.safeParse(values);
