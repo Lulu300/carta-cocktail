@@ -191,6 +191,36 @@ function canTakeOver(
   return seen.some((recipe) => savesSameRecipe(recipe, latest));
 }
 
+interface RecipeRead {
+  draft: CocktailFormValues;
+  /** The recipe the draft was made from. */
+  original: CocktailFormValues;
+  latest: CocktailFormValues;
+  failed?: FailedUpdate;
+  number: number;
+  /** An answer with a version this page had already left. */
+  isOutdated: boolean;
+  isNewer: boolean;
+  /** The first read since the server refused the version of the draft. */
+  isAfterRefusal: boolean;
+  /** The reference is a save, not a read. */
+  isSaved: boolean;
+}
+
+/**
+ * What a read brings to the form: a recipe to `compare` with the draft first, one to `accept`,
+ * nothing it does not already have (`known`), or a `mixed` answer. One version holds one recipe:
+ * the lines of a newer one, read with the version of the draft, would hide the change from the
+ * admin if they became its reference. The next save tells about it.
+ */
+function judgeRead(read: RecipeRead): 'compare' | 'accept' | 'known' | 'mixed' {
+  const { isOutdated, isNewer, failed } = read;
+  if (!isOutdated && !canTakeOver(read.draft, read.original, read.latest, failed))
+    return isNewer || read.isAfterRefusal ? 'compare' : 'mixed';
+  const canAccept = !isOutdated && canRefresh(read.number, read.isSaved && !isNewer, failed);
+  return canAccept ? 'accept' : 'known';
+}
+
 interface AutomaticRemoval {
   result: CocktailFormValues;
   revision: CocktailFormValues;
@@ -447,11 +477,19 @@ function useRecipeForm(cocktail: CocktailDetail | undefined, onReread: () => voi
       deletions.forgetChangeOf(cocktail.recipeVersion);
     }
     const isOutdated = leftVersions.current.has(cocktail.recipeVersion);
-    const isNewer = !isOutdated && cocktail.recipeVersion !== version.current;
-    if (!isOutdated && !canTakeOver(getValues(), original, values, failed)) {
-      // One version holds one recipe: this read mixed the version with newer lines. As a
-      // reference, they would hide the change from the admin. The next save tells about it.
-      if (!isNewer && !isAfterRefusal) return;
+    const verdict = judgeRead({
+      draft: getValues(),
+      original,
+      latest: values,
+      failed,
+      number: read,
+      isOutdated,
+      isNewer: !isOutdated && cocktail.recipeVersion !== version.current,
+      isAfterRefusal,
+      isSaved: saved,
+    });
+    if (verdict === 'mixed') return;
+    if (verdict === 'compare') {
       // Nothing enters the draft before the admin compares. Exits compare
       // it with what is saved now.
       acceptReference(values, false, original);
@@ -460,7 +498,7 @@ function useRecipeForm(cocktail: CocktailDetail | undefined, onReread: () => voi
       return;
     }
     setConflict(undefined);
-    if (isOutdated || !canRefresh(read, saved && !isNewer, failed)) {
+    if (verdict === 'known') {
       // A refused PUT saved nothing. Compare exits with the last known
       // detail before releasing the guard, but keep the edits for the
       // next read. An older GET cannot settle a lost response.
