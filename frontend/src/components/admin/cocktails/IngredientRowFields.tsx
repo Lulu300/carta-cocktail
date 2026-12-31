@@ -446,6 +446,8 @@ export default function IngredientRowFields({
                   value={id}
                   variant="secondary"
                   size="sm"
+                  // Tab scrolls the button into view, not its 4 px outline
+                  className="scroll-my-[5px]"
                   aria-describedby={refusedTextId(id)}
                   onKeyDown={stopHeldEnter}
                   onClick={(event) => {
