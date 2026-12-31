@@ -18,6 +18,15 @@ interface TabDestination {
 // just below the sticky header and toolbar.
 const ACTIVE_BAND_MARGIN = '-30% 0px -60% 0px';
 
+/** Whether the section ends below the sticky bars, for which its scroll margin leaves room. */
+function isBelowBars(id: string) {
+  const section = document.getElementById(id);
+  return (
+    !!section &&
+    section.getBoundingClientRect().bottom > parseFloat(getComputedStyle(section).scrollMarginTop)
+  );
+}
+
 /**
  * Keeps the active link visible and centered on an overflowing strip, including when a late
  * font load, resize, or search update changes link or list geometry. Scrolling the list
@@ -215,19 +224,24 @@ function useCenterActiveLink(
  */
 export default function SectionNav({ items }: SectionNavProps) {
   const { t } = useTranslation();
-  const ids = items.map((item) => item.anchorId);
+  const ids: (string | undefined)[] = items.map((item) => item.anchorId);
   const [observedId, setObservedId] = useState(ids[0]);
   const [navigation, setNavigation] = useState<TabDestination>();
   const refreshRef = useRef<() => void>(undefined);
-  // A search can remove the active section: fall back to the first one left.
-  const activeId = ids.find((id) => id === observedId) ?? ids[0];
+  const [readableId, setReadableId] = useState<string>();
+  // With large text, the bars can cover the band and the section in it: skip to the first one
+  // below them. A search can remove the active section: fall back to the first one left.
+  const activeId = ids[Math.max(ids.indexOf(observedId), ids.indexOf(readableId), 0)];
 
   useEffect(() => {
     // Filtering can replace siblings without changing the destination. Retain the
     // current gesture and settling frames while refreshing the observed sizes.
     refreshRef.current?.();
+    const updateReadable = () =>
+      setReadableId(items.find((item) => isBelowBars(item.anchorId))?.anchorId);
     const observer = new IntersectionObserver(
       (entries) => {
+        updateReadable();
         const topmost = entries
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
           .find((entry) => entry.isIntersecting);
@@ -239,7 +253,14 @@ export default function SectionNav({ items }: SectionNavProps) {
       const target = document.getElementById(item.anchorId);
       if (target) observer.observe(target);
     }
-    return () => observer.disconnect();
+    // The band alone does not report a section that goes behind the bars.
+    window.addEventListener('scroll', updateReadable, { passive: true });
+    window.addEventListener('resize', updateReadable);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', updateReadable);
+      window.removeEventListener('resize', updateReadable);
+    };
   }, [items]);
 
   const listRef = useCenterActiveLink(refreshRef, activeId, navigation);
