@@ -1001,6 +1001,18 @@ describe('accessibility', () => {
     },
   );
 
+  // jsdom has no layout: this only checks which controls ask for the margin, not the pixels.
+  it('keeps room for the focus outline of the removal buttons alone', async () => {
+    await refused([7, 8, 9], [eight], [7, 9]);
+    const controls = screen
+      .getByRole('textbox', { name: /Name/ })
+      .closest('form')!
+      .querySelectorAll('button, input, select, textarea');
+    const withMargin = [...controls].filter((item) => item.classList.contains('scroll-my-[5px]'));
+    expect(removeButtons(0)).toHaveLength(2);
+    expect(withMargin).toEqual(removeButtons(0));
+  });
+
   /** What each press of Enter did: its target, whether it repeats, and if the row stopped it. */
   function recordEnter() {
     const presses: { target: EventTarget | null; repeat: boolean; stopped: boolean }[] = [];
