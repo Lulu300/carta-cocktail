@@ -14,7 +14,8 @@ import { PAGE_GUTTER } from '../../pages/public/publicLayout';
 
 /**
  * `--header-h` is the height of the sticky header: the menu toolbar sticks right
- * below it, and the section anchors leave room for both.
+ * below it, and the section anchors leave room for both. Even at small browser
+ * font sizes we need a 44 px target, 4 px of focus on either side and the border.
  */
 export default function PublicLayout() {
   const { t } = useTranslation();
@@ -22,22 +23,33 @@ export default function PublicLayout() {
   const { siteSettings } = useSiteSettings();
 
   return (
-    <div className="[--header-h:3.5rem] sm:[--header-h:4rem] min-h-screen flex flex-col bg-canvas text-fg">
+    <div className="[--header-h:max(53px,3.5rem)] sm:[--header-h:max(53px,4rem)] min-h-screen flex flex-col bg-canvas text-fg">
       <SkipLink />
       <header
         className={cx(
-          'h-[var(--header-h)] bg-surface border-b border-line sticky top-0 z-10',
+          'h-[var(--header-h)] bg-surface border-b border-line sticky top-0 z-10 max-sm:px-[max(16px,4vw)]',
           PAGE_GUTTER,
         )}
       >
-        <nav aria-label={t('nav.main')} className="h-full flex items-center justify-between gap-3">
+        {/* The centre of the language trigger is also the centre of the nav at every size.
+            Open below the header and leave room for the dashboard label from sm. */}
+        <nav
+          aria-label={t('nav.main')}
+          className={cx(
+            'h-full flex items-center justify-between gap-3 [--spacing:4px] lg:[--spacing:max(4px,0.25rem)]',
+            '[&_[role=menu]]:top-[calc(50%+var(--header-h)/2)] [&_[role=menu]]:mt-0.5',
+            'max-lg:[&_[role=menu]]:w-[min(12rem,72vw)] sm:[&_[role=menu]]:max-w-[50vw]',
+            '[&_[role=menu]]:max-h-[calc(100vh-var(--header-h)-0.25rem)] [&_[role=menu]]:overflow-y-auto',
+            '[&_[role=menuitemradio]]:-outline-offset-2',
+          )}
+        >
           <Link
             to="/"
             // On a phone, the dashboard link of a signed-in admin takes room: a smaller name
             // stays on one line. Two lines rather than a cut name if it is still too long.
             className={cx(
-              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold',
-              user ? 'text-lg' : 'text-[1.375rem]',
+              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold -mx-1 px-1 -outline-offset-2',
+              user ? 'text-lg py-px' : 'text-[1.375rem]',
             )}
           >
             {siteSettings.siteIcon && (

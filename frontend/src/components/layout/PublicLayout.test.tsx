@@ -1,39 +1,38 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen, within } from '../../test/test-utils';
 import { axe } from '../../test/axe';
 import { simulateFrame } from '../../test/frame';
+import { AppProviders } from '../../test/appProviders';
+import { buildSiteSettings } from '../../test/factories';
+import { mockApiResponse } from '../../test/msw/utils';
 import PublicLayout from './PublicLayout';
 
-const mockUseAuth = vi.fn();
-
-vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => mockUseAuth(),
-}));
-
-vi.mock('../../contexts/SiteSettingsContext', () => ({
-  useSiteSettings: () => ({ siteSettings: { siteName: 'Chez Lulu', siteIcon: '🍹' } }),
-}));
-
-vi.mock('../ui/LanguageSelector', () => ({
-  default: ({ compact }: { compact?: boolean }) => (
-    <button type="button" data-compact={compact}>
-      language
-    </button>
-  ),
-}));
+async function renderLayout(signedIn = false) {
+  if (signedIn) localStorage.setItem('token', 'token');
+  mockApiResponse(
+    'get',
+    '/api/public/settings',
+    buildSiteSettings({ siteName: 'Chez Lulu', siteIcon: '🍹' }),
+  );
+  const view = render(
+    <AppProviders>
+      <PublicLayout />
+    </AppProviders>,
+  );
+  const header = within(screen.getByRole('banner'));
+  await header.findByRole('link', { name: 'Chez Lulu' });
+  if (signedIn) await header.findByRole('link', { name: 'Dashboard' });
+  return view;
+}
 
 describe('PublicLayout', () => {
-  beforeEach(() => {
-    mockUseAuth.mockReturnValue({ user: null });
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the sign-in link out of the header, in a discreet footer with the site name', () => {
-    render(<PublicLayout />);
+  it('keeps the sign-in link out of the header, in a discreet footer with the site name', async () => {
+    await renderLayout();
 
     const header = screen.getByRole('banner');
     const footer = screen.getByRole('contentinfo');
@@ -42,10 +41,8 @@ describe('PublicLayout', () => {
     expect(within(footer).getByText('Chez Lulu')).toBeInTheDocument();
   });
 
-  it('gives a signed-in admin a dashboard link instead of the sign-in link', () => {
-    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@carta.local' } });
-
-    render(<PublicLayout />);
+  it('gives a signed-in admin a dashboard link instead of the sign-in link', async () => {
+    await renderLayout(true);
 
     expect(
       within(screen.getByRole('banner')).getByRole('link', { name: 'Dashboard' }),
@@ -53,10 +50,8 @@ describe('PublicLayout', () => {
     expect(screen.queryByRole('link', { name: 'Login' })).not.toBeInTheDocument();
   });
 
-  it('shrinks the dashboard link to an icon on a phone, so the site name stays whole', () => {
-    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@carta.local' } });
-
-    render(<PublicLayout />);
+  it('shrinks the dashboard link to an icon on a phone, so the site name stays whole', async () => {
+    await renderLayout(true);
 
     const dashboard = within(screen.getByRole('banner')).getByRole('link', { name: 'Dashboard' });
     expect(within(dashboard).getByText('Dashboard')).toHaveClass('max-sm:sr-only');
@@ -69,26 +64,25 @@ describe('PublicLayout', () => {
     );
   });
 
-  it('lets the router open the sign-in in a top-level window', () => {
-    render(<PublicLayout />);
+  it('lets the router open the sign-in in a top-level window', async () => {
+    await renderLayout();
 
     expect(screen.getByRole('link', { name: 'Login' })).not.toHaveAttribute('target');
   });
 
   // nginx only lets the menu be embedded: the sign-in and the admin open in the whole tab
-  it('opens the sign-in and the dashboard in the whole tab when the menu is embedded', () => {
+  it('opens the sign-in and the dashboard in the whole tab when the menu is embedded', async () => {
     simulateFrame();
-    const { unmount } = render(<PublicLayout />);
+    const { unmount } = await renderLayout();
     expect(screen.getByRole('link', { name: 'Login' })).toHaveAttribute('target', '_top');
     unmount();
 
-    mockUseAuth.mockReturnValue({ user: { id: 1, email: 'admin@carta.local' } });
-    render(<PublicLayout />);
+    await renderLayout(true);
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('target', '_top');
   });
 
-  it('links the site name in the header to the home page', () => {
-    render(<PublicLayout />);
+  it('links the site name in the header to the home page', async () => {
+    await renderLayout();
 
     expect(
       within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ }),
@@ -97,7 +91,7 @@ describe('PublicLayout', () => {
 
   it('starts with a skip link to the main content, and puts the header links in a navigation landmark', async () => {
     const user = userEvent.setup();
-    render(<PublicLayout />);
+    await renderLayout();
 
     await user.tab();
 
@@ -113,11 +107,38 @@ describe('PublicLayout', () => {
     expect(within(nav).getByRole('link', { name: /Chez Lulu/ })).toBeInTheDocument();
   });
 
+  it.each([false, true])(
+    'returns focus to the language button before tabbing on (signed in: %s)',
+    async (signedIn) => {
+      const user = userEvent.setup();
+      await renderLayout(signedIn);
+      const header = within(screen.getByRole('banner'));
+      await user.tab();
+      await user.tab();
+      expect(header.getByRole('link', { name: 'Chez Lulu' })).toHaveFocus();
+      await user.tab();
+      expect(header.getByRole('button', { name: 'Light theme' })).toHaveFocus();
+      await user.tab();
+      const language = header.getByRole('button', { name: /Change language/ });
+      expect(language).toHaveFocus();
+      await user.keyboard('{Enter}{ArrowUp}');
+      expect(header.getByRole('menuitemradio', { name: 'Français' })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(header.getByRole('button', { name: /Changer de langue/ })).toHaveFocus();
+      await user.keyboard('{Enter}{Escape}');
+      expect(language).toHaveFocus();
+      await user.tab();
+      expect(
+        screen.getByRole('link', { name: signedIn ? 'Tableau de bord' : 'Connexion' }),
+      ).toHaveFocus();
+    },
+  );
+
   it('moves keyboard focus to the content without replacing the router state', async () => {
     const user = userEvent.setup();
     const state = { key: 'recipe', idx: 3, usr: { fromMenu: true } };
     window.history.replaceState(state, '', '/menu/summer/cocktail/1');
-    render(<PublicLayout />);
+    await renderLayout();
     const main = screen.getByRole('main');
     main.scrollIntoView = vi.fn();
     const entries = history.length;
@@ -132,21 +153,18 @@ describe('PublicLayout', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('wraps a long site name on two lines on a phone instead of cutting it', () => {
-    render(<PublicLayout />);
+  it('wraps a long site name on two lines on a phone instead of cutting it', async () => {
+    await renderLayout();
 
     const siteLink = within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ });
     expect(siteLink).toHaveClass('line-clamp-2', 'font-serif', 'font-semibold');
     expect(siteLink).not.toHaveClass('truncate');
     // The language selector shrinks to its flag to leave the room to the name
-    expect(screen.getByRole('button', { name: 'language' })).toHaveAttribute(
-      'data-compact',
-      'true',
-    );
+    expect(screen.getByText('en')).toHaveClass('hidden', 'sm:inline');
   });
 
-  it('hides the site icon from screen readers', () => {
-    render(<PublicLayout />);
+  it('hides the site icon from screen readers', async () => {
+    await renderLayout();
 
     expect(within(screen.getByRole('banner')).getByText('🍹')).toHaveAttribute(
       'aria-hidden',
@@ -155,7 +173,7 @@ describe('PublicLayout', () => {
   });
 
   it('has no serious accessibility violation', async () => {
-    const { container } = render(<PublicLayout />);
+    const { container } = await renderLayout();
 
     expect(await axe(container)).toHaveNoViolations();
   });
