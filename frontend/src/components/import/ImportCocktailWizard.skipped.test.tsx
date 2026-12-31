@@ -69,7 +69,7 @@ async function archive(entries: Record<string, string>, name = 'recipes.zip') {
   return new File([await zip.generateAsync({ type: 'arraybuffer' })], name);
 }
 
-/** The next archive stays unread until the test releases it. */
+/** The next archive, which must be MIXED, stays unread until the test releases it. */
 function holdNextArchive() {
   const load = JSZip.loadAsync;
   let release!: () => void;
@@ -78,14 +78,21 @@ function holdNextArchive() {
   });
   const spy = vi.spyOn(JSZip, 'loadAsync').mockImplementationOnce(async (data) => {
     await held;
-    return load(data);
+    const zip = await load(data);
+    for (const entry of Object.values(zip.files)) vi.spyOn(entry, 'async');
+    return zip;
   });
   return {
     started: () => waitFor(() => expect(spy).toHaveBeenCalled()),
+    // An open archive is not read yet: wait for the wizard's own reads of the five JSON files.
     release: () =>
       act(async () => {
         release();
-        await Promise.all(spy.mock.results.map(({ value }) => value));
+        const zip: JSZip = await spy.mock.results[0]!.value;
+        const reads = Object.values(zip.files).flatMap((entry) =>
+          vi.mocked(entry.async).mock.results.map(({ value }) => value),
+        );
+        expect(await Promise.all(reads)).toEqual(Object.values(MIXED).slice(0, 5));
       }),
   };
 }
