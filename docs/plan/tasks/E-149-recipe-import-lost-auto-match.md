@@ -10,7 +10,7 @@ owner: agent
 depends_on: []
 touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
-branch: feature/E-149-recipe-import-lost-auto-match
+branch: fix/E-149-recipe-import-lost-auto-match
 pr:
 ---
 
