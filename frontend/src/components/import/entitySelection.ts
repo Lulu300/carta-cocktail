@@ -56,6 +56,20 @@ function manualBottlePick(type: ImportEntityType, resolution: EntityResolutionAc
     : undefined;
 }
 
+/** A proposal that replaced the match shown in the summary (`recipeBottleChoices`). The admin's
+ * own click on "use existing" is explicit, even while no bottle is picked. */
+function isUnconfirmedProposal(
+  type: ImportEntityType,
+  resolution: EntityResolutionAction | undefined,
+): boolean {
+  return (
+    type === 'bottles' &&
+    resolution?.action === 'use_existing' &&
+    resolution.existingId === undefined &&
+    !resolution.explicit
+  );
+}
+
 function isDefaultResolution(
   { status, existingMatch }: Pick<ImportEntityResolution, 'status' | 'existingMatch'>,
   resolution: EntityResolutionAction | undefined,
@@ -192,7 +206,7 @@ export function entitySelection(
   const options = pickableOptions(entity, type, existingOptions, stockOnly, substitute);
   const suggestedId =
     stockOnly && manual ? manual.existingId : suggestedOption(entity, type, options);
-  if (isPendingReuse(resolution))
+  if (isPendingReuse(resolution) || isUnconfirmedProposal(type, resolution))
     return { choice: undefined, options, suggestedId, selectedId: '' };
   // A native select falls back to its first option when its value is absent.
   // A manual bottle choice must stay blank until the chosen id is listed.

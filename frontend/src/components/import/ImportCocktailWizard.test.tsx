@@ -2014,6 +2014,7 @@ describe('ImportCocktailWizard', () => {
 
   describe('refreshing an automatic bottle match in a batch', () => {
     const stock = [buildBottle({ id: 1, name: 'Maison', category: rhum })];
+    const namesake = buildBottle({ id: 2, name: 'Maison', category: rhum });
     const names = ['Maison', 'Reserve'];
     const punch = punchWithBottles('Cane', names);
     const preview: ImportPreviewResponse = {
@@ -2042,7 +2043,7 @@ describe('ImportCocktailWizard', () => {
       await user.keyboard(keys);
     }
 
-    async function refreshPunch(addedBottle = 'Maison') {
+    async function refreshPunch(fresh = [...stock, namesake]) {
       const queryClient = createTestQueryClient();
       mockApiResponse('get', '/api/units', [cl]);
       mockApiResponse('get', '/api/bottles', stock);
@@ -2090,7 +2091,6 @@ describe('ImportCocktailWizard', () => {
         },
       });
 
-      const fresh = [...stock, buildBottle({ id: 2, name: addedBottle, category: rhum })];
       const releaseStock = holdApiResponse('get', '/api/bottles', fresh);
       const releasePreview = holdApiResponse('post', '/api/cocktails/import/preview', preview);
       const get = captureRequest('get', '/api/bottles');
@@ -2222,10 +2222,126 @@ describe('ImportCocktailWizard', () => {
       expect(screen.getByRole('button', { name: /^Maison .*Choice required/ })).toBeInTheDocument();
     });
 
-    it('keeps a unique automatic match without making it explicit', async () => {
-      const { posts, third, refused, deliverStock, reachSummary } = await refreshPunch('Other');
-      await reachSummary();
+    describe.each([
+      {
+        replacement: 'another bottle',
+        fresh: [namesake],
+        choice: { en: 'Use existing', fr: 'Utiliser existant' },
+        chosen: { action: 'use_existing', existingId: 2, explicit: true } as const,
+        summary: /^Maison .*#2$/,
+      },
+      {
+        replacement: 'a creation',
+        fresh: [],
+        choice: { en: 'Create', fr: 'Créer' },
+        chosen: {
+          action: 'create',
+          explicit: true,
+          data: { name: 'Maison', categoryName: 'Cane', capacityMl: 700, remainingPercent: 100 },
+        } as const,
+        summary: /^Maison · Cane · /,
+      },
+    ])('when $replacement replaces the match', ({ fresh, choice, chosen, summary }) => {
+      const texts = {
+        en: {
+          next: 'Next',
+          confirm: 'Confirm import',
+          resolveStep,
+          summaryStep,
+          required: /^Maison .*Choice required/,
+          unresolved: '1 dependency to resolve',
+          existing: 'Existing entry',
+          capacity: /Capacity/,
+        },
+        fr: {
+          next: 'Suivant',
+          confirm: "Confirmer l'import",
+          resolveStep: 'Vérifier les ingrédients · Import 2 sur 2 : Punch',
+          summaryStep: 'Confirmer · Import 2 sur 2 : Punch',
+          required: /^Maison .*Choix requis/,
+          unresolved: '1 dépendance à résoudre',
+          existing: 'Élément existant',
+          capacity: /Contenance/,
+        },
+      };
+
+      it.each([
+        { language: 'en', device: 'keyboard' },
+        { language: 'en', device: 'mouse' },
+        { language: 'fr', device: 'keyboard' },
+        { language: 'fr', device: 'mouse' },
+      ] as const)('requires a choice ($language, $device)', async ({ language, device }) => {
+        const text = texts[language];
+        const activate = (control: HTMLElement) =>
+          device === 'keyboard' ? press(control) : user.click(control);
+        const { posts, third, refused, releasePreview, deliverStock } = await refreshPunch(fresh);
+        releasePreview();
+        await screen.findByRole('button', { name: 'Next' });
+        await act(() => i18n.changeLanguage(language));
+        await activate(screen.getByRole('button', { name: text.next }));
+        expectStepFocus(text.summaryStep);
+        const replaced = screen.getByText(/^Maison .*#1$/);
+        await tabTo(screen.getByRole('button', { name: text.confirm }));
+
+        await deliverStock();
+        expect(replaced).not.toBeInTheDocument();
+        expectStepFocus(text.resolveStep);
+        const header = screen.getByRole('button', { name: text.required });
+        const next = screen.getByRole('button', { name: text.next });
+        const expectRequired = () => {
+          expect(header).toHaveAccessibleName(text.required);
+          expect(screen.getByRole('status')).toHaveTextContent(text.unresolved);
+          expect(next).toBeDisabled();
+          expect(posts.count()).toBe(2);
+        };
+        expectRequired();
+
+        // Folding, unfolding or another row settles nothing
+        await activate(header);
+        expectRequired();
+        if (header.getAttribute('aria-expanded') === 'false') await activate(header);
+        const row = rowOf(/^Maison/);
+        for (const button of row.getAllByRole('button').slice(1)) {
+          expect(button).toHaveAttribute('aria-pressed', 'false');
+        }
+        expect(row.queryByLabelText(text.existing)).not.toBeInTheDocument();
+        expect(rowOf(/^Cane/).getByLabelText(text.existing)).toHaveValue('10');
+        const capacity = rowOf(/^Reserve/).getByLabelText(text.capacity);
+        expect(capacity).toHaveValue(800);
+        for (const value of ['900', '800']) {
+          await user.clear(capacity);
+          await user.type(capacity, value);
+          expectRequired();
+        }
+
+        await activate(row.getByRole('button', { name: choice[language] }));
+        expect(header).not.toHaveAccessibleName(text.required);
+        expect(next).toBeEnabled();
+        await activate(next);
+        expectStepFocus(text.summaryStep);
+        expect(screen.getByText(summary)).toBeInTheDocument();
+        expect(posts.count()).toBe(2);
+        await activate(screen.getByRole('button', { name: text.confirm }));
+        const expected = structuredClone(refused);
+        expected.resolutions.bottleOccurrences!['0'] = chosen;
+        expect(await third.body).toEqual(expected);
+        await act(() => i18n.changeLanguage('en'));
+        await expectBatchSuccess();
+        expect(posts.count()).toBe(3);
+      });
+    });
+
+    it.each([
+      { fresh: 'only #1', bottles: stock },
+      {
+        fresh: '#1 and an unrelated bottle',
+        bottles: [...stock, buildBottle({ id: 2, name: 'Other', category: rhum })],
+      },
+    ])('keeps an unchanged match without making it explicit ($fresh)', async ({ bottles }) => {
+      const { posts, third, refused, deliverStock, reachSummary } = await refreshPunch(bottles);
+      const automatic = await reachSummary();
       await deliverStock();
+      expect(automatic).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Confirm import' })).toHaveFocus();
       await user.keyboard('{Enter}');
       expect(await third.body).toEqual(refused);
@@ -2233,8 +2349,16 @@ describe('ImportCocktailWizard', () => {
       expect(posts.count()).toBe(3);
     });
 
-    it.each([400, 201])('keeps the submitted summary until the response (%i)', async (status) => {
-      const { posts, third, refused, deliverStock, reachSummary } = await refreshPunch();
+    it.each([
+      { status: 400, stockRead: 'both', fresh: undefined, match: 'Choice required' },
+      { status: 201, stockRead: 'both', fresh: undefined, match: '' },
+      { status: 400, stockRead: 'only #2', fresh: [namesake], match: 'Match found' },
+      { status: 201, stockRead: 'only #2', fresh: [namesake], match: '' },
+      { status: 400, stockRead: 'none', fresh: [], match: 'To create' },
+      { status: 201, stockRead: 'none', fresh: [], match: '' },
+    ])('keeps the submitted summary until the response ($status, $stockRead)', async (test) => {
+      const { status, fresh, match } = test;
+      const { posts, third, refused, deliverStock, reachSummary } = await refreshPunch(fresh);
       let finish!: (response: Response) => void;
       const response = new Promise<Response>((resolve) => {
         finish = resolve;
@@ -2256,11 +2380,12 @@ describe('ImportCocktailWizard', () => {
         finish(errorResponse(status, 'Stale stock'));
         await press(await screen.findByRole('button', { name: 'Try again' }));
         expectStepFocus(resolveStep);
-        expect(
-          screen.getByRole('button', { name: /^Maison .*Choice required/ }),
-        ).toBeInTheDocument();
-        expect(screen.getByLabelText(/Capacity/)).toHaveValue(800);
-        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /^Maison / })).toHaveTextContent(match);
+        expect(rowOf(/^Reserve/).getByLabelText(/Capacity/)).toHaveValue(800);
+        // A refusal shows the new proposal here: only an ambiguous one blocks, as before
+        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(
+          match === 'Choice required',
+        );
       } else {
         finish(HttpResponse.json(buildCocktail({ name: 'Punch' }), { status }));
         await expectBatchSuccess();
