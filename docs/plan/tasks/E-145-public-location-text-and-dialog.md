@@ -10,7 +10,7 @@ owner: agent
 depends_on: [E-96]
 touches: [frontend/src/pages/public/BottleGroupRow.tsx, frontend/src/pages/public/MenuPublicPage.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, frontend/src/index.css, frontend/src/components/ui/Modal.tsx, frontend/src/components/ui/Modal.test.tsx, e2e/tests/personal-bottle-menu.spec.ts]
 sources: []
-branch: feature/E-145-public-location-text-and-dialog
+branch: fix/E-145-public-location-text-and-dialog
 pr:
 ---
 
