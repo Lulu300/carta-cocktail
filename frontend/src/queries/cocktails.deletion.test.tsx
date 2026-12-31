@@ -2255,6 +2255,69 @@ it.each(['held', 'retry', 'unchanged', 'logout'])(
   },
 );
 
+it.each(['before opening', 'during loading'])(
+  'waits for B’s GET after a second deletion writes to the cache %s',
+  async (when) => {
+    const { user, queryClient, confirmSecond, secondRelease, visitEditor, draft, puts } =
+      await updateMountedStock(false, false);
+    const key = qk.cocktail(42);
+    expect(queryClient.getQueryData(key)).toEqual(drink(seven, eight));
+    const second = observeLogin('delete', stock + '/8');
+    const row = screen.getByText(eight.name).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await confirmSecond();
+    expect(second).toEqual(['B']);
+    const during = when === 'during loading';
+    const first = holdApiResponse('get', path, drink(eight));
+    onTestFinished(first);
+    const earlier = observeLogin('get', path);
+    if (during) {
+      await visitEditor();
+      await waitFor(() => expect(earlier).toEqual(['B']));
+      expectNoStaleEditor();
+    }
+
+    mockApiResponse('get', stock, [nine]);
+    const freshStock = observeLogin('get', stock);
+    const finish = holdApiResponse('get', path, drink());
+    onTestFinished(finish);
+    if (!during)
+      server.use(
+        http.get(path, () => HttpResponse.json({ error: 'Busy' }, { status: 429 }), { once: true }),
+      );
+    const details = observeLogin('get', path);
+    secondRelease();
+    await screen.findByText('Bottle deleted');
+    await waitFor(() =>
+      expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [nine] }),
+    );
+    expect(freshStock).toEqual(['B']);
+    expect(queryClient.getQueryData(key)).toEqual(drink(seven));
+    if (!during) {
+      expect(details).toEqual([]);
+      await visitEditor();
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(queryClient.getQueryState(key)?.error).toMatchObject({ status: 429 });
+      expectNoStaleEditor();
+      await user.click(retry);
+    }
+    await waitFor(() => expect(details).toEqual(during ? ['B'] : ['B', 'B']));
+    expectNoStaleEditor();
+    expect(screen.getByText('Loading...')).toBeVisible();
+    expect(puts.count()).toBe(0);
+    finish();
+    await screen.findByRole('textbox', { name: /Name/ });
+    expect(queryClient.getQueryData(key)).toEqual(drink());
+    expect(box(seven)).toBeNull();
+    expect(box(eight)).toBeNull();
+    expect(box(nine)).not.toBeChecked();
+    change(nameField(), 'Summer');
+    expect(draft()).toMatchObject({ ingredients: expected([]).ingredients });
+    expect(puts.count()).toBe(0);
+    await saveInB(user, []);
+  },
+);
+
 it('keeps an ordinarily invalidated recipe editable during a background read', async () => {
   const { queryClient, openEditor, draft } = await duringPreview({ stayOnBottles: true });
   queryClient.setQueryData(qk.cocktail(42), drink(seven, eight));
