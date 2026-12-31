@@ -1165,6 +1165,16 @@ describe('a line stored with a defect', () => {
       await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
     });
 
+    it.each([
+      { read: 'as it was', ids: [7, 8] },
+      { read: 'without 7', ids: [8] },
+    ])('keeps its zero after the recipe is read again $read', async ({ ids }) => {
+      const page = await renamed(untick('Beefeater'), [preference(0, 7)]);
+      await page.readRecipe(drink(line(0, ids, 0)));
+      expect(page.preferences()).toEqual([[8]]);
+      await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
+    });
+
     it('keeps its zero for every bottle refused, whatever its number', async () => {
       const page = await openAtZero([9, 7, 8]);
       await duringRefusal(page, [preference(0, 9), preference(0, 7)], async () => {

@@ -9,13 +9,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import {
-  Controller,
-  FormProvider,
-  useForm,
-  useWatch,
-  type UseFormGetValues,
-} from 'react-hook-form';
+import { Controller, FormProvider, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -54,6 +48,7 @@ import {
   sameRecipe,
   toCocktailInput,
   withoutDeletedPreferences,
+  withoutRowPreferences,
   type CocktailFormValues,
   type IdentifiedRows,
   type IngredientRowValues,
@@ -183,10 +178,13 @@ function refusalsOf(login: number, previous: SessionRefusals): SessionRefusals {
 }
 
 /**
- * The preferred bottles the server refused, tied to the rows that sent them. Display only: kept
- * apart from the form values, they change neither the draft nor its exit question.
+ * The preferred bottles the server refused, tied to the rows that sent them. Kept apart from the
+ * form values, they change neither what the admin chose nor the exit question.
  */
-function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) {
+function useRefusedPreferences({
+  getValues,
+  setValue,
+}: Pick<UseFormReturn<CocktailFormValues>, 'getValues' | 'setValue'>) {
   // Null once the editor is left: a late refusal then has no row to go to.
   const rowIds = useRef<readonly string[]>(null);
   const [refusal, setRefusal] = useState<SessionRefusals>(() => ({
@@ -205,6 +203,19 @@ function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) 
     return () => window.removeEventListener('storage', check);
   }, []);
 
+  /**
+   * A box unticked during the save left the loaded line as it was: nothing had confirmed the
+   * removal yet. The refusal does, so a defect of that line can still be saved as is.
+   */
+  function confirmRemovals(rowId: string, ids: ReadonlySet<number>) {
+    const index = rowIds.current?.indexOf(rowId) ?? -1;
+    const row = getValues('ingredients')[index];
+    if (!row) return;
+    const removed = new Set([...ids].filter((id) => !row.preferredBottleIds.includes(id)));
+    const { storedLine } = withoutRowPreferences(row, removed);
+    if (storedLine !== row.storedLine) setValue(`ingredients.${index}.storedLine`, storedLine);
+  }
+
   return {
     rowIds,
     refusal,
@@ -216,12 +227,16 @@ function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) 
     record(error: unknown, sent: SentRows) {
       if (!rowIds.current) return;
       const login = currentLogin();
+      // A late answer to the previous login neither marks nor dates anything.
+      if (sent.login !== login) {
+        setRefusal((previous) => refusalsOf(login, previous));
+        return;
+      }
       const draft = { ids: rowIds.current, rows: getValues('ingredients') };
       const named = refusedPreferences(readUnknownReferences(error), sent, draft);
+      named.forEach((ids, rowId) => confirmRemovals(rowId, ids));
       setRefusal((previous) => {
         const known = refusalsOf(login, previous);
-        // A late answer to the previous login neither marks nor dates anything.
-        if (sent.login !== login) return known;
         const attempt = known.attempt + 1;
         // A failure that does not name a bottle refused before leaves it to an earlier attempt.
         const rows = new Map(known.rows);
@@ -266,7 +281,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   });
   const { getValues, setValue, reset, resetDefaultValues } = form;
   const { isSubmitting } = form.formState;
-  const refusals = useRefusedPreferences(getValues);
+  const refusals = useRefusedPreferences(form);
   const draft = useWatch({ control: form.control, compute: (values) => ({ ...values }) });
   const [automatic, setAutomatic] = useState<AutomaticRemoval>();
   const rememberRemoval = useEffectEvent(
