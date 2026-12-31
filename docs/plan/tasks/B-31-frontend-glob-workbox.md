@@ -5,12 +5,12 @@ phase: B
 lane: deps
 criticite: moyenne
 effort: M
-status: todo
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [B-30]
 touches: [frontend/package.json, frontend/package-lock.json]
 sources: []
-branch:
+branch: chore/B-31-frontend-glob-workbox
 pr:
 ---
 
@@ -61,3 +61,10 @@ Le dernier avis inclut 15.0.4 dans son détail, alors que le résumé npm s’ar
 
 - 2026-12-31 — Préparation sur copies des fichiers frontend de D-87. Après minimatch 11.0.31, glob 14.0.9 laisse un avis. Sur une autre copie repartant de l’état après minimatch, la surcharge `^15.0.20` résout glob 15.0.20 et path-scurry 4.1.8. Les deux audits et la lecture de l’arbre du verrou sortent en 0. Aucun module installé, aucune construction ni vérification du précache pour cette variante. Cette piste majeure reste à évaluer, sans choix de version arrêté.
 - 2026-12-31 — Sur `ddcabbc6` après #509 puis sur le correctif minimatch `aaea338c`, les trois avis de glob 14.0.6 et les deux remontées restent identiques. L’audit frontend avec les outils de développement passe de quatre à trois entrées modérées (code 1) et celui de production reste vierge (code 0). Les versions de glob, de Workbox et du plugin ainsi que la surcharge sont inchangées.
+- 2026-12-31 — Étude sur copies de `f1edcd6a` (Node 26.15.0, npm 11.21.3), sans changement des fichiers de dépendances suivis. Un quatrième avis, [GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3) (faible, publié le 31 décembre à 00 h 30 UTC), vise glob `>=9.2.0 <15.0.14`. L’audit de la base reste à trois entrées modérées, car npm regroupe les quatre avis sous glob. Les bornes des trois premiers sont confirmées. GHSA-ph72-6qx5-m2gq est corrigé en 15.0.5 et la 15.0.4 n’existe pas sur le registre.
+  - **Pistes non majeures écartées.** glob 14.0.9, dernière 14.x, garde GHSA-ph72-6qx5-m2gq et GHSA-w4g8-mp59-hhc3. `workbox-build` 7.4.1 et `vite-plugin-pwa` 2.0.0 restent les dernières versions stables, et Workbox demande toujours `glob ^11.0.1`. La branche principale de Workbox demande `^13.0.6`, encore touchée.
+  - **Piste majeure.** glob 15.0.5 corrige les trois avis de la fiche, mais garde le quatrième. La surcharge `^15.0.14`, limitée à `workbox-build`, résout 15.0.20. Les deux audits sortent en 0. Le verrou ne change que glob, path-scurry (3.0.0 → 4.1.8) et retire minipass et la copie de lru-cache sous path-scurry. minimatch 11.0.31 reste commun et `filelist` garde 5.1.9. `npm ci` et `npm ls --all` sortent en 0.
+  - **API et ruptures.** Workbox n’appelle que `globSync` avec `cwd`, `follow` et `ignore`. Les fonctions de flux retirées en 15 ne sont pas utilisées. Node 26 charge désormais l’entrée ESM de glob par `module-sync` depuis le `require` de Workbox.
+  - **Précache.** Mêmes 20 URL et révisions qu’avant, en 15.0.14 comme en 15.0.20. Seul leur ordre change, donc `sw.js` change d’empreinte à taille égale. Hors `sw.js` et sa carte, les 411 fichiers du build sont identiques. JavaScript initial à 138,59 ko gzip, contrôle CSS, format, lint, types et 145 tests ciblés réussis.
+  - **Reste à faire.** Build Linux, parcours hors ligne, vérifications ciblée et complète.
+- 2026-12-31 — **Question au propriétaire.** Autoriser la surcharge majeure `"workbox-build": { "glob": "^15.0.14" }`, limitée à l’outillage de développement du frontend, ou attendre une version stable de Workbox compatible avec glob 15.0.14 ou plus ? Recommandation de l’auteur, autoriser. Reprise dès la réponse, sur `develop` à jour, après un nouveau relevé des avis. Le seuil 14.0.4 suivi par B-22 ne suffit plus à corriger ces avis. Son ajustement reste à traiter dans B-22.
