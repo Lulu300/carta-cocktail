@@ -256,6 +256,7 @@ async function expectSearchCountFits(page: Page, labels: Labels, cocktailName: s
   const before = await page.evaluate(() => document.documentElement.style.fontSize);
   for (const size of ['', '200%']) {
     await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+    const { height } = (await toolbar.boundingBox())!;
     for (const [query, results] of [
       ['zzzz', 0],
       [cocktailName, 1],
@@ -267,6 +268,8 @@ async function expectSearchCountFits(page: Page, labels: Labels, cocktailName: s
       expect(found, `${labels.results(results)}, text at ${size || '100%'}`).toEqual([]);
       await expectUnclippedText(count);
       await expectFitsScreen(page);
+      // A taller toolbar would cover the title that a section link brings under it
+      expect((await toolbar.boundingBox())!.height, 'height of the toolbar').toBe(height);
       if (size === '') await expectCountInField(field, count);
     }
     await toolbar.getByRole('button', { name: labels.clearSearch }).click();
