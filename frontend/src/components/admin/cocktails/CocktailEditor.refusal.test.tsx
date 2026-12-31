@@ -86,25 +86,27 @@ function recipeWrites() {
   server.use(http.post('/api/cocktails', handle), http.put(RECIPE_URL, handle));
   const refusal = (details: unknown) =>
     HttpResponse.json({ error: 'Unknown reference', details }, { status: 400 });
+  /** Answers once the returned function is called. */
+  function hold(held: () => Response) {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer = async () => {
+      await released;
+      return held();
+    };
+    return release;
+  }
   return {
+    hold,
     preferences: () =>
       sent.map((body) => body.ingredients?.map((row) => row.preferredBottleIds ?? null)),
     last: () => sent.at(-1),
     refuse(details: unknown) {
       answer = () => refusal(details);
     },
-    /** Refuses once the returned function is called. */
-    holdRefusal(details: unknown) {
-      let release!: () => void;
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      answer = async () => {
-        await released;
-        return refusal(details);
-      };
-      return release;
-    },
+    holdRefusal: (details: unknown) => hold(() => refusal(details)),
     lose() {
       answer = () => HttpResponse.error();
     },
@@ -1110,6 +1112,179 @@ describe('a line stored with a defect', () => {
     expect(page.writes.last()).toMatchObject({
       name: 'Summer',
       ingredients: [{ quantity: 0, preferredBottleIds: [8] }],
+    });
+  });
+
+  describe('unticked while the save is on its way', () => {
+    const KEPT = /saved incomplete by an earlier version/;
+    const untick = (name: string) => (page: Page) => page.user.click(box(0, name)!);
+
+    /** Renames a recipe whose first line has a quantity of 0, then acts before the answer. */
+    async function renamed(meanwhile: (page: Page) => Promise<unknown>, details: unknown) {
+      const page = await openAtZero([7, 8]);
+      await duringRefusal(page, details, () => meanwhile(page));
+      clearToasts();
+      return page;
+    }
+
+    async function openAtZero(...lines: number[][]) {
+      const page = await open(drink(...lines.map((ids, index) => line(index, ids, 0))));
+      change(screen.getByRole('textbox', { name: /Name/ }), 'Summer');
+      return page;
+    }
+
+    async function expectSaved(page: Page, ...ingredients: object[]) {
+      const sent = page.writes.preferences().length;
+      page.writes.accept({ ...drink(line(0, [8], 0)), name: 'Summer' });
+      await page.save();
+      expect(await screen.findByText('Recipe list')).toBeVisible();
+      expect(page.writes.preferences()).toHaveLength(sent + 1);
+      expect(page.writes.last()).toMatchObject({ name: 'Summer', ingredients });
+    }
+
+    /** The line is checked like a new one: it needs a quantity, and nothing is sent. */
+    async function expectStrict(page: Page, index = 0) {
+      const sent = page.writes.preferences().length;
+      expect(row(index).queryByText(KEPT)).toBeNull();
+      await page.save();
+      expect(await row(index).findByText(/Must be greater than 0/)).toBeVisible();
+      expect(row(index).getByRole('spinbutton', { name: 'Qty' })).toBeInvalid();
+      expect(page.writes.preferences()).toHaveLength(sent);
+    }
+
+    it.each(['shown', 'gone'])('keeps its zero once 7 is refused, box %s', async (state) => {
+      const page = await renamed(untick('Beefeater'), [preference(0, 7)]);
+      if (state === 'gone') await page.readStock(eight, nine);
+      else expect(box(0, 'Beefeater')).not.toBeChecked();
+      expect(page.preferences()).toEqual([[8]]);
+      expectNoMark();
+      expect(screen.queryByText(/was removed from your draft/)).toBeNull();
+      expect(row(0).getByText(KEPT)).toBeVisible();
+      expect(warned()).toBe(true);
+      expect(page.writes.preferences()).toEqual([[[7, 8]]]);
+      await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
+    });
+
+    it('keeps its zero for every bottle refused, whatever its number', async () => {
+      const page = await openAtZero([9, 7, 8]);
+      await duringRefusal(page, [preference(0, 9), preference(0, 7)], async () => {
+        await untick('Juniper')(page);
+        await untick('Beefeater')(page);
+      });
+      await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
+    });
+
+    it('keeps its zero when 7 is ticked again, then unticked', async () => {
+      const page = await renamed(untick('Beefeater'), [preference(0, 7)]);
+      await untick('Beefeater')(page);
+      expect(row(0).getByText(missing(7))).toBeVisible();
+      await untick('Beefeater')(page);
+      await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
+    });
+
+    it('accepts the line again once another change is undone', async () => {
+      const page = await renamed(
+        async (current) => {
+          await untick('Beefeater')(current);
+          await untick('Juniper')(current);
+        },
+        [preference(0, 7)],
+      );
+      await expectStrict(page);
+      await untick('Juniper')(page);
+      await expectSaved(page, { quantity: 0, preferredBottleIds: [8] });
+    });
+
+    it.each<[string, (page: Page) => Promise<unknown>]>([
+      ['another preference is unticked', untick('Tanqueray')],
+      ['another preference is ticked', untick('Juniper')],
+      [
+        'the unit changes',
+        ({ user }) => user.selectOptions(row(0).getByRole('combobox', { name: 'Unit' }), ''),
+      ],
+      [
+        'the quantity changes',
+        async () => change(row(0).getByRole('spinbutton', { name: 'Qty' }), '-1'),
+      ],
+    ])('stays strict when %s too', async (_case, edit) => {
+      const page = await renamed(
+        async (current) => {
+          await untick('Beefeater')(current);
+          await edit(current);
+        },
+        [preference(0, 7)],
+      );
+      await expectStrict(page);
+    });
+
+    const refused = (...details: unknown[]) =>
+      HttpResponse.json({ error: 'Unknown reference', details }, { status: 400 });
+    it.each<[string, () => Response]>([
+      ['is lost', () => HttpResponse.error()],
+      ['gets a 429', () => HttpResponse.json({ error: 'Busy' }, { status: 429 })],
+      ['is refused for a unit', () => refused({ line: 0, field: 'unitId', id: 1 })],
+      ['is refused for another bottle', () => refused(preference(0, 8))],
+      ['is refused for another line', () => refused(preference(1, 7))],
+    ])('stays strict when the save %s, even without 7 in the stock', async (_case, answer) => {
+      const page = await openAtZero([7, 8]);
+      const release = page.writes.hold(answer);
+      await page.save();
+      await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
+      await untick('Beefeater')(page);
+      release();
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+      await page.readStock(eight, nine);
+      await expectStrict(page);
+    });
+
+    it('stays strict for a box unticked before the save', async () => {
+      const page = await openAtZero([7, 8]);
+      await untick('Beefeater')(page);
+      await expectStrict(page);
+      expect(page.writes.preferences()).toEqual([]);
+    });
+
+    it('stays strict when the refusal reaches another session', async () => {
+      const page = await renamed(
+        async (current) => {
+          await untick('Beefeater')(current);
+          localStorage.setItem('token', 'replacement');
+        },
+        [preference(0, 7)],
+      );
+      await expectStrict(page);
+    });
+
+    it('stays strict on an identical line the server did not name', async () => {
+      const page = await openAtZero([7, 8], [7, 8]);
+      await duringRefusal(page, [preference(0, 7)], async () => {
+        await untick('Beefeater')(page);
+        await page.user.click(box(1, 'Beefeater')!);
+      });
+      expect(row(0).getByText(KEPT)).toBeVisible();
+      await expectStrict(page, 1);
+      expect(row(0).getByRole('spinbutton', { name: 'Qty' })).toBeValid();
+    });
+
+    it('stays strict on a line typed in place of the one sent', async () => {
+      const page = await renamed(
+        async (current) => {
+          await current.user.click(row(0).getByRole('button', { name: 'Delete' }));
+          await addLine(current.user, ['Tanqueray']);
+          change(row(0).getByRole('spinbutton', { name: 'Qty' }), '0');
+        },
+        [preference(0, 7)],
+      );
+      await expectStrict(page);
+    });
+
+    it('stays strict for a zero typed on a line that had a quantity', async () => {
+      const page = await open(drink(line(0, [7, 8])));
+      await duringRefusal(page, [preference(0, 7)], async () => {
+        await untick('Beefeater')(page);
+        change(row(0).getByRole('spinbutton', { name: 'Qty' }), '0');
+      });
+      await expectStrict(page);
     });
   });
 
