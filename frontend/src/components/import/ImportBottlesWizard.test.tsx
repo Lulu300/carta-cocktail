@@ -16,6 +16,8 @@ import userEvent from '@testing-library/user-event';
 import { useReducer, type ComponentProps } from 'react';
 import { importBottlesReducer } from './importBottlesReducer';
 import Wizard from './ImportBottlesWizard';
+import BottleImportConfirmStep from './BottleImportConfirmStep';
+import { buildAutoBottleImportResolutions } from './bottleImportResolutions';
 import { server } from '../../test/msw/server';
 import { http, HttpResponse } from 'msw';
 import { axe } from '../../test/axe';
@@ -40,6 +42,7 @@ import type {
   BottleImportConfirmResponse,
   BottleImportPreviewResponse,
   BottleImportRowWarning,
+  BottleRowPreview,
 } from '../../types';
 
 function ImportBottlesWizard(props: Omit<ComponentProps<typeof Wizard>, 'session'>) {
@@ -798,7 +801,7 @@ describe('ImportBottlesWizard - notices of the rows', () => {
   const TEXTS = {
     en: {
       labels: { next: 'Next', bottles: 'Bottles' },
-      summary: '1 category referenced1 bottle to import',
+      summary: '1 category referenced2 bottles to import',
       unreadable: '1 category with translations the import cannot read',
       languages: 'Categories, line 1 (Rhum): Unreadable translation: fr',
       leftOut: '3 rows left out of the import',
@@ -809,7 +812,7 @@ describe('ImportBottlesWizard - notices of the rows', () => {
     },
     fr: {
       labels: { next: 'Suivant', bottles: 'Bouteilles' },
-      summary: '1 catégorie référencée1 bouteille à importer',
+      summary: '1 catégorie référencée2 bouteilles à importer',
       unreadable: '1 catégorie avec des traductions illisibles',
       languages: 'Catégories, ligne 1 (Rhum) : Traduction illisible : fr',
       leftOut: "3 lignes écartées de l'import",
@@ -927,6 +930,173 @@ describe('ImportBottlesWizard - notices of the rows', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(dialog.scrollTop).toBe(0);
+  });
+});
+
+// A row stands for up to 50 identical bottles: a line of 60 in the file gives two rows (E-124)
+describe('ImportBottlesWizard - bottles and rows', () => {
+  const [sampleRow] = samplePreview.bottles as [BottleRowPreview];
+  const duplicate = {
+    id: 99,
+    name: 'Havana 7',
+    capacityMl: 700,
+    categoryName: 'Rhum',
+    remainingPercent: 50,
+  };
+  const row = (quantity: number, changes: Partial<BottleRowPreview> = {}): BottleRowPreview => ({
+    ...sampleRow,
+    ref: { ...sampleRow.ref, quantity },
+    ...changes,
+  });
+  const withoutCategory = (quantity: number) =>
+    row(quantity, {
+      ref: { ...sampleRow.ref, quantity, categoryName: '' },
+      needsCategory: true,
+    });
+  const previewOf = (bottles: BottleRowPreview[]): BottleImportPreviewResponse => ({
+    ...samplePreview,
+    payload: { ...samplePreview.payload, bottles: bottles.map(({ ref }) => ref) },
+    bottles,
+  });
+  const TEXTS = {
+    en: {
+      labels: { next: 'Next', bottles: 'Bottles' },
+      back: 'Back',
+      confirm: 'Confirm import',
+      skip: 'Skip Havana 7',
+      restore: 'Restore Havana 7',
+      category: 'Category',
+      newCategory: 'Rhum (will be created)',
+      toImport: (count: number) => `${count} ${count === 1 ? 'bottle' : 'bottles'} to import`,
+      toCreate: 'Bottles to create',
+      skipped: 'Rows skipped',
+      duplicates: /^The preview found matches for 2 rows /,
+      oneRow: '1 row has no category. Go back and assign one, or skip it.',
+      twoRows: '2 rows have no category. Go back and assign one, or skip them.',
+      done: '10 bottles imported',
+    },
+    fr: {
+      labels: { next: 'Suivant', bottles: 'Bouteilles' },
+      back: 'Retour',
+      confirm: "Confirmer l'import",
+      skip: 'Ignorer Havana 7',
+      restore: 'Réactiver Havana 7',
+      category: 'Catégorie',
+      newCategory: 'Rhum (à créer)',
+      // French uses the singular for zero
+      toImport: (count: number) => `${count} ${count < 2 ? 'bouteille' : 'bouteilles'} à importer`,
+      toCreate: 'Bouteilles à créer',
+      skipped: 'Lignes ignorées',
+      duplicates: /^L’aperçu a repéré des correspondances pour 2 lignes /,
+      oneRow: "1 ligne sans catégorie. Revenez à l'étape précédente pour l'assigner ou l'ignorer.",
+      twoRows:
+        "2 lignes sans catégorie. Revenez à l'étape précédente pour les assigner ou les ignorer.",
+      done: '10 bouteilles importées',
+    },
+  };
+
+  describe.each(['en', 'fr'] as const)('in %s', (locale) => {
+    const texts = TEXTS[locale];
+    const button = (name: string) => screen.getByRole('button', { name });
+    const summaryLine = (label: string) => screen.getByText(label).closest('li');
+    const open = async (bottles: BottleRowPreview[]) => {
+      render(<ImportBottlesWizard onClose={() => undefined} />);
+      return previewWith(previewOf(bottles), texts.labels);
+    };
+
+    beforeEach(async () => {
+      await i18n.changeLanguage(locale);
+    });
+
+    it('announces the same bottles in the choices and the summary, skipped rows left out', async () => {
+      mockApiResponse('post', '/api/bottles/import/confirm', {
+        ...importDone,
+        created: { bottles: 10 },
+      });
+      const confirmed = captureRequest('post', '/api/bottles/import/confirm');
+      const user = await open([row(50), row(10)]);
+      const expectBottles = async (bottles: number, skippedRows: number) => {
+        expect(screen.getByText(texts.toImport(bottles))).toBeInTheDocument();
+        await user.click(button(texts.labels.next));
+        expect(summaryLine(texts.toCreate)).toHaveTextContent(`${texts.toCreate}${bottles}`);
+        expect(summaryLine(texts.skipped)).toHaveTextContent(`${texts.skipped}${skippedRows}`);
+      };
+
+      await expectBottles(60, 0);
+
+      await user.click(button(texts.back));
+      await user.click(screen.getAllByRole('button', { name: texts.skip })[1]!);
+      await expectBottles(50, 1);
+
+      await user.click(button(texts.back));
+      await user.click(button(texts.restore));
+      await expectBottles(60, 0);
+
+      await user.click(button(texts.back));
+      await user.click(screen.getAllByRole('button', { name: texts.skip })[0]!);
+      await expectBottles(10, 1);
+
+      await user.click(button(texts.confirm));
+      await screen.findByText(texts.done);
+      expect(await confirmed.body).toEqual({
+        payload: previewOf([row(50), row(10)]).payload,
+        resolutions: {
+          categories: { rhum: { action: 'create', data: samplePreview.categories[0]!.ref } },
+          bottles: { 0: { action: 'skip' }, 1: { action: 'import', categoryName: 'Rhum' } },
+        },
+      });
+    });
+
+    it('follows the rows down to one bottle, then none', async () => {
+      const user = await open([row(1), row(3)]);
+      expect(screen.getByText(texts.toImport(4))).toBeInTheDocument();
+
+      await user.click(screen.getAllByRole('button', { name: texts.skip })[1]!);
+      expect(screen.getByText(texts.toImport(1))).toBeInTheDocument();
+
+      await user.click(button(texts.skip));
+      expect(screen.getByText(texts.toImport(0))).toBeInTheDocument();
+      expect(button(texts.labels.next)).toBeEnabled();
+    });
+
+    it('counts the bottles of a row without a category, which still blocks the next step', async () => {
+      const user = await open([row(50), withoutCategory(10)]);
+      expect(screen.getByText(texts.toImport(60))).toBeInTheDocument();
+      expect(button(texts.labels.next)).toBeDisabled();
+
+      await user.selectOptions(
+        screen.getAllByRole('combobox', { name: texts.category }).at(-1)!,
+        texts.newCategory,
+      );
+      expect(screen.getByText(texts.toImport(60))).toBeInTheDocument();
+      expect(button(texts.labels.next)).toBeEnabled();
+    });
+
+    it('keeps counting the duplicates in rows', async () => {
+      const potentialDuplicates = [duplicate];
+      const user = await open([row(50, { potentialDuplicates }), row(10, { potentialDuplicates })]);
+      await user.click(button(texts.labels.next));
+
+      expect(screen.getByText(texts.duplicates)).toBeInTheDocument();
+    });
+
+    // "Next" stays disabled while a row has no category: no action of the wizard shows this alert
+    it.each([
+      { rows: [row(50), withoutCategory(10)], alert: texts.oneRow },
+      { rows: [withoutCategory(50), withoutCategory(10)], alert: texts.twoRows },
+    ])('counts rows, not bottles, in the alert "$alert"', ({ rows, alert }) => {
+      const preview = previewOf(rows);
+      render(
+        <BottleImportConfirmStep
+          preview={preview}
+          resolutions={buildAutoBottleImportResolutions(preview)}
+          existingCategories={[]}
+        />,
+      );
+
+      expect(screen.getByText(alert)).toBeInTheDocument();
+      expect(summaryLine(texts.toCreate)).toHaveTextContent(`${texts.toCreate}60`);
+    });
   });
 });
 
