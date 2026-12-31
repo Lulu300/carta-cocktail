@@ -32,11 +32,11 @@ worktree exists, use `verify` there, including after marking the task done.
   backend's `prod-deps` stage. Install the launcher's host prerequisites first,
   including the Linux libraries for headless Chromium. Each selected package
   runs `npm ci`, replacing its local dependencies.
-- Both modes set `PLAYWRIGHT_BROWSERS_PATH=0` and
+- Both modes choose the location of the browsers and set
   `PLAYWRIGHT_SKIP_BROWSER_GC=1` for every command, over any inherited value.
-  Chromium is installed and launched from this worktree's `e2e/node_modules`,
-  and Playwright removes no unused revision. The calling shell keeps its own
-  values. A shared cache cannot be chosen for `verify`.
+  Inherited download mirrors and platform overrides are dropped too. The calling
+  shell keeps its own values. A shared cache cannot be chosen for `verify`. See
+  [browsers kept between runs](#browsers-kept-between-runs).
 
 On a busy shared machine, add `--frontend-workers 4` to cap parallel Vitest
 workers in the frontend. The optional positive integer is recorded in the
@@ -53,6 +53,41 @@ redirected output outside the checkout. Errors return a nonzero exit code.
 Only a successful full run reports `complete: true`. Match its `sha` and
 `base` to the reviewed commit and current base. Local results do not replace
 PR checks or independent review.
+
+## Browsers kept between runs
+
+When journeys are selected, `verify` installs Chromium in a private directory of
+`e2e/.playwright-browsers/`, which survives the `npm ci` of `e2e/`. Git and
+Prettier ignore it. Each run still calls `npm ci` then
+`npx playwright install chromium`, and the pinned Playwright still picks the
+components. It downloads nothing when it finds them in the directory it is given.
+
+Playwright 1.65.1 trusts a marker file alone, so `verify` decides first:
+
+- A directory belongs to one version of Playwright, its list of revisions, and
+  one host (platform, architecture, system release, processor model). A change of
+  any of them starts another directory. Going back checks the earlier one again.
+- After a successful installation in a new directory, `verify` writes a receipt
+  next to it with its path, inode and a SHA-256 of every name, mode, link and file
+  content. Only a directory that still matches its receipt is given to the
+  installer again. It is checked once more just before the launcher.
+- An interrupted, incomplete or altered directory, hard-linked files and links
+  that leave their component are never handed to Playwright. `verify` leaves the
+  directory in place, prints the reason on stderr and installs in a new one.
+- `verify` stops with an error before `npm ci` if `e2e`, `e2e/node_modules` or
+  `e2e/.playwright-browsers` is redirected or is not a directory of the current
+  user. Check where it leads, then remove the link yourself.
+
+The receipt detects accidents, not a program of the same user that rewrites both
+the browsers and the receipt, or swaps a file between a check and its use. It does
+not authenticate the first download, which relies on TLS and on Playwright's own
+checks. Metadata that Playwright rewrites (`.links`, `__dirlock`,
+`DEPENDENCIES_VALIDATED`) is only checked for its type and for links.
+
+Nothing is ever purged. Previous revisions and rejected directories stay unused
+until the coordinator removes the worktree. Never copy the directory from another
+worktree, and never point a manual launch at it: manual installations keep their
+own copy, as described in [the launcher guide](../test-stack/README.md).
 
 ## Workflow parity
 

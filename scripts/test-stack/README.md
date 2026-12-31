@@ -17,7 +17,10 @@ node scripts/test-stack/run.mjs e2e
 removing browser revisions it considers unused. Keep both exported for every
 install and launch, in each new shell. Without them, an install can remove the
 browser another session is using from the shared cache. `npm ci` deletes
-`node_modules`, so install the browser again after it.
+`node_modules`, so install the browser again after it. `verify` runs that
+`npm ci` too, and keeps [its own browsers](../workflow/README.md#browsers-kept-between-runs)
+elsewhere in the worktree: repeat the installation above before a manual launch
+that follows it. The two copies can coexist.
 
 `e2e` runs four profiles in sequence, each on its own stack:
 

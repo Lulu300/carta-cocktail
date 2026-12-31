@@ -36,7 +36,7 @@ import {
   type CocktailImportStep,
   type ImportRefusal,
 } from './importCocktailReducer';
-import { createsEntities } from './importResolutions';
+import { countIncompleteResolutions, createsEntities } from './importResolutions';
 import { recipeBottleChoices } from './recipeBottleChoices';
 import { applyCorrections } from './quantityCorrections';
 import {
@@ -173,9 +173,9 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   const screen = useRecipeScreen(state, confirmMutation.isPending);
   const active = state.preview && recipeBottleChoices(state.preview, state.resolutions, lists);
   const fallbackError = t('common.error');
+  const goBack = () => dispatch({ type: 'BACK' });
 
   // Remember confirmed losses even while waiting for a response or showing an error.
-  // Only an idle summary can be interrupted. A pending one shows the submitted choices.
   if (active?.invalidated) {
     const bottles = { ...state.resolutions.bottles, ...active.invalidated };
     dispatch({
@@ -183,8 +183,13 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
       resolutions: { ...state.resolutions, bottles },
       preview: active.preview,
     });
-    if (state.step === 'confirm' && !confirmMutation.isPending) dispatch({ type: 'BACK' });
   }
+
+  // A stock refresh can also drop an automatic match without invalidating a manual choice.
+  // Only interrupt an idle summary. A pending one shows the submitted choices.
+  const hasIncompleteChoices = () =>
+    active && countIncompleteResolutions(active.preview, active.resolutions, lists) > 0;
+  if (state.step === 'confirm' && !confirmMutation.isPending && hasIncompleteChoices()) goBack();
   const summary = confirmMutation.isPending
     ? confirmMutation.variables.summary
     : active && { preview: active.preview, resolutions: active.resolutions, lists };
@@ -229,6 +234,7 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
 
   const handleConfirm = () => {
     if (!recipe || !summary || confirmMutation.isPending) return;
+    if (hasIncompleteChoices()) return goBack();
     confirmMutation.mutate(
       {
         recipe: applyCorrections(recipe, state.quantityCorrections),
@@ -241,8 +247,6 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
       },
     );
   };
-
-  const goBack = () => dispatch({ type: 'BACK' });
 
   const renderStep = () => {
     switch (state.step) {

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -19,8 +21,10 @@ import { root } from './changes.mjs';
 import { planChecks } from './checks.mjs';
 import { deltaArgs } from './delta.mjs';
 import { coverageCheck } from './verify.mjs';
-// Runs with this suite, which CI and verify already select.
+import { componentsOf, double, pinned } from './playwright.fixture.mjs';
+// Run with this suite, which CI and verify already select.
 import './labeler.test.mjs';
+import './playwright.test.mjs';
 
 const task = 'docs/plan/tasks/C-01-sample.md';
 const ticket = `---
@@ -95,7 +99,7 @@ function fixture(t) {
   for (const file of [
     'docs/plan/build.mjs',
     'docs/plan/template.html',
-    ...['changes', 'checks', 'delta', 'verify', 'task'].map(
+    ...['changes', 'checks', 'delta', 'verify', 'playwright', 'task'].map(
       (name) => `scripts/workflow/${name}.mjs`,
     ),
   ]) {
@@ -560,6 +564,8 @@ function passingChecks({ cwd, bin, write }, launcher) {
     copyFileSync(join(root, file), join(cwd, file));
   }
   write('.gitignore', 'coverage/\n');
+  copyFileSync(join(root, 'e2e/.gitignore'), join(cwd, 'e2e/.gitignore'));
+  write('e2e/pinned.json', JSON.stringify(pinned));
   write('.github/scripts/bundle-budget.mjs');
   write('.github/scripts/css-media-ranges.mjs');
   write('e2e/tests/example.public.spec.ts');
@@ -568,7 +574,13 @@ function passingChecks({ cwd, bin, write }, launcher) {
     write(`${pkg}/package.json`, '{}');
     writeDelta({ cwd, write }, pkg, 4, 5);
   }
-  for (const name of ['npx', 'docker']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n');
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 0\n');
+  writeFileSync(
+    join(bin, 'npx'),
+    `#!/bin/sh
+if [ "$*" = "playwright install chromium" ]; then exec node '${double}' install; fi
+`,
+  );
   writeFileSync(
     join(bin, 'npm'),
     `#!/bin/sh
@@ -578,6 +590,7 @@ if [ "$*" = "run test:coverage" ]; then
   cp coverage-final.json coverage/
   echo '${summary(floors)}' > coverage/coverage-summary.json
 fi
+if [ "$*" = ci ] && [ "$(basename "$(pwd)")" = e2e ]; then exec node '${double}' ci; fi
 `,
   );
 }
@@ -615,39 +628,103 @@ appendFileSync(process.env.LAUNCHES, JSON.stringify({ suite: process.argv[2], E2
   }
 });
 
-test('an inherited browser cache never reaches the Playwright install or launch', (t) => {
+/** A repository whose launcher starts the browsers it was given, and what each run did. */
+function browserRuns(t) {
   const repo = fixture(t);
   passingChecks(
     repo,
     `import { appendFileSync } from 'node:fs';
-const { PLAYWRIGHT_BROWSERS_PATH: path, PLAYWRIGHT_SKIP_BROWSER_GC: gc } = process.env;
-appendFileSync(process.env.LAUNCHES, \`\${process.argv[2]} \${path} \${gc}\\n\`);`,
-  );
-  writeFileSync(
-    join(repo.bin, 'npx'),
-    '#!/bin/sh\nif [ "$1" = playwright ]; then echo "$2 $PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" >> "$LAUNCHES"; fi\n',
+import { execFileSync } from 'node:child_process';
+const { BROWSER_CALLS, PLAYWRIGHT_BROWSERS_PATH, PLAYWRIGHT_SKIP_BROWSER_GC } = process.env;
+const call = [process.argv[2], PLAYWRIGHT_BROWSERS_PATH, PLAYWRIGHT_SKIP_BROWSER_GC];
+appendFileSync(BROWSER_CALLS, JSON.stringify(call) + '\\n');
+if (process.argv[2] === 'e2e')
+  execFileSync(process.execPath, ['${double}', 'launch'], { stdio: 'inherit' });`,
   );
   repo.commit();
-  const launches = join(repo.bin, 'launches');
-  repo.env.LAUNCHES = launches;
-  // A cache that does not exist: the stubs only record what Playwright would receive
-  const inherited = {
-    PLAYWRIGHT_BROWSERS_PATH: join(repo.bin, 'shared-cache'),
-    PLAYWRIGHT_SKIP_BROWSER_GC: '0',
+  const calls = join(repo.bin, 'browser-calls');
+  repo.env.BROWSER_CALLS = calls;
+  const run = (expected, ...options) => {
+    writeFileSync(calls, '');
+    const report = repo.verify(expected, ...options);
+    const lines = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+    return { report, calls: lines.map(JSON.parse) };
   };
-  for (const variables of [inherited, {}]) {
-    for (const name of Object.keys(inherited)) delete repo.env[name];
-    Object.assign(repo.env, variables);
-    for (const mode of ['--targeted', '--full']) {
-      writeFileSync(launches, '');
-      repo.verify(0, mode);
-      assert.deepEqual(readFileSync(launches, 'utf8').trim().split('\n'), [
-        'smoke 0 1',
-        'install 0 1',
-        'e2e 0 1',
+  return { ...repo, run, home: join(repo.cwd, 'e2e/.playwright-browsers') };
+}
+
+test('browsers installed by a targeted run serve the full one, never an inherited cache', (t) => {
+  const repos = [browserRuns(t), browserRuns(t)];
+  const cache = join(repos[0].bin, 'shared-cache');
+  mkdirSync(cache);
+  writeFileSync(join(cache, 'chromium-other'), 'other session');
+  const inherited = { PLAYWRIGHT_BROWSERS_PATH: cache, PLAYWRIGHT_SKIP_BROWSER_GC: '0' };
+  const components = componentsOf(pinned);
+  const used = repos.map(({ env, home, run }) => {
+    let registry;
+    for (const [mode, variables] of [
+      ['--targeted', inherited],
+      ['--full', inherited],
+      ['--full', {}],
+    ]) {
+      for (const name of Object.keys(inherited)) delete env[name];
+      Object.assign(env, variables);
+      const { report, calls } = run(0, mode);
+      assert.equal(report.complete, mode === '--full');
+      assert.equal(report.dirty, false);
+      const transfers = registry ? [] : components;
+      registry ??= calls[1][1];
+      assert.equal(dirname(registry), home);
+      assert.deepEqual(calls, [
+        ['smoke', '0', '1'],
+        ['install', registry, '1'],
+        ...transfers.map((name) => ['transfer', name]),
+        ['e2e', registry, '1'],
+        ...components.map((name) => ['launch', join(registry, name, 'run'), name]),
       ]);
+      const lines = report.commands.map(({ cwd, argv }) => `${cwd} ${argv.join(' ')}`);
+      const install = lines.indexOf('e2e npx playwright install chromium');
+      assert.equal(lines[install - 1], 'e2e npm ci');
     }
+    return registry;
+  });
+  assert.notEqual(used[0], used[1]);
+  assert.deepEqual(readdirSync(cache), ['chromium-other']);
+  assert.equal(readFileSync(join(cache, 'chromium-other'), 'utf8'), 'other session');
+});
+
+test('a failed browser installation stops full verification despite an older revision', (t) => {
+  const { env, commit, run, write } = browserRuns(t);
+  run(0, '--targeted');
+  const [chromium, ...others] = pinned.browsers;
+  const next = { ...pinned, browsers: [{ ...chromium, revision: '1256' }, ...others] };
+  write('e2e/pinned.json', JSON.stringify(next));
+  commit();
+  for (const failure of ['partial', 'silent']) {
+    env.INSTALL_FAILURE = failure;
+    const { report, calls } = run(1, '--full');
+    assert.equal(report.status, 'failed');
+    assert.equal(report.complete, false);
+    const failed = report.commands.find(({ status }) => status === 'failed');
+    assert.deepEqual(failed.argv, ['npx', 'playwright', 'install', 'chromium']);
+    assert.ok(calls.every(([name]) => !['e2e', 'launch'].includes(name)));
   }
+});
+
+test('runs without journeys never create or update an installation', (t) => {
+  const { git, home, run, write } = browserRuns(t);
+  run(0, '--full', '--dry-run');
+  run(0, '--targeted', '--dry-run');
+  assert.equal(existsSync(home), false);
+  git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  write('docs/guide.md', 'changed');
+  // A run that needs browsers would refuse this directory
+  mkdirSync(home);
+  chmodSync(home, 0o777);
+  const { report, calls } = run(0, '--targeted');
+  assert.deepEqual(readdirSync(home), []);
+  assert.equal(report.e2e.selection, 'none');
+  assert.deepEqual(calls, []);
 });
 
 test('the optional worker limit only changes the frontend Vitest command', (t) => {
