@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/pages/public/MenuSearchBar.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
 branch: feature/E-98-search-count-200-percent
-pr:
+pr: 521
 ---
 
 ## Contexte
@@ -43,9 +43,9 @@ Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px e
 
 ## Critères d'acceptation
 
-- [ ] À 375 px et texte à 200 %, une recherche sans résultat laisse la page dans la fenêtre, dans les deux langues.
-- [ ] Le compte ne couvre ni la loupe, ni la saisie, ni le bouton d’effacement.
-- [ ] Le compte reste annoncé (`aria-live`) et la présentation à taille normale ne change pas.
+- [x] À 375 px et texte à 200 %, une recherche sans résultat laisse la page dans la fenêtre, dans les deux langues.
+- [x] Le compte ne couvre ni la loupe, ni la saisie, ni le bouton d’effacement.
+- [x] Le compte reste annoncé (`aria-live`) et la présentation à taille normale ne change pas.
 
 ## Tests à ajouter ou adapter
 
@@ -69,3 +69,5 @@ Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px e
 - 2026-12-31 — Correction sur `fa119047`. Sous 13 rem de large, le champ rétrécit et le compte passe dessous. Sous 6 rem, la loupe décorative s’efface, soit à 320 et 360 px avec le texte à 200 %. Aucun défaut sur les mêmes 256 cas, ni sur 816 combinaisons de largeurs et de tailles. À 100 %, 192 captures en clair et en sombre identiques au pixel près. Il reste 27 px pour la saisie à 375 px et 200 %, environ une lettre et demie. Le texte défile dans le champ.
 - 2026-12-31 — Navigation contrôlée avec deux sections et une recherche à 375 px et 200 %. Le titre de la seconde section s’arrête à 4,3 px sous la barre, comme sur la base. Le parcours versionné n’a qu’une section et ne suit pas cette navigation. Il vérifie à la place que la barre garde sa hauteur pendant la recherche, sans requête. Cette assertion échoue sur `67fa32b7`.
 - 2026-12-31 — JavaScript initial gzip niveau 9 de 138 821 octets sur la base à 138 903, marge de 1 097 sur 140 000. La marge de 39 octets relevée pendant E-145 précédait les fusions suivantes. CSS public de 14 339 à 14 510, précache de 20 fichiers sans administration. Restent le parcours sur pile avec son coût en requêtes, le complet, la CI et la relecture. Autres moteurs et lecteur d’écran non essayés.
+- 2026-12-31 — Précisions sur `fa119047`. La comparaison des pixels sort en code 1, car un second passage de la base diffère du premier sur 3 des 192 captures, sans cause établie. Les 192 captures de la correction sont identiques au premier passage. Sans navigation de sections, à 150 et 200 %, la boîte du compte dépasse le bas de la barre de 5 à 8 px dans 88 des 256 cas. Aucun recouvrement constaté. Dans les 64 cas avec l’interrupteur « Disponibles », celui-ci reste 13 à 17 px plus bas. Non mesuré, le contenu qui défile sous la barre. L’annonce est contrôlée par la région conservée et son attribut, pas avec un lecteur d’écran. Le retour par Maj+Tab dans Firefox relève d’[E-150](E-150-public-available-filter-focus.md).
+- 2026-12-31 — Après #520, `b552f6c1` fusionne `ed76b6cc` dans `d70809e5`. Les deux deltas sont inchangés, sans conflit. Sur cette fusion, les mêmes assertions du parcours passent sur le build réel et l’API simulée, les 256 cas restent sans défaut, le titre de la seconde section reste à 4,3 px sous la barre et 385 tests ciblés passent. JavaScript initial de 138 898 octets, marge de 1 102, CSS de 14 510, précache de 20 fichiers. Le ciblé réel n’a pas été lancé, selon la dérogation de l’essai 1/3. Clôture documentaire pour la PR #521. Le complet sur le dernier commit, avec le parcours sur pile et son coût en requêtes, et la relecture portent sur cette PR.
