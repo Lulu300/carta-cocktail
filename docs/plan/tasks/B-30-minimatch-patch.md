@@ -5,13 +5,13 @@ phase: B
 lane: deps
 criticite: moyenne
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [backend/package-lock.json, frontend/package-lock.json, docs/plan/tasks/B-31-frontend-glob-workbox.md]
 sources: []
 branch: chore/B-30-minimatch-patch
-pr:
+pr: 510
 ---
 
 ## Contexte
@@ -30,10 +30,10 @@ Les audits avec les dépendances de développement signalent cette dépendance i
 
 ## Critères d'acceptation
 
-- [ ] Les deux audits par paquet ne signalent plus GHSA-p9q2-3w37-w9wr, GHSA-49wm-jrhm-7jr8 ni GHSA-2mvf-44v5-7m6v et ne révèlent aucune nouvelle alerte. Tout autre avis est consigné séparément.
-- [ ] Chaque paquet conserve une seule copie 11.x corrigée, sans dépendance invalide. La copie 5.1.9 du client, les manifestes, les surcharges et les résolutions sans rapport sont inchangés.
-- [ ] L’installation verrouillée et les contrôles des deux paquets passent. L’image serveur conserve la résolution corrigée après élagage. L’export ZIP et la restauration sur copie préservent les données et les photos.
-- [ ] Le précache public reste complet et sans code d’administration. Le chargement initial reste dans la limite de 140 000 octets gzip.
+- [x] Les deux audits par paquet ne signalent plus GHSA-p9q2-3w37-w9wr, GHSA-49wm-jrhm-7jr8 ni GHSA-2mvf-44v5-7m6v et ne révèlent aucune nouvelle alerte. Tout autre avis est consigné séparément.
+- [x] Chaque paquet conserve une seule copie 11.x corrigée, sans dépendance invalide. La copie 5.1.9 du client, les manifestes, les surcharges et les résolutions sans rapport sont inchangés.
+- [x] L’installation verrouillée et les contrôles des deux paquets passent. L’image serveur conserve la résolution corrigée après élagage. L’export ZIP et la restauration sur copie préservent les données et les photos.
+- [x] Le précache public reste complet et sans code d’administration. Le chargement initial reste dans la limite de 140 000 octets gzip.
 
 ## Tests à ajouter ou adapter
 
@@ -68,4 +68,10 @@ Après élagage de `prod-deps` sur Linux amd64 et arm64, la résolution depuis `
 
 Le fichier `sw.js`, les 20 URL uniques, leurs révisions et leurs contenus sont identiques. Le graphe public comprend six scripts initiaux (138 587 octets gzip sur 140 000), une feuille de style et trois scripts d’enregistrement. S’y ajoutent trois polices latines, quatre icônes, l’index, le manifeste et le script de thème. Les contrôles des exclusions et des règles CSS passent. Sur 411 fichiers, seule la carte `sw.js.map`, hors précache, change d’empreinte. Deux constructions du correctif y donnent des chemins temporaires Workbox différents.
 
-Restent à exécuter sur le commit final les vérifications ciblée et complète, dont les suites des deux paquets, la couverture, Smoke et les parcours Playwright. L’export ZIP via le conteneur, la restauration du WebP et le 404 du remplacement restent à confirmer sur pile isolée, puis la CI et la relecture indépendante.
+### 31 décembre 2026 — Vérification ciblée et clôture dans la [PR #510](https://github.com/Lulu300/carta-cocktail/pull/510)
+
+Sur `33cd858c852d6ea04b3e1da84b773f11adb21c11` propre contre `ddcabbc6b955f08dcc87cd7451baa488ea4a990e`, les 29 commandes du ciblé passent sans chemin hors périmètre. Les 558 tests Node, 3 658 tests backend et 3 367 tests frontend avec deux workers réussissent. Six cas du serveur exigent un volume sensible à la casse et sont ignorés localement.
+
+Les deux passages Smoke vérifient un export authentifié en HTTP 200, de type ZIP et non vide. Sur pile isolée, `backup.spec.ts` réimporte le même ZIP après ajout d’un cocktail et remplacement de la photo. L’ancienne session reçoit un 401, l’ajout disparaît, le nom et le chemin d’origine reviennent et le WebP servi retrouve ses octets initiaux. L’URL du remplacement renvoie 404.
+
+Les 88 exécutions Playwright réussissent. Les profils principal, menus, public et Pixel 7 comptent 467, 206, 345 et 344 départs, dont neuf connexions au total et quatre GET sans réponse amont après transmission d’octets par nginx. Aucun 429 réel ni départ hors fenêtre. Il reste au moins 133 places sur 600 par pile. La PR porte les résultats du complet, des couvertures et de la CI sur le dernier commit.
