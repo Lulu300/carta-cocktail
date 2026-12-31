@@ -371,6 +371,7 @@ describe('keyboard retry', () => {
     expect(name).toHaveFocus();
     expect(name).toHaveValue('Draft');
     expect(screen.queryByLabelText('New token') === null).toBe(true);
+    expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true })).toBe(false);
 
     mockApiResponse('get', path, [next]);
     const refresh = captureRequest('get', path);
