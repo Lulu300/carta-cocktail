@@ -25,6 +25,8 @@ const ambiguous: ImportEntityResolution = {
   ambiguousMatches: [havana, maison],
 };
 
+const NO_ROWS: ExistingRows = { categoryTypes: [], categories: [], units: [] };
+
 describe('entitySelection', () => {
   it.each([matched, missing])(
     'clears only the displayed choice after lost reuse ($status)',
@@ -62,6 +64,23 @@ describe('entitySelection', () => {
     ],
   ])('without a choice, %s', (_case, entity, type, expected) => {
     expect(entitySelection(entity, type, stock, undefined)).toMatchObject(expected);
+  });
+
+  it.each([
+    ['another bottle', matched, [maison], maison.id],
+    ['a creation', missing, [], undefined],
+  ])('offers %s without selecting it while the choice is required', (_case, entity, rows, id) => {
+    const held: EntityResolutionAction = { action: 'use_existing' };
+    expect(entitySelection(entity, 'bottles', rows, held, true)).toEqual({
+      choice: undefined,
+      options: rows,
+      suggestedId: id,
+      selectedId: '',
+    });
+    expect(matchStatusPresentation(entity, 'bottles', held, NO_ROWS)).toEqual({
+      tone: 'danger',
+      labelKey: 'cocktails.importWizard.chooseBottle',
+    });
   });
 
   it('shows the choice of the admin, not the suggestion', () => {

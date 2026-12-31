@@ -432,6 +432,90 @@ describe('importCocktailReducer', () => {
     });
   });
 
+  describe('SUMMARY_SHOWN', () => {
+    const entry = (key: string) => ({
+      ref: buildBottleRef({ key, line: Number(key), name: `Bottle ${key}` }),
+      status: 'missing' as const,
+      existingMatch: null,
+    });
+    const twoBottles: ImportPreviewResponse = { ...preview, bottles: [entry('0'), entry('1')] };
+    const match = (existingId: number): EntityResolutionAction => ({
+      action: 'use_existing',
+      existingId,
+    });
+    const create: EntityResolutionAction = { action: 'create', data: { name: 'Bottle 0' } };
+    const shown = (bottles: Record<string, EntityResolutionAction>): CocktailImportAction => ({
+      type: 'SUMMARY_SHOWN',
+      bottles,
+    });
+    const atSummary = run(
+      loaded('Mojito', 'Punch'),
+      { type: 'PREVIEW_OK', readsBeforePreview: 0, preview: twoBottles },
+      { type: 'NEXT' },
+    );
+    const choose = (bottles: Record<string, EntityResolutionAction>): CocktailImportAction => ({
+      type: 'RESOLUTIONS_CHANGED',
+      preview: twoBottles,
+      resolutions: { ...emptyResolutions(), bottles },
+    });
+    const returned = run(atSummary, shown({ 0: match(1), 1: create }), shown({ 0: match(2) }));
+
+    it.each([
+      ['another bottle', match(2)],
+      ['a creation', create],
+    ])('asks for a choice when %s replaces the match shown', (_case, proposal) => {
+      const state = run(
+        atSummary,
+        shown({ 0: match(1), 1: match(3) }),
+        shown({ 0: proposal, 1: match(3) }),
+      );
+      expect(state.step).toBe('resolve');
+      expect([...state.requiredChoices]).toEqual(['0']);
+      expect(state.resolutions).toBe(atSummary.resolutions);
+    });
+
+    it.each<[string, EntityResolutionAction, EntityResolutionAction | undefined]>([
+      ['the same match', match(1), match(1)],
+      ['a creation replaced by a match', create, match(1)],
+      ['a match that became ambiguous', match(1), undefined],
+      ['a choice of the admin', { ...match(1), explicit: true }, match(2)],
+    ])('stays on the summary for %s', (_case, before, after) => {
+      const state = run(atSummary, shown({ 0: before }), shown(after ? { 0: after } : {}));
+      expect(state.step).toBe('confirm');
+      expect(state.requiredChoices.size).toBe(0);
+    });
+
+    it('compares with the last proposal shown, and starts over on each visit', () => {
+      const updated = run(atSummary, shown({ 0: create }), shown({ 0: match(1) }));
+      expect(run(updated, shown({ 0: match(2) })).step).toBe('resolve');
+      const back = run(updated, { type: 'BACK' }, { type: 'NEXT' }, shown({ 0: match(2) }));
+      expect(back.step).toBe('confirm');
+    });
+
+    it('keeps the choice required until the admin makes it on this occurrence', () => {
+      const others = run(returned, choose({ 0: match(2), 1: { ...create, explicit: true } }));
+      expect([...others.requiredChoices]).toEqual(['0']);
+      const opened = run(returned, choose({ 0: { action: 'use_existing', explicit: true } }));
+      expect([...opened.requiredChoices]).toEqual(['0']);
+      const chosen = run(others, choose({ 0: { ...match(2), explicit: true } }));
+      expect(chosen.requiredChoices.size).toBe(0);
+    });
+
+    it('keeps it through a new preview of the same reference only', () => {
+      const again = { type: 'PREVIEW_OK', readsBeforePreview: 0 } as const;
+      expect([...run(returned, { ...again, preview: twoBottles }).requiredChoices]).toEqual(['0']);
+      const other = { ...twoBottles, bottles: [{ ...entry('0'), ref: entry('1').ref }] };
+      expect(run(returned, { ...again, preview: other }).requiredChoices.size).toBe(0);
+    });
+
+    it('does not carry it over to another recipe', () => {
+      expect(run(returned, { type: 'SKIP' }).requiredChoices.size).toBe(0);
+      expect(
+        run(returned, { type: 'LOADED', recipes: [recipe('Negroni')] }).requiredChoices.size,
+      ).toBe(0);
+    });
+  });
+
   it('moves to the confirmation only from the resolve step', () => {
     expect(run(loaded('Mojito'), { type: 'NEXT' }).step).toBe('upload');
     expect(run(loaded('Mojito'), ...toConfirm).step).toBe('confirm');
