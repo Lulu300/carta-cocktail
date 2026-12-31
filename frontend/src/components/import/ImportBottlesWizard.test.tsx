@@ -24,6 +24,7 @@ import { renderWithFeedback } from '../../test/feedback';
 import { buildBottle, buildCategory, buildCategoryType } from '../../test/factories';
 import {
   captureRequest,
+  captureUploads,
   holdApiResponse,
   readJsonObject,
   errorResponse,
@@ -249,20 +250,32 @@ describe('ImportBottlesWizard', () => {
   it('sends a CSV export, byte order mark included, unchanged to the preview', async () => {
     const user = userEvent.setup();
     mockPreview(samplePreview);
-    const preview = captureRequest('post', '/api/bottles/import/preview');
-    // Node's fetch drops the bytes of a jsdom File: the file is checked where the client adds it to the form
+    const path = '/api/bottles/import/preview';
+    const preview = captureRequest('post', path);
+    const uploads = captureUploads(path);
     const append = vi.spyOn(FormData.prototype, 'append');
     render(<ImportBottlesWizard onClose={() => undefined} />);
 
-    const file = new File(['\uFEFFname;capacityMl\nHavana;700'], 'bottles-2026-10-12.csv', {
+    const csv = '\uFEFFname;capacityMl\nHavana;700';
+    const file = new File([csv], 'bottles-2026-10-12.csv', {
       type: 'text/csv',
     });
     await user.upload(fileInput(), file);
     await user.click(screen.getByText('Next'));
 
-    expect(await preview.body).toContain('name="file"');
-    // The very File picked, byte order mark included: not a re-encoded copy
+    await screen.findByText('Rhum');
+    // Check the selection separately from the bytes that reached the preview endpoint.
     expect(append).toHaveBeenCalledWith('file', file);
+    expect(append.mock.calls[0]?.[1]).toBe(file);
+    expect(await preview.body).toContain('name="file"');
+    expect(uploads()).toEqual([
+      {
+        field: 'file',
+        name: file.name,
+        type: file.type,
+        bytes: Uint8Array.from(new TextEncoder().encode(csv)),
+      },
+    ]);
   });
 
   it('transitions to the resolve step after successful preview', async () => {

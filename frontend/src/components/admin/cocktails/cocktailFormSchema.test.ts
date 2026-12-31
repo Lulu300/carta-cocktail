@@ -7,10 +7,12 @@ import {
   fromCocktail,
   sameRecipe,
   newIngredientRow,
+  refusedPreferences,
   toCocktailInput,
   type CocktailFormValues,
   type IngredientRowValues,
   isKeptStoredDefect,
+  withoutRowPreferences,
 } from './cocktailFormSchema';
 
 const EMPTY_ROW: IngredientRowValues = {
@@ -45,6 +47,14 @@ it('ignores only the order of preferences when comparing recipe drafts', () => {
   expect(sameRecipe(initial, { ...initial, instructions: [...steps].reverse() })).toBe(false);
 });
 
+it('distinguishes a cleared quantity from an untouched or filled one', () => {
+  const withQuantity = (quantity: number | null) => formWith([{ ...EMPTY_ROW, quantity }]);
+  const cleared = withQuantity(Number.NaN);
+  expect(sameRecipe(cleared, structuredClone(cleared))).toBe(true);
+  expect(sameRecipe(cleared, withQuantity(null))).toBe(false);
+  expect(sameRecipe(cleared, withQuantity(2))).toBe(false);
+});
+
 /** Error messages by path, e.g. { 'ingredients.0.bottleId': 'validation.sourceRequired' }. */
 function errorsOf(values: CocktailFormValues): Record<string, string> {
   const result = cocktailFormSchema.safeParse(values);
@@ -53,6 +63,66 @@ function errorsOf(values: CocktailFormValues): Record<string, string> {
     result.error.issues.map((issue) => [issue.path.join('.'), issue.message]),
   );
 }
+
+describe('refusedPreferences', () => {
+  const gin: IngredientRowValues = {
+    ...EMPTY_ROW,
+    sourceType: 'CATEGORY',
+    categoryId: 1,
+    preferredBottleIds: [7, 8],
+  };
+  const sent = { ids: ['a', 'b'], rows: [gin, gin] };
+  const refusal = (line: number, id = 7, field = 'preferredBottleIds') => ({ line, field, id });
+
+  it('groups the refused bottles by row, whatever the order of the refusal', () => {
+    const references = [refusal(1), refusal(0, 1, 'unitId'), refusal(0, 8), refusal(1, 8)];
+    expect(refusedPreferences([...references, refusal(1)], sent, sent)).toEqual(
+      new Map([
+        ['b', new Set([7, 8])],
+        ['a', new Set([8])],
+      ]),
+    );
+  });
+
+  it('follows a row that moved, never the one that took its place', () => {
+    const moved = { ids: ['b', 'c', 'a'], rows: [gin, gin, gin] };
+    expect(refusedPreferences([refusal(0)], sent, moved)).toEqual(new Map([['a', new Set([7])]]));
+    const replaced = { ids: ['c', 'b'], rows: [gin, gin] };
+    expect(refusedPreferences([refusal(0)], sent, replaced).size).toBe(0);
+  });
+
+  it.each<[string, Partial<IngredientRowValues>]>([
+    ['another category', { categoryId: 2 }],
+    ['another source', { sourceType: 'INGREDIENT' }],
+  ])('leaves out a row that now has %s', (_case, change) => {
+    const draft = { ...sent, rows: [{ ...gin, ...change }, gin] };
+    expect(refusedPreferences([refusal(0)], sent, draft).size).toBe(0);
+  });
+
+  it('keeps a preference unticked since then, which can be ticked again', () => {
+    const draft = { ...sent, rows: [{ ...gin, preferredBottleIds: [8] }, gin] };
+    expect(refusedPreferences([refusal(0)], sent, draft)).toEqual(new Map([['a', new Set([7])]]));
+  });
+
+  it('ties nothing when the rows cannot be told apart', () => {
+    expect(refusedPreferences([refusal(2), refusal(0, 9)], sent, sent).size).toBe(0);
+    const partial = { ids: ['a'], rows: [gin, gin] };
+    expect(refusedPreferences([refusal(0)], partial, sent).size).toBe(0);
+    expect(refusedPreferences([refusal(0)], sent, partial).size).toBe(0);
+  });
+
+  it('takes a bottle out of the row and of the line it was loaded from', () => {
+    const loaded = { ...gin, quantity: 0 };
+    const row = { ...loaded, storedLine: loaded };
+    const updated = withoutRowPreferences(row, new Set([7]));
+    expect(updated).toMatchObject({
+      preferredBottleIds: [8],
+      storedLine: { preferredBottleIds: [8] },
+    });
+    expect(isKeptStoredDefect(updated)).toBe(true);
+    expect(withoutRowPreferences(gin, new Set([9]))).toBe(gin);
+  });
+});
 
 describe('cocktailFormSchema', () => {
   it.each<[SourceType, Partial<IngredientRowValues>]>([

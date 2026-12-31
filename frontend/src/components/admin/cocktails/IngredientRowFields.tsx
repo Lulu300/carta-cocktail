@@ -1,12 +1,27 @@
-import { useId, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type SyntheticEvent,
+} from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
+import { useBottleDeletions } from '../../../queries/bottles';
+import Button from '../../ui/Button';
 import IconButton from '../../ui/IconButton';
 import Input from '../../ui/Input';
 import Select from '../../ui/Select';
 import { SOURCE_KEYS, SOURCE_TYPES, type Bottle, type SourceType } from '../../../types';
-import { isKeptStoredDefect, isSourceType, type CocktailFormValues } from './cocktailFormSchema';
+import {
+  isKeptStoredDefect,
+  isSourceType,
+  withoutRowPreferences,
+  type CocktailFormValues,
+} from './cocktailFormSchema';
 import { hasStock, type RecipeLists } from './recipeLists';
 import { useErrorText } from './useErrorText';
 
@@ -24,6 +39,9 @@ const SOURCE_HELP_KEYS: Record<SourceType, string> = {
 };
 
 const CONTROL_CLASSES = 'min-w-0 px-2 py-1.5 text-sm';
+
+const PREFERENCE_BOXES = 'input[type="checkbox"]';
+const PREFERENCE_CONTROLS = `${PREFERENCE_BOXES}, button[value]`;
 
 /** What the preferred bottles say: their effect, or why the category has none to tick. */
 function preferredHelpKey(bottlesInCategory: number, tickableBottles: number): string {
@@ -69,49 +87,153 @@ function sourceOptions(
   }
 }
 
+/** The box of a preferred bottle, or the button that removes it. Both hold its id as value. */
+type PreferenceControl = HTMLInputElement | HTMLButtonElement;
+
+/** The control of a preferred bottle that has the focus in this row, if any. */
+function focusedPreference(row: HTMLElement | null): PreferenceControl | undefined {
+  const active = document.activeElement;
+  if (!row?.contains(active) || !active?.matches(PREFERENCE_CONTROLS)) return;
+  return active as PreferenceControl;
+}
+
 /**
  * Unticking a box may remove it from the page while it shows the focus. As when a toast closes
  * (Toaster), the focus moves before that, or it would fall back to the body: to the next box,
  * else the previous one, else the unit of the line. The delete button is nearer than the unit,
- * but a second press of Space would remove the line.
+ * but a second press of Space would remove the line. The same goes for the button that removes a
+ * refused bottle, and for the other such buttons of the line.
  */
-function moveFocusOffBox(
-  { target: box, nativeEvent }: ChangeEvent<HTMLInputElement>,
+function moveFocusOff(
+  { currentTarget: control, nativeEvent }: SyntheticEvent<PreferenceControl>,
   unitName: string,
 ) {
   // focus() may scroll the page, which a click or a tap must not do. A box reached with Tab still
   // matches :focus-visible when it is clicked, but the click then has a positive count (`detail`).
   // No count, or zero, does not prove that the keyboard was used: :focus-visible alone decides.
   const hasClickCount = nativeEvent instanceof UIEvent && nativeEvent.detail > 0;
-  if (hasClickCount || !box.matches(':focus-visible')) return;
-  const boxes = [...(box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input') ?? [])];
-  const index = boxes.indexOf(box);
+  if (hasClickCount || !control.matches(':focus-visible')) return;
+  focusNeighbour(control, unitName);
+}
+
+function focusNeighbour(
+  control: PreferenceControl,
+  unitName: string,
+  excluded?: ReadonlySet<number>,
+  // Given for a control that already left the page
+  row: HTMLElement | null = control.closest('li'),
+) {
+  // Two confirmations can precede the same render. Skip neighbours about to disappear too.
+  const inputs = row?.querySelectorAll<HTMLInputElement>(PREFERENCE_BOXES) ?? [];
+  const boxes = [...inputs].filter(
+    (input) => input === control || !excluded?.has(Number(input.value)),
+  );
+  // The removal buttons come after every box: the last box is the one before them.
+  const index = control instanceof HTMLInputElement ? boxes.indexOf(control) : boxes.length;
   // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
-  const target = boxes[index + 1] ?? boxes[index - 1] ?? box.form?.elements.namedItem(unitName);
-  if (target instanceof HTMLElement) target.focus();
+  const unit = row?.querySelector<HTMLElement>(`[name="${unitName}"]`);
+  (boxes[index + 1] ?? boxes[index - 1] ?? unit)?.focus();
+}
+
+/**
+ * Enter removes a refused bottle as the key goes down, and the focus moves to a box or the unit.
+ * Held down, the key would then submit the form from there: one gesture must not remove and save.
+ * Only the repeats of that press are stopped, wherever the focus went. The next press is free.
+ */
+function stopHeldEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key !== 'Enter') return;
+  // Held down since another control: that press was not meant for this button.
+  if (event.repeat) {
+    event.preventDefault();
+    return;
+  }
+  const page = event.currentTarget.ownerDocument;
+  const release = () => {
+    page.removeEventListener('keydown', onKeyDown, true);
+    page.removeEventListener('keyup', onKeyUp, true);
+  };
+  const onKeyDown = (next: globalThis.KeyboardEvent) => {
+    if (next.key !== 'Enter') return;
+    if (next.repeat) next.preventDefault();
+    // The release went to another window: this is already a new press.
+    else release();
+  };
+  const onKeyUp = (next: globalThis.KeyboardEvent) => {
+    if (next.key === 'Enter') release();
+  };
+  page.addEventListener('keydown', onKeyDown, true);
+  page.addEventListener('keyup', onKeyUp, true);
 }
 
 interface IngredientRowFieldsProps {
   index: number;
   lists: RecipeLists;
+  /** Preferred bottles of this row the server did not find, with the last attempt that said so. */
+  refused?: ReadonlyMap<number, number>;
+  /** The last failed save: a bottle it did not name was refused by an earlier one. */
+  attempt: number;
   onRemove: () => void;
 }
 
 /** One recipe line: its source, the bottle, category or ingredient, the quantity and the unit. */
-export default function IngredientRowFields({ index, lists, onRemove }: IngredientRowFieldsProps) {
+export default function IngredientRowFields({
+  index,
+  lists,
+  refused,
+  attempt,
+  onRemove,
+}: IngredientRowFieldsProps) {
   const { t } = useTranslation();
   const localize = useLocalizedName();
   const errorText = useErrorText();
   const errorId = useId();
   const helpId = useId();
   const preferredHelpId = useId();
+  const refusedId = useId();
   const {
     control,
+    getValues,
     register,
     setValue,
     formState: { errors },
   } = useFormContext<CocktailFormValues>();
   const path = `ingredients.${index}` as const;
+  const deletions = useBottleDeletions();
+  const excluded = useSyncExternalStore(deletions.subscribe, deletions.getSnapshot);
+  const element = useRef<HTMLLIElement>(null);
+  useLayoutEffect(
+    () =>
+      deletions.subscribe((id) => {
+        const active = focusedPreference(element.current);
+        if (active && Number(active.value) === id)
+          focusNeighbour(active, `${path}.unitId`, deletions.getSnapshot());
+      }),
+    [deletions, path],
+  );
+
+  // Reading the stock again swaps the box of a refused bottle for its removal button, or back.
+  // React runs this cleanup before the control leaves the page, while it still has the focus.
+  const lostFocus = useRef<PreferenceControl>(undefined);
+  const watchFocus = useCallback(
+    (control: PreferenceControl | null) => () => {
+      if (control && document.activeElement === control) lostFocus.current = control;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const lost = lostFocus.current;
+    lostFocus.current = undefined;
+    if (!lost || document.activeElement !== document.body) return;
+    const controls = element.current?.querySelectorAll<PreferenceControl>(PREFERENCE_CONTROLS);
+    const same = [...(controls ?? [])].find(({ value }) => value === lost.value);
+    if (same) same.focus({ preventScroll: true });
+    // Not removed by hand: the refusal itself is gone, as after a change of session.
+    else if (
+      lost instanceof HTMLButtonElement &&
+      getValues(`${path}.preferredBottleIds`).includes(Number(lost.value))
+    )
+      focusNeighbour(lost, `${path}.unitId`, undefined, element.current);
+  });
   const row = useWatch({ control, name: path });
   const { sourceType, categoryId, bottleId } = row;
   const isKnownSource = isSourceType(sourceType);
@@ -137,10 +259,27 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
     clearPreferredBottles();
   };
 
-  const categoryBottles = lists.bottles.filter((bottle) => bottle.categoryId === categoryId);
+  const isCategory = sourceType === 'CATEGORY';
+  const choices = excluded.size
+    ? lists.bottles.filter((bottle) => !excluded.has(bottle.id))
+    : lists.bottles;
+  const refusedIds = row.preferredBottleIds.filter((id) => isCategory && refused?.has(id));
+  const hasBox = (id: number) => categoryId != null && choices.some((bottle) => bottle.id === id);
+  const refusedTextId = (id: number) => `${refusedId}-${id}`;
+
+  /** Takes the refused bottle out of this row alone, and says what is left to prefer. */
+  const withoutRefused = (id: number): number[] => {
+    // A delayed event can still hold the previous row.
+    const current = getValues(path);
+    const updated = withoutRowPreferences(current, new Set([id]));
+    // The loaded line loses it too: a defect it already had can still be saved as is.
+    if (updated.storedLine !== current.storedLine)
+      setValue(`${path}.storedLine`, updated.storedLine);
+    return updated.preferredBottleIds;
+  };
 
   return (
-    <li className="bg-surface-2 rounded-control p-3 space-y-2">
+    <li ref={element} className="bg-surface-2 rounded-control p-3 space-y-2">
       <div className="grid gap-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_5.5rem_5.5rem_auto] md:items-center">
         <Select
           aria-label={t('cocktails.sourceType')}
@@ -231,16 +370,17 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
         <p className="text-xs text-warning">{t('cocktails.storedDefect')}</p>
       )}
 
-      {sourceType === 'CATEGORY' && categoryId != null && (
+      {isCategory && categoryId != null && (
         <Controller
           control={control}
           name={`${path}.preferredBottleIds`}
           render={({ field }) => {
+            const categoryBottles = choices.filter((bottle) => bottle.categoryId === categoryId);
             // A preferred bottle stays listed when it is empty or was moved to another category,
             // so it can be unticked. No other bottle of another category is offered.
             const isMoved = (bottle: Bottle) => bottle.categoryId !== categoryId;
             const isOffered = (bottle: Bottle) => !isMoved(bottle) && hasStock(bottle);
-            const listedBottles = lists.bottles.filter(
+            const listedBottles = choices.filter(
               (bottle) => field.value.includes(bottle.id) || isOffered(bottle),
             );
             const movedCount = listedBottles.filter(isMoved).length;
@@ -255,15 +395,29 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
                   {listedBottles.map((bottle) => (
                     <label key={bottle.id} className="flex items-center gap-1 text-xs text-fg">
                       <input
+                        ref={watchFocus}
                         type="checkbox"
+                        value={bottle.id}
                         checked={field.value.includes(bottle.id)}
+                        aria-describedby={
+                          refusedIds.includes(bottle.id) ? refusedTextId(bottle.id) : undefined
+                        }
                         onChange={(event) => {
+                          // A delayed event can still hold the previous field and stock.
+                          const current = getValues(field.name);
                           if (event.target.checked) {
-                            field.onChange([...field.value, bottle.id]);
+                            const latest = deletions.currentChoice(bottle.id);
+                            if (!latest || !isOffered(latest) || current.includes(bottle.id))
+                              return;
+                            field.onChange([...current, bottle.id]);
                             return;
                           }
-                          if (!isOffered(bottle)) moveFocusOffBox(event, `${path}.unitId`);
-                          field.onChange(field.value.filter((id) => id !== bottle.id));
+                          if (!isOffered(bottle)) moveFocusOff(event, `${path}.unitId`);
+                          field.onChange(
+                            refused?.has(bottle.id)
+                              ? withoutRefused(bottle.id)
+                              : current.filter((id) => id !== bottle.id),
+                          );
                         }}
                         className="accent-accent"
                       />
@@ -280,6 +434,42 @@ export default function IngredientRowFields({ index, lists, onRemove }: Ingredie
             );
           }}
         />
+      )}
+      {isCategory && (
+        // On the page before its text, or screen readers may not announce it
+        <div role="status" className="space-y-1 pl-2 empty:sr-only">
+          {refusedIds.map((id) => (
+            <div key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {/* A new element for each refusal, so that the same words are announced again */}
+              <p key={refused?.get(id)} id={refusedTextId(id)} className="text-xs text-danger">
+                {t(
+                  refused?.get(id) === attempt
+                    ? 'cocktails.preferenceNotFound'
+                    : 'cocktails.preferenceNotFoundEarlier',
+                  { id },
+                )}
+              </p>
+              {!hasBox(id) && (
+                <Button
+                  ref={watchFocus}
+                  value={id}
+                  variant="secondary"
+                  size="sm"
+                  // Tab scrolls the button into view, not its 4 px outline
+                  className="scroll-my-[5px]"
+                  aria-describedby={refusedTextId(id)}
+                  onKeyDown={stopHeldEnter}
+                  onClick={(event) => {
+                    moveFocusOff(event, `${path}.unitId`);
+                    setValue(`${path}.preferredBottleIds`, withoutRefused(id), dirty);
+                  }}
+                >
+                  {t('cocktails.removePreference')}
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </li>
   );
