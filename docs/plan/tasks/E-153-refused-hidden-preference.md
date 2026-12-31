@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: in-progress
+status: review
 owner: agent
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, docs/plan/tasks/E-154-recipe-save-no-answer.md, docs/plan/tasks/E-155-toast-keyboard-focus.md]
@@ -169,3 +169,7 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Limites actuelles. Ces relevés remplacent les contrôles Chromium annoncés plus haut comme restant à faire. La description accessible est vérifiée, mais aucune annonce n’a été écoutée avec un lecteur d’écran. Le renouvellement local du jeton et le stockage bloqué n’ont pas été essayés dans un navigateur. Un seul moteur sans fenêtre, sans serveur réel. Restent aussi la vérification complète et une relecture indépendante du commit final. Les critères restent ouverts.
 - 2026-12-31 — Décision du propriétaire sur la quantité 0. Réponse exacte : « Oui, garder le zéro si le seul changement est le retrait confirmé de la n° 7 (recommandé) ». Condition de reprise remplie, retour à `in-progress` et `owner: agent`. La règle vaut pour toute bouteille que le serveur refuse sur la ligne, pas pour ce seul numéro. Un critère est ajouté et le test 8 est précisé.
 - 2026-12-31 — Le propriétaire a aussi répondu pour le suivi [E-154](E-154-recipe-save-no-answer.md), qui passe à `todo`. Son activation attend la fusion d’E-153 et le recalcul du lot.
+- 2026-12-31 — Reproduction dans `66d34139`, après la décision consignée dans `683bf625` et avant la correction. 5 des 19 nouveaux essais échouent. Les 14 autres sont des témoins, surtout des modifications qui doivent rester soumises à la validation stricte.
+- 2026-12-31 — Correction dans `a0f48f78`. Quand le refus nomme une préférence envoyée par cette ligne et déjà décochée, l’éditeur la retire aussi de `storedLine`, la copie de la ligne chargée. La règle d’E-06 ne change pas : la ligne garde son défaut seulement si elle est identique à cette copie. La sélection, la quantité et la garde de sortie ne changent pas. Rien n’est annoncé ni envoyé. Deux témoins de relecture de la recette s’ajoutent aux essais.
+- 2026-12-31 — Limites de cette correction. Une réponse perdue, un 429, un 400 qui ne nomme pas la bouteille, une autre session ou une ligne remplacée ne confirment rien. L’absence du stock non plus. Si la bouteille est recochée après ce refus, la ligne redemande une quantité, comme après un retrait par le bouton. La décocher de nouveau rétablit le zéro. Essais sous jsdom avec une API simulée, sans navigateur sur cette révision.
+- 2026-12-31 — Les relevés Chromium antérieurs portent sur `2cc1f7e7` et `a3f2940a`, avant cette correction. Restent un lecteur d’écran, la vérification complète et une nouvelle relecture indépendante. Les critères restent ouverts.
