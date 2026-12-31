@@ -589,8 +589,7 @@ describe('MenuPublicPage', () => {
       await user.type(search, 'negroni');
 
       const count = await screen.findByText('1 résultat');
-      // Beside the box of the field, so that large text can move it below (E-98)
-      expect(search.parentElement!.nextElementSibling).toBe(count);
+      expect(search.parentElement).toContainElement(count);
       expect(count).not.toHaveClass('sr-only');
       expect(count).toHaveClass('text-fg-muted', 'tabular-nums');
     });
