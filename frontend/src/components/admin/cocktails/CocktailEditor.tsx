@@ -9,12 +9,14 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
+import { Controller, FormProvider, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { useBottleDeletions } from '../../../queries/bottles';
+import { readUnknownReferences } from '../../../services/importErrors';
+import { readSessionToken, sessionGeneration } from '../../../services/sessionToken';
 import type { Cocktail, CocktailAvailability, CocktailDetail, CocktailInput } from '../../../types';
 import {
   useCocktailReads,
@@ -42,10 +44,15 @@ import {
   cocktailFormSchema,
   fieldsToRefresh,
   fromCocktail,
+  refusedPreferences,
   sameRecipe,
   toCocktailInput,
   withoutDeletedPreferences,
+  withoutRowPreferences,
   type CocktailFormValues,
+  type IdentifiedRows,
+  type IngredientRowValues,
+  type RefusedRows,
   type ValidCocktailForm,
 } from './cocktailFormSchema';
 import type { RecipeLists } from './recipeLists';
@@ -62,10 +69,22 @@ interface CocktailEditorProps {
   lists: RecipeLists;
 }
 
+function currentLogin(): number {
+  // Reading the token first notices a login replaced by another tab.
+  readSessionToken();
+  return sessionGeneration;
+}
+
+/** The rows as they were when Save was clicked, and the login that sent them. */
+interface SentRows extends IdentifiedRows {
+  login: number;
+}
+
 interface RecipeSubmission {
   id: number | undefined;
   data: () => CocktailInput;
   sent: CocktailFormValues;
+  rows: SentRows;
   deleted: ReadonlySet<number>;
   after: number;
 }
@@ -149,6 +168,90 @@ function draftRevision(draft: CocktailFormValues, removal?: AutomaticRemoval) {
   return removal && sameRecipe(removal.result, draft) ? removal.revision : draft;
 }
 
+interface SessionRefusals extends RefusedRows {
+  login: number;
+}
+
+/** What a login was told is never shown to the next one. */
+function refusalsOf(login: number, previous: SessionRefusals): SessionRefusals {
+  return previous.login === login ? previous : { ...previous, rows: new Map(), login };
+}
+
+/**
+ * The preferred bottles the server refused, tied to the rows that sent them. Kept apart from the
+ * form values, they change neither what the admin chose nor the exit question.
+ */
+function useRefusedPreferences({
+  getValues,
+  setValue,
+}: Pick<UseFormReturn<CocktailFormValues>, 'getValues' | 'setValue'>) {
+  // Null once the editor is left: a late refusal then has no row to go to.
+  const rowIds = useRef<readonly string[]>(null);
+  const [refusal, setRefusal] = useState<SessionRefusals>(() => ({
+    rows: new Map(),
+    attempt: 0,
+    login: currentLogin(),
+  }));
+
+  // Another tab can sign out or in while the editor stays open.
+  useEffect(() => {
+    const check = () => {
+      const login = currentLogin();
+      setRefusal((previous) => refusalsOf(login, previous));
+    };
+    window.addEventListener('storage', check);
+    return () => window.removeEventListener('storage', check);
+  }, []);
+
+  /**
+   * A box unticked during the save left the loaded line as it was: nothing had confirmed the
+   * removal yet. The refusal does, so a defect of that line can still be saved as is.
+   */
+  function confirmRemovals(rowId: string, ids: ReadonlySet<number>) {
+    const index = rowIds.current?.indexOf(rowId) ?? -1;
+    const row = getValues('ingredients')[index];
+    if (!row) return;
+    const removed = new Set([...ids].filter((id) => !row.preferredBottleIds.includes(id)));
+    const { storedLine } = withoutRowPreferences(row, removed);
+    if (storedLine !== row.storedLine) setValue(`ingredients.${index}.storedLine`, storedLine);
+  }
+
+  return {
+    rowIds,
+    refusal,
+    identify: (rows: readonly IngredientRowValues[]): SentRows => ({
+      ids: rowIds.current ?? [],
+      rows,
+      login: currentLogin(),
+    }),
+    record(error: unknown, sent: SentRows) {
+      if (!rowIds.current) return;
+      const login = currentLogin();
+      // A late answer to the previous login neither marks nor dates anything.
+      if (sent.login !== login) {
+        setRefusal((previous) => refusalsOf(login, previous));
+        return;
+      }
+      const draft = { ids: rowIds.current, rows: getValues('ingredients') };
+      const named = refusedPreferences(readUnknownReferences(error), sent, draft);
+      named.forEach((ids, rowId) => confirmRemovals(rowId, ids));
+      setRefusal((previous) => {
+        const known = refusalsOf(login, previous);
+        const attempt = known.attempt + 1;
+        // A failure that does not name a bottle refused before leaves it to an earlier attempt.
+        const rows = new Map(known.rows);
+        for (const [rowId, ids] of named) {
+          const bottles = new Map(rows.get(rowId));
+          ids.forEach((id) => bottles.set(id, attempt));
+          rows.set(rowId, bottles);
+        }
+        return { rows, attempt, login };
+      });
+    },
+    clear: () => setRefusal((previous) => ({ ...previous, rows: new Map() })),
+  };
+}
+
 function useRecipeForm(cocktail?: CocktailDetail) {
   // The POST can finish before history restores and replaces the creation entry.
   const recipeId = useRef(cocktail?.id);
@@ -178,6 +281,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   });
   const { getValues, setValue, reset, resetDefaultValues } = form;
   const { isSubmitting } = form.formState;
+  const refusals = useRefusedPreferences(form);
   const draft = useWatch({ control: form.control, compute: (values) => ({ ...values }) });
   const [automatic, setAutomatic] = useState<AutomaticRemoval>();
   const rememberRemoval = useEffectEvent(
@@ -274,8 +378,9 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     refreshFields(original, values, failed);
   }, [values, acceptReference, isSubmitting, refreshFields, read]);
 
-  function recordFailure(error: unknown, { id, sent, deleted, after }: RecipeSubmission) {
+  function recordFailure(error: unknown, { id, sent, rows, deleted, after }: RecipeSubmission) {
     writing.current = undefined;
+    refusals.record(error, rows);
     if (id === undefined) return;
     const refused = isConfirmedRefusal(error);
     if (refused && !failedSubmission.current && !deleted.size) return;
@@ -300,6 +405,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     recipeId.current = saved.id;
     writing.current = undefined;
     failedSubmission.current = undefined;
+    refusals.clear();
     setAwaitingRead(false);
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
     acceptReference(confirmed, true);
@@ -325,6 +431,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     // Validation is asynchronous. Keep confirmations for this submission
     // even if a fresh stock read has already replaced the old choices.
     const sent = structuredClone(getValues());
+    const rows = refusals.identify(sent.ingredients);
     const pending = trackSubmission(deletions);
     const { deleted } = pending;
     submission.current = pending;
@@ -336,6 +443,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         const snapshot: RecipeSubmission = {
           id: recipeId.current,
           sent: withoutDeletedPreferences(sent, deleted),
+          rows,
           deleted,
           after: Infinity,
           data() {
@@ -365,6 +473,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     recordFailure,
     awaitingRead,
     baseline,
+    refusals,
   };
 }
 
@@ -392,6 +501,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     baseline,
     recordFailure,
     awaitingRead,
+    refusals,
   } = useRecipeForm(cocktail);
   const {
     control,
@@ -492,7 +602,12 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
           <div role="status" className="text-sm text-fg empty:sr-only">
             {removals > 0 && <p key={removals}>{t('cocktails.preferenceRemoved')}</p>}
           </div>
-          <IngredientsFields lists={lists} availability={availability} />
+          <IngredientsFields
+            lists={lists}
+            availability={availability}
+            rowIds={refusals.rowIds}
+            refusal={refusals.refusal}
+          />
           <InstructionsFields />
 
           <div className="flex justify-end gap-3">

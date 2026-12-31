@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { root, snapshot } from './changes.mjs';
 import { planChecks } from './checks.mjs';
+import { isolateBrowsers, verifiedBrowsers } from './playwright.mjs';
 import { findTask } from './task.mjs';
 
 function checkSuite(argv) {
@@ -146,14 +147,16 @@ async function verify(report) {
   if (values.full) env.CI = 'true';
   // An inherited cache is shared with other sessions: keep Chromium inside the worktree, and stop
   // Playwright from removing the revisions it considers unused.
-  env.PLAYWRIGHT_BROWSERS_PATH = '0';
-  env.PLAYWRIGHT_SKIP_BROWSER_GC = '1';
+  isolateBrowsers(env);
   // Left in the shell after a manual launch, either one would verify only a part of the journeys
   delete env.E2E_PROFILE;
   delete env.E2E_BROWSER;
+  const browsers = report.e2e.selection === 'none' ? null : verifiedBrowsers(root);
   for (const command of report.commands) {
     try {
+      const finish = browsers?.prepare(command, env);
       await execute(command, env);
+      finish?.();
     } catch (error) {
       command.status = 'failed';
       throw error;

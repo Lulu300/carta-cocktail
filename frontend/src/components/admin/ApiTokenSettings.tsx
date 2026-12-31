@@ -182,6 +182,8 @@ function TokenControls({
   const tokens = useApiTokens(session);
   const createToken = useCreateApiToken(session);
   const revokeToken = useRevokeApiToken(session);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const guardedRetry = useRef<Promise<unknown> | null>(null);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>('READ_ONLY');
   const [lifetime, setLifetime] = useState<Lifetime>(DEFAULT_API_TOKEN_LIFETIME_DAYS);
@@ -190,6 +192,22 @@ function TokenControls({
   useUnsavedChanges(name !== '', name);
   useUnsavedChanges(scope !== defaults.scope, scope);
   useUnsavedChanges(lifetime !== defaults.lifetime, lifetime);
+
+  const releaseRetryGuard = () => {
+    guardedRetry.current = null;
+  };
+
+  const retryFromKeyboard = (retry: () => Promise<unknown>) => {
+    // Retry disappears or becomes disabled. Move focus before starting the read.
+    const input = nameInput.current;
+    input?.focus();
+    const request = retry();
+    if (!input || document.activeElement !== input) return;
+    guardedRetry.current = request;
+    void request.finally(() => {
+      if (guardedRetry.current === request) releaseRetryGuard();
+    });
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,9 +263,20 @@ function TokenControls({
           required
         >
           <Input
+            ref={nameInput}
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onBlur={releaseRetryGuard}
+            onChange={(e) => {
+              releaseRetryGuard();
+              setName(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              // A held key can outlast the read. A second press is ambiguous only
+              // while the retry still owns the untouched field.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              if (e.repeat || guardedRetry.current) e.preventDefault();
+            }}
             maxLength={MAX_API_TOKEN_NAME_LENGTH}
             required
           />
@@ -288,7 +317,11 @@ function TokenControls({
 
       <hr className="border-line my-6" />
 
-      <QueryError query={tokens} label={t('settings.apiTokens.title')} />
+      <QueryError
+        query={tokens}
+        label={t('settings.apiTokens.title')}
+        onKeyboardRetry={retryFromKeyboard}
+      />
       <ApiTokenList tokens={tokens} onRevoke={handleRevoke} />
     </>
   );

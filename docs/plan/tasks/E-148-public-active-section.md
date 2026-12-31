@@ -1,0 +1,54 @@
+---
+id: E-148
+title: "Indiquer la seule section lisible sous la barre de la carte publique"
+phase: E
+lane: frontend
+criticite: moyenne
+effort: M
+status: todo
+owner: agent
+depends_on: [E-139]
+touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx, e2e/tests/search.public.spec.ts]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Sur la carte publique, [SectionNav](../../../frontend/src/pages/public/SectionNav.tsx) souligne la section courante et la signale par `aria-current="true"`. [E-11](E-11-public-menu-ux.md) prévoit que cet indicateur suit le défilement. Les contrôles de [E-139](E-139-public-header-dashboard-link.md) ont révélé un écart déjà présent sur sa base.
+
+## Problème constaté
+
+1. Ouvrir en invité une liste de cocktails en français, thème sombre, site « 🍸 Carta », sans recherche. Prévoir deux sections « Aperitif » et « Classics » de dix cocktails chacune. À 320 × 812 px, régler la racine à 200 % (32 px). Attendre les polices et la stabilisation en haut de page.
+2. Cliquer sur « Classics » ou y aller avec Tab puis appuyer sur Entrée. Laisser le défilement se terminer sans autre action.
+3. Le titre « Classics » et la première recette de cette section sont lisibles. Le bouton « Classics » garde le focus. Pourtant, le seul bouton souligné et marqué courant est « Aperitif », dont toute la section est cachée.
+
+Sur `6888be57`, `baffe34e5` et `dbe74d93`, les 24 passages depuis le haut (huit par révision) donnent ce résultat au repos, en mouvement normal et réduit, avec et sans instrumentation. Les barres occupent les 364 premiers pixels. La première section finit à 272,23 px, la seconde commence à 368,23 px. La bande observée de 243 à 325 px rencontre la première derrière la barre. La page atteint 4 412 px sur un maximum de 8 158. Sur `dbe74d93`, quatre passages clavier prolongés montrent encore l’écart après 3,6 secondes.
+
+## Ce qu'il faut faire
+
+Rétablir la concordance entre l’indicateur visuel, l’état accessible et la seule section lisible à l’arrêt, hors butée. Préserver la position de l’ancre, le suivi du défilement manuel et le parcours clavier. La priorité entre plusieurs sections lisibles ou en butée reste hors périmètre.
+
+## Critères d'acceptation
+
+- [ ] Dans le scénario décrit, après clic ou Entrée, avec et sans mouvement réduit, seul le bouton « Classics » est souligné et porte `aria-current="true"` au repos. Le titre de la section reste visible sous les barres et le bouton conserve le focus après Entrée.
+- [ ] À cette même position hors butée, le résultat concorde après un défilement seul, un aller-retour de 64 px à la molette et une activation depuis 500 px. Le suivi continue quand on remonte dans la première section.
+- [ ] À 320 × 812 px et 100 %, puis à 320 × 1 024 et 320 × 1 280 px et 200 % sur la carte longue, « Classics » reste courante après le saut.
+- [ ] Le centrage horizontal, le geste manuel et la visibilité du bouton atteint par Tab ou Maj+Tab pendant le mouvement sont préservés, y compris après chargement tardif de la police.
+
+## Tests à ajouter ou adapter
+
+- Dans [SectionNav.test.tsx](../../../frontend/src/pages/public/SectionNav.test.tsx), couvrir le changement après activation, le retour manuel et le maintien du focus. Conserver les cas de filtrage, de mouvement réduit et de navigation de [E-100](E-100-section-nav-centring.md) et [E-125](E-125-section-nav-focus-offscreen-after-enter-tab.md).
+- Montrer l’échec puis la réussite en navigateur. Examiner les deux sections déjà créées dans [search.public.spec.ts](../../../e2e/tests/search.public.spec.ts) avant filtrage. Vérifier la géométrie et la marge de défilement disponible avant de réutiliser cette visite. Mesurer le quota avant toute visite supplémentaire.
+- Sur API simulée, reprendre la carte longue et les témoins. Relever ensemble les deux blocs, le titre, le bas des barres, le défilement et son maximum, le focus et tous les boutons courants. Attendre des positions et un état stables sans attendre la valeur espérée. Contrôler aussi les hauteurs 910 et 930 px et comparer les moteurs pris en charge.
+
+## Points d'attention
+
+Les preuves au repos portent sur Chromium sans interface, à 320 px en liste invitée française sombre, avec agrandissement de la racine. Deux images ou une seconde peuvent précéder la fin du mouvement. Un bouton focalisé et une ancre bien placée ne prouvent pas que la bonne section est marquée.
+
+Avec un seul cocktail dans « Classics » à 1 280 px de haut, la page s’arrête en butée et les deux sections restent lisibles. Conserver ce cas comme témoin sans imposer de priorité. Remesurer le chargement public avant tout ajout de JavaScript et respecter le plafond de 140 000 octets gzip.
+
+## Journal
+
+- 2026-12-30 — Écart confirmé sur la base d’E-139 et ses deux révisions. Reprendre les mesures sur la base intégrant [E-139](E-139-public-header-dashboard-link.md). Le défaut se reproduit sans recherche. Cette fiche ne partage aucun chemin avec [E-98](E-98-search-count-200-percent.md) ni [E-147](E-147-public-site-name-breakpoints.md). Si l’une de ces corrections est intégrée, coordonner une nouvelle mesure de la hauteur de l’en-tête et de la barre sur la base commune. Aucune des deux ne conditionne le démarrage.

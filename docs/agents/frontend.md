@@ -47,7 +47,7 @@ export PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_SKIP_BROWSER_GC=1
 E2E_BROWSER=webkit node scripts/test-stack/run.mjs e2e
 ```
 
-The two variables keep the browser in the worktree, as explained in [the launcher instructions](../../scripts/test-stack/README.md).
+The two variables keep the browser in the worktree, as explained in [the launcher instructions](../../scripts/test-stack/README.md). Every `npm ci` in `e2e/`, including the one `verify` runs, removes it: install the engine again before the next manual launch.
 
 - A `@matrix` journey takes its texts from the `labels` fixture. Add both languages to `support/labels.ts`, written out so that a wrong translation fails.
 - Tag a journey `@matrix-only` to keep it out of the main suite.
