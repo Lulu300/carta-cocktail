@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-111]
 touches: [frontend/src/components/import/ImportBottlesWizard.tsx, frontend/src/components/import/ImportBottlesWizard.test.tsx, frontend/src/components/import/BottleImportConfirmStep.tsx, frontend/src/components/import/bottleImportResolutions.ts, frontend/src/i18n/locales/admin/]
 sources: []
-branch:
+branch: fix/E-124-bottle-import-row-labels
 pr:
 ---
 
@@ -56,3 +56,5 @@ Dans `ImportBottlesWizard.test.tsx`, un aperçu dont les lignes ont des quantit�
 ## Journal
 
 - 2026-12-26 — Fiche issue de la relecture intermédiaire de [C-111](C-111-import-row-quantity-cap.md). Aucun code frontend n’est modifié dans C-111.
+- 2026-12-31 — Départ de `6825c61f`, C-111 et E-112 terminées. Le propriétaire a autorisé ce jour l’essai 2/3 pour ce changement à faible risque, limité à un compteur affiché et à une alerte. Des contrôles précis y remplacent seulement le passage réel de `verify --targeted`. Les deux simulations, le complet sur la tête finale, la CI, les seuils et la relecture indépendante restent obligatoires. Retour aux deux passages si la correction touche au calcul, aux blocages, à l’import ou à un contrat.
+- 2026-12-31 — Contrôles précis retenus avant de modifier le code : tests de l’assistant, de l’abandon, des calculs, du réducteur, de la page Bouteilles et des traductions, avec un seul worker, puis types, lint, format, plan, liens, diff et les deux simulations. Aucun parcours Playwright ne lit les deux textes, vérifié par recherche dans `e2e/`. Le nombre de l’étape des choix suivra les lignes ignorées et réactivées, comme le résumé.
