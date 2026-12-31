@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-139]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx, e2e/tests/search.public.spec.ts]
 sources: []
-branch:
+branch: fix/E-148-public-active-section
 pr:
 ---
 
