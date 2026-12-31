@@ -12,8 +12,12 @@ interface SectionBlockProps {
 }
 
 // Leaves room for the sticky header and toolbar when the section navigation
-// scrolls a block to the top of the screen.
-const SCROLL_MARGIN = 'scroll-mt-[calc(var(--header-h)+8rem)]';
+// scrolls a block to the top of the screen. With large text, the count of a search takes a row
+// of the toolbar (MenuSearchBar): the last term adds it to the windows that narrow, in rems.
+const SCROLL_MARGIN = cx(
+  'scroll-mt-[calc(var(--header-h)+8rem+clamp(0rem,(19rem-100vw)*999,1.5rem))]',
+  'sm:scroll-mt-[calc(var(--header-h)+8rem+clamp(0rem,(22rem-100vw)*999,1.5rem))]',
+);
 
 const CARD_CLASSES = 'bg-surface border border-line rounded-card overflow-hidden shadow-card';
 
