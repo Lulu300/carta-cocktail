@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { expectAccessible } from '../support/a11y';
 import { AdminApi, uniqueName } from '../support/api';
@@ -38,6 +39,47 @@ test('a guest returns to the same filtered menu by link or browser history @matr
   await expect(menu.count).toBeHidden();
 });
 
+/**
+ * Waits until the page has not scrolled for half a second. The section is marked as soon as its
+ * link is used, before the jump: waiting for the mark would miss what the jump does to it.
+ */
+function pageAtRest(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let position = window.scrollY;
+        let since = performance.now();
+        const check = (now: number) => {
+          if (window.scrollY !== position) [position, since] = [window.scrollY, now];
+          if (now - since >= 500) resolve();
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }),
+  );
+}
+
+/** With text at 200%, the sticky bars cover the band of the screen that picks the section. */
+async function expectReadableSectionMarked(page: Page, sections: Locator, name: string) {
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const link = sections.getByRole('button', { name });
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await pageAtRest(page);
+  const title = (await page.getByRole('heading', { level: 2, name }).boundingBox())!;
+  const bar = (await sections.locator('..').boundingBox())!;
+  // Right under the bars: the jump did not stop short at the end of the page
+  const gap = title.y - bar.y - bar.height;
+  expect(gap).toBeGreaterThan(-1);
+  expect(gap).toBeLessThan(16);
+  await expect(link).toBeFocused();
+  expect(await sections.locator('[aria-current="true"]').allTextContents()).toEqual([name]);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+    window.scrollTo({ top: 0 });
+  });
+}
+
 test('a guest keeps the available cocktails, searches them and resets with the keyboard @matrix', async ({
   page,
   request,
@@ -54,10 +96,11 @@ test('a guest keeps the available cocktails, searches them and resets with the k
   const availableIds: number[] = [];
   for (const name of available) availableIds.push((await api.createCocktail(name)).id);
   const sectionName = uniqueName('Signatures');
+  const nextSectionName = uniqueName('Classics');
   const { slug } = await api.createPublicMenu(
     uniqueName('Available'),
     [...soldOutIds, ...availableIds],
-    { [sectionName]: soldOutIds, [uniqueName('Classics')]: availableIds },
+    { [sectionName]: soldOutIds, [nextSectionName]: availableIds },
   );
 
   await page.goto(`/menu/${slug}`);
@@ -68,6 +111,8 @@ test('a guest keeps the available cocktails, searches them and resets with the k
   await expect(filter).not.toBeChecked();
   await expect(recipes).toContainText([...soldOut, ...available]);
   await expect(section).toBeVisible();
+  const sections = page.getByRole('main').getByRole('navigation');
+  await expectReadableSectionMarked(page, sections, nextSectionName);
 
   await search.focus();
   await tabTo(page, filter);
@@ -104,7 +149,6 @@ test('a guest keeps the available cocktails, searches them and resets with the k
 
   // Back to the switch while the sticky toolbar covers its top: it comes out, focus ring included
   await recipes.first().focus();
-  const sections = page.getByRole('main').getByRole('navigation');
   await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight }));
   const [{ y: top }, links] = [(await filter.boundingBox())!, (await sections.boundingBox())!];
   await page.evaluate((y) => window.scrollBy({ top: y }), top - links.y - links.height);
