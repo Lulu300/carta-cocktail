@@ -14,6 +14,7 @@ import {
   CocktailExportBatch,
   CocktailRow,
   CocktailUpdate,
+  UpdatedCocktail,
 } from '../validation/cocktails';
 import {
   CocktailExportFile,
@@ -22,6 +23,7 @@ import {
   ImportPreviewResponse,
   ImportRecipeV1,
 } from '../validation/cocktailImport';
+import { RECIPE_REFUSALS } from '../validation/recipeVersion';
 import { apiDocs } from '../openapi/routeDoc';
 import { cocktailDetailInclude, cocktailInclude } from '../services/cocktail/includes';
 import { exportCocktail, exportCocktails } from '../services/cocktail/cocktailExport';
@@ -207,9 +209,13 @@ router.put(
     operationId: 'updateCocktail',
     summary: 'Update a cocktail',
     description:
-      'Only the fields present in the body change. Lists sent (ingredients, instructions) replace the stored ones.',
-    responses: { 200: Cocktail },
-    errors: { 400: INVALID_REFERENCE, 404: NOT_FOUND },
+      'Only the fields present in the body change. Lists sent (`ingredients`, `instructions`), even empty, replace the stored ones and require `recipeVersion`, read in the same answer as the recipe they come from. Without a list no version is needed, and none is answered: read the cocktail again before sending a list. A version sent anyway is checked.',
+    responses: { 200: UpdatedCocktail },
+    errors: {
+      400: `${INVALID_REFERENCE} Or a list was sent without a version: \`details.reason\` is then \`${RECIPE_REFUSALS.missing}\`.`,
+      404: NOT_FOUND,
+      409: `The recipe changed since this version was read (\`details.reason\` is \`${RECIPE_REFUSALS.stale}\`). Nothing was saved: read the cocktail again, then make the change on the recipe it now holds.`,
+    },
   }),
   validate(updateSchemas),
   async (_req: AuthRequest, res: Response) => {

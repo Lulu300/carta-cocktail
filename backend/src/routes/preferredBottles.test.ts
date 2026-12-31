@@ -12,6 +12,7 @@ import {
   seedCocktailUsing,
   seedMenu,
   seedUnit,
+  recipeVersion,
 } from '../test/helpers';
 
 // Preferred bottles of a recipe line once their bottle has moved to another category (C-75).
@@ -160,6 +161,7 @@ describe('A line whose category was deleted before v1.8.0', () => {
       .put(`/api/cocktails/${cocktail.id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(cocktail.id),
         name: 'Hemingway',
         ingredients: [
           {
@@ -232,7 +234,12 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
       .set('Accept-Language', language)
       .send(recipe)
       .expect(400);
-    const updated = await update(cocktail.id, recipe).set('Accept-Language', language).expect(400);
+    const updated = await update(cocktail.id, {
+      ...recipe,
+      recipeVersion: await recipeVersion(cocktail.id),
+    })
+      .set('Accept-Language', language)
+      .expect(400);
 
     for (const { body } of [created, updated]) {
       expect(body.error).not.toMatch(/reload|refresh|recharg|actualis/i);
@@ -246,6 +253,7 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
     const cocktail = await seedDaiquiri(unit.id, rum.id, [havana.id]);
 
     const res = await update(cocktail.id, {
+      recipeVersion: await recipeVersion(cocktail.id),
       name: 'Renamed',
       ingredients: [rumLine(unit.id, rum.id, [havana.id, talisker.id])],
     });
@@ -265,6 +273,7 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
 
     // The form sends the whole recipe back, whatever the admin edited
     await update(cocktail.id, {
+      recipeVersion: await recipeVersion(cocktail.id),
       name: 'Hemingway',
       ingredients: [{ ...rumLine(unit.id, rum.id, [havana.id]), quantity: 5 }],
     }).expect(200);
@@ -282,7 +291,10 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
     await moveBottle(havana.id, whisky.id);
 
     const line = rumLine(unit.id, rum.id, [havana.id]);
-    const res = await update(cocktail.id, { ingredients: [line, line] });
+    const res = await update(cocktail.id, {
+      recipeVersion: await recipeVersion(cocktail.id),
+      ingredients: [line, line],
+    });
 
     expect(res.status).toBe(400);
     expect(res.body.details).toEqual([{ line: 1, categoryId: rum.id, bottleId: havana.id }]);
@@ -294,10 +306,14 @@ describe('Saving a recipe whose preferred bottle is in another category', () => 
     const cocktail = await seedDaiquiri(unit.id, rum.id, [havana.id]);
     await moveBottle(havana.id, whisky.id);
 
-    await update(cocktail.id, { ingredients: [rumLine(unit.id, rum.id, [])] }).expect(200);
+    await update(cocktail.id, {
+      recipeVersion: await recipeVersion(cocktail.id),
+      ingredients: [rumLine(unit.id, rum.id, [])],
+    }).expect(200);
     expect(await storedPreferences(cocktail.id)).toEqual([]);
 
     await update(cocktail.id, {
+      recipeVersion: await recipeVersion(cocktail.id),
       ingredients: [rumLine(unit.id, rum.id, [havana.id])],
     }).expect(400);
   });

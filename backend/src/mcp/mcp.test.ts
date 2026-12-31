@@ -421,6 +421,67 @@ describe('tool errors', () => {
     expect(await prisma.menuCocktail.count({ where: { menuId: menu.id } })).toBe(1);
   });
 
+  it('should refuse the lines of a recipe without its version, or with an outdated one', async () => {
+    const { id } = await seedFullCocktail({ instructions: ['Shake'] });
+    const client = await connect(await readWriteHeader());
+    const read = await client.callTool({ name: 'get_cocktail', arguments: { id } });
+    const { recipeVersion } = read.structuredContent as { recipeVersion: string };
+    const update = (args: Record<string, unknown>) =>
+      client.callTool({ name: 'update_cocktail', arguments: { id, ...args } });
+    const steps = async () =>
+      (await prisma.cocktailInstruction.findMany({ where: { cocktailId: id } })).map(
+        ({ text }) => text,
+      );
+
+    expect(errorOf(await update({ instructions: ['Stir'] }))).toMatchObject({
+      status: 400,
+      details: { reason: 'recipeVersionMissing' },
+    });
+    expect(await steps()).toEqual(['Shake']);
+    expect((await update({ instructions: ['Stir'], recipeVersion })).isError).toBeFalsy();
+    expect(errorOf(await update({ instructions: [], recipeVersion }))).toMatchObject({
+      status: 409,
+      error: expect.stringContaining('Read it again'),
+      details: { reason: 'recipeVersionStale' },
+    });
+    expect(await steps()).toEqual(['Stir']);
+  });
+
+  it.each(['API', 'MCP'])(
+    'should keep the recipe the %s saved first and refuse the other one',
+    async (first) => {
+      const { id } = await seedFullCocktail();
+      const headers = await readWriteHeader();
+      const client = await connect(headers);
+      const read = await client.callTool({ name: 'get_cocktail', arguments: { id } });
+      const { recipeVersion } = read.structuredContent as { recipeVersion: string };
+      const writers = {
+        API: async () =>
+          (
+            await request
+              .put(`/api/cocktails/${id}`)
+              .set(headers as Record<string, string>)
+              .send({ instructions: ['API'], recipeVersion })
+          ).status,
+        MCP: async () => {
+          const answer = await client.callTool({
+            name: 'update_cocktail',
+            arguments: { id, instructions: ['MCP'], recipeVersion },
+          });
+          return answer.isError ? (errorOf(answer) as { status: number }).status : 200;
+        },
+      };
+      const order = first === 'API' ? (['API', 'MCP'] as const) : (['MCP', 'API'] as const);
+
+      const statuses = [await writers[order[0]](), await writers[order[1]]()];
+
+      expect(statuses).toEqual([200, 409]);
+      expect(
+        await prisma.cocktailInstruction.findMany({ where: { cocktailId: id } }),
+      ).toMatchObject([{ text: first }]);
+    },
+  );
+
   it('should not give an outdated agent a version when it publishes the menu', async () => {
     const cocktail = await seedFullCocktail();
     const menu = await seedMenu();

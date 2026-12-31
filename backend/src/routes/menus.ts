@@ -171,7 +171,7 @@ router.put(
         },
         include: {
           cocktails: {
-            include: { cocktail: true },
+            include: { cocktail: { omit: { recipeVersion: true } } },
             orderBy: MENU_ORDER,
           },
           bottles: {

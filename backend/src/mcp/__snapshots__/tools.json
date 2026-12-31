@@ -2,7 +2,7 @@
   {
     "name": "list_cocktails",
     "title": "List cocktails",
-    "description": "Every cocktail with its recipe (ingredient lines, instructions, tags), sorted by name. Use it to find the id of a cocktail. Example: {}\n\nAPI operation: GET /api/cocktails (listCocktails). Errors carry the status, message and details of the API.",
+    "description": "Every cocktail with its recipe (ingredient lines, instructions, tags) and its `recipeVersion`, sorted by name. Use it to find the id of a cocktail. Example: {}\n\nAPI operation: GET /api/cocktails (listCocktails). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -57,6 +57,10 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "recipeVersion": {
+                "type": "string",
+                "minLength": 1
               },
               "ingredients": {
                 "type": "array",
@@ -734,6 +738,7 @@
               "isAvailable",
               "createdAt",
               "updatedAt",
+              "recipeVersion",
               "ingredients",
               "instructions"
             ],
@@ -756,7 +761,7 @@
   {
     "name": "get_cocktail",
     "title": "Get a cocktail",
-    "description": "One cocktail with its recipe and the menus that list it (`isHidden` when hidden there). Example: {\"id\": 12}\n\nAPI operation: GET /api/cocktails/{id} (getCocktail). Errors carry the status, message and details of the API.",
+    "description": "One cocktail with its recipe, the `recipeVersion` of that recipe and the menus that list it (`isHidden` when hidden there). Read it before `update_cocktail` replaces a list: it requires that version. Example: {\"id\": 12}\n\nAPI operation: GET /api/cocktails/{id} (getCocktail). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -815,6 +820,10 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "recipeVersion": {
+          "type": "string",
+          "minLength": 1
         },
         "ingredients": {
           "type": "array",
@@ -1521,6 +1530,7 @@
         "isAvailable",
         "createdAt",
         "updatedAt",
+        "recipeVersion",
         "ingredients",
         "instructions",
         "menus"
@@ -4343,6 +4353,10 @@
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
         },
+        "recipeVersion": {
+          "type": "string",
+          "minLength": 1
+        },
         "ingredients": {
           "type": "array",
           "items": {
@@ -5019,6 +5033,7 @@
         "isAvailable",
         "createdAt",
         "updatedAt",
+        "recipeVersion",
         "ingredients",
         "instructions"
       ],
@@ -5035,7 +5050,7 @@
   {
     "name": "update_cocktail",
     "title": "Update a cocktail",
-    "description": "Changes the fields given, and only those. `ingredients` and `instructions` replace the whole stored lists: send every line, read them first with `get_cocktail`. `isAvailable` is the manual switch of the public menus. Example: {\"id\": 12, \"isAvailable\": false}\n\nAPI operation: PUT /api/cocktails/{id} (updateCocktail). Errors carry the status, message and details of the API.",
+    "description": "Changes the fields given, and only those. `ingredients` and `instructions` replace the whole stored lists: read the cocktail with `get_cocktail` and send every line, with the `recipeVersion` of that same answer. The call is refused, and changes nothing, without that version (400) or when the recipe changed since (409): read the cocktail again, then apply your change to the recipe it now holds. Never send the old list with a newer version. Other fields need no version, and their answer then gives none: read the cocktail before you send a list after them. `isAvailable` is the manual switch of the public menus. Example: {\"id\": 12, \"isAvailable\": false}. Example with a list: {\"id\": 12, \"recipeVersion\": \"6f1c0f0e-…\", \"instructions\": [\"Shake with ice\", \"Strain\"]}\n\nAPI operation: PUT /api/cocktails/{id} (updateCocktail). Errors carry the status, message and details of the API.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5177,6 +5192,11 @@
               }
             ]
           }
+        },
+        "recipeVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The `recipeVersion` read with the cocktail (`getCocktail`), in the same answer as the recipe this request replaces. Required with `ingredients` or `instructions`."
         }
       },
       "required": [
@@ -5228,6 +5248,10 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "recipeVersion": {
+          "type": "string",
+          "minLength": 1
         },
         "ingredients": {
           "type": "array",

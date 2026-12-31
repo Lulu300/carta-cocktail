@@ -1,6 +1,11 @@
 import { Prisma } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import { ConflictError } from '../errors';
+import {
+  findChangedRecipes,
+  recordRecipeChanges,
+  type RecipeChange,
+} from './cocktail/recipeVersion';
 import { recordCompositionChange } from './compositionVersion';
 
 /**
@@ -40,6 +45,12 @@ export interface DeletionImpact {
   bottles: ImpactedBottle[];
   /** Menus the deletion removes the item from: those of a cocktail, a bottle or the bottles of a category. */
   menus: ImpactedMenu[];
+}
+
+/** What a deletion changed, with the new version of every recipe it touched (task C-102). */
+export interface SourceDeletion {
+  impact: DeletionImpact;
+  recipes: RecipeChange[];
 }
 
 type Db = Prisma.TransactionClient;
@@ -140,18 +151,19 @@ async function deleteBottleReferences(tx: Db, bottleIds: number[]): Promise<void
   await tx.menuBottle.deleteMany({ where });
 }
 
-export async function deleteBottle(id: number, force: boolean): Promise<DeletionImpact> {
+export async function deleteBottle(id: number, force: boolean): Promise<SourceDeletion> {
   return prisma.$transaction(async (tx) => {
     const impact = await findBottleImpact(tx, id);
     refuseUnlessForced(impact, force, 'errors.inUseByCocktails');
+    const changed = await findChangedRecipes(tx, { bottleId: id }, [id]);
     await deleteBottleReferences(tx, [id]);
     await tx.bottle.delete({ where: { id } });
     await recordRemovalFrom(tx, impact.menus);
-    return impact;
+    return { impact, recipes: await recordRecipeChanges(tx, changed) };
   });
 }
 
-export async function deleteIngredient(id: number, force: boolean): Promise<DeletionImpact> {
+export async function deleteIngredient(id: number, force: boolean): Promise<SourceDeletion> {
   return prisma.$transaction(async (tx) => {
     const impact = {
       cocktails: await findImpactedCocktails(tx, { ingredientId: id }),
@@ -159,13 +171,14 @@ export async function deleteIngredient(id: number, force: boolean): Promise<Dele
       menus: [],
     };
     refuseUnlessForced(impact, force, 'errors.inUseByCocktails');
+    const changed = await findChangedRecipes(tx, { ingredientId: id });
     await tx.cocktailIngredient.deleteMany({ where: { ingredientId: id } });
     await tx.ingredient.delete({ where: { id } });
-    return impact;
+    return { impact, recipes: await recordRecipeChanges(tx, changed) };
   });
 }
 
-export async function deleteCategory(id: number, force: boolean): Promise<DeletionImpact> {
+export async function deleteCategory(id: number, force: boolean): Promise<SourceDeletion> {
   return prisma.$transaction(async (tx) => {
     const bottles = await tx.bottle.findMany({
       where: { categoryId: id },
@@ -173,9 +186,8 @@ export async function deleteCategory(id: number, force: boolean): Promise<Deleti
       orderBy: { id: 'asc' },
     });
     const bottleIds = bottles.map((bottle) => bottle.id);
-    const cocktails = await findImpactedCocktails(tx, {
-      OR: [{ categoryId: id }, { bottleId: { in: bottleIds } }],
-    });
+    const lines = { OR: [{ categoryId: id }, { bottleId: { in: bottleIds } }] };
+    const cocktails = await findImpactedCocktails(tx, lines);
     const impact = { cocktails, bottles, menus: await findMenusListingBottles(tx, bottleIds) };
     refuseUnlessForced(
       impact,
@@ -183,12 +195,13 @@ export async function deleteCategory(id: number, force: boolean): Promise<Deleti
       bottles.length > 0 ? 'errors.categoryNotEmpty' : 'errors.inUseByCocktails',
     );
 
+    const changed = await findChangedRecipes(tx, lines, bottleIds);
     await deleteBottleReferences(tx, bottleIds);
     await tx.bottle.deleteMany({ where: { categoryId: id } });
     await tx.cocktailIngredient.deleteMany({ where: { categoryId: id } });
     await tx.category.delete({ where: { id } });
     await recordRemovalFrom(tx, impact.menus);
-    return impact;
+    return { impact, recipes: await recordRecipeChanges(tx, changed) };
   });
 }
 

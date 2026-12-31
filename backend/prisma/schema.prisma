@@ -128,6 +128,10 @@ model Cocktail {
   isAvailable Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  // Opaque, replaced at every change of what PUT /cocktails/:id writes, deletions of a bottle or an
+  // ingredient included (services/cocktail/recipeVersion.ts). The code that creates a cocktail
+  // gives it a random one: "initial" only lets the migration add the column.
+  recipeVersion String @default("initial")
 
   ingredients  CocktailIngredient[]
   instructions CocktailInstruction[]

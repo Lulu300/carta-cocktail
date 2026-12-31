@@ -32,13 +32,7 @@ import {
 } from '../services/bottleExport';
 import { bottleDuplicateKey, confirmBottleImport } from '../services/bottleImport';
 import { valid, validate } from '../validation/validate';
-import {
-  deleteRequest,
-  DeletionImpact,
-  DeletionResponse,
-  IdParams,
-  idRequest,
-} from '../validation/common';
+import { deleteRequest, DeletionImpact, IdParams, idRequest } from '../validation/common';
 import {
   Bottle,
   BottleCreate,
@@ -56,6 +50,7 @@ import {
   MAX_IMPORT_BOTTLES,
   MAX_IMPORT_CONFIRM_BYTES,
 } from '../validation/bottleImport';
+import { SourceDeletionResponse } from '../validation/recipeVersion';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { CaseInsensitiveIndex, previewMatch } from '../utils/uniqueness';
 
@@ -407,7 +402,7 @@ router.delete(
     operationId: 'deleteBottle',
     summary: 'Delete a bottle',
     description: FORCED_DELETION.description,
-    responses: { 200: DeletionResponse },
+    responses: { 200: SourceDeletionResponse },
     errors: { 404: NOT_FOUND, 409: FORCED_DELETION.conflict },
   }),
   validate(deleteRequest),
@@ -416,8 +411,8 @@ router.delete(
       params: { id },
       query,
     } = valid<typeof deleteRequest>(res);
-    const impact = await deleteBottle(id, isForceRequested(query.force));
-    res.json({ message: req.t('bottles.deleted'), deleted: true, impact });
+    const deletion = await deleteBottle(id, isForceRequested(query.force));
+    res.json({ message: req.t('bottles.deleted'), deleted: true, ...deletion });
   },
 );
 

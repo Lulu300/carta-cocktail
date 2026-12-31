@@ -131,18 +131,26 @@ export async function removeImageFile(imagePath: string): Promise<void> {
   }
 }
 
+/** The row without its version. */
+type StoredCocktail = Omit<Cocktail, 'recipeVersion'>;
+
 /**
  * Stores the uploaded photo and its copies, then deletes the previous photo.
  * If the cocktail does not exist or the update fails, the stored files are deleted.
  */
-export async function setImage(id: number, file: Express.Multer.File): Promise<Cocktail> {
+export async function setImage(id: number, file: Express.Multer.File): Promise<StoredCocktail> {
   const imagePath = await storeUploadedImage(file.buffer);
-  let result: { cocktail: Cocktail; previousImagePath: string | null };
+  let result: { cocktail: StoredCocktail; previousImagePath: string | null };
   try {
     result = await prisma.$transaction(async (tx) => {
       const existing = await tx.cocktail.findUnique({ where: { id }, select: { imagePath: true } });
       if (!existing) throw new NotFoundError();
-      const cocktail = await tx.cocktail.update({ where: { id }, data: { imagePath } });
+      const cocktail = await tx.cocktail.update({
+        where: { id },
+        data: { imagePath },
+        // The client did not read the recipe with this answer: it must not get its version
+        omit: { recipeVersion: true },
+      });
       return { cocktail, previousImagePath: existing.imagePath };
     });
   } catch (error) {

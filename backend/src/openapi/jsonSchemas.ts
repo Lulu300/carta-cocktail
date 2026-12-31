@@ -18,6 +18,7 @@ import * as menus from '../validation/menus';
 import * as menuSections from '../validation/menuSections';
 import * as openapi from '../validation/openapi';
 import * as publicResponses from '../validation/public';
+import * as recipeVersion from '../validation/recipeVersion';
 import * as settings from '../validation/settings';
 import * as system from '../validation/system';
 import * as units from '../validation/units';
@@ -54,6 +55,7 @@ export const VALIDATION_MODULES = {
   menuSections,
   openapi,
   public: publicResponses,
+  recipeVersion,
   settings,
   system,
   units,

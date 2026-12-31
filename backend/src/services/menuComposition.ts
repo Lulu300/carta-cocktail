@@ -33,6 +33,7 @@ const MENU_DETAIL = {
   cocktails: {
     include: {
       cocktail: {
+        omit: { recipeVersion: true },
         include: {
           ingredients: {
             include: { unit: true, bottle: true, category: true, ingredient: true },

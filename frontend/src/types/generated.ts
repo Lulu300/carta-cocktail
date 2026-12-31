@@ -19,6 +19,11 @@ export const MAX_EVENING_GLASSES = 999 as const;
 
 export const MENU_TYPES = ['COCKTAILS', 'APEROS', 'DIGESTIFS'] as const;
 
+export const RECIPE_REFUSALS = {
+  missing: 'recipeVersionMissing',
+  stale: 'recipeVersionStale',
+} as const;
+
 export const SOURCE_KEYS = {
   BOTTLE: 'bottleId',
   CATEGORY: 'categoryId',
@@ -287,8 +292,26 @@ export type Cocktail = {
   isAvailable: boolean;
   createdAt: string;
   updatedAt: string;
+  recipeVersion: string;
   ingredients: CocktailIngredient[];
   instructions: CocktailInstruction[];
+};
+
+export type UpdatedCocktail = {
+  id: number;
+  name: string;
+  description: string | null;
+  notes: string | null;
+  imagePath: string | null;
+  /** Comma-separated, as stored: the routes accept an array or this string. */
+  tags: string;
+  /** Manual switch set by the admin. */
+  isAvailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  ingredients: CocktailIngredient[];
+  instructions: CocktailInstruction[];
+  recipeVersion?: string;
 };
 
 export type CocktailMenu = {
@@ -312,6 +335,7 @@ export type CocktailDetail = {
   isAvailable: boolean;
   createdAt: string;
   updatedAt: string;
+  recipeVersion: string;
   ingredients: CocktailIngredient[];
   instructions: CocktailInstruction[];
   menus: CocktailMenu[];
@@ -738,6 +762,20 @@ export type DeletionResponse = {
   message: string;
   deleted: boolean;
   impact: DeletionImpact;
+};
+
+export type RecipeChange = {
+  id: number;
+  previousVersion: string;
+  version: string;
+};
+
+export type SourceDeletionResponse = {
+  message: string;
+  deleted: boolean;
+  impact: DeletionImpact;
+  /** Every recipe the deletion changed. `impact.cocktails` only lists the ones that lost a line, not the ones that only preferred a deleted bottle. */
+  recipes: RecipeChange[];
 };
 
 export type ExportIngredient = {
@@ -1182,6 +1220,30 @@ export type CocktailInput = {
         text: string;
       }
   )[];
+};
+
+export type CocktailUpdateInput = {
+  name?: string;
+  description?: string | null;
+  notes?: string | null;
+  tags?: string | string[] | null;
+  isAvailable?: boolean;
+  instructions?: (
+    | string
+    | {
+        text: string;
+      }
+  )[];
+  ingredients?: {
+    sourceType: SourceType;
+    unitId: number;
+    quantity: number;
+    bottleId?: number | null;
+    categoryId?: number | null;
+    ingredientId?: number | null;
+    preferredBottleIds?: number[];
+  }[];
+  recipeVersion?: string;
 };
 
 export type CocktailImportInput = {

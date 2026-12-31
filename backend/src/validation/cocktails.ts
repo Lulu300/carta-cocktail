@@ -3,6 +3,7 @@ import { Id, RequiredText, Timestamp } from './common';
 import { Bottle } from './bottles';
 import { Category } from './categories';
 import { Ingredient } from './ingredients';
+import { ReadRecipeVersion, RecipeVersion } from './recipeVersion';
 import { Unit } from './units';
 
 export const SOURCE_TYPES = ['BOTTLE', 'CATEGORY', 'INGREDIENT'] as const;
@@ -98,9 +99,13 @@ export const CocktailCreate = z.object({
   instructions: z.array(Instruction).optional(),
 });
 
-/** Only the fields present are written; `ingredients` and `instructions` replace the stored lists. */
+/**
+ * Only the fields present are written; `ingredients` and `instructions` replace the stored lists,
+ * and then require the version read (`updateCocktail`).
+ */
 export const CocktailUpdate = CocktailCreate.partial().extend({
   ingredients: z.array(IngredientLineUpdate).optional(),
+  recipeVersion: ReadRecipeVersion.optional(),
 });
 
 /**
@@ -164,10 +169,18 @@ export const CocktailInstruction = z.strictObject({
   text: z.string(),
 });
 
+/** A cocktail with its whole recipe, and the version to send back to replace it. */
 export const Cocktail = CocktailRow.extend({
+  recipeVersion: RecipeVersion,
   ingredients: z.array(CocktailIngredient),
   instructions: z.array(CocktailInstruction),
 });
+
+/**
+ * Answer of an update. The version comes only with one that was checked: otherwise the client may
+ * not have read the recipe it now holds, and would send an outdated list with it.
+ */
+export const UpdatedCocktail = Cocktail.partial({ recipeVersion: true });
 
 /** A menu that lists the cocktail, as its editor shows it. */
 export const CocktailMenu = z.strictObject({
