@@ -8,7 +8,7 @@ effort: M
 status: review
 owner: agent
 depends_on: []
-touches: [frontend/src/test/setup.ts, frontend/src/test/msw/utils.ts, frontend/src/test/msw/utils.test.ts, frontend/src/components/import/ImportBottlesWizard.test.tsx]
+touches: [frontend/src/test/setup.ts, frontend/src/test/msw/utils.ts, frontend/src/test/msw/utils.test.ts, frontend/src/components/import/ImportBottlesWizard.test.tsx, frontend/src/pages/admin/SettingsPage.test.tsx]
 sources: []
 branch: chore/E-140-multipart-file-content
 pr:
@@ -51,3 +51,4 @@ Une lecture de texte peut transformer les données binaires. Ne pas reconstruire
 - 2026-12-31 — Sur `c9d1b0e3`, quatre contrôles échouent et 81 tests passent dans les deux fichiers modifiés. Le formulaire de l’assistant contient le CSV choisi. MSW reçoit le nom `blob` et les 13 octets de `[object Blob]` pour les cinq envois. Le témoin privé de construction directe de Request reproduit la perte avant MSW.
 - 2026-12-31 — Sur `c371638c`, le harnais convertit les fichiers du formulaire DOM à l’appel de fetch. Les neuf fichiers de D-88 passent (374 tests, un worker, Node 26.15.0, Vitest 5.1.2, jsdom 31.0.1 et MSW 3.0.13), ainsi que le typage et le lint frontend. Sans complément de `Blob.stream`, le ZIP garde `7a6970`, le CSV sa marque `efbbbf` et chaque image homonyme ses octets. Une sonde privée relit les quatre clones et les corps des répondants et vérifie les réponses lors d’arrivées inversées.
 - 2026-12-31 — Limite du harnais : les quatre Request construites directement à partir des formulaires DOM, hors conversion par fetch, gardent le nom `blob` avec un contenu désormais vide. Aucun usage multipart direct relevé dans les sources frontend. D-88 et le comportement des navigateurs restent hors de cet essai. Préparation locale, validation complète et relecture indépendante en attente.
+- 2026-12-31 — La relecture de `d7f250b0` a relevé un commentaire de restauration qui décrivait encore la perte du nom et des octets. Ajout de `SettingsPage.test.tsx` au périmètre pour préciser que la page vérifie le champ et le type, et le test du service le nom et les octets. Aucune assertion modifiée.

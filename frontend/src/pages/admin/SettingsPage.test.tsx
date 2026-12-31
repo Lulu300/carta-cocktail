@@ -975,8 +975,8 @@ describe('SettingsPage', () => {
     await answerRestoreDialog('Restore Backup');
 
     await waitFor(() => expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_AFTER_RESTORE));
-    // The file goes in the "backup" field of a multipart body. Node's fetch drops the
-    // name and bytes of a jsdom File, so only the field and its type can be checked.
+    // Check the multipart field and MIME type here. The service test in
+    // test/msw/utils.test.ts also checks the backup filename and bytes.
     const body = await restore.body;
     expect(body).toContain('name="backup"');
     expect(body).toContain('Content-Type: application/zip');
