@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-139]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx, e2e/tests/search.public.spec.ts]
 sources: []
 branch: fix/E-148-public-active-section
-pr:
+pr: 525
 ---
 
 ## Contexte
@@ -32,10 +32,10 @@ Rétablir la concordance entre l’indicateur visuel, l’état accessible et la
 
 ## Critères d'acceptation
 
-- [ ] Dans le scénario décrit, après clic ou Entrée, avec et sans mouvement réduit, seul le bouton « Classics » est souligné et porte `aria-current="true"` au repos. Le titre de la section reste visible sous les barres et le bouton conserve le focus après Entrée.
-- [ ] À cette même position hors butée, le résultat concorde après un défilement seul, un aller-retour de 64 px à la molette et une activation depuis 500 px. Le suivi continue quand on remonte dans la première section.
-- [ ] À 320 × 812 px et 100 %, puis à 320 × 1 024 et 320 × 1 280 px et 200 % sur la carte longue, « Classics » reste courante après le saut.
-- [ ] Le centrage horizontal, le geste manuel et la visibilité du bouton atteint par Tab ou Maj+Tab pendant le mouvement sont préservés, y compris après chargement tardif de la police.
+- [x] Dans le scénario décrit, après clic ou Entrée, avec et sans mouvement réduit, seul le bouton « Classics » est souligné et porte `aria-current="true"` au repos. Le titre de la section reste visible sous les barres et le bouton conserve le focus après Entrée.
+- [x] À cette même position hors butée, le résultat concorde après un défilement seul, un aller-retour de 64 px à la molette et une activation depuis 500 px. Le suivi continue quand on remonte dans la première section.
+- [x] À 320 × 812 px et 100 %, puis à 320 × 1 024 et 320 × 1 280 px et 200 % sur la carte longue, « Classics » reste courante après le saut.
+- [x] Le centrage horizontal, le geste manuel et la visibilité du bouton atteint par Tab ou Maj+Tab pendant le mouvement sont préservés, y compris après chargement tardif de la police.
 
 ## Tests à ajouter ou adapter
 
@@ -60,3 +60,5 @@ Avec un seul cocktail dans « Classics » à 1 280 px de haut, la page s’arrê
 - 2026-12-31 — Contrôles repris sur `e3f01640` dans les trois moteurs. Aucun échec des critères, mêmes résultats sur les 1 220 positions et parcours simulé réussi. Ces positions sont un échantillon à 320 px au pas de 24 px, pas une preuve pour toutes les tailles. JavaScript initial gzip mesuré à 139,06 Ko pour 140, CSS et précache de 20 fichiers inchangés.
 - 2026-12-31 — Limites connues. Une section qui dépasse de moins de 4 px sous les barres à 200 % compte comme cachée, cas jamais atteint par les relevés. Un coup de molette pendant un saut vers le haut à 200 % peut faire passer brièvement la marque par la section lisible du moment dans Chromium. Non mesurés, une fenêtre basse à 100 %, les cartes de bouteilles, la bascule grille ou liste et un changement de taille du texte sans défilement.
 - 2026-12-31 — `cf09c220` (E-124) intégrée par un commit de fusion, sans conflit ni fichier commun. Entrée sur la remontée et commentaire de `SectionNav.tsx` corrigés, sans changement de comportement. Deux limites s’ajoutent. Dans Chromium, un saut vers le haut arrêté par un script laisse la cible marquée, comme sur la base. Dans un navigateur sans `scrollend`, une remontée arrêtée par la molette, le clavier ou un doigt immobile peut laisser revenir le défaut à 200 %, cas déduit du code et non reproduit. Les mesures en navigateur et le budget datent de `6825c61f` et restent à refaire sur la base de publication. Le ciblé et le complet réels sont à lancer.
+- 2026-12-31 — `fda8e573` (E-116) intégrée par `bad50197`, sans conflit ni fichier commun. Ciblé réel réussi sur ce commit, 3 783 tests frontend et 89 exécutions Playwright sur 89. Le parcours étendu de `search.public.spec.ts` passe pour la première fois sur une vraie pile, en 3,0 s sur Chromium et 2,7 s sur Pixel 7 émulé, avec 19 requêtes chacun. Les quatre piles gardent au moins 122 places sur 600, sans 429.
+- 2026-12-31 — Critères cochés et clôture pour la PR #525. Le détail des critères (molette, tailles d’écran, centrage, geste, Tab et Maj+Tab, police tardive) repose sur les relevés de `e3f01640` et `106a2187` dans Chromium, WebKit et Firefox, sur API simulée. Seul un commentaire a changé depuis dans `SectionNav.tsx`, et ces relevés n’ont pas été refaits. La pile ne vérifie que la section marquée au repos à 200 %, dans Chromium. Le complet sur le dernier commit, le budget remesuré et la CI sont dans la PR. Les limites notées plus haut restent. Safari 16, un appareil réel et un lecteur d’écran n’ont pas été essayés.
