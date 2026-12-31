@@ -1609,6 +1609,42 @@ describe('SectionNav', () => {
       expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
     });
 
+    it('marks a section further up as soon as its link is used, and until the scroll gets there', async () => {
+      const user = userEvent.setup();
+      renderWithSections();
+      scrollPage(BARS - 2 * 1096);
+      expect(link('Mocktails')).toHaveAttribute('aria-current', 'true');
+
+      await user.click(link('Classics'));
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      // The first frames: the target is still behind the bars
+      scrollPage(BARS - 2 * 1096 + 10);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      scrollPage(BARS);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      // Once there, the mark follows the page again
+      scrollPage(BARS - 1096);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Signatures')]);
+    });
+
+    it.each(['scrollend', 'touchmove'])(
+      'marks the readable section when %s cuts the way up short',
+      async (type) => {
+        const user = userEvent.setup();
+        renderWithSections();
+        scrollPage(BARS - 2 * 1096);
+        await user.click(link('Classics'));
+        scrollPage(BARS - 2 * 1096 + 10);
+
+        fireEvent(window, new Event(type));
+
+        expect(screen.getAllByRole('button', { current: true })).toEqual([link('Mocktails')]);
+      },
+    );
+
     it('leaves the choice between several readable sections to the band', async () => {
       const user = userEvent.setup();
       renderWithSections();
@@ -1647,7 +1683,9 @@ describe('SectionNav', () => {
       unmount();
 
       const removed = removeListener.mock.calls.map(([type]) => type);
-      expect(removed).toEqual(expect.arrayContaining(['scroll', 'resize']));
+      expect(removed).toEqual(
+        expect.arrayContaining(['scroll', 'resize', 'scrollend', 'touchmove']),
+      );
     });
   });
 });
