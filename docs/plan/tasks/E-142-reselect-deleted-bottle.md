@@ -5,10 +5,10 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: done
+status: review
 owner: agent
 depends_on: [E-137]
-touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/queries/bottles.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/services/http.ts, frontend/src/components/admin/AdminFeedback.test.tsx, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts]
+touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/queries/bottles.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/services/http.ts, frontend/src/components/admin/AdminFeedback.test.tsx, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, docs/plan/tasks/E-153-refused-hidden-preference.md]
 sources: []
 branch: feature/E-142-reselect-deleted-bottle
 pr: 511
@@ -53,14 +53,16 @@ Dans les deux diagnostics, la capture s’arrête au corps du PUT. Le 409 concer
 
 ## Ce qu'il faut faire
 
-Après confirmation du succès du DELETE ordinaire dans ce client, retirer uniquement la préférence de la bouteille supprimée du brouillon concerné et de la valeur envoyée. Empêcher sa réintroduction depuis un stock périmé. Signaler le retrait par un avis accessible en français et en anglais. Laisser l’administrateur enregistrer sans confirmation supplémentaire. Ne déclencher aucun enregistrement automatique.
+Après confirmation du succès du DELETE ordinaire dans ce client et la même session, retirer uniquement la préférence de la bouteille supprimée du brouillon concerné et de la valeur envoyée. Empêcher sa réintroduction depuis un stock périmé. Signaler le retrait par un avis accessible en français et en anglais. Laisser l’administrateur enregistrer sans confirmation supplémentaire. Ne déclencher aucun enregistrement automatique.
+
+En cas de remplacement de session, seul un succès tardif justifie de rendre les données périmées, sans appliquer directement la suppression ni annoncer le succès dans la nouvelle session. Relire avec les droits de la session actuelle si elle existe. Le détail de cette session détermine les préférences intactes. Préserver les préférences modifiées.
 
 ## Critères d'acceptation
 
-- [x] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
-- [x] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
-- [x] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
-- [x] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
+- [ ] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
+- [ ] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
+- [ ] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
+- [ ] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
 
 ## Tests à ajouter ou adapter
 
@@ -130,3 +132,13 @@ Le retrait et son avis supposent le succès du DELETE ordinaire dans la même se
 Les 401 sur suppression ordinaire et forcée vérifient que seule l’expiration de la connexion courante explique une fois la redirection, en français et en anglais. Le message disparaît à la reconnexion. Un ancien 401 après remplacement, déconnexion ou rotation ne perturbe pas la nouvelle session. Un envoi sans jeton affiche son propre refus une fois si la déconnexion persiste, aucun si une connexion intervient entre-temps. Aucun succès ni relecture du stock après 401.
 
 Les deux passages Smoke et les 88 exécutions Playwright réussissent. Les quatre piles de parcours comptent 467, 206, 343 et 345 départs, dont neuf connexions et deux requêtes sans réponse au total. Aucun 429 réel ni départ hors fenêtre. Les ordres de réponse du formulaire sont simulés avec MSW. La PR porte les résultats du complet, des couvertures et de la CI sur le dernier commit.
+
+### 2026-12-31 — Réouverture après la relecture de la PR #511
+
+[Changements demandés](https://github.com/Lulu300/carta-cocktail/pull/511#issuecomment-8251958023) sur `b31fb4cf23a5d7002bb9fc3c27a839b4127bd8c0` contre `f1edcd6ab6be6e1afaeacbcfa484c07ab27d94b8`. Les 42 commandes du complet et les six contrôles obligatoires passent sur cette seule tête. Ils n’ont pas détecté la régression qui suit. La clôture précédente reste ici pour l’historique.
+
+Dans les comparaisons privées sous jsdom et MSW, B remplace A après le départ du DELETE et avant son succès. Pour le seul renommage en Summer, la base relit et le PUT envoie `[8]`. Sur `45fa1bb5`, même arbre frontend que `b31fb4cf`, aucune relecture. Deux clics envoient chacun `[7, 8]` et reçoivent un 400 simulé. Après forçage, la ligne directe de la 7 reste aussi envoyée. Aucun second onglet réel. Les événements réseau simulés après péremption des lectures ne constituent pas une nouvelle connexion au compte.
+
+- Sur les tests seuls `018293db`, dix échecs sur quinze. Sur `07b3269f`, les quinze passent. Le succès tardif ordinaire ou forcé rend les données périmées. B relit avec ses propres droits, sans recevoir de suppression, d’exclusion ni de message de A. Tant que le détail actif manque ou répond 429, le stock ne vient pas masquer la case. Un détail frais avec la seule 8 permet de sauvegarder Summer `[8]`. Si B conserve la 7, elle reste utilisable. Sans jeton, aucune relecture. Les refus tardifs, la rotation locale et le retrait dans la même session gardent leurs règles.
+- Au retour depuis Bouteilles, le stock déjà relu pouvait masquer la 7 d’un détail inactif encore en cache. Quatre échecs sur les tests seuls `b14c9e06`. Sur `01a03755`, la réouverture attend le détail de B, avec chargement et nouvel essai après 429. Un éditeur déjà ouvert conserve les saisies et la protection de sortie. Une invalidation ordinaire laisse le détail utilisable. Les 337 tests de neuf fichiers passent, dont 86 avec le routeur et 52 d’invalidation. Les réponses et le remplacement de session sont simulés.
+- Ajout de `docs/plan/tasks/E-153-refused-hidden-preference.md` à `touches` pour consigner un problème déjà présent sur la base. Si la 9 a été ajoutée, la 7 reste envoyée sans case visible après relecture en B. [E-153](E-153-refused-hidden-preference.md) reste bloquée dans l’attente du choix du propriétaire. Aucun traitement automatique du 400. La correction locale d’E-142 reste en revue, sans nouvel envoi de la branche ni nouvelle vérification réelle.
