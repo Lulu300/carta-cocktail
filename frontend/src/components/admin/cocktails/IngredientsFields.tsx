@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useImperativeHandle, useState, type Ref } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { CocktailAvailability } from '../../../types';
@@ -7,19 +7,28 @@ import Card from '../../ui/Card';
 import AvailabilityWarnings from './AvailabilityWarnings';
 import IngredientRowFields from './IngredientRowFields';
 import NewIngredientField from './NewIngredientField';
-import { newIngredientRow, type CocktailFormValues } from './cocktailFormSchema';
+import { newIngredientRow, type CocktailFormValues, type RefusedRows } from './cocktailFormSchema';
 import type { RecipeLists } from './recipeLists';
 
 interface IngredientsFieldsProps {
   lists: RecipeLists;
   /** Stock problems of the saved recipe; none for a new cocktail. */
   availability?: CocktailAvailability;
+  /** Gives the editor the ids of the rows on screen, which the form values do not hold. */
+  rowIds: Ref<readonly string[]>;
+  refusal: RefusedRows;
 }
 
-export default function IngredientsFields({ lists, availability }: IngredientsFieldsProps) {
+export default function IngredientsFields({
+  lists,
+  availability,
+  rowIds,
+  refusal,
+}: IngredientsFieldsProps) {
   const { t } = useTranslation();
   const { control } = useFormContext<CocktailFormValues>();
   const { fields, append, remove } = useFieldArray({ control, name: 'ingredients' });
+  useImperativeHandle(rowIds, () => fields.map((field) => field.id), [fields]);
   const [showNewIngredient, setShowNewIngredient] = useState(false);
 
   return (
@@ -58,6 +67,8 @@ export default function IngredientsFields({ lists, availability }: IngredientsFi
             key={field.id}
             index={index}
             lists={lists}
+            refused={refusal.rows.get(field.id)}
+            attempt={refusal.attempt}
             onRemove={() => remove(index)}
           />
         ))}

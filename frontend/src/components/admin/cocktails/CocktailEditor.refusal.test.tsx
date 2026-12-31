@@ -4,7 +4,7 @@ import * as forms from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../../i18n';
-import { refreshBottleStock } from '../../../queries/bottles';
+import { bottleDeletions, refreshBottleStock } from '../../../queries/bottles';
 import { qk } from '../../../queries/keys';
 import { createQueryClient } from '../../../queries/queryClient';
 import { storeSessionToken } from '../../../services/sessionToken';
@@ -693,6 +693,15 @@ describe('accessibility', () => {
     expect(box(0, 'Beefeater')).toBeChecked();
     expect(box(0, 'Beefeater')).toHaveFocus();
     expect(page.preferences()).toEqual([[7, 8]]);
+  });
+
+  it('moves the focus off the button when this client deletes the bottle', async () => {
+    const page = await refused([7, 8], [eight, nine]);
+    act(() => removeButtons(0)[0]!.focus());
+    act(() => bottleDeletions(page.queryClient).confirm(7));
+    expectNoMark();
+    expect(page.preferences()).toEqual([[8]]);
+    expect(box(0, 'Juniper')).toHaveFocus();
   });
 
   it('leaves the focus elsewhere when the stock replaces the box', async () => {

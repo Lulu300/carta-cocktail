@@ -9,6 +9,7 @@ import {
   type SourceType,
   type Unit,
 } from '../../../types';
+import type { UnknownReference } from '../../../services/importErrors';
 import { parseTags } from '../../../utils/parseTags';
 
 // Error messages are i18n keys, translated where the error is shown.
@@ -149,21 +150,69 @@ function withoutDeleted<T extends StoredLineValues>(row: T, deleted: ReadonlySet
   return { ...row, preferredBottleIds: row.preferredBottleIds.filter((id) => !deleted.has(id)) };
 }
 
+/** The row without these preferences. The same row if it has none of them. */
+export function withoutRowPreferences<T extends IngredientRowValues>(
+  row: T,
+  ids: ReadonlySet<number>,
+): T {
+  const updated = withoutDeleted(row, ids);
+  // A legacy defect is still unchanged when the server removed a preference.
+  const storedLine = row.storedLine && withoutDeleted(row.storedLine, ids);
+  return storedLine === row.storedLine ? updated : { ...updated, storedLine };
+}
+
 /** Apply the same confirmed deletion to a draft, its original lines and a pending submission. */
 export function withoutDeletedPreferences<T extends CocktailFormValues>(
   values: T,
   deleted: ReadonlySet<number>,
 ): T {
   if (!deleted.size) return values;
-  const ingredients = values.ingredients.map((row) => {
-    const updated = withoutDeleted(row, deleted);
-    // A legacy defect is still unchanged when the server removed a preference.
-    const storedLine = row.storedLine && withoutDeleted(row.storedLine, deleted);
-    return storedLine === row.storedLine ? updated : { ...updated, storedLine };
-  });
+  const ingredients = values.ingredients.map((row) => withoutRowPreferences(row, deleted));
   return ingredients.some((row, index) => row !== values.ingredients[index])
     ? { ...values, ingredients }
     : values;
+}
+
+/** Rows with the ids React Hook Form gave them. A row read again gets a new id. */
+export interface IdentifiedRows {
+  ids: readonly string[];
+  rows: readonly IngredientRowValues[];
+}
+
+export interface RefusedRows {
+  /** The refused bottles of a row, by the id useFieldArray gave the row. */
+  rows: ReadonlyMap<string, ReadonlySet<number>>;
+  /** Changes with each refusal, so that the same words are announced again. */
+  attempt: number;
+}
+
+/**
+ * The refused bottles of each row still in the draft, by row id. A refusal counts lines as they
+ * were sent: a row removed, read again or changed since then is left out, as is a preference
+ * already unticked. Two rows with the same content are never taken for one another.
+ */
+export function refusedPreferences(
+  references: readonly UnknownReference[],
+  sent: IdentifiedRows,
+  draft: IdentifiedRows,
+): Map<string, ReadonlySet<number>> {
+  const refused = new Map<string, Set<number>>();
+  // Ids that do not match the rows one to one cannot tell which row is which.
+  if ([sent, draft].some(({ ids, rows }) => ids.length !== rows.length)) return refused;
+  for (const { line, field, id } of references) {
+    const rowId = sent.ids[line];
+    if (field !== 'preferredBottleIds' || rowId === undefined) continue;
+    const sentRow = sent.rows[line];
+    const row = draft.rows[draft.ids.indexOf(rowId)];
+    const isSameLine = [sentRow, row].every(
+      (item) =>
+        item?.sourceType === 'CATEGORY' &&
+        item.categoryId === sentRow?.categoryId &&
+        item.preferredBottleIds.includes(id),
+    );
+    if (isSameLine) refused.set(rowId, (refused.get(rowId) ?? new Set()).add(id));
+  }
+  return refused;
 }
 
 function sameOrder<T>(a: T[], b: T[], matches: (left: T, right: T) => boolean): boolean {
