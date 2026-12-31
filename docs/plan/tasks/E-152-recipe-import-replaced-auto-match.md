@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: [E-149]
 touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
 branch: feature/E-152-recipe-import-replaced-auto-match
-pr:
+pr: 519
 ---
 
 ## Contexte
@@ -58,14 +58,14 @@ Le serveur vérifie que la proposition correspond au stock du moment. Il ne peut
 
 ## Critères d'acceptation
 
-- [ ] En français et en anglais, si le stock reçu ne contient que Maison n° 2, le résumé au repos revient aux correspondances de Punch. L’administrateur doit choisir sur la ligne Maison avant de poursuivre, même pour accepter le n° 2.
-- [ ] Le même retour et le même blocage s’appliquent en l’absence de Maison. La création proposée à 700 ml et 100 % exige elle aussi un choix volontaire.
-- [ ] Au clavier comme à la souris, la section des correspondances reçoit le focus dans le même dialogue. La ligne modifiée est identifiable, accessible et signalée comme à choisir. Ni la réception du stock, ni le focus, ni l’ouverture de la ligne ou de la liste ne valent choix.
-- [ ] Suivant reste désactivé avant le choix sur Maison, y compris après une saisie sur une autre ligne. Aucun POST de confirmation ne part au retour, au choix ou au passage au résumé. Seule une nouvelle confirmation volontaire déclenche un envoi.
-- [ ] Le nouveau résumé et le corps envoyé reprennent le choix effectué pour la bonne occurrence. Le marqueur `explicit` suit le contrat existant. Aucun choix automatique ne reçoit `explicit: true` du seul fait du changement.
-- [ ] Cane reste affectée à Rhum n° 10. Reserve conserve ses 800 ml, les autres choix et saisies sont préservés, et Mojito conserve son résultat dans le lot.
-- [ ] Une proposition inchangée, notamment le n° 1 toujours seul, conserve le résumé, le focus et le corps envoyé. En présence des deux homonymes, le choix reste obligatoire selon E-149.
-- [ ] Une confirmation en cours conserve le résumé et le corps soumis jusqu’à la réponse. La lecture du stock ne provoque aucun retour pendant l’envoi, aucune annulation ni aucun renvoi. Le traitement du succès ou du refus reste inchangé.
+- [x] En français et en anglais, si le stock reçu ne contient que Maison n° 2, le résumé au repos revient aux correspondances de Punch. L’administrateur doit choisir sur la ligne Maison avant de poursuivre, même pour accepter le n° 2.
+- [x] Le même retour et le même blocage s’appliquent en l’absence de Maison. La création proposée à 700 ml et 100 % exige elle aussi un choix volontaire.
+- [x] Au clavier comme à la souris, la section des correspondances reçoit le focus dans le même dialogue. La ligne modifiée est identifiable, accessible et signalée comme à choisir. Ni la réception du stock, ni le focus, ni l’ouverture de la ligne ou de la liste ne valent choix.
+- [x] Suivant reste désactivé avant le choix sur Maison, y compris après une saisie sur une autre ligne. Aucun POST de confirmation ne part au retour, au choix ou au passage au résumé. Seule une nouvelle confirmation volontaire déclenche un envoi.
+- [x] Le nouveau résumé et le corps envoyé reprennent le choix effectué pour la bonne occurrence. Le marqueur `explicit` suit le contrat existant. Aucun choix automatique ne reçoit `explicit: true` du seul fait du changement.
+- [x] Cane reste affectée à Rhum n° 10. Reserve conserve ses 800 ml, les autres choix et saisies sont préservés, et Mojito conserve son résultat dans le lot.
+- [x] Une proposition inchangée, notamment le n° 1 toujours seul, conserve le résumé, le focus et le corps envoyé. En présence des deux homonymes, le choix reste obligatoire selon E-149.
+- [x] Une confirmation en cours conserve le résumé et le corps soumis jusqu’à la réponse. La lecture du stock ne provoque aucun retour pendant l’envoi, aucune annulation ni aucun renvoi. Le traitement du succès ou du refus reste inchangé.
 
 ## Tests à ajouter ou adapter
 
@@ -97,3 +97,8 @@ Le serveur vérifie que la proposition correspond au stock du moment. Il ne peut
 - 2026-12-31 — Périmètre inchangé. Une création affichée puis remplacée par une bouteille reconnue ne ramène pas aux correspondances. Après un refus reçu pendant que le stock changeait, Réessayer montre la nouvelle proposition avec Suivant actif, comme avant.
 - 2026-12-31 — Sur `38ca45f2`, 405 essais de dix fichiers passent avec un seul worker, ainsi que les types du frontend et d’e2e, le lint du dossier et le format.
 - 2026-12-31 — Le parcours Playwright du lot reçoit une troisième recette et un seul passage au clavier, où une autre bouteille remplace la correspondance. Il est typé et reste à exécuter, tout comme la mesure de son coût en requêtes. Restent aussi les vérifications ciblée et complète, la PR et la relecture indépendante. Les critères restent ouverts.
+- 2026-12-31 — PR #519 vers `develop`. Après intégration de #517 et #518 sur `491408ab`, les onze chemins d’E-152 sont identiques à ceux de `0f77f254`. Le code et les essais de `38ca45f2` n’ont pas changé depuis.
+- 2026-12-31 — Le ciblé de `f13b3289` propre passe les 23 commandes sans chemin hors périmètre, dont 597 essais Node, 3 696 essais frontend à quatre workers, deux passages Smoke et 88 exécutions Playwright. Il exclut la couverture, le build et les contrôles frontend dédiés, le paquet backend, la qualité et les builds multiplateformes.
+- 2026-12-31 — Premier passage réel de la troisième recette, sur pile isolée, en anglais et au clavier. Sour perd sa bouteille, remplacée par une homonyme de même catégorie. L’assistant revient aux correspondances, bloque Suivant, puis envoie le choix fait sur la ligne. Les cinq confirmations répondent dans l’ordre 201 pour Water, 400 puis 201 pour Punch, 400 puis 201 pour Sour. Le parcours prend 4,9 s et 44 départs, dont 37 du navigateur, contre 2,9 à 3,1 s et 32 départs dont 28 avant l’ajout. `chromium-main` compte 479 départs et garde 121 places sur 600. Les trois autres piles en gardent au moins 391. Aucun 429 ni départ hors fenêtre.
+- 2026-12-31 — Restent prouvés sous jsdom seulement, avec des réponses simulées, le remplacement par une création, le français, la souris, le témoin inchangé et les réponses retenues pendant l’envoi. Aucun lecteur d’écran ni autre moteur. Les deux comportements notés plus haut restent inchangés.
+- 2026-12-31 — Clôture documentaire. Le rapport complet, la CI et la relecture indépendante de ce commit seront consignés dans la PR.
