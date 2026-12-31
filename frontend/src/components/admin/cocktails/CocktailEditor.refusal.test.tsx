@@ -44,6 +44,8 @@ const RECIPE_URL = '/api/cocktails/42';
 const REFUSAL = 'Row 1, Preferred bottles: this item no longer exists, choose another one';
 const REMOVE = 'Remove this preference';
 const missing = (id: number) => `Bottle no. ${id} was not found during the last save attempt`;
+const missingEarlier = (id: number) =>
+  `Bottle no. ${id} was not found during an earlier save attempt`;
 const preference = (line: number, id: number) => ({ line, field: 'preferredBottleIds', id });
 
 /** A category line. The ids of its links never match those of its bottles. */
@@ -230,6 +232,24 @@ function expectNoMark() {
   expect(screen.queryByRole('button', { name: REMOVE })).toBeNull();
 }
 
+/** Failures that name no preferred bottle. */
+const FAILURES: { failure: string; fail: (writes: Page['writes']) => void }[] = [
+  { failure: 'lost', fail: (writes) => writes.lose() },
+  { failure: 'refused with a 429', fail: (writes) => writes.fail(429) },
+  {
+    failure: 'refused for a unit',
+    fail: (writes) => writes.refuse([{ line: 0, field: 'unitId', id: 1 }]),
+  },
+];
+
+/** Saves by hand and waits for the failure the test has set. */
+async function saveInVain({ user, writes }: Page, name = 'Save') {
+  const before = writes.preferences().length;
+  await user.click(button(name));
+  await waitFor(() => expect(writes.preferences()).toHaveLength(before + 1));
+  await waitFor(() => expect(button(name)).toBeEnabled());
+}
+
 describe.each(['creation', 'edition'] as const)('a refused preference (%s)', (mode) => {
   it('is removed by hand once its box is gone, then saved by another click only', async () => {
     const page = await openLines(mode, [7, 8, 9]);
@@ -381,6 +401,244 @@ describe.each([
         [9, 7],
       ],
     ]);
+  });
+});
+
+describe.each(['creation', 'edition'] as const)('a later save that fails (%s)', (mode) => {
+  describe.each(FAILURES)('$failure', ({ fail }) => {
+    it.each(['shown', 'gone'])('refers to an earlier attempt, box %s', async (state) => {
+      const page = await openLines(mode, [7, 8, 9], [9, 7]);
+      const { user, writes, preferences, draft } = page;
+      if (state === 'gone') await page.readStock(eight, nine);
+      writes.refuse([preference(0, 7)]);
+      await saveInVain(page);
+      expect(row(0).getByText(missing(7))).toBeVisible();
+      const before = draft();
+
+      fail(writes);
+      await saveInVain(page);
+      expect(screen.getAllByText(/Bottle no\. \d+ was not found/)).toEqual([
+        row(0).getByText(missingEarlier(7)),
+      ]);
+      expect(draft()).toEqual(before);
+      const control = state === 'gone' ? removeButtons(0)[0]! : box(0, 'Beefeater')!;
+      expect(removeButtons(0)).toHaveLength(state === 'gone' ? 1 : 0);
+      expect(control).toHaveAccessibleDescription(missingEarlier(7));
+
+      await user.click(control);
+      expectNoMark();
+      expect(preferences()).toEqual([
+        [8, 9],
+        [9, 7],
+      ]);
+      expect(writes.preferences()).toHaveLength(2);
+
+      writes.accept(drink(line(0, [8, 9]), line(1, [9, 7])));
+      await page.save();
+      expect(await screen.findByText('Recipe list')).toBeVisible();
+      expect(writes.preferences()).toEqual([
+        [
+          [7, 8, 9],
+          [9, 7],
+        ],
+        [
+          [7, 8, 9],
+          [9, 7],
+        ],
+        [
+          [8, 9],
+          [9, 7],
+        ],
+      ]);
+      expect(writes.last()).toMatchObject({
+        name: 'Spritz',
+        ingredients: [
+          { categoryId: 1, quantity: 2, unitId: 1 },
+          { categoryId: 1, quantity: 2, unitId: 1 },
+        ],
+      });
+    });
+  });
+
+  it.each([
+    { language: 'en', save: 'Save', last: missing(7), earlier: missingEarlier(7), remove: REMOVE },
+    {
+      language: 'fr',
+      save: 'Enregistrer',
+      last: 'Bouteille n° 7 introuvable lors du dernier enregistrement',
+      earlier: 'Bouteille n° 7 introuvable lors d’un essai précédent',
+      remove: 'Retirer cette préférence',
+    },
+  ])(
+    'speaks of the last attempt again once refused again ($language)',
+    async ({ language, save, last, earlier, remove }) => {
+      const page = await openLines(mode, [7, 8]);
+      await page.readStock(eight, nine);
+      await act(async () => void (await i18n.changeLanguage(language)));
+      const item = screen.getByRole('checkbox', { name: 'Tanqueray' }).closest('li')!;
+      const region = within(item).getByRole('status');
+      const expectOnly = (text: string) => {
+        expect(region.querySelectorAll('p')).toHaveLength(1);
+        expect(within(region).getByText(text)).toBeVisible();
+        const control = within(region).getByRole('button', { name: remove });
+        expect(control).toHaveAccessibleDescription(text);
+      };
+      const refuseSeven = () => page.writes.refuse([preference(0, 7)]);
+
+      refuseSeven();
+      await saveInVain(page, save);
+      expectOnly(last);
+      page.writes.lose();
+      await saveInVain(page, save);
+      expectOnly(earlier);
+      page.writes.fail(429);
+      await saveInVain(page, save);
+      expectOnly(earlier);
+      expect(await axe(item.parentElement!)).toHaveNoViolations();
+      refuseSeven();
+      await saveInVain(page, save);
+      expectOnly(last);
+      expect(page.preferences()).toEqual([[7, 8]]);
+      expect(page.writes.preferences()).toEqual(Array(4).fill([[7, 8]]));
+    },
+  );
+
+  it('dates each preference of each line on its own', async () => {
+    const page = await openLines(mode, [7, 8, 9], [9, 7]);
+    const marks = () =>
+      [0, 1]
+        .map((index) => within(rows()[index]!).getByRole('status'))
+        .map((region) => [...region.querySelectorAll('p')].map((item) => item.textContent));
+    await page.readStock(eight);
+    page.writes.refuse([preference(0, 7), preference(0, 9), preference(1, 7)]);
+    await saveInVain(page);
+    expect(marks()).toEqual([[missing(7), missing(9)], [missing(7)]]);
+
+    page.writes.refuse([{ line: 1, field: 'unitId', id: 1 }, preference(0, 9)]);
+    await saveInVain(page);
+    expect(marks()).toEqual([[missingEarlier(7), missing(9)], [missingEarlier(7)]]);
+
+    // Named for the first time on the second line
+    page.writes.refuse([preference(1, 9), preference(0, 7)]);
+    await saveInVain(page);
+    expect(marks()).toEqual([
+      [missing(7), missingEarlier(9)],
+      [missing(9), missingEarlier(7)],
+    ]);
+
+    await page.user.click(removeButtons(0)[1]!);
+    expect(marks()).toEqual([[missing(7)], [missing(9), missingEarlier(7)]]);
+    expect(page.preferences()).toEqual([
+      [7, 8],
+      [9, 7],
+    ]);
+    expect(page.writes.preferences()).toHaveLength(3);
+  });
+});
+
+describe('which attempt a refused preference refers to', () => {
+  async function refusedOnce(...lines: number[][]) {
+    const page = await openLines('edition', ...(lines.length ? lines : [[7, 8]]));
+    page.writes.refuse([preference(0, 7)]);
+    await saveInVain(page);
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    return page;
+  }
+
+  it('stays the same until a save is sent and answered', async () => {
+    const page = await refusedOnce();
+    const name = screen.getByRole('textbox', { name: /Name/ });
+    change(name, '');
+    await page.save();
+    await waitFor(() => expect(name).toHaveAccessibleDescription());
+    expect(page.writes.preferences()).toHaveLength(1);
+    expect(row(0).getByText(missing(7))).toBeVisible();
+
+    change(name, 'Spritz');
+    await duringRefusal(page, [{ line: 0, field: 'unitId', id: 1 }], async () => {
+      expect(row(0).getByText(missing(7))).toBeVisible();
+    });
+    expect(row(0).getByText(missingEarlier(7))).toBeVisible();
+  });
+
+  it('stays the earlier one when the box is unticked, then ticked again', async () => {
+    const page = await refusedOnce();
+    page.writes.lose();
+    await saveInVain(page);
+    await page.user.click(box(0, 'Beefeater')!);
+    expectNoMark();
+    // Saved without it: this failure says nothing of the bottle either
+    await saveInVain(page);
+    expectNoMark();
+    await page.user.click(box(0, 'Beefeater')!);
+    expect(row(0).getByText(missingEarlier(7))).toBeVisible();
+    expect(box(0, 'Beefeater')).toHaveAccessibleDescription(missingEarlier(7));
+    expect(page.writes.preferences()).toEqual([[[7, 8]], [[7, 8]], [[8]]]);
+  });
+
+  it('is the last one for a box unticked while it is refused again', async () => {
+    const page = await refusedOnce();
+    await duringRefusal(page, [preference(0, 7)], () => page.user.click(box(0, 'Beefeater')!));
+    expectNoMark();
+    expect(page.preferences()).toEqual([[8]]);
+    await page.user.click(box(0, 'Beefeater')!);
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    expect(page.writes.preferences()).toHaveLength(2);
+  });
+
+  it.each(FAILURES)('never moves to another line when a save is $failure', async ({ fail }) => {
+    const page = await refusedOnce([7, 8], [7, 8]);
+    await page.user.click(row(0).getByRole('button', { name: 'Delete' }));
+    await addLine(page.user, ['Beefeater', 'Tanqueray']);
+    fail(page.writes);
+    await saveInVain(page);
+    expectNoMark();
+    expect(page.preferences()).toEqual([
+      [7, 8],
+      [7, 8],
+    ]);
+  });
+
+  it.each(['before the save', 'before its answer'])(
+    'is forgotten when another login starts %s',
+    async (moment) => {
+      const page = await refusedOnce();
+      const login = async () => localStorage.setItem('token', 'replacement');
+      if (moment === 'before the save') {
+        await login();
+        page.writes.fail(429);
+        await saveInVain(page);
+      } else await duringRefusal(page, [preference(0, 7)], login);
+      expectNoMark();
+      expect(page.preferences()).toEqual([[7, 8]]);
+    },
+  );
+
+  it('is forgotten after a successful save', async () => {
+    const page = await refusedOnce();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.put(RECIPE_URL, async () => {
+        await released;
+        return HttpResponse.json(drink(line(0, [7, 8])));
+      }),
+    );
+    await page.save();
+    // A newer edit keeps the editor open
+    change(screen.getByRole('textbox', { name: 'Notes' }), 'Later');
+    release();
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expectNoMark();
+
+    server.use(http.put(RECIPE_URL, () => HttpResponse.json({ error: 'Busy' }, { status: 429 })));
+    clearToasts();
+    await page.save();
+    await screen.findByText('Busy');
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
   });
 });
 
@@ -624,35 +882,14 @@ describe('without a refused preference', () => {
     expect(page.writes.preferences()).toEqual([]);
   });
 
-  it.each(['lost', 'refused for another reason'])(
-    'keeps an earlier mark when the next save is %s, and drops it on another refusal',
-    async (outcome) => {
-      const page = await openLines('edition', [7, 8]);
-      await page.readStock(eight, nine);
-      page.writes.lose();
-      await page.save();
-      await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
-      await waitFor(() => expect(button('Save')).toBeEnabled());
-      expectNoMark();
-
-      page.writes.refuse([preference(0, 7)]);
-      await page.save();
-      await settled();
-      expect(removeButtons(0)).toHaveLength(1);
-      if (outcome === 'lost') page.writes.lose();
-      else page.writes.fail(429);
-      await page.save();
-      await waitFor(() => expect(page.writes.preferences()).toHaveLength(3));
-      await waitFor(() => expect(button('Save')).toBeEnabled());
-      expect(removeButtons(0)).toHaveLength(1);
-
-      // The server lists every unknown item: the bottle is back if it is not named
-      page.writes.refuse([{ line: 0, field: 'unitId', id: 1 }]);
-      await page.save();
-      await waitFor(expectNoMark);
-      expect(page.preferences()).toEqual([[7, 8]]);
-    },
-  );
+  it.each(FAILURES)('marks nothing when the save is $failure', async ({ fail }) => {
+    const page = await openLines('edition', [7, 8]);
+    await page.readStock(eight, nine);
+    fail(page.writes);
+    await saveInVain(page);
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+  });
 });
 
 describe('a line stored with a defect', () => {

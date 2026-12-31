@@ -94,10 +94,14 @@ describe('refusedPreferences', () => {
   it.each<[string, Partial<IngredientRowValues>]>([
     ['another category', { categoryId: 2 }],
     ['another source', { sourceType: 'INGREDIENT' }],
-    ['the preference unticked', { preferredBottleIds: [8] }],
   ])('leaves out a row that now has %s', (_case, change) => {
     const draft = { ...sent, rows: [{ ...gin, ...change }, gin] };
     expect(refusedPreferences([refusal(0)], sent, draft).size).toBe(0);
+  });
+
+  it('keeps a preference unticked since then, which can be ticked again', () => {
+    const draft = { ...sent, rows: [{ ...gin, preferredBottleIds: [8] }, gin] };
+    expect(refusedPreferences([refusal(0)], sent, draft)).toEqual(new Map([['a', new Set([7])]]));
   });
 
   it('ties nothing when the rows cannot be told apart', () => {
