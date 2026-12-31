@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type KeyboardEvent,
   type SyntheticEvent,
 } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
@@ -130,6 +131,36 @@ function focusNeighbour(
   // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
   const target = boxes[index + 1] ?? boxes[index - 1] ?? control.form?.elements.namedItem(unitName);
   if (target instanceof HTMLElement) target.focus();
+}
+
+/**
+ * Enter removes a refused bottle as the key goes down, and the focus moves to a box or the unit.
+ * Held down, the key would then submit the form from there: one gesture must not remove and save.
+ * Only the repeats of that press are stopped, wherever the focus went. The next press is free.
+ */
+function stopHeldEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key !== 'Enter') return;
+  // Held down since another control: that press was not meant for this button.
+  if (event.repeat) {
+    event.preventDefault();
+    return;
+  }
+  const page = event.currentTarget.ownerDocument;
+  const release = () => {
+    page.removeEventListener('keydown', onKeyDown, true);
+    page.removeEventListener('keyup', onKeyUp, true);
+  };
+  const onKeyDown = (next: globalThis.KeyboardEvent) => {
+    if (next.key !== 'Enter') return;
+    if (next.repeat) next.preventDefault();
+    // The release went to another window: this is already a new press.
+    else release();
+  };
+  const onKeyUp = (next: globalThis.KeyboardEvent) => {
+    if (next.key === 'Enter') release();
+  };
+  page.addEventListener('keydown', onKeyDown, true);
+  page.addEventListener('keyup', onKeyUp, true);
 }
 
 interface IngredientRowFieldsProps {
@@ -410,6 +441,7 @@ export default function IngredientRowFields({
                   variant="secondary"
                   size="sm"
                   aria-describedby={refusedTextId(id)}
+                  onKeyDown={stopHeldEnter}
                   onClick={(event) => {
                     moveFocusOff(event, `${path}.unitId`);
                     setValue(`${path}.preferredBottleIds`, withoutRefused(id), dirty);

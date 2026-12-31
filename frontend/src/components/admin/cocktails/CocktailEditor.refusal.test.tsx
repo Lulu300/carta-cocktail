@@ -847,6 +847,20 @@ describe('accessibility', () => {
     expect(page.preferences()).toEqual([[7, 8]]);
   });
 
+  it('takes a new press for one, even if the page missed the release', async () => {
+    await refused([7, 8], [eight, nine]);
+    const presses = recordEnter();
+    const notes = screen.getByRole('textbox', { name: 'Notes' });
+    fireEvent.keyDown(removeButtons(0)[0]!, { key: 'Enter' });
+    // Other keys neither end the press nor get stopped
+    fireEvent.keyUp(notes, { key: 'Shift' });
+    expect(fireEvent.keyDown(notes, { key: 'a', repeat: true })).toBe(true);
+    fireEvent.keyDown(notes, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    fireEvent.keyDown(notes, { key: 'Enter', repeat: true });
+    expect(presses.map(({ stopped }) => stopped)).toEqual([false, true, false, false]);
+  });
+
   it('leaves Enter alone elsewhere, held down or composing', async () => {
     const page = await refused([7, 8], [eight, nine]);
     const presses = recordEnter();
