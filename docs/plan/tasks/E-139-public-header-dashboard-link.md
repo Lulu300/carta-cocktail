@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: review
+status: done
 owner: agent
 depends_on: []
 touches: [frontend/src/components/layout/PublicLayout.tsx, frontend/src/components/layout/PublicLayout.test.tsx, e2e/tests/public-layout.spec.ts, docs/plan/tasks/E-147-public-site-name-breakpoints.md, docs/plan/tasks/E-148-public-active-section.md, docs/plan/tasks/E-150-public-available-filter-focus.md, docs/plan/tasks/E-151-public-recipe-link-name-focus.md]
 sources: []
 branch: fix/E-139-public-header-dashboard-link
-pr:
+pr: 517
 ---
 
 ## Contexte
@@ -30,9 +30,9 @@ Reproduire avec et sans session en mesurant les liens et commandes de l’en-tê
 
 ## Critères d'acceptation
 
-- [ ] À 320 px et 200 %, en français et en anglais, les commandes de thème, de langue et le lien du tableau de bord restent dans la fenêtre et utilisables sans chevauchement ni défilement horizontal.
-- [ ] La page invitée tient toujours sans lien administrateur. À 320 et 375 px à taille normale, les commandes et le nom du site gardent leur présentation.
-- [ ] Les cibles des boutons à icône mesurent au moins 44 × 44 px et le focus reste visible.
+- [x] À 320 px et 200 %, en français et en anglais, les commandes de thème, de langue et le lien du tableau de bord restent dans la fenêtre et utilisables sans chevauchement ni défilement horizontal.
+- [x] La page invitée tient toujours sans lien administrateur. À 320 et 375 px à taille normale, les commandes et le nom du site gardent leur présentation.
+- [x] Les cibles des boutons à icône mesurent au moins 44 × 44 px et le focus reste visible.
 
 ## Tests à ajouter ou adapter
 
@@ -53,3 +53,7 @@ Mesures sur le build dans Chromium sans interface, réponses synthétiques, nom 
 - 2026-12-30 — Deux constructions concordantes sur la même base. JS initial gzip niveau 9 à 140 125 octets, soit **125 octets au-dessus du plafond**. CSS à 14 216 octets et précache de 20 fichiers. Recontrôler le budget inchangé sur la base de fusion après E-144, puis le quota réel, la validation complète et la relecture.
 - 2026-12-30 — Extension de `touches` aux seules fiches [E-147](E-147-public-site-name-breakpoints.md) et [E-148](E-148-public-active-section.md) pour consigner deux défauts antérieurs observés pendant ces contrôles. Le nom reste tronqué au retour des libellés, notamment « 🍸 Carta » à 480 et 481 px avec un défaut de 12 px et une racine à 200 %. À 320 × 812 px et 200 %, l’indicateur de section peut rester sur la première section cachée alors que seule la deuxième est lisible au repos. Les corrections seront traitées séparément.
 - 2026-12-30 — Ajout à `touches` des fiches [E-150](E-150-public-available-filter-focus.md) et [E-151](E-151-public-recipe-link-name-focus.md) pour consigner deux défauts distincts déjà présents sur la base de la PR 505 (`6888be57`), relevés pendant les mesures de l’en-tête et de la barre. À 200 % et 553 px de haut, le bas du filtre « Disponibles » ou de son contour sort de la fenêtre au clavier. La barre peut aussi masquer le nom de la recette dont le lien reçoit le focus, même au retour par Maj+Tab à 812 px de haut. Les deux corrections restent à faire.
+- 2026-12-31 — Le dépassement de 125 octets sur `dbe74d93` est résorbé sans relever le plafond de 140 000 octets gzip. Après #508, JS initial à 138 749 octets sur `7744323d` contre `b7dc913b`. Son ciblé historique a réussi les 88 tests Playwright avec 466, 209, 346 et 347 départs, dont deux sans réponse. Après #509 à #512, sur `80e19560`, JS à 138 793 octets (1 207 de marge), CSS à 14 230 et précache de 20 fichiers à 305 214 octets gzip.
+- 2026-12-31 — Sondes Chromium à réponses simulées, distinctes des parcours suivis. Les 32 passages français sur l’arbre assemblé `1be7b1e3` avec E-145 ont aussi contrôlé l’en-tête à 320 et 375 px, dans les deux rôles et thèmes à 100 et 200 %. Nom entier, cibles sans chevauchement, panneau sous le bandeau et focus restitué. Sur `80e19560`, 12 passages français sur l’accueil à 320 px et 200 %. Le panneau tient à 812 et 320 px de haut. À 260 px, rien ne signale le troisième choix à l’ouverture. Les flèches font défiler le panneau de 50 px et révèlent « English (UK) ».
+- 2026-12-31 — Après #513 à #516, ciblé réussi sur `d606e45c` contre `9010c44a`, 3 664 tests frontend et 88 tests Playwright. Piles principale, menus, publique et mobile à 465, 209, 345 et 346 départs, connexions et un départ sans réponse inclus, aucun 429 ni départ hors fenêtre. Seul `chromium-menus` joue les trois parcours de mise en page (13, 11 et 15 départs, dont 2, 1 et 8 réponses 304). Les deux premiers contrôlent l’en-tête en anglais, le troisième la grille. Les comptes portent sur chaque parcours entier.
+- 2026-12-31 — Critères cochés dans la PR #517 en réunissant ces preuves. Le panneau ouvert ne franchit les seuils à 640 et 1 024 px qu’à taille normale en sombre dans le parcours suivi. Contrôle du milieu de chaque côté du contour, sans mesure des angles, du contraste ou de la couleur finale. La racine à 200 % ne teste pas le zoom du navigateur. Appareils physiques, lecteurs d’écran et autres moteurs non vérifiés. Les quatre suivis restent en attente. Résultats de la validation complète et budget du commit final à consigner dans la PR.
