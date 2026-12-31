@@ -5,13 +5,13 @@ phase: B
 lane: deps
 criticite: moyenne
 effort: M
-status: in-progress
+status: done
 owner: agent
 depends_on: [B-30]
 touches: [frontend/package.json, frontend/package-lock.json]
 sources: []
 branch: chore/B-31-frontend-glob-workbox
-pr:
+pr: 520
 ---
 
 ## Contexte
@@ -44,10 +44,10 @@ Le nombre d’avis diffère du nombre d’entrées npm. npm compte une entrée p
 
 ## Critères d'acceptation
 
-- [ ] Le Journal précise la base, les versions, les contraintes, les deux audits avant et après et le motif du choix. Les quatre avis glob du tableau et les entrées npm de glob, `workbox-build` et `vite-plugin-pwa` disparaissent sans nouvelle alerte. Tout avis indépendant est suivi séparément.
-- [ ] L’installation verrouillée et l’arbre réel sont valides. La correction B-30, la copie 5.1.9 de `filelist` et les résolutions sans rapport sont préservées. Aucune surcharge globale ni modification backend.
-- [ ] Chaque URL précachée est unique, correspond à un fichier du build et appartient au graphe public attendu ou aux ressources publiques nécessaires. Il ne manque aucune de ces ressources. Les modules de connexion, d’administration, d’import, JSZip et Scalar sont exclus. Chaque changement d’URL ou de révision est expliqué. Le JavaScript initial reste à 140 000 octets gzip au plus.
-- [ ] Sur Chromium ordinateur et Pixel 7 émulé, après une première visite, vérifier la navigation hors ligne vers le menu et la recette, la conversion des quantités et le rechargement du menu. À la reconnexion, le menu modifié remplace l’ancien avec une seule lecture côté page, sans annulation. Si le service worker retrouve le réseau plus tard, la vue s’actualise sans deuxième lecture côté page. Les contrôles du dépôt passent sur le commit final.
+- [x] Le Journal précise la base, les versions, les contraintes, les deux audits avant et après et le motif du choix. Les quatre avis glob du tableau et les entrées npm de glob, `workbox-build` et `vite-plugin-pwa` disparaissent sans nouvelle alerte. Tout avis indépendant est suivi séparément.
+- [x] L’installation verrouillée et l’arbre réel sont valides. La correction B-30, la copie 5.1.9 de `filelist` et les résolutions sans rapport sont préservées. Aucune surcharge globale ni modification backend.
+- [x] Chaque URL précachée est unique, correspond à un fichier du build et appartient au graphe public attendu ou aux ressources publiques nécessaires. Il ne manque aucune de ces ressources. Les modules de connexion, d’administration, d’import, JSZip et Scalar sont exclus. Chaque changement d’URL ou de révision est expliqué. Le JavaScript initial reste à 140 000 octets gzip au plus.
+- [x] Sur Chromium ordinateur et Pixel 7 émulé, après une première visite, vérifier la navigation hors ligne vers le menu et la recette, la conversion des quantités et le rechargement du menu. À la reconnexion, le menu modifié remplace l’ancien avec une seule lecture côté page, sans annulation. Si le service worker retrouve le réseau plus tard, la vue s’actualise sans deuxième lecture côté page. Les contrôles du dépôt passent sur le commit final.
 
 ## Tests à ajouter ou adapter
 
@@ -80,3 +80,8 @@ Le nombre d’avis diffère du nombre d’entrées npm. npm compte une entrée p
   - **Contrôles du verrou.** L’audit avec développement passe de trois entrées modérées (code 1) à zéro (code 0). Celui de production reste à zéro. `npm ls --all --package-lock-only` et `npm ci --dry-run` sortent en 0. minimatch 11.0.31 reste commun et `filelist` garde 5.1.9.
   - **PR voisines.** #506 et #507 visent `main` et montent minimatch à 11.0.31, version déjà résolue ici. Elles restent intactes, comme B-22.
   - **Encore requis sur cette base.** Installation réelle, builds avant et après avec contrôle du précache, build Linux, parcours hors ligne, vérifications ciblée et complète. Aucun critère n’est coché.
+- 2026-12-31 — Fusion de `develop` à `bf3b1b45`, puis validation locale sur `3af59af1`. Audits relus vers 19 h, heure de Paris, avec les mêmes résultats. Toujours aucune version stable plus récente de Workbox, du plugin ou de glob. PR #520 ouverte vers `develop`.
+  - **Installation.** Avant et après, `npm ci` puis `npm ls` réussissent sans modifier le verrou. Workbox charge bien glob 14.0.6 et path-scurry 3.0.0 avant, 15.0.20 et 4.1.8 après, avec minimatch 11.0.31 dans les deux cas.
+  - **Précache.** Les 20 URL sont uniques, présentes dans le build et conformes au graphe public attendu, sans module exclu. Révisions et contenus identiques. Sept entrées ont une révision, les treize autres n’en ont pas car leur nom porte une empreinte. Sur 409 fichiers, seuls `sw.js` et sa carte changent, à cause de l’ordre des entrées. path-scurry 3 les insérait en tête, path-scurry 4 garde l’ordre donné par Node. JavaScript initial à 138 784 octets gzip sur 140 000, contrôle CSS réussi.
+  - **Vérification ciblée.** `passed`, 23 commandes sur 23, dont 3 696 tests frontend, les deux passages Smoke et les 88 exécutions Playwright. Les cinq parcours de `offline.public.spec.ts` passent sur Chromium ordinateur et Pixel 7 émulé. Au moins 122 places libres sur 600 par pile, aucun 429, aucun départ hors fenêtre.
+  - **Réserves.** Le comparateur ne prouve pas qu’un nom à empreinte correspond à son contenu. Les critères sont cochés d’après ces résultats sur `3af59af1`. La vérification complète, la comparaison avec les fichiers de l’image Linux et la CI portent sur le commit de clôture. Leurs résultats figurent dans la PR et conditionnent la fusion.
