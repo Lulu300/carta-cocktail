@@ -45,9 +45,9 @@ export function rowVersion({ table, column, read, missing, stale }: VersionedRow
 
   /**
    * Checks the version the client read and replaces it, in one statement: of two requests based
-   * on the same version, only one goes on. Call it before the other checks and writes of the
-   * transaction, so a request outdated by another change is refused for that reason, and so that
-   * a later refusal also gives the version back.
+   * on the same version, only one goes on. Call it first in the transaction of the write, so a
+   * request outdated by another change is refused for that reason, and so that a later refusal
+   * also gives the version back.
    *
    * The refusal does not carry the current version: a client could send its outdated data again
    * with it, without reading what it would overwrite.

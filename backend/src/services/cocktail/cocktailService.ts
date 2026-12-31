@@ -9,7 +9,7 @@ import { refuseNewRecipeDefects } from '../recipeDefectsService';
 import { changesRow } from '../rowVersion';
 import { removeImageFile } from './cocktailImage';
 import { cocktailInclude } from './includes';
-import { claimRecipe, recordRecipeChange } from './recipeVersion';
+import { claimRecipe, missingRecipeVersion, recordRecipeChange } from './recipeVersion';
 
 type Db = Prisma.TransactionClient;
 type CocktailInput = z.output<typeof CocktailCreate>;
@@ -233,10 +233,16 @@ export async function updateCocktail(id: number, changes: CocktailChanges) {
 
   return prisma.$transaction(async (tx) => {
     // A missing cocktail answers 404, even when the lines also name missing rows
-    const stored = await tx.cocktail.findUnique({ where: { id } });
-    if (!stored) throw new NotFoundError();
-    if (isVersioned) await claimRecipe(tx, id, recipeVersion);
-    else if (changesRow(stored, fields)) await recordRecipeChange(tx, id);
+    if (recipeVersion !== undefined) {
+      // Before any read: SQLite refuses a write made after a read another connection outdated,
+      // and the client would be told that the database is busy instead of what happened
+      await claimRecipe(tx, id, recipeVersion);
+    } else {
+      const stored = await tx.cocktail.findUnique({ where: { id } });
+      if (!stored) throw new NotFoundError();
+      if (isVersioned) throw missingRecipeVersion();
+      if (changesRow(stored, fields)) await recordRecipeChange(tx, id);
+    }
     if (ingredients) {
       await refuseNewRecipeDefects(tx, id, ingredients);
       await assertTargetsExist(tx, ingredients);

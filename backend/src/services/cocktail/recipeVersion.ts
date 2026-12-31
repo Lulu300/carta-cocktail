@@ -33,8 +33,10 @@ const recipe = rowVersion({
   stale: { message: 'errors.recipeVersionStale', reason: RECIPE_REFUSALS.stale },
 });
 
-/** Checks and replaces the version the client read. Call it before the checks of the recipe. */
+/** Checks and replaces the version the client read. Call it first in the transaction. */
 export const claimRecipe = recipe.claim;
+
+export const missingRecipeVersion = recipe.missingVersion;
 
 /** Gives the recipe a new version after a change, in the same transaction. */
 export const recordRecipeChange = recipe.record;
