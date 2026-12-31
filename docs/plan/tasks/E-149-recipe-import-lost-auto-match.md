@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
 touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
-branch:
+branch: feature/E-149-recipe-import-lost-auto-match
 pr:
 ---
 
@@ -59,3 +59,4 @@ Le 30 décembre 2026 sur `f5e1d301`, avec l’assistant en anglais sous jsdom, u
 - 2026-12-30 — Défaut relevé en préparant E-86. Les essais avec réponse retenue distinguent l’envoi en cours du résumé au repos. Dans Chromium, les n° 1 et 2 de Maison sont lisibles dans le champ fermé et au résumé en français et en anglais à 375 et 1 280 px. La mesure porte sur ces deux noms courts.
 - 2026-12-30 — Question posée au propriétaire. Quand la liste actualisée impose un choix au résumé au repos, faut-il revenir aux correspondances avec une indication ciblée ou rester au résumé avec une explication, la confirmation bloquée et un moyen de revenir au choix ?
 - 2026-12-30 — Décision du propriétaire. « Revenir aux correspondances et signaler la ligne à choisir, comme pour un choix manuel devenu invalide (recommandé) ». La condition de reprise est remplie. La fiche passe à `todo` et `owner: agent`.
+- 2026-12-31 — Début sur `ddcabbc6`. E-86, E-103 et E-116 sont inactives. Le retour concerne le résumé au repos. Une confirmation déjà envoyée conserve son résumé jusqu’à la réponse.
