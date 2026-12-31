@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
@@ -16,9 +16,9 @@ pr:
 
 ## Contexte
 
-[E-142](E-142-reselect-deleted-bottle.md) retire une préférence du brouillon quand le DELETE ordinaire réussit dans ce client et dans la même session. Une bouteille supprimée autrement peut rester dans le brouillon, par exemple depuis un autre onglet. L’API refuse alors l’enregistrement en 400. La réponse contient un message traduit (`errors.unknownReference`) et `details: [{ line, field, id }]` et `field` égal à `preferredBottleIds`.
+[E-142](E-142-reselect-deleted-bottle.md) retire une préférence du brouillon quand le DELETE ordinaire réussit dans ce client et dans la même session. Une bouteille supprimée autrement peut rester dans le brouillon, par exemple depuis un autre onglet. L’API refuse alors l’enregistrement en 400. Pour une bouteille préférée, la réponse contient un message traduit (`errors.unknownReference`) et une entrée de `details` avec `field` égal à `preferredBottleIds`. Le numéro à afficher vient de `id`. La position `line` sert à retrouver la ligne soumise.
 
-[C-38](C-38-cocktail-reference-errors-ui.md) nomme déjà la ligne et le champ dans la notification. Elle n’utilise pas `id` et ne prévoit pas comment retirer la préférence.
+[C-38](C-38-cocktail-reference-errors-ui.md) nomme déjà la ligne et le champ dans la notification. Le propriétaire a choisi d’identifier la bouteille refusée sur sa ligne et de laisser l’administrateur la retirer individuellement. La seule absence du stock ne suffit pas.
 
 ## Problème constaté
 
@@ -49,21 +49,20 @@ Un deuxième refus a signalé quatre références sur deux lignes. La bouteille 
 
 ## Ce qu'il faut faire
 
-Attendre la réponse du propriétaire inscrite au Journal, puis appliquer une seule des deux options.
+Appliquer la décision du 31 décembre 2026 à la création et à la modification d’une recette.
 
-1. Partir uniquement d’un 400 dont les `details` nomment `preferredBottleIds`. Examiner toutes les entrées, y compris si un autre champ figure en premier. Réutiliser `readUnknownReferences` de [importErrors.ts](../../../frontend/src/services/importErrors.ts). Les autres champs gardent le message de C-38, y compris dans un refus mixte.
-2. Rattacher chaque refus à la ligne réellement envoyée, pas à la ligne qui occupe cet indice à la réception. Si ce lien n’est plus certain, ne rien modifier et garder le message.
-3. Appliquer l’option retenue à ces seules préférences, en création comme en édition.
-   - **Option A.** Afficher sur la ligne la préférence refusée avec son numéro, même absente du stock, et permettre de la retirer à la main.
-   - **Option B.** Retirer seulement la préférence refusée du brouillon et prévenir l’administrateur.
-4. Garder toutes les autres saisies. N’envoyer qu’après un nouveau clic sur Enregistrer.
-5. Traduire les textes en français et en anglais.
+1. Partir uniquement d’un refus HTTP 400 dont une entrée de `details` nomme `preferredBottleIds`. Lire toutes les entrées avec `readUnknownReferences` de [importErrors.ts](../../../frontend/src/services/importErrors.ts), même quand un autre champ apparaît en premier. Conserver le message de C-38 pour les autres champs.
+2. À partir de `line`, retrouver la ligne envoyée et vérifier qu’elle correspond encore à une ligne du brouillon qui contient cette préférence. Si cette correspondance est incertaine, conserver l’erreur sans modifier la recette.
+3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable » pour `id: 7`. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
+4. Attendre l’action de l’administrateur pour retirer cette seule préférence de cette seule ligne. Garder les autres choix et toutes les saisies, y compris celles effectuées pendant l’envoi. Ne jamais retirer ni renvoyer automatiquement. Seul un nouveau clic sur Enregistrer soumet le brouillon.
+5. Traduire l’information et le contrôle en français et en anglais. Permettre l’usage au clavier et appliquer la règle de focus d’E-85.
 
 Aucun changement du serveur ni du contrat.
 
 ## Critères d'acceptation
 
-- [ ] Après le refus de la 7, avec ou sans sa case dans le stock reçu, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne. Avec l’option A, il retire lui-même la 7, affichée avec son numéro. Avec l’option B, la 7 est déjà retirée et un avis le dit.
+- [ ] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
+- [ ] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
 - [ ] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
 - [ ] Aucun POST ni PUT ne part sans un nouveau clic.
 - [ ] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
@@ -73,31 +72,31 @@ Aucun changement du serveur ni du contrat.
 
 ## Tests à ajouter ou adapter
 
-Contrôles minimaux, sous MSW avec le formulaire réel. Comparer chaque fois les cases, le brouillon entier, le corps envoyé et le nombre d’envois.
+Contrôles minimaux, sous MSW avec le formulaire réel. Comparer les cases, le message, les contrôles de retrait, le brouillon entier et le nombre d’envois avant et après le retrait manuel. Vérifier le corps du seul nouvel envoi au clic sur Enregistrer.
 
 1. **Stock.** Refus de la 7 avec stock ancien, puis avec stock relu sans la 7. Édition et création. Inclure le retour du réseau après péremption du stock et du détail, puis la 9 cochée avant ou après la relecture en B.
-2. **Suppression ailleurs.** Même session, aucun DELETE dans ce client.
-3. **Plusieurs refus.** Deux bouteilles sur une ligne, puis la même bouteille sur deux lignes, dont une autre que la première.
+2. **Suppression ailleurs.** Même session, aucun DELETE dans ce client. Vérifier qu’une simple absence du stock ne suffit pas pour afficher le message.
+3. **Plusieurs refus.** Deux bouteilles sur une ligne, puis la même bouteille sur deux lignes. Distinguer les numéros de bouteille, de lien et les positions soumises. Retirer un seul choix sur une seule ligne et contrôler les autres.
 4. **Refus mixte.** `preferredBottleIds` et `unitId` dans la même réponse. `details` absents ou mal formés.
 5. **Lignes changées pendant l’envoi.** Réponse retenue, puis suppression d’une ligne placée avant, ajout d’une ligne, changement de catégorie, 7 décochée. Prévoir une ligne voisine qui contient aussi la 7 mais n’a pas été envoyée. Elle ne doit pas changer.
-6. **Refus périmé.** Session remplacée, éditeur quitté puis rouvert, autre recette ouverte, lignes remplacées par un GET avant le 400.
-7. **Témoins sans retrait.** Bouteille vide, bouteille déplacée avec `preferredBottleCategory`, stock incomplet, 429 du stock, réponse du PUT perdue.
+6. **Refus périmé.** Session remplacée, éditeur quitté puis rouvert, autre recette ouverte, lignes remplacées par un GET avant le 400. Couvrir aussi le détail différent reçu pendant le PUT qui ne provoque le remontage de la ligne qu’après le 400. Si le lien avec la ligne soumise est alors incertain, garder le message et le brouillon, sans retrait ni renvoi. Comparer à un détail identique et à l’absence de GET.
+7. **Témoins sans erreur de préférence.** Bouteille vide, bouteille déplacée avec `preferredBottleCategory`, stock incomplet, 429 du stock, réponse du PUT perdue.
 8. **Ligne ancienne avec un défaut conservé**, par exemple une quantité 0. L’enregistrement doit rester possible après le retrait de la 7.
 9. **Garde de sortie** après le refus, puis après le retrait.
-10. **Accessibilité.** Annonce en français et en anglais, clavier et focus à 375 px dans un navigateur.
+10. **Accessibilité.** Annonce et commande en français et en anglais, clavier et focus à 375 px dans un navigateur. Contrôler le passage d’une case visible à une case absente sans doublon.
 
-Le test existant « reads the bottles again only for that refusal » de [CocktailFormPage.test.tsx](../../../frontend/src/pages/admin/CocktailFormPage.test.tsx) attend que la préférence reste cochée après ce refus. L’option B oblige à modifier cette attente, l’option A la conserve.
+Le test existant « reads the bottles again only for that refusal » de [CocktailFormPage.test.tsx](../../../frontend/src/pages/admin/CocktailFormPage.test.tsx) attend que la préférence reste cochée après ce refus. Garder cette attente et vérifier l’absence de second contrôle lorsque la case reste visible.
 
 ## Points d'attention
 
-- **Décision du propriétaire requise.** Ne pas commencer avant sa réponse.
-- **Règle d’E-83.** [E-83](E-83-show-moved-preference.md) demande de ne retirer aucune préférence automatiquement. E-142 a obtenu un accord limité au DELETE ordinaire confirmé dans ce client et la même session. L’option B demande donc un accord propre à ce refus. Dans les deux cas, garder les préférées vides ou déplacées visibles et décochables.
+- **Démarrage.** Attendre la fusion de la PR 511 d’E-142 et le recalcul du lot avant toute activation.
+- **Règle d’E-83.** [E-83](E-83-show-moved-preference.md) demande de ne retirer aucune préférence automatiquement. E-142 a obtenu un accord limité au DELETE ordinaire confirmé dans ce client et la même session. Un 400 ne constitue pas un tel succès. Garder les préférées vides ou déplacées visibles et décochables.
 - **Stock.** Ne rien déduire de l’absence d’une bouteille, comme dans [E-137](E-137-deleted-preferred-bottle.md) et E-142. Le refus seul désigne la préférence. Ne pas modifier le couple liste et version du stock.
 - **Portée du refus.** Il prouve l’absence au moment de la requête. Une restauration peut ramener la bouteille. Ne pas l’ajouter aux suppressions confirmées d’E-142, qui agissent sur tous les brouillons du client.
 - **Identité des lignes.** Les lignes du brouillon n’ont pas d’identifiant métier. `useFieldArray` en donne un dans `IngredientsFields.tsx`, mais l’éditeur ne le joint pas à la copie envoyée et un `reset` le renouvelle. L’interface actuelle ajoute et supprime des lignes sans les réordonner. Un autre ordre peut toutefois venir d’une relecture.
 - **Filtre d’E-142.** `withoutDeletedPreferences` agit sur toutes les lignes qui contiennent l’identifiant. L’appeler tel quel pourrait toucher une ligne non refusée. Sa règle sur `storedLine` reste utile, car sans elle, une ligne ancienne avec un défaut serait validée comme une nouvelle.
 - **Numéro de ligne.** Celui de la notification compte les lignes envoyées. Il peut désigner une autre ligne à l’écran après une suppression pendant l’envoi.
-- **Case encore visible.** Avec l’option A et un stock ancien, ne pas proposer deux contrôles pour la même préférence.
+- **Case encore visible.** Si le stock relu rétablit une case, éviter de proposer deux contrôles pour la même préférence.
 - **Focus.** Suivre la règle d’[E-85](E-85-preference-untick-focus.md) si l’élément retiré avait le focus.
 - **Hors périmètre.** Import de recettes, dont E-149 et E-152, versions concurrentes de [C-102](C-102-recipe-write-conflicts.md), autres champs d’`unknownReference`, serveur.
 
@@ -111,5 +110,6 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 ## Journal
 
 - 2026-12-31 — Fiche préparée pendant la relecture de la [PR 511](https://github.com/Lulu300/carta-cocktail/pull/511), après comparaison de la base `f1edcd6a` et de `45fa1bb5` sous jsdom et MSW, puis vérification séparée sur Express et SQLite. La correction locale d’E-142 sur `01a03755117ce7de3b175dc016dcf6eeb373bd31` vise la fraîcheur des données après remplacement de session. Le [témoin suivi](../../../frontend/src/queries/cocktails.deletion.test.tsx) confirme alors en B le cas de la 9 ajoutée avant la relecture. Le détail reçu indique `[8]`, la case de la 7 a disparu, le brouillon et le seul PUT volontaire gardent `[7, 8, 9]`, le 400 est simulé.
-- 2026-12-31 — Le choix du propriétaire reste ouvert. Après un refus pour une préférence inconnue, faut-il afficher la préférence avec le numéro de la bouteille et permettre de la retirer à la main (A), ou retirer seulement cette préférence et prévenir (B) ? Les autres saisies restent et seul un nouveau clic enregistre.
-- 2026-12-31 — Reprendre après réponse du propriétaire consignée ici et fusion d’E-142. Retirer alors l’option écartée et adapter les critères. Passer à `todo` et `owner: agent` si aucune autre décision ne reste.
+- 2026-12-31 — Sur `8621afc7`, une sonde privée sous jsdom et MSW a forcé les relectures du stock puis du détail. Seul un détail différent reçu pendant le PUT a renouvelé l’identité de la ligne après le 400. Le brouillon a conservé `[7, 8, 9]` dans les trois variantes du cas 6. Aucun GET spontané ni renvoi automatique observé.
+- 2026-12-31 — Déduction à vérifier pour un éditeur ouvert pendant deux suppressions en attente. Si le succès de la 7 partie en A précède celui de la 8 partie en B après remplacement de connexion, la relecture du stock de B peut masquer la 7 avant le retour du détail. L’écart pourrait persister si ce GET échoue aussi. Ce cas n’a pas été reproduit.
+- 2026-12-31 — Le propriétaire a répondu « On part la dessus » à la recommandation de retrait manuel (option A). Après un refus explicite, afficher sur la ligne identifiable le numéro de bouteille reçu dans `details` et proposer un retrait individuel quand la case a disparu. Conserver toutes les saisies et attendre un clic distinct pour enregistrer. Passage à `todo` et `owner: agent`. Aucune activation avant fusion d’E-142 et recalcul du lot.

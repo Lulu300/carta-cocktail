@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-137]
 touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/queries/bottles.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/services/http.ts, frontend/src/components/admin/AdminFeedback.test.tsx, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, docs/plan/tasks/E-153-refused-hidden-preference.md]
@@ -59,10 +59,10 @@ En cas de remplacement de session, seul un succès tardif justifie de rendre les
 
 ## Critères d'acceptation
 
-- [ ] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
-- [ ] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
-- [ ] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
-- [ ] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
+- [x] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
+- [x] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
+- [x] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
+- [x] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
 
 ## Tests à ajouter ou adapter
 
@@ -141,6 +141,14 @@ Dans les comparaisons privées sous jsdom et MSW, B remplace A après le départ
 
 - Sur les tests seuls `018293db`, dix échecs sur quinze. Sur `07b3269f`, les quinze passent. Le succès tardif ordinaire ou forcé rend les données périmées. B relit avec ses propres droits, sans recevoir de suppression, d’exclusion ni de message de A. Tant que le détail actif manque ou répond 429, le stock ne vient pas masquer la case. Un détail frais avec la seule 8 permet de sauvegarder Summer `[8]`. Si B conserve la 7, elle reste utilisable. Sans jeton, aucune relecture. Les refus tardifs, la rotation locale et le retrait dans la même session gardent leurs règles.
 - Au retour depuis Bouteilles, le stock déjà relu pouvait masquer la 7 d’un détail inactif encore en cache. Quatre échecs sur les tests seuls `b14c9e06`. Sur `01a03755`, la réouverture attend le détail de B, avec chargement et nouvel essai après 429. Un éditeur déjà ouvert conserve les saisies et la protection de sortie. Une invalidation ordinaire laisse le détail utilisable. Les 337 tests de neuf fichiers passent, dont 86 avec le routeur et 52 d’invalidation. Les réponses et le remplacement de session sont simulés.
-- Ajout de `docs/plan/tasks/E-153-refused-hidden-preference.md` à `touches` pour consigner un problème déjà présent sur la base. Si la 9 a été ajoutée, la 7 reste envoyée sans case visible après relecture en B. [E-153](E-153-refused-hidden-preference.md) reste bloquée dans l’attente du choix du propriétaire. Aucun traitement automatique du 400. La correction locale d’E-142 reste en revue, sans nouvel envoi de la branche ni nouvelle vérification réelle.
+- Ajout de `docs/plan/tasks/E-153-refused-hidden-preference.md` à `touches` pour consigner un problème déjà présent sur la base. Si la 9 a été ajoutée, la 7 reste envoyée sans case visible après relecture en B. [E-153](E-153-refused-hidden-preference.md) a été créée pour permettre un retrait individuel en cas de refus explicite. Aucun traitement automatique du 400. La correction locale d’E-142 reste en revue, sans nouvel envoi de la branche ni nouvelle vérification réelle.
 - Après `ed12f3c8`, les tests seuls `4fad2951` reproduisent deux ouvertures prématurées. Après le succès tardif du DELETE de la 7 en A, B supprime la 8. La mise à jour locale du détail laisse `[7]` en cache. À la réouverture, le 429 ne propose plus Réessayer. Si le succès de la seconde suppression arrive pendant le chargement, le champ Nom apparaît avant la réponse attendue.
 - Sur `6f51b0a3`, seule une lecture réussie du détail conservé met fin à l’attente. Une écriture locale ne suffit plus. Le formulaire attend aussi après Réessayer. Une fois la réponse valide reçue, seule l’action d’enregistrement envoie Summer avec la catégorie conservée et `[]`. Les 20 contrôles de session et les 339 tests de neuf fichiers passent sous MSW, dont 88 avec le routeur. Types, lint et format passent. E-142 reste en revue.
+
+### 2026-12-31 — Nouvelle clôture dans la PR #511
+
+Les 23 commandes du ciblé ont réussi sur `8621afc72b16aeae913e020d21741bdb2647be73` propre contre `f1edcd6ab6be6e1afaeacbcfa484c07ab27d94b8`, sans chemin hors périmètre. Avec deux workers frontend et MSW 3.0.13, les 3 495 tests de 196 fichiers comprennent 339 tests de neuf suites proches de la fiche, dont 88 avec le routeur et 52 d’invalidation. Les deux passages Smoke et les 88 exécutions Playwright ont réussi. Les quatre piles de parcours comptent 466, 207, 345 et 344 départs, dont neuf connexions et 281 réponses 304. Aucun départ sans réponse ou hors fenêtre et aucun 429 réel. Les cinq piles ont été libérées.
+
+Les témoins MSW confirment le retrait annoncé en français et en anglais dans la même session, le maintien des autres choix pendant l’envoi et l’absence de retrait sur simple absence du stock. Après remplacement de connexion, les succès tardifs ordinaires et forcés déclenchent les relectures de B. Un renommage seul conserve la préférence 8 quand le détail de B contient la 8. À la réouverture, la suppression de la 8 en B ne permet plus de soumettre un ancien détail pendant le chargement ou après un 429. Les ordres de réponse et les changements de connexion restent simulés.
+
+Réserve déduite du code, sans reproduction. Si les deux suppressions sont en attente quand l’éditeur s’ouvre et que le succès de la 7 en A arrive avant celui de la 8 en B, le stock de B peut masquer la 7. L’écart pourrait persister si la relecture du détail échoue aussi. Pour une préférence explicitement refusée par le serveur, le propriétaire a choisi dans E-153 d’indiquer le numéro de bouteille sur la ligne identifiable et de laisser l’administrateur la retirer, puis enregistrer séparément. La fiche reste à faire après fusion d’E-142 et recalcul du lot. Aucun code d’E-153 dans cette PR.
