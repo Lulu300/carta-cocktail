@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
 touches: [frontend/src/test/setup.ts, frontend/src/test/msw/utils.ts, frontend/src/test/msw/utils.test.ts, frontend/src/components/import/ImportBottlesWizard.test.tsx]
 sources: []
-branch:
+branch: feature/E-140-multipart-file-content
 pr:
 ---
 
