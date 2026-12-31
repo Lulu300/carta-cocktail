@@ -88,7 +88,8 @@ it('scopes exclusions to retained stock across login changes without inventing a
   expect(excluded()).toEqual([]);
 });
 
-it('ignores a late success after another tab replaced the session', async () => {
+it('marks inactive data stale without applying a previous login’s deletion', async () => {
+  storeSessionToken('admin-token');
   const { queryClient, excluded, remove } = setup();
   const release = holdApiResponse('delete', '/api/bottles/7', success);
   const started = captureRequest('delete', '/api/bottles/7');
@@ -108,7 +109,9 @@ it('ignores a late success after another tab replaced the session', async () => 
   await expect(pending).rejects.toBeInstanceOf(CancelledError);
   expect(excluded()).toEqual([]);
   expect(queryClient.getQueryData(qk.cocktail(1))).toBe(recipe);
-  expect(queryClient.getQueryState(qk.cocktail(1))?.isInvalidated).toBe(false);
+  expect(queryClient.getQueryState(qk.cocktail(1))?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryData(qk.bottles)).toBe(stock);
+  expect(queryClient.getQueryState(qk.bottles)?.isInvalidated).toBe(true);
 });
 
 it('does not confirm a forced deletion, an unconfirmed response or a refusal', async () => {
