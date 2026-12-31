@@ -180,16 +180,19 @@ export interface IdentifiedRows {
 }
 
 export interface RefusedRows {
-  /** The refused bottles of a row, by the id useFieldArray gave the row. */
-  rows: ReadonlyMap<string, ReadonlySet<number>>;
-  /** Changes with each refusal, so that the same words are announced again. */
+  /**
+   * By the id useFieldArray gave the row, its refused bottles and the last attempt that named each.
+   */
+  rows: ReadonlyMap<string, ReadonlyMap<number, number>>;
+  /** Counts the saves that failed, whatever the reason. */
   attempt: number;
 }
 
 /**
  * The refused bottles of each row still in the draft, by row id. A refusal counts lines as they
- * were sent: a row removed, read again or changed since then is left out, as is a preference
- * already unticked. Two rows with the same content are never taken for one another.
+ * were sent: a row removed, read again or given another source since then is left out. Two rows
+ * with the same content are never taken for one another. A preference unticked since then is kept:
+ * the row only shows it if it is ticked again.
  */
 export function refusedPreferences(
   references: readonly UnknownReference[],
@@ -205,12 +208,10 @@ export function refusedPreferences(
     const sentRow = sent.rows[line];
     const row = draft.rows[draft.ids.indexOf(rowId)];
     const isSameLine = [sentRow, row].every(
-      (item) =>
-        item?.sourceType === 'CATEGORY' &&
-        item.categoryId === sentRow?.categoryId &&
-        item.preferredBottleIds.includes(id),
+      (item) => item?.sourceType === 'CATEGORY' && item.categoryId === sentRow?.categoryId,
     );
-    if (isSameLine) refused.set(rowId, (refused.get(rowId) ?? new Set()).add(id));
+    if (isSameLine && sentRow?.preferredBottleIds.includes(id))
+      refused.set(rowId, (refused.get(rowId) ?? new Set()).add(id));
   }
   return refused;
 }

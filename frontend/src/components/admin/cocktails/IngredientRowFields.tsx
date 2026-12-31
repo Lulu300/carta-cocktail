@@ -166,9 +166,9 @@ function stopHeldEnter(event: KeyboardEvent<HTMLButtonElement>) {
 interface IngredientRowFieldsProps {
   index: number;
   lists: RecipeLists;
-  /** Preferred bottles of this row that the server no longer found at the last save. */
-  refused?: ReadonlySet<number>;
-  /** Changes with each refusal, to announce the same words again. */
+  /** Preferred bottles of this row the server did not find, with the last attempt that said so. */
+  refused?: ReadonlyMap<number, number>;
+  /** The last failed save: a bottle it did not name was refused by an earlier one. */
   attempt: number;
   onRemove: () => void;
 }
@@ -431,8 +431,14 @@ export default function IngredientRowFields({
         <div role="status" className="space-y-1 pl-2 empty:sr-only">
           {refusedIds.map((id) => (
             <div key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p key={attempt} id={refusedTextId(id)} className="text-xs text-danger">
-                {t('cocktails.preferenceNotFound', { id })}
+              {/* A new element for each refusal, so that the same words are announced again */}
+              <p key={refused?.get(id)} id={refusedTextId(id)} className="text-xs text-danger">
+                {t(
+                  refused?.get(id) === attempt
+                    ? 'cocktails.preferenceNotFound'
+                    : 'cocktails.preferenceNotFoundEarlier',
+                  { id },
+                )}
               </p>
               {!hasBox(id) && (
                 <Button

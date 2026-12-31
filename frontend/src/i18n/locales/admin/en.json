@@ -551,6 +551,7 @@
     },
     "preferenceRemoved": "The deleted bottle was removed from your draft’s preferences. You can save now.",
     "preferenceNotFound": "Bottle no. {{id}} was not found during the last save attempt",
+    "preferenceNotFoundEarlier": "Bottle no. {{id}} was not found during an earlier save attempt",
     "removePreference": "Remove this preference",
     "preferredBottlesHelp": "Ticked bottles are the ones to use first. The servings still count every bottle of the category; a warning shows when none of the ticked ones is left.",
     "noBottleInCategory": "No bottle in this category yet.",

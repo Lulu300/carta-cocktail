@@ -180,7 +180,10 @@ function draftRevision(draft: CocktailFormValues, removal?: AutomaticRemoval) {
 function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) {
   // Null once the editor is left: a late refusal then has no row to go to.
   const rowIds = useRef<readonly string[]>(null);
-  const [refusal, setRefusal] = useState<RefusedRows>({ rows: new Map(), attempt: 0 });
+  const [refusal, setRefusal] = useState<RefusedRows & { login?: number }>({
+    rows: new Map(),
+    attempt: 0,
+  });
 
   return {
     rowIds,
@@ -191,14 +194,25 @@ function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) 
       login: currentLogin(),
     }),
     record(error: unknown, sent: SentRows) {
-      const references = readUnknownReferences(error);
-      // A lost answer or another refusal says nothing of the bottles refused before.
-      if (!rowIds.current || !references.length || sent.login !== currentLogin()) return;
+      if (!rowIds.current) return;
+      const login = currentLogin();
+      const references = sent.login === login ? readUnknownReferences(error) : [];
       const draft = { ids: rowIds.current, rows: getValues('ingredients') };
-      const rows = refusedPreferences(references, sent, draft);
-      setRefusal(({ attempt }) => ({ rows, attempt: attempt + 1 }));
+      const named = refusedPreferences(references, sent, draft);
+      setRefusal((previous) => {
+        const attempt = previous.attempt + 1;
+        // A failure that does not name a bottle refused before leaves it to an earlier attempt.
+        // Another login starts afresh.
+        const rows = new Map(previous.login === login ? previous.rows : []);
+        for (const [rowId, ids] of named) {
+          const bottles = new Map(rows.get(rowId));
+          ids.forEach((id) => bottles.set(id, attempt));
+          rows.set(rowId, bottles);
+        }
+        return { rows, attempt, login };
+      });
     },
-    clear: () => setRefusal(({ attempt }) => ({ rows: new Map(), attempt })),
+    clear: () => setRefusal((previous) => ({ ...previous, rows: new Map() })),
   };
 }
 
