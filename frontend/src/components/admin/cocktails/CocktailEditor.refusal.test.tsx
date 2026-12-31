@@ -1,0 +1,706 @@
+import { onlineManager } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import * as forms from 'react-hook-form';
+import { Link } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import i18n from '../../../i18n';
+import { refreshBottleStock } from '../../../queries/bottles';
+import { qk } from '../../../queries/keys';
+import { createQueryClient } from '../../../queries/queryClient';
+import { storeSessionToken } from '../../../services/sessionToken';
+import { axe } from '../../../test/axe';
+import {
+  buildBottle,
+  buildCategory,
+  buildCategoryListItem,
+  buildCocktailIngredient,
+  buildUnit,
+} from '../../../test/factories';
+import { clearToasts } from '../../../test/feedback';
+import { mockApiError, mockApiResponse } from '../../../test/msw/utils';
+import { server } from '../../../test/msw/server';
+import { act, screen, waitFor, within } from '../../../test/test-utils';
+import { button, change, link, openPage, recipe, warned } from '../../../test/unsavedChanges';
+import type { CocktailDetail, CocktailInput } from '../../../types';
+import type { CocktailFormValues } from './cocktailFormSchema';
+
+// Allow spying on the real hook without changing the read-only module namespace.
+vi.mock(import('react-hook-form'), async (original) => ({ ...(await original()) }));
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+  clearToasts();
+});
+
+const GIN = buildCategory({ id: 1, name: 'Gin' });
+const VODKA = buildCategory({ id: 2, name: 'Vodka' });
+const seven = buildBottle({ id: 7, name: 'Beefeater', categoryId: 1, category: GIN });
+const eight = buildBottle({ id: 8, name: 'Tanqueray', categoryId: 1, category: GIN });
+const nine = buildBottle({ id: 9, name: 'Juniper', categoryId: 1, category: GIN });
+const allBottles = [seven, eight, nine];
+
+const RECIPE_URL = '/api/cocktails/42';
+const REFUSAL = 'Row 1, Preferred bottles: this item no longer exists, choose another one';
+const REMOVE = 'Remove this preference';
+const missing = (id: number) => `Bottle no. ${id} not found`;
+const preference = (line: number, id: number) => ({ line, field: 'preferredBottleIds', id });
+
+/** A category line. The ids of its links never match those of its bottles. */
+function line(position: number, ids: number[], quantity = 2) {
+  const id = 70 + position;
+  return buildCocktailIngredient({
+    id,
+    cocktailId: 42,
+    position,
+    quantity,
+    unitId: 1,
+    sourceType: 'CATEGORY',
+    categoryId: 1,
+    category: GIN,
+    ingredient: null,
+    preferredBottles: ids.map((bottleId) => ({
+      id: 1000 - bottleId - position,
+      cocktailIngredientId: id,
+      bottleId,
+      bottle: buildBottle({ id: bottleId }),
+    })),
+  });
+}
+
+const drink = (...ingredients: ReturnType<typeof line>[]): CocktailDetail => ({
+  ...recipe,
+  ingredients,
+});
+
+/** Answers each POST and PUT as told, and keeps every recipe sent. */
+function recipeWrites() {
+  const sent: CocktailInput[] = [];
+  let answer: () => Response | Promise<Response> = () => HttpResponse.json(drink());
+  const handle = async ({ request }: { request: Request }) => {
+    sent.push((await request.json()) as CocktailInput);
+    return answer();
+  };
+  server.use(http.post('/api/cocktails', handle), http.put(RECIPE_URL, handle));
+  const refusal = (details: unknown) =>
+    HttpResponse.json({ error: 'Unknown reference', details }, { status: 400 });
+  return {
+    preferences: () =>
+      sent.map((body) => body.ingredients?.map((row) => row.preferredBottleIds ?? null)),
+    last: () => sent.at(-1),
+    refuse(details: unknown) {
+      answer = () => refusal(details);
+    },
+    /** Refuses once the returned function is called. */
+    holdRefusal(details: unknown) {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      answer = async () => {
+        await released;
+        return refusal(details);
+      };
+      return release;
+    },
+    lose() {
+      answer = () => HttpResponse.error();
+    },
+    fail(status: number) {
+      answer = () => HttpResponse.json({ error: 'Busy' }, { status });
+    },
+    accept(saved: CocktailDetail) {
+      answer = () => HttpResponse.json(saved);
+    },
+  };
+}
+
+type User = ReturnType<typeof openPage>;
+
+const rows = () =>
+  screen.queryAllByRole('combobox', { name: 'Source' }).map((source) => source.closest('li')!);
+const row = (index: number) => within(rows()[index]!);
+const box = (index: number, name: string) => row(index).queryByRole('checkbox', { name });
+const removeButtons = (index: number) => row(index).queryAllByRole('button', { name: REMOVE });
+
+/** TanStack Query tells its observers in a later task. */
+const rendered = () => new Promise((resolve) => setTimeout(resolve));
+
+async function open(initial?: CocktailDetail) {
+  const watch = vi.spyOn(forms, 'useWatch');
+  const queryClient = createQueryClient();
+  mockApiResponse('get', '/api/bottles', allBottles);
+  mockApiResponse('get', '/api/categories', [
+    buildCategoryListItem(GIN),
+    buildCategoryListItem(VODKA),
+  ]);
+  mockApiResponse('get', '/api/units', [buildUnit({ id: 1, abbreviation: 'cl' })]);
+  const writes = recipeWrites();
+  const user = openPage(initial ? 'cocktails/42' : 'cocktails/new', {
+    queryClient,
+    drink: initial,
+    list: (
+      <>
+        <p>Recipe list</p>
+        <Link to="/admin/cocktails/42">Edit recipe</Link>
+      </>
+    ),
+  });
+  await screen.findByRole('textbox', { name: /^(Name|Nom)/ });
+  const draft = () =>
+    watch.mock.results
+      .map(({ value }) => value as unknown)
+      .reverse()
+      .find(
+        (value): value is CocktailFormValues =>
+          !!value && typeof value === 'object' && 'ingredients' in value,
+      )!;
+  return {
+    user,
+    queryClient,
+    writes,
+    draft: () => structuredClone(draft()),
+    preferences: () => draft().ingredients.map((item) => item.preferredBottleIds),
+    save: () => user.click(button('Save')),
+    /** The stock is read again: these bottles are all it holds. */
+    async readStock(...bottles: typeof allBottles) {
+      mockApiResponse('get', '/api/bottles', bottles);
+      await act(async () => {
+        await refreshBottleStock(queryClient);
+        await rendered();
+      });
+    },
+    /** The recipe is read again, as after a reconnection. */
+    async readRecipe(detail: CocktailDetail) {
+      mockApiResponse('get', RECIPE_URL, detail);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: qk.cocktail(42) });
+        await rendered();
+      });
+    },
+  };
+}
+
+type Page = Awaited<ReturnType<typeof open>>;
+
+async function addLine(user: User, names: string[]) {
+  await user.click(button('+ Add a line'));
+  const index = rows().length - 1;
+  await user.selectOptions(row(index).getByRole('combobox', { name: 'Source' }), 'CATEGORY');
+  await user.selectOptions(row(index).getByRole('combobox', { name: 'Category' }), '1');
+  change(row(index).getByRole('spinbutton', { name: 'Qty' }), '2');
+  for (const name of names) await user.click(box(index, name)!);
+}
+
+/** Opens a recipe whose lines prefer these bottles, typed in for a creation. */
+async function openLines(mode: 'creation' | 'edition', ...lines: number[][]) {
+  if (mode === 'edition') return open(drink(...lines.map((ids, index) => line(index, ids))));
+  const page = await open();
+  change(screen.getByRole('textbox', { name: /Name/ }), 'Spritz');
+  for (const ids of lines) {
+    const names = ids.map((id) => allBottles.find((bottle) => bottle.id === id)!.name);
+    await addLine(page.user, names);
+  }
+  return page;
+}
+
+/** Clicks Save and lets the test act before the refusal arrives. */
+async function duringRefusal(
+  { writes, save }: Page,
+  details: unknown,
+  meanwhile: () => Promise<unknown>,
+) {
+  const release = writes.holdRefusal(details);
+  const before = writes.preferences().length;
+  await save();
+  await waitFor(() => expect(writes.preferences()).toHaveLength(before + 1));
+  await meanwhile();
+  release();
+  await settled();
+}
+
+async function settled() {
+  await screen.findAllByText(/no longer exists|Unknown reference/);
+  await waitFor(() => expect(button('Save')).toBeEnabled());
+}
+
+function expectNoMark() {
+  expect(screen.queryByText(/Bottle no\. \d+ not found/)).toBeNull();
+  expect(screen.queryByRole('button', { name: REMOVE })).toBeNull();
+}
+
+describe.each(['creation', 'edition'] as const)('a refused preference (%s)', (mode) => {
+  it('is removed by hand once its box is gone, then saved by another click only', async () => {
+    const page = await openLines(mode, [7, 8, 9]);
+    const { user, writes, readStock, preferences, draft } = page;
+    change(screen.getByRole('textbox', { name: 'Notes' }), 'Serve cold');
+    await readStock(eight, nine);
+    expect(box(0, 'Beefeater')).toBeNull();
+    // A bottle missing from the stock proves nothing
+    expectNoMark();
+    writes.refuse([preference(0, 7)]);
+    const before = draft();
+    await page.save();
+
+    expect(await row(0).findByText(missing(7))).toBeVisible();
+    await settled();
+    expect(screen.getByText(REFUSAL)).toBeVisible();
+    expect(draft()).toEqual(before);
+    expect(writes.preferences()).toEqual([[[7, 8, 9]]]);
+
+    await user.click(row(0).getByRole('button', { name: REMOVE }));
+    expectNoMark();
+    expect(preferences()).toEqual([[8, 9]]);
+    expect(draft()).toEqual({
+      ...before,
+      ingredients: [{ ...before.ingredients[0], preferredBottleIds: [8, 9] }],
+    });
+    expect(writes.preferences()).toHaveLength(1);
+
+    writes.accept(drink(line(0, [8, 9])));
+    await page.save();
+    expect(await screen.findByText('Recipe list')).toBeVisible();
+    expect(writes.preferences()).toEqual([[[7, 8, 9]], [[8, 9]]]);
+    expect(writes.last()).toMatchObject({
+      name: 'Spritz',
+      notes: 'Serve cold',
+      ingredients: [{ categoryId: 1, quantity: 2, unitId: 1 }],
+    });
+  });
+
+  it('keeps its box as the only control while the stock still lists it', async () => {
+    const page = await openLines(mode, [7, 8]);
+    const { user, writes, preferences } = page;
+    writes.refuse([preference(0, 7)]);
+    await page.save();
+
+    expect(await row(0).findByText(missing(7))).toBeVisible();
+    expect(removeButtons(0)).toEqual([]);
+    expect(box(0, 'Beefeater')).toBeChecked();
+    expect(box(0, 'Beefeater')).toHaveAccessibleDescription(missing(7));
+    expect(box(0, 'Tanqueray')).not.toHaveAccessibleDescription();
+    await user.click(box(0, 'Beefeater')!);
+    expectNoMark();
+    expect(preferences()).toEqual([[8]]);
+    expect(writes.preferences()).toHaveLength(1);
+  });
+
+  it('removes one choice of one line among several refusals', async () => {
+    const page = await openLines(mode, [7, 8, 9], [9, 7]);
+    const { user, writes, readStock, preferences } = page;
+    await readStock(eight);
+    // An unknown unit first: the notification names it, the lines still show their bottles
+    writes.refuse([
+      { line: 1, field: 'unitId', id: 7 },
+      preference(0, 7),
+      preference(0, 9),
+      preference(1, 7),
+      'malformed',
+      preference(5, 8),
+    ]);
+    await page.save();
+
+    expect(
+      await screen.findByText('Row 2, Unit: this item no longer exists, choose another one'),
+    ).toBeVisible();
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    expect(row(0).getByText(missing(9))).toBeVisible();
+    expect(row(1).getByText(missing(7))).toBeVisible();
+    expect(row(1).queryByText(missing(9))).toBeNull();
+    expect(removeButtons(0)).toHaveLength(2);
+    expect(removeButtons(1)).toHaveLength(1);
+    expect(removeButtons(0).map((element) => element.getAttribute('aria-describedby'))).toEqual([
+      row(0).getByText(missing(7)).id,
+      row(0).getByText(missing(9)).id,
+    ]);
+
+    await user.click(removeButtons(0)[0]!);
+    expect(preferences()).toEqual([
+      [8, 9],
+      [9, 7],
+    ]);
+    expect(row(0).queryByText(missing(7))).toBeNull();
+    expect(row(0).getByText(missing(9))).toBeVisible();
+    expect(row(1).getByText(missing(7))).toBeVisible();
+    expect(writes.preferences()).toHaveLength(1);
+  });
+});
+
+describe('the lines change while the recipe is being saved', () => {
+  it('follows the line when an identical one before it is removed', async () => {
+    const page = await openLines('edition', [7, 8], [7, 8]);
+    await page.readStock(eight, nine);
+    await duringRefusal(page, [preference(1, 7)], async () => {
+      await page.user.click(row(0).getByRole('button', { name: 'Delete' }));
+      change(row(0).getByRole('spinbutton', { name: 'Qty' }), '5');
+      change(screen.getByRole('textbox', { name: 'Notes' }), 'Later');
+    });
+
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+    expect(page.draft()).toMatchObject({
+      notes: 'Later',
+      ingredients: [{ preferredBottleIds: [8], quantity: 5 }],
+    });
+    expect(page.writes.preferences()).toHaveLength(1);
+  });
+
+  it('never marks a new line that prefers the same bottle', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await duringRefusal(page, [preference(0, 7)], () => addLine(page.user, ['Beefeater']));
+
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    expect(row(1).queryByText(missing(7))).toBeNull();
+    await page.readStock(eight, nine);
+    expect(removeButtons(1)).toEqual([]);
+    await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+    expect(page.preferences()).toEqual([[8], [7]]);
+  });
+
+  it('never marks an identical line typed in place of the one sent', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await duringRefusal(page, [preference(0, 7)], async () => {
+      await page.user.click(row(0).getByRole('button', { name: 'Delete' }));
+      await addLine(page.user, ['Beefeater', 'Tanqueray']);
+    });
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+  });
+
+  it.each<[string, (page: Page) => Promise<unknown>, number[]]>([
+    ['the preference is unticked', ({ user }) => user.click(box(0, 'Beefeater')!), [8]],
+    [
+      'the category changes',
+      ({ user }) =>
+        user.selectOptions(row(0).getByRole('combobox', { name: 'Category' }), VODKA.name),
+      [],
+    ],
+    [
+      'the source changes',
+      ({ user }) =>
+        user.selectOptions(row(0).getByRole('combobox', { name: 'Source' }), 'INGREDIENT'),
+      [],
+    ],
+  ])('says nothing when %s', async (_case, edit, ids) => {
+    const page = await openLines('edition', [7, 8]);
+    await duringRefusal(page, [preference(0, 7)], () => edit(page));
+    expectNoMark();
+    expect(page.preferences()).toEqual([ids]);
+    expect(screen.queryByText(/was removed from your draft/)).toBeNull();
+  });
+
+  it('knows the lines of the click when the request waits for the network', async () => {
+    const page = await openLines('edition', [8], [7, 9]);
+    await page.readStock(eight, nine);
+    page.writes.refuse([preference(1, 7)]);
+    act(() => onlineManager.setOnline(false));
+    await page.save();
+    await page.user.click(row(0).getByRole('button', { name: 'Delete' }));
+    expect(page.writes.preferences()).toEqual([]);
+    act(() => onlineManager.setOnline(true));
+    await settled();
+    expect(page.writes.preferences()).toEqual([[[8], [7, 9]]]);
+    expect(row(0).getByText(missing(7))).toBeVisible();
+  });
+});
+
+describe('an outdated refusal', () => {
+  it.each(['another login', 'a sign-out'])('is not tied to a line after %s', async (change) => {
+    const page = await openLines('edition', [7, 8]);
+    await page.readStock(eight, nine);
+    await duringRefusal(page, [preference(0, 7)], async () => {
+      if (change === 'a sign-out') localStorage.removeItem('token');
+      else localStorage.setItem('token', 'replacement');
+    });
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+    expect(page.writes.preferences()).toHaveLength(1);
+  });
+
+  it('still shows after the token of the same login is renewed', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await duringRefusal(page, [preference(0, 7)], async () => storeSessionToken('rotated'));
+    expect(row(0).getByText(missing(7))).toBeVisible();
+  });
+
+  it('leaves an editor opened again untouched', async () => {
+    const page = await openLines('edition', [7, 8]);
+    const release = page.writes.holdRefusal([preference(0, 7)]);
+    change(screen.getByRole('textbox', { name: 'Notes' }), 'Later');
+    await page.save();
+    await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
+    await page.user.click(link('Cocktails'));
+    await page.user.click(button('Leave'));
+    await page.user.click(await screen.findByRole('link', { name: 'Edit recipe' }));
+    await screen.findByRole('textbox', { name: /Name/ });
+    release();
+    await screen.findByText(REFUSAL);
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+    expect(warned()).toBe(false);
+  });
+
+  it.each([
+    { read: 'the same recipe', detail: drink(line(0, [7, 8])), marked: true },
+    { read: 'another recipe', detail: drink(line(0, [8])), marked: false },
+  ])('after $read was read before it, is tied: $marked', async ({ detail, marked }) => {
+    const page = await openLines('edition', [7, 8]);
+    await page.user.click(box(0, 'Juniper')!);
+    await page.readStock(eight, nine);
+    await duringRefusal(page, [preference(0, 7)], () => page.readRecipe(detail));
+
+    // Rows read again are new rows: the notification stays, nothing else is touched
+    expect(screen.getByText(REFUSAL)).toBeVisible();
+    expect(removeButtons(0)).toHaveLength(marked ? 1 : 0);
+    expect(page.preferences()).toEqual([[7, 8, 9]]);
+    expect(page.writes.preferences()).toEqual([[[7, 8, 9]]]);
+
+    // Another click on Save ties the new refusal to the rows now on screen
+    clearToasts();
+    page.writes.refuse([preference(0, 7)]);
+    await page.save();
+    await settled();
+    await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+    expect(page.preferences()).toEqual([[8, 9]]);
+    expect(page.writes.preferences()).toHaveLength(2);
+  });
+
+  it('is dropped when the lines are read again after it', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await page.user.click(box(0, 'Juniper')!);
+    page.writes.refuse([preference(0, 7)]);
+    await page.save();
+    expect(await row(0).findByText(missing(7))).toBeVisible();
+    await settled();
+    await page.readRecipe(drink(line(0, [8])));
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8, 9]]);
+    expect(page.writes.preferences()).toHaveLength(1);
+  });
+});
+
+it('can be fixed after the network returns with a newer stock and recipe', async () => {
+  const page = await openLines('edition', [7, 8]);
+  await page.user.click(box(0, 'Juniper')!);
+  mockApiResponse('get', '/api/bottles', [eight, nine]);
+  mockApiResponse('get', RECIPE_URL, drink(line(0, [8])));
+  for (const queryKey of [qk.bottles, qk.cocktail(42)])
+    page.queryClient.getQueryCache().find({ queryKey })!.setState({ dataUpdatedAt: 1 });
+  act(() => void window.dispatchEvent(new Event('offline')));
+  act(() => void window.dispatchEvent(new Event('online')));
+  await waitFor(() => expect(box(0, 'Beefeater')).toBeNull());
+  await waitFor(() => expect(page.queryClient.isFetching()).toBe(0));
+  expect(page.preferences()).toEqual([[7, 8, 9]]);
+  expectNoMark();
+
+  page.writes.refuse([preference(0, 7)]);
+  await page.save();
+  await settled();
+  await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+  expect(page.preferences()).toEqual([[8, 9]]);
+  expect(page.writes.preferences()).toEqual([[[7, 8, 9]]]);
+});
+
+describe('without a refused preference', () => {
+  it.each<[string, unknown]>([
+    ['no details', undefined],
+    ['details of another shape', { line: 0, field: 'preferredBottleIds', id: 7 }],
+    ['an entry without a line', [{ field: 'preferredBottleIds', id: 7 }]],
+    ['another field', [{ line: 0, field: 'categoryId', id: 7 }]],
+    ['a moved bottle', [{ line: 0, categoryId: 1, bottleId: 7 }]],
+    ['a bottle the line did not send', [preference(0, 9)]],
+  ])('marks nothing for %s', async (_case, details) => {
+    const page = await openLines('edition', [7, 8]);
+    page.writes.refuse(details);
+    await page.save();
+    await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+  });
+
+  it('marks nothing for an empty or moved bottle, nor a stock that cannot be read', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await page.readStock(
+      { ...seven, remainingPercent: 0 },
+      { ...eight, categoryId: 2, category: VODKA },
+    );
+    expect(box(0, 'Beefeater')).toBeChecked();
+    expect(box(0, 'Tanqueray (now in Vodka)')).toBeChecked();
+    mockApiError('get', '/api/bottles', 429, 'Busy');
+    await act(async () => {
+      await page.queryClient.refetchQueries({ queryKey: qk.bottles });
+      await rendered();
+    });
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+    expect(page.writes.preferences()).toEqual([]);
+  });
+
+  it.each(['lost', 'refused for another reason'])(
+    'keeps an earlier mark when the next save is %s, and drops it on another refusal',
+    async (outcome) => {
+      const page = await openLines('edition', [7, 8]);
+      await page.readStock(eight, nine);
+      page.writes.lose();
+      await page.save();
+      await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+      expectNoMark();
+
+      page.writes.refuse([preference(0, 7)]);
+      await page.save();
+      await settled();
+      expect(removeButtons(0)).toHaveLength(1);
+      if (outcome === 'lost') page.writes.lose();
+      else page.writes.fail(429);
+      await page.save();
+      await waitFor(() => expect(page.writes.preferences()).toHaveLength(3));
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+      expect(removeButtons(0)).toHaveLength(1);
+
+      // The server lists every unknown item: the bottle is back if it is not named
+      page.writes.refuse([{ line: 0, field: 'unitId', id: 1 }]);
+      await page.save();
+      await waitFor(expectNoMark);
+      expect(page.preferences()).toEqual([[7, 8]]);
+    },
+  );
+});
+
+describe('a line stored with a defect', () => {
+  it.each(['button', 'box'])('can still be saved once the %s removed 7', async (control) => {
+    const page = await open(drink(line(0, [7, 8], 0)));
+    if (control === 'button') await page.readStock(eight, nine);
+    page.writes.refuse([preference(0, 7)]);
+    change(screen.getByRole('textbox', { name: /Name/ }), 'Summer');
+    await page.save();
+    await settled();
+    await page.user.click(
+      control === 'box' ? box(0, 'Beefeater')! : row(0).getByRole('button', { name: REMOVE }),
+    );
+    expect(row(0).getByText(/saved incomplete by an earlier version/)).toBeVisible();
+    page.writes.accept({ ...drink(line(0, [8], 0)), name: 'Summer' });
+    await page.save();
+    expect(await screen.findByText('Recipe list')).toBeVisible();
+    expect(page.writes.last()).toMatchObject({
+      name: 'Summer',
+      ingredients: [{ quantity: 0, preferredBottleIds: [8] }],
+    });
+  });
+
+  it('offers the removal even when the line lost its category', async () => {
+    const page = await open(drink({ ...line(0, [7, 8]), categoryId: null, category: null }));
+    page.writes.refuse([preference(0, 7)]);
+    await page.save();
+    await settled();
+    await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+    expect(page.preferences()).toEqual([[8]]);
+    expect(row(0).getByText(/saved incomplete by an earlier version/)).toBeVisible();
+  });
+});
+
+it('keeps the exit question after the refusal and until the draft is back to the saved recipe', async () => {
+  const page = await openLines('edition', [8]);
+  await page.user.click(box(0, 'Beefeater')!);
+  await page.readStock(eight, nine);
+  page.writes.refuse([preference(0, 7)]);
+  await page.save();
+  await settled();
+  expect(warned()).toBe(true);
+  await page.user.click(link('Cocktails'));
+  await page.user.click(button('Stay'));
+  expect(removeButtons(0)).toHaveLength(1);
+  await page.user.click(box(0, 'Juniper')!);
+  await page.user.click(row(0).getByRole('button', { name: REMOVE }));
+  expect(warned()).toBe(true);
+  await page.user.click(box(0, 'Juniper')!);
+  expect(page.preferences()).toEqual([[8]]);
+  expect(warned()).toBe(false);
+});
+
+describe('accessibility', () => {
+  it.each([
+    ['en', 'Save', 'Bottle no. 7 not found', 'Remove this preference'],
+    ['fr', 'Enregistrer', 'Bouteille n° 7 introuvable', 'Retirer cette préférence'],
+  ])('announces the bottle and names the control in %s', async (language, save, text, remove) => {
+    await i18n.changeLanguage(language);
+    const page = await openLines('edition', [7, 8]);
+    await page.readStock(eight, nine);
+    page.writes.refuse([preference(0, 7)]);
+    const item = screen.getByRole('checkbox', { name: 'Tanqueray' }).closest('li')!;
+    // Announced only if the region is on the page before its text
+    const region = within(item).getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    await page.user.click(button(save));
+    const message = await within(region).findByText(text);
+    const control = within(item).getByRole('button', { name: remove });
+    expect(control).toHaveAccessibleDescription(text);
+    expect(await axe(item.parentElement!)).toHaveNoViolations();
+
+    // Refused again: the same words are announced again
+    await page.user.click(button(save));
+    await waitFor(() => expect(message).not.toBeInTheDocument());
+    expect(within(region).getByText(text)).toBeVisible();
+    expect(control).toBeInTheDocument();
+  });
+
+  async function refused(ids: number[], stock: typeof allBottles, missingIds = [7]) {
+    const page = await openLines('edition', ids);
+    await page.readStock(...stock);
+    page.writes.refuse(missingIds.map((id) => preference(0, id)));
+    await page.save();
+    await settled();
+    return page;
+  }
+
+  it.each([
+    { stock: [eight, nine], ids: [7, 8, 9], missingIds: [7], target: 'Juniper' },
+    // Never another removal, which a second press would trigger
+    { stock: [eight], ids: [7, 8, 9], missingIds: [7, 9], target: 'Tanqueray' },
+    { stock: [], ids: [7, 9], missingIds: [7, 9], target: 'Unit' },
+  ])(
+    'moves the keyboard focus from the removed control to $target',
+    async ({ stock, ids, missingIds, target }) => {
+      const page = await refused(ids, stock, missingIds);
+      act(() => removeButtons(0)[0]!.focus());
+      await page.user.keyboard('{Enter}');
+      const expected =
+        target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target);
+      expect(expected).toHaveFocus();
+      expect(page.preferences()).toEqual([ids.filter((id) => id !== 7)]);
+    },
+  );
+
+  it('does not move the focus, which could scroll the page, after a click', async () => {
+    const page = await refused([7, 8], [eight, nine]);
+    const moves = [box(0, 'Tanqueray')!, box(0, 'Juniper')!].map((item) => vi.spyOn(item, 'focus'));
+    await page.user.click(removeButtons(0)[0]!);
+    expect(page.preferences()).toEqual([[8]]);
+    moves.forEach((focus) => expect(focus).not.toHaveBeenCalled());
+  });
+
+  it('hands the focus over when the stock replaces the box, then brings it back', async () => {
+    const page = await refused([7, 8], allBottles);
+    act(() => box(0, 'Beefeater')!.focus());
+    await page.readStock(eight, nine);
+    expect(box(0, 'Beefeater')).toBeNull();
+    expect(removeButtons(0)).toHaveLength(1);
+    expect(removeButtons(0)[0]).toHaveFocus();
+
+    await page.readStock(...allBottles);
+    expect(removeButtons(0)).toEqual([]);
+    expect(box(0, 'Beefeater')).toBeChecked();
+    expect(box(0, 'Beefeater')).toHaveFocus();
+    expect(page.preferences()).toEqual([[7, 8]]);
+  });
+
+  it('leaves the focus elsewhere when the stock replaces the box', async () => {
+    const page = await refused([7, 8], allBottles);
+    const name = screen.getByRole('textbox', { name: /Name/ });
+    act(() => name.focus());
+    await page.readStock(eight, nine);
+    expect(removeButtons(0)).toHaveLength(1);
+    expect(name).toHaveFocus();
+  });
+});

@@ -2148,31 +2148,47 @@ it('takes B’s detail even if its stock fails', async () => {
   await saveInB(user, [8]);
 });
 
-it('keeps edited preferences when B’s stock no longer lists 7', async () => {
-  const { queryClient, user, release, draft } = await deleteBeforeReplacement();
-  await user.click(box(nine)!);
-  mockApiResponse('get', path, drink(eight));
-  mockApiResponse('get', stock, [eight, nine]);
-  mockApiResponse(
-    'put',
-    path,
-    { error: 'Unknown reference', details: [{ line: 0, field: 'preferredBottleIds', id: 7 }] },
-    400,
-  );
-  const put = captureRequest('put', path);
-  localStorage.setItem('token', 'replacement');
-  release();
-  await waitFor(() => expect(box(seven)).toBeNull());
-  expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(eight));
-  expect(box(nine)).toBeChecked();
-  expect(draft()).toMatchObject({ ingredients: expected([7, 8, 9]).ingredients });
-  expectNoTransfer(queryClient);
-  expect(put.count()).toBe(0);
-  await user.click(button('Save'));
-  expect(await put.body).toMatchObject(expected([7, 8, 9]));
-  await screen.findByText(/no longer exists/);
-  expect(put.count()).toBe(1);
-});
+it.each(['before', 'after'])(
+  'keeps 7 until it is removed by hand when 9 is ticked %s B’s stock drops it',
+  async (when) => {
+    const { queryClient, user, release, draft } = await deleteBeforeReplacement();
+    const before = when === 'before';
+    if (before) await user.click(box(nine)!);
+    if (before) mockApiResponse('get', path, drink(eight));
+    else mockApiError('get', path, 429, 'Busy');
+    mockApiResponse('get', stock, [eight, nine]);
+    mockApiResponse(
+      'put',
+      path,
+      { error: 'Unknown reference', details: [{ line: 0, field: 'preferredBottleIds', id: 7 }] },
+      400,
+    );
+    const put = captureRequest('put', path);
+    localStorage.setItem('token', 'replacement');
+    release();
+    if (!before) {
+      await waitFor(() =>
+        expect(queryClient.getQueryState(qk.cocktail(42))?.error).toMatchObject({ status: 429 }),
+      );
+      await act(async () => void (await refreshBottleStock(queryClient)));
+    }
+    await waitFor(() => expect(box(seven)).toBeNull());
+    if (before) expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(eight));
+    else await user.click(box(nine)!);
+    expect(box(nine)).toBeChecked();
+    expect(draft()).toMatchObject({ ingredients: expected([7, 8, 9]).ingredients });
+    expectNoTransfer(queryClient);
+    expect(put.count()).toBe(0);
+    await user.click(button('Save'));
+    expect(await put.body).toMatchObject(expected([7, 8, 9]));
+    await screen.findByText(/no longer exists/);
+    expect(screen.getByText('Bottle no. 7 not found')).toBeVisible();
+    await user.click(button('Remove this preference'));
+    expect(draft()).toMatchObject({ ingredients: expected([8, 9]).ingredients });
+    expect(put.count()).toBe(1);
+    await saveInB(user, [8, 9]);
+  },
+);
 
 async function updateMountedStock(logout: boolean, keep: boolean) {
   const request = vi.spyOn(bottlesApi, 'delete');
