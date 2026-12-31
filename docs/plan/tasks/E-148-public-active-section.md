@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: in-progress
+status: review
 owner: agent
 depends_on: [E-139]
 touches: [frontend/src/pages/public/SectionNav.tsx, frontend/src/pages/public/SectionNav.test.tsx, e2e/tests/search.public.spec.ts]
@@ -52,3 +52,7 @@ Avec un seul cocktail dans « Classics » à 1 280 px de haut, la page s’arrê
 ## Journal
 
 - 2026-12-30 — Écart confirmé sur la base d’E-139 et ses deux révisions. Reprendre les mesures sur la base intégrant [E-139](E-139-public-header-dashboard-link.md). Le défaut se reproduit sans recherche. Cette fiche ne partage aucun chemin avec [E-98](E-98-search-count-200-percent.md) ni [E-147](E-147-public-site-name-breakpoints.md). Si l’une de ces corrections est intégrée, coordonner une nouvelle mesure de la hauteur de l’en-tête et de la barre sur la base commune. Aucune des deux ne conditionne le démarrage.
+- 2026-12-31 — Reprise sur `6825c61f`, avec E-139 et E-98 intégrées. Remesure avant correction dans Chromium sans interface, à 320 × 812 px et 200 %. En-tête 112 px, bas des barres 364 px, fin de la première section 272,36 px, titre de la seconde 368,36 px, défilement 3 635 sur 6 604. Le défaut se reproduit après clic, Entrée, défilement seul et molette. Il existe aussi à 910 px de haut, selon le mouvement. À 930, 1 024 et 1 280 px, la seconde section est déjà courante.
+- 2026-12-31 — Correction sur `94e0ee2f`. La bande observée garde son rôle. Si la section qu’elle retient finit au-dessus de la marge de défilement, donc derrière les barres, la première section qui dépasse cette marge prend sa place. Le choix entre sections lisibles et en butée ne change pas. Sur 1 220 positions comparées par moteur, dont plus de 550 avec plusieurs sections lisibles, seules changent les 138 ou 139 où la section marquée était cachée. Il n’en reste aucune.
+- 2026-12-31 — Mêmes critères vérifiés dans Chromium, WebKit et Firefox sur le build réel et l’API simulée, y compris le centrage, le geste horizontal, Tab et Maj+Tab pendant le mouvement et la police tardive. JavaScript initial gzip niveau 9 de 138 887 à 138 996 octets, marge de 1 004. CSS public de 14 577 octets et précache de 20 fichiers inchangés.
+- 2026-12-31 — Le parcours « keeps the available cocktails » de `search.public.spec.ts` a deux sections et assez de défilement à 200 % pour ne pas finir en butée. L’assertion y est ajoutée sans visite ni requête. Elle échoue sur le build de la base et passe après correction. Restent le parcours sur pile avec son coût réel en requêtes, le ciblé, le complet, la CI et la relecture. Les critères restent ouverts jusque-là.
