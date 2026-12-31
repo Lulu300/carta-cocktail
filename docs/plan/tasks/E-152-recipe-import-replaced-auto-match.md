@@ -1,14 +1,14 @@
 ---
 id: E-152
-title: "Décider de la suite quand une autre proposition complète remplace la bouteille affichée au résumé d’import"
+title: "Redemander un choix si une autre bouteille ou une création remplace la correspondance affichée au résumé d’import"
 phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: blocked
-owner: mixed
+status: todo
+owner: agent
 depends_on: [E-149]
-touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
+touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.test.tsx, e2e/tests/recipe-import.spec.ts]
 sources: []
 branch:
 pr:
@@ -18,7 +18,7 @@ pr:
 
 Après un refus, l’assistant actualise en parallèle l’aperçu de la recette et la liste des bouteilles. Si l’administrateur a réaffecté une catégorie du fichier, l’assistant recalcule les propositions automatiques avec la liste reçue. L’administrateur peut atteindre le résumé avant l’arrivée de cette liste.
 
-[E-149](E-149-recipe-import-lost-auto-match.md) traite la liste tardive qui rend la correspondance ambiguë. Il manque alors un choix. Ici, la nouvelle proposition est complète et aucun choix ne manque.
+[E-149](E-149-recipe-import-lost-auto-match.md) traite la liste tardive qui rend la correspondance ambiguë. Il manque alors un choix. Ici, l’assistant dispose encore d’une proposition complète, mais elle diffère de celle que l’administrateur a pu lire. Le propriétaire demande un retour aux correspondances et un choix explicite sur la ligne modifiée, que le remplacement propose une autre bouteille ou une création.
 
 ## Problème constaté
 
@@ -46,55 +46,40 @@ Les résultats sont les mêmes sur les deux révisions. Le comportement existait
 
 Le serveur vérifie que la proposition correspond au stock du moment. Il ne peut pas savoir qu’une autre était affichée auparavant.
 
-**Déjà couvert par E-149.** Si la liste reçue contient les n° 1 et 2, E-149 ramène aux correspondances, demande un choix et bloque Suivant. Ce cas ne fait pas partie de la décision attendue ici.
+**Déjà couvert par E-149.** Si la liste reçue contient les n° 1 et 2, E-149 ramène aux correspondances, demande un choix et bloque Suivant. Conserver ce traitement de l’ambiguïté.
 
-**Non vérifié.** L’affichage français, un navigateur réel et l’annonce du changement par un lecteur d’écran.
+**Non vérifié lors du constat.** L’affichage français, un navigateur réel et l’annonce du changement par un lecteur d’écran.
 
 ## Ce qu'il faut faire
 
-1. Obtenir la décision du propriétaire pour deux cas, au résumé et sans envoi en cours. Le n° 1 est remplacé par le seul n° 2, ou par une création à 700 ml.
-
-| Option | n° 1 remplacé par le seul n° 2 | n° 1 remplacé par une création à 700 ml |
-| --- | --- | --- |
-| A | Retour aux correspondances, ligne signalée | Retour aux correspondances, ligne signalée |
-| B | Résumé mis à jour, Confirmer actif | Retour aux correspondances, ligne signalée |
-| C | Résumé mis à jour, Confirmer actif | Résumé mis à jour, Confirmer actif |
-
-2. Consigner la réponse au Journal, puis adapter les critères, les tests et `touches` à l’option retenue avant tout changement de code.
-3. Avec A ou B, faire préciser si la ligne signalée exige un choix explicite ou si Suivant reste actif avec la nouvelle proposition. Les options soumises ne le disent pas.
-4. Avec C, limiter le travail aux tests qui fixent le comportement actuel.
+1. Au résumé, comparer pour chaque occurrence la bouteille reconnue automatiquement et la proposition recalculée après la lecture du stock. Si aucun envoi n’est en cours, revenir aux correspondances de la même recette quand une autre bouteille unique ou une création remplace la bouteille affichée.
+2. Signaler sur la ligne modifiée qu’un choix est requis. Garder le même dialogue et placer le focus sur la section nommée des correspondances selon [E-87](E-87-wizard-step-focus.md). La nouvelle proposition reste disponible sans être validée par le simple retour.
+3. Maintenir Suivant désactivé et empêcher tout nouvel envoi tant que l’administrateur n’a pas choisi sur cette ligne, même après modification des autres lignes ou recalcul des propositions. Vérifier aussi ce point avant de lancer la confirmation. Après un choix valide et une fois les autres dépendances résolues, permettre de rejoindre le résumé puis de confirmer par un geste distinct.
 
 ## Critères d'acceptation
 
-**Quelle que soit l’option**
-
-- [ ] L’arrivée de la liste ne déclenche aucun envoi. Chaque confirmation demande un geste distinct de l’administrateur.
-- [ ] La bouteille ou la création affichée au résumé au moment de confirmer est celle qui est envoyée. Une proposition automatique ne reçoit jamais `explicit: true` sans choix réel.
-- [ ] Si le n° 1 reste la seule correspondance, le résumé, le focus et le corps envoyé ne changent pas.
-- [ ] Si les n° 1 et 2 sont présents, le comportement d’E-149 est conservé.
-- [ ] Une confirmation en cours garde le résumé et le corps soumis jusqu’à la réponse.
-- [ ] Rhum n° 10, Reserve à 800 ml, les autres choix et le résultat de Mojito sont conservés.
-
-**À fixer après la décision**
-
-- [ ] Le remplacement par le seul n° 2 suit l’option retenue, en français et en anglais.
-- [ ] Le remplacement par une création à 700 ml suit l’option retenue, en français et en anglais.
-- [ ] Pour chaque retour aux correspondances retenu, la ligne Maison est signalée et accessible, et le focus suit la règle d’[E-87](E-87-wizard-step-focus.md).
+- [ ] En français et en anglais, si le stock reçu ne contient que Maison n° 2, le résumé au repos revient aux correspondances de Punch. L’administrateur doit choisir sur la ligne Maison avant de poursuivre, même pour accepter le n° 2.
+- [ ] Le même retour et le même blocage s’appliquent en l’absence de Maison. La création proposée à 700 ml et 100 % exige elle aussi un choix volontaire.
+- [ ] Au clavier comme à la souris, la section des correspondances reçoit le focus dans le même dialogue. La ligne modifiée est identifiable, accessible et signalée comme à choisir. Ni la réception du stock, ni le focus, ni l’ouverture de la ligne ou de la liste ne valent choix.
+- [ ] Suivant reste désactivé avant le choix sur Maison, y compris après une saisie sur une autre ligne. Aucun POST de confirmation ne part au retour, au choix ou au passage au résumé. Seule une nouvelle confirmation volontaire déclenche un envoi.
+- [ ] Le nouveau résumé et le corps envoyé reprennent le choix effectué pour la bonne occurrence. Le marqueur `explicit` suit le contrat existant. Aucun choix automatique ne reçoit `explicit: true` du seul fait du changement.
+- [ ] Cane reste affectée à Rhum n° 10. Reserve conserve ses 800 ml, les autres choix et saisies sont préservés, et Mojito conserve son résultat dans le lot.
+- [ ] Une proposition inchangée, notamment le n° 1 toujours seul, conserve le résumé, le focus et le corps envoyé. En présence des deux homonymes, le choix reste obligatoire selon E-149.
+- [ ] Une confirmation en cours conserve le résumé et le corps soumis jusqu’à la réponse. La lecture du stock ne provoque aucun retour pendant l’envoi, aucune annulation ni aucun renvoi. Le traitement du succès ou du refus reste inchangé.
 
 ## Tests à ajouter ou adapter
 
-- Dans `ImportCocktailWizard.test.tsx`, étendre `refreshPunch` pour recevoir une liste avec le seul n° 2 ou sans Maison. Pour chaque cas, contrôler l’écran, le focus et le nombre de confirmations avant tout geste, puis le corps complet après une confirmation volontaire.
-- Conserver les tests d’E-149 pour le n° 1 inchangé, les deux homonymes et la réponse retenue en 400 ou en 201. Ajouter une liste avec le seul n° 2 reçue pendant l’envoi, pour vérifier que le résumé soumis ne change pas.
-- Si l’option retenue change l’affichage, vérifier un cas dans chaque langue. Ajouter un seul passage au clavier au parcours du lot de `recipe-import.spec.ts`, avec la lecture du stock retenue jusqu’au résumé.
-- Avec C, les tests de composant suffisent. Retirer alors `recipe-import.spec.ts` et `ImportCocktailWizard.tsx` de `touches`.
-- Aucun nouveau test serveur. Les règles de [C-71](C-71-recipe-import-identity.md) et [C-83](C-83-recipe-import-bottle-resolution.md) ne changent pas.
+- Dans `ImportCocktailWizard.test.tsx`, étendre `refreshPunch` au seul n° 2 et à la liste vide. Après le refus de Punch, libérer l’aperçu en premier. Atteindre le résumé avec le n° 1 et le focus sur Confirmer, puis libérer le GET du stock. Vérifier la liste effectivement reçue, le retour, le focus avant tout geste, la ligne et Suivant désactivé. Le compteur reste à deux confirmations.
+- Dans les deux cas, vérifier que l’ouverture de la ligne et une modification de Reserve ne valident pas Maison. Rétablir Reserve à 800 ml. Choisir volontairement le n° 2 ou la création proposée sur la ligne Maison, contrôler Suivant puis le nouveau résumé. Capturer l’unique troisième POST après confirmation distincte et comparer le JSON complet à celui de Punch refusé. Vérifier la clé `0` de `bottleOccurrences`, l’identifiant ou les données de création, le marqueur correspondant au geste réel, la clé `1` de Reserve et le bilan du lot.
+- Couvrir dans les tests de l’état de l’assistant, du calcul des propositions et de la sélection le maintien du choix requis par occurrence après recalcul. Vérifier l’accord entre l’en-tête de ligne, les commandes et le décompte. Conserver les témoins d’une proposition inchangée et des deux homonymes d’E-149.
+- Livrer aussi le stock modifié pendant une confirmation retenue. Contrôler le maintien du résumé soumis, les corps et le nombre d’envois, puis le traitement des réponses simulées 400 et 201.
+- Vérifier les deux remplacements en français et en anglais, au clavier et à la souris. Dans `recipe-import.spec.ts`, ajouter un seul passage au clavier au parcours existant du lot, avec la lecture du stock retenue jusqu’au résumé. Contrôler le focus avant toute touche, le blocage, le choix sur la ligne puis la confirmation distincte.
 
 ## Points d'attention
 
-- **Décision du propriétaire requise.** Ne pas commencer le code avant sa réponse.
-- Commencer après la fusion d’E-149, qui modifie les trois mêmes fichiers.
-- Avec A ou B, l’assistant doit comparer la nouvelle proposition à celle que le résumé affichait. Le contrôle d’E-149 ne suffit pas, car il ne détecte que les choix manquants. Si cette comparaison demande de modifier `importCocktailReducer.ts`, `recipeBottleChoices.ts` ou l’affichage de la ligne, ajouter ces fichiers à `touches` avec la raison au Journal.
-- Hors périmètre : l’API, le serveur, le traitement d’une confirmation en cours, les choix manuels d’[E-102](E-102-stale-manual-substitute.md), les réutilisations d’[E-126](E-126-invalidated-reuse-apparent-choice.md), les autres entités et une attente générale du stock.
+- Commencer après la fusion d’E-149. Son décompte détecte les choix incomplets. Une autre bouteille unique et une création par défaut peuvent toutes deux être complètes. Comparer à ce qui était affiché au résumé et garder le choix requis sur la seule occurrence concernée, sans le reporter sur une autre recette.
+- Le choix explicite demandé par le propriétaire est un geste de l’administrateur sur la ligne. Le champ `explicit` du corps décrit le choix manuel selon les règles par occurrence de [C-71](C-71-recipe-import-identity.md) et [C-83](C-83-recipe-import-bottle-resolution.md). Conserver le traitement des actions manuelles existantes. Ne jamais ajouter ce marqueur à la réception du stock ou au retour aux correspondances. Aucun changement d’API ou de serveur, aucun nouveau test serveur.
+- Préserver les choix manuels d’[E-102](E-102-stale-manual-substitute.md), les réutilisations d’[E-126](E-126-invalidated-reuse-apparent-choice.md), les autres entités et les envois en cours. Ne pas imposer une attente générale du stock.
 - Coordonner avec [E-86](E-86-folded-row-required-choice.md), [E-103](E-103-recipe-match-narrow-width.md) et [E-116](E-116-mixed-recipe-zip.md), qui touchent au même assistant. Aucune n’est un prérequis.
 
 ## Journal
@@ -103,3 +88,6 @@ Le serveur vérifie que la proposition correspond au stock du moment. Il ne peut
 - 2026-12-31 — La décision du 30 décembre dans E-149 vise la correspondance devenue ambiguë. Elle ne dit rien d’une proposition complète qui en remplace une autre.
 - 2026-12-31 — La coordination vient d’interroger le propriétaire. Au résumé et sans envoi en cours, que faire quand Maison n° 1 est remplacée par le seul n° 2, ou par une création à 700 ml ? Trois options soumises : revenir aux correspondances et signaler la ligne dans les deux cas, y revenir uniquement pour une création, ou garder le résumé mis à jour avec Confirmer actif. Réponse attendue.
 - 2026-12-31 — **Condition de reprise.** Attendre que le propriétaire précise la conduite à tenir pour chacun des deux remplacements. Pour chaque cas où il demande un retour aux correspondances, il doit aussi préciser si un choix explicite est requis avant de pouvoir continuer ou si Suivant reste actif avec la nouvelle proposition. Une fois ces réponses consignées au Journal, adapter la fiche et la passer à `todo` et `owner: agent`. Le code attend aussi la fusion d’E-149.
+- 2026-12-31 à 11 h (Paris) — Première réponse du propriétaire. « Revenir aux correspondances et signaler la ligne modifiée dans les deux cas (recommandé) ».
+- 2026-12-31 à 11 h (Paris) — Deuxième réponse du propriétaire. « Exiger un choix explicite sur la ligne modifiée dans les deux cas (recommandé) ».
+- 2026-12-31 — Condition de reprise remplie. La fiche passe à `todo` et `owner: agent`. L’implémentation attend la fusion d’E-149. Ajout à `touches` de `importCocktailReducer.ts`, `recipeBottleChoices.ts` et `entitySelection.ts` avec leurs tests et celui de `ImportEntityRow` pour suivre la proposition affichée, maintenir le choix requis après recalcul et distinguer à l’écran une suggestion d’un choix effectué.
