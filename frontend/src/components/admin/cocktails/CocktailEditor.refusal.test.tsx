@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import * as forms from 'react-hook-form';
 import { Link } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import i18n from '../../../i18n';
 import { bottleDeletions, refreshBottleStock } from '../../../queries/bottles';
 import { qk } from '../../../queries/keys';
@@ -699,6 +699,38 @@ describe('accessibility', () => {
         target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target);
       expect(expected).toHaveFocus();
       expect(page.preferences()).toEqual([ids.filter((id) => id !== 7)]);
+    },
+  );
+
+  // user-event repeats keydown and keypress on the newly focused control, as a held key does.
+  // Whether a browser then submits the form is checked separately.
+  it.each([
+    { target: 'Juniper', stock: [eight, nine], ids: [7, 8, 9], kept: [8, 9] },
+    { target: 'Unit', stock: [], ids: [7, 9], kept: [9] },
+  ])(
+    'removes one preference and sends nothing while Enter is held down, focus on $target',
+    async ({ target, stock, ids, kept }) => {
+      const page = await refused(ids, stock);
+      const control = removeButtons(0)[0]!;
+      const submitted = vi.fn();
+      control.closest('form')!.addEventListener('submit', submitted);
+      const pressed: unknown[] = [];
+      const record = (event: KeyboardEvent) => pressed.push([event.target, event.repeat]);
+      document.addEventListener('keydown', record, true);
+      onTestFinished(() => document.removeEventListener('keydown', record, true));
+      act(() => control.focus());
+      await page.user.keyboard('{Enter>2/}');
+
+      const neighbour =
+        target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target);
+      expect(pressed).toEqual([
+        [control, false],
+        [neighbour, true],
+      ]);
+      expect(page.preferences()).toEqual([kept]);
+      expect.soft(submitted).not.toHaveBeenCalled();
+      expect.soft(page.writes.preferences()).toEqual([[ids]]);
+      expect(neighbour).toHaveFocus();
     },
   );
 
