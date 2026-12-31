@@ -229,7 +229,8 @@ export default function SectionNav({ items }: SectionNavProps) {
   const [navigation, setNavigation] = useState<TabDestination>();
   const refreshRef = useRef<() => void>(undefined);
   const [readableId, setReadableId] = useState<string>();
-  // Section further up that a click scrolls to: still behind the bars, but marked on the way.
+  // Section further up that a click scrolls to, marked at once. While it is behind the bars, the
+  // check for hidden sections pauses: the band alone moves the mark on the way.
   const destinationRef = useRef<string>(undefined);
   // With large text, the bars can cover the band and the section in it: skip to the first one
   // below them. A search can remove the active section: fall back to the first one left.
