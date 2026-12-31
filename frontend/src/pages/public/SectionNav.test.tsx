@@ -1552,4 +1552,140 @@ describe('SectionNav', () => {
 
     expect(list.scrollLeft).toBe(150);
   });
+
+  describe('with a section behind the sticky bars', () => {
+    const BARS = 368;
+
+    /** Lays the sections out one below the other, 96 px apart, the first one from `top`. */
+    function layOutFrom(top: number, height = 1000) {
+      items.forEach(({ anchorId }, index) => {
+        const start = top + index * (height + 96);
+        section(anchorId).style.scrollMarginTop = `${BARS}px`;
+        section(anchorId).getBoundingClientRect = () =>
+          ({ top: start, bottom: start + height }) as DOMRect;
+      });
+    }
+
+    function scrollPage(top: number, height?: number) {
+      layOutFrom(top, height);
+      fireEvent.scroll(window);
+    }
+
+    /** What the observer reports when the band is still behind the bars after a jump. */
+    function reportFirstSection() {
+      act(() =>
+        IntersectionObserverMock.latest().trigger([
+          { target: section('section-1'), isIntersecting: true },
+        ]),
+      );
+    }
+
+    it('marks the section reached with Enter, not the hidden one before it, and keeps the focus', async () => {
+      const user = userEvent.setup();
+      renderWithSections();
+      layOutFrom(600);
+      await user.tab();
+      await user.tab();
+      await user.keyboard('{Enter}');
+
+      scrollPage(BARS - 96 - 1000);
+      reportFirstSection();
+
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Signatures')]);
+      expect(link('Signatures')).toHaveFocus();
+    });
+
+    it('follows a manual scroll out of the first section and back', () => {
+      renderWithSections();
+      layOutFrom(0);
+      reportFirstSection();
+      expect(link('Classics')).toHaveAttribute('aria-current', 'true');
+
+      scrollPage(BARS - 1000);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Signatures')]);
+
+      // One pixel of the first section is enough to give it back its priority
+      scrollPage(BARS - 1000 + 1);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+    });
+
+    it('marks a section further up as soon as its link is used, and until the scroll gets there', async () => {
+      const user = userEvent.setup();
+      renderWithSections();
+      scrollPage(BARS - 2 * 1096);
+      expect(link('Mocktails')).toHaveAttribute('aria-current', 'true');
+
+      await user.click(link('Classics'));
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      // The first frames: the target is still behind the bars
+      scrollPage(BARS - 2 * 1096 + 10);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      scrollPage(BARS);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Classics')]);
+
+      // Once there, the mark follows the page again
+      scrollPage(BARS - 1096);
+      expect(screen.getAllByRole('button', { current: true })).toEqual([link('Signatures')]);
+    });
+
+    it.each(['scrollend', 'touchmove'])(
+      'marks the readable section when %s cuts the way up short',
+      async (type) => {
+        const user = userEvent.setup();
+        renderWithSections();
+        scrollPage(BARS - 2 * 1096);
+        await user.click(link('Classics'));
+        scrollPage(BARS - 2 * 1096 + 10);
+
+        fireEvent(window, new Event(type));
+
+        expect(screen.getAllByRole('button', { current: true })).toEqual([link('Mocktails')]);
+      },
+    );
+
+    it('leaves the choice between several readable sections to the band', async () => {
+      const user = userEvent.setup();
+      renderWithSections();
+      await user.click(link('Signatures'));
+
+      // The end of the page: the jump stops short, with the first two sections in view
+      scrollPage(BARS + 20, 100);
+      expect(link('Signatures')).toHaveAttribute('aria-current', 'true');
+
+      reportFirstSection();
+      expect(link('Classics')).toHaveAttribute('aria-current', 'true');
+    });
+
+    it('checks again when the screen is resized or a search changes the sections', () => {
+      const { rerender } = renderWithSections();
+      layOutFrom(BARS - 1000);
+      fireEvent(window, new Event('resize'));
+      expect(link('Signatures')).toHaveAttribute('aria-current', 'true');
+
+      rerender(
+        <>
+          <SectionNav items={[items[0]!, items[2]!]} />
+          {items.map((item) => (
+            <section key={item.anchorId} id={item.anchorId} />
+          ))}
+        </>,
+      );
+      reportFirstSection();
+      expect(link('Mocktails')).toHaveAttribute('aria-current', 'true');
+    });
+
+    it('stops listening to the page once unmounted', () => {
+      const removeListener = vi.spyOn(window, 'removeEventListener');
+      const { unmount } = renderWithSections();
+
+      unmount();
+
+      const removed = removeListener.mock.calls.map(([type]) => type);
+      expect(removed).toEqual(
+        expect.arrayContaining(['scroll', 'resize', 'scrollend', 'touchmove']),
+      );
+    });
+  });
 });

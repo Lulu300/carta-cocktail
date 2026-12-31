@@ -8,7 +8,9 @@ import Alert from '../ui/Alert';
 
 interface ImportStepUploadProps {
   recipes: CocktailExportFormat[];
-  onLoaded: (recipes: CocktailExportFormat[]) => void;
+  /** JSON files of the selected archive that hold no recipe, by their path in it. */
+  ignoredFiles?: string[];
+  onLoaded: (recipes: CocktailExportFormat[], ignoredFiles: string[]) => void;
   onNext: () => void;
   onReading?: (reading: boolean) => void;
   replaceSelection?: (apply: () => void) => (() => boolean) | undefined;
@@ -49,7 +51,9 @@ async function readRecipes(file: File, t: TFunction) {
   if (!file.name.toLowerCase().endsWith('.zip')) {
     try {
       const parsed = parseRecipe(await readAsText(file));
-      return parsed ? [parsed] : t('cocktails.importWizard.invalidFile');
+      return parsed
+        ? { recipes: [parsed], ignoredFiles: [] }
+        : t('cocktails.importWizard.invalidFile');
     } catch {
       return t('cocktails.importWizard.fileReadError');
     }
@@ -63,15 +67,48 @@ async function readRecipes(file: File, t: TFunction) {
     );
     if (!entries.length) return t('cocktails.importWizard.zipNoRecipes');
     const texts = await Promise.all(entries.map(([, entry]) => entry.async('text')));
-    const valid = texts.map(parseRecipe).filter((recipe) => recipe !== null);
-    return valid.length ? valid : t('cocktails.importWizard.zipNoValidRecipes');
+    const parsed = texts.map(parseRecipe);
+    const recipes = parsed.filter((recipe) => recipe !== null);
+    if (!recipes.length) return t('cocktails.importWizard.zipNoValidRecipes');
+    const ignoredFiles = entries.filter((_, i) => !parsed[i]).map(([name]) => name);
+    return { recipes, ignoredFiles };
   } catch {
     return t('cocktails.importWizard.zipReadError');
   }
 }
 
+interface IgnoredFilesProps {
+  accepted: number;
+  files: string[];
+}
+
+/** What a partly readable archive leaves out. Only names: the faulty contents stay hidden. */
+function IgnoredFiles({ accepted, files }: IgnoredFilesProps) {
+  const { t } = useTranslation();
+  if (files.length === 0) return null;
+  const ignored = t('cocktails.importWizard.ignoredFiles', { count: files.length });
+  return (
+    <Alert
+      tone="warning"
+      title={`${t('cocktails.importWizard.acceptedRecipes', { count: accepted })} · ${ignored}`}
+    >
+      {/* Focusable: Safari does not let the keyboard scroll a list without a focusable item */}
+      <ul
+        tabIndex={0}
+        aria-label={ignored}
+        className="max-h-[30vh] overflow-y-auto space-y-1 text-xs wrap-anywhere"
+      >
+        {files.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 export default function ImportStepUpload({
   recipes,
+  ignoredFiles = [],
   onLoaded,
   onNext,
   onReading,
@@ -129,7 +166,7 @@ export default function ImportStepUpload({
       selected.current = id;
       setFileName(file.name);
       onReading?.(false);
-      onLoaded(result);
+      onLoaded(result.recipes, result.ignoredFiles);
       return true;
     };
     // An exit question can prevent the replacement from being offered.
@@ -158,6 +195,8 @@ export default function ImportStepUpload({
       />
 
       {error && <Alert tone="danger">{error}</Alert>}
+
+      <IgnoredFiles accepted={recipes.length} files={ignoredFiles} />
 
       {isBatch && (
         <div className="bg-surface-2 border border-line rounded-card p-5 space-y-3">
