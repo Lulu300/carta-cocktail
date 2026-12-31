@@ -136,9 +136,25 @@ function markStale(client: QueryClient, queryKey: QueryKey) {
   void client.invalidateQueries({ queryKey, refetchType: 'none' });
 }
 
-// A reopened form must not start from a previous login's cached recipe while
-// the stock may already be fresh. A read can return structurally equal data.
-const previousDetails = new WeakMap<Query, number>();
+// An ordinary deletion also writes to the detail cache. Only a successful GET
+// can settle the previous login's invalidation, even if its data is identical.
+const previousDetails = new WeakMap<Query, symbol>();
+
+function waitForRecipeReads(client: QueryClient, recipes: Query[]) {
+  const pending = new Set(recipes.filter((query) => !previousDetails.has(query)));
+  if (!pending.size) return;
+  const marker = Symbol();
+  for (const query of pending) previousDetails.set(query, marker);
+  const stop = client.getQueryCache().subscribe((event) => {
+    if (!pending.has(event.query)) return;
+    const read =
+      event.type === 'updated' && event.action.type === 'success' && !event.action.manual;
+    if (!read && event.type !== 'removed') return;
+    previousDetails.delete(event.query);
+    pending.delete(event.query);
+    if (!pending.size) stop();
+  });
+}
 
 export function usePreviousLoginDetail(id: number | undefined) {
   const client = useQueryClient();
@@ -147,10 +163,10 @@ export function usePreviousLoginDetail(id: number | undefined) {
     if (id === undefined) return;
     const query = client.getQueryCache().find({ queryKey: qk.cocktail(id) });
     if (!query) return;
-    const count = previousDetails.get(query);
-    if (count === query.state.dataUpdateCount) return { query, count };
+    const marker = previousDetails.get(query);
+    if (marker) return { query, marker };
   });
-  return opening !== undefined && opening.query.state.dataUpdateCount === opening.count;
+  return opening !== undefined && previousDetails.get(opening.query) === opening.marker;
 }
 
 // Only the new login's reads can change its data. A stock update could hide a
@@ -161,7 +177,7 @@ async function refreshAfterLoginChange(client: QueryClient, changedRecipes: bool
     predicate: ({ queryKey }) => queryKey.length === 2,
   };
   const recipes = client.getQueryCache().findAll(details);
-  for (const recipe of recipes) previousDetails.set(recipe, recipe.state.dataUpdateCount);
+  waitForRecipeReads(client, recipes);
   const keys: QueryKey[] = [...FORCED_DELETION_KEYS];
   if (changedRecipes) keys.push(qk.units);
   if (readSessionToken() === null) {
@@ -180,7 +196,7 @@ async function refreshAfterLoginChange(client: QueryClient, changedRecipes: bool
   void refresh(client, { queryKey: qk.cocktails, exact: true });
   await refresh(client, details);
   if (readSessionToken() === null || sessionGeneration !== login) return;
-  if (active.some(({ state }) => state.isInvalidated || state.status !== 'success')) return;
+  if (active.some((recipe) => previousDetails.has(recipe))) return;
   void refresh(client, { queryKey: qk.bottles });
 }
 
