@@ -15,10 +15,16 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { useBottleDeletions } from '../../../queries/bottles';
-import { readUnknownReferences } from '../../../services/importErrors';
-import { readSessionToken, sessionGeneration } from '../../../services/sessionToken';
-import type { Cocktail, CocktailAvailability, CocktailDetail, CocktailInput } from '../../../types';
+import { isStaleRecipe, readUnknownReferences } from '../../../services/importErrors';
+import type {
+  Cocktail,
+  CocktailAvailability,
+  CocktailDetail,
+  CocktailInput,
+  UpdatedCocktail,
+} from '../../../types';
 import {
+  currentLogin,
   useCocktailReads,
   useCreateCocktail,
   useSetCreatedCocktailData,
@@ -37,6 +43,7 @@ import CocktailMenus from './CocktailMenus';
 import ImagePicker from './ImagePicker';
 import IngredientsFields from './IngredientsFields';
 import InstructionsFields from './InstructionsFields';
+import RecipeConflictAlert from './RecipeConflictAlert';
 import TagList from './TagList';
 import {
   EMPTY_COCKTAIL_FORM,
@@ -45,6 +52,8 @@ import {
   fieldsToRefresh,
   fromCocktail,
   refusedPreferences,
+  recipeFields,
+  sameField,
   sameRecipe,
   toCocktailInput,
   withoutDeletedPreferences,
@@ -55,6 +64,12 @@ import {
   type RefusedRows,
   type ValidCocktailForm,
 } from './cocktailFormSchema';
+import {
+  savesSameRecipe,
+  withSavedFields,
+  type RecipeConflict,
+  type RecipeField,
+} from './recipeConflict';
 import type { RecipeLists } from './recipeLists';
 import { useCocktailFormKey, type CocktailFormLocationState } from './useCocktailFormKey';
 import { useErrorText } from './useErrorText';
@@ -67,12 +82,9 @@ interface CocktailEditorProps {
   cocktail?: CocktailDetail;
   availability?: CocktailAvailability;
   lists: RecipeLists;
-}
-
-function currentLogin(): number {
-  // Reading the token first notices a login replaced by another tab.
-  readSessionToken();
-  return sessionGeneration;
+  /** The last read of the cocktail failed: what the form shows may be outdated. */
+  hasReadFailed?: boolean;
+  onReread?: () => void;
 }
 
 /** The rows as they were when Save was clicked, and the login that sent them. */
@@ -82,6 +94,8 @@ interface SentRows extends IdentifiedRows {
 
 interface RecipeSubmission {
   id: number | undefined;
+  /** The version the draft comes from, then the one sent. */
+  version: string | undefined;
   data: () => CocktailInput;
   sent: CocktailFormValues;
   rows: SentRows;
@@ -89,8 +103,11 @@ interface RecipeSubmission {
   after: number;
 }
 
+/** A creation, or an update: it always sends a version, and so gets the next one. */
+type SavedCocktail = Cocktail | UpdatedCocktail;
+
 interface SavedRecipe {
-  saved: Cocktail;
+  saved: SavedCocktail;
   deleted: ReadonlySet<number>;
 }
 
@@ -155,6 +172,53 @@ function filterWrites(
 // A success owns the reference until another failed update can be settled.
 function canRefresh(read: number, saved: boolean, failed?: FailedUpdate) {
   return failed ? read > failed.after : !saved;
+}
+
+/**
+ * Whether a newer recipe can replace the one the draft comes from without asking: it holds
+ * nothing the admin has not seen. Nothing was typed, or it is the recipe the form holds, sent, or
+ * started from.
+ */
+function canTakeOver(
+  draft: CocktailFormValues,
+  original: CocktailFormValues,
+  latest: CocktailFormValues,
+  failed?: FailedUpdate,
+) {
+  if (!failed && sameRecipe(draft, original)) return true;
+  const seen = [draft, original];
+  if (failed?.unconfirmed && failed.unconfirmed !== 'multiple') seen.push(failed.unconfirmed);
+  return seen.some((recipe) => savesSameRecipe(recipe, latest));
+}
+
+interface RecipeRead {
+  draft: CocktailFormValues;
+  /** The recipe the draft was made from. */
+  original: CocktailFormValues;
+  latest: CocktailFormValues;
+  failed?: FailedUpdate;
+  number: number;
+  /** An answer with a version this page had already left. */
+  isOutdated: boolean;
+  isNewer: boolean;
+  /** The first read since the server refused the version of the draft. */
+  isAfterRefusal: boolean;
+  /** The reference is a save, not a read. */
+  isSaved: boolean;
+}
+
+/**
+ * What a read brings to the form: a recipe to `compare` with the draft first, one to `accept`,
+ * nothing it does not already have (`known`), or a `mixed` answer. One version holds one recipe:
+ * the lines of a newer one, read with the version of the draft, would hide the change from the
+ * admin if they became its reference. The next save tells about it.
+ */
+function judgeRead(read: RecipeRead): 'compare' | 'accept' | 'known' | 'mixed' {
+  const { isOutdated, isNewer, failed } = read;
+  if (!isOutdated && !canTakeOver(read.draft, read.original, read.latest, failed))
+    return isNewer || read.isAfterRefusal ? 'compare' : 'mixed';
+  const canAccept = !isOutdated && canRefresh(read.number, read.isSaved && !isNewer, failed);
+  return canAccept ? 'accept' : 'known';
 }
 
 interface AutomaticRemoval {
@@ -252,12 +316,42 @@ function useRefusedPreferences({
   };
 }
 
-function useRecipeForm(cocktail?: CocktailDetail) {
+/**
+ * The version of the recipe the draft comes from (task C-102). It only moves with what the form
+ * holds: a save, a deletion this client made, or a newer recipe the form took over.
+ */
+function useDraftVersion(initial: string | undefined) {
+  const current = useRef(initial);
+  // Versions are opaque: only having left one tells that a slow read brings it back.
+  const left = useRef(new Set<string>());
+  const moveTo = useCallback((next: string | undefined) => {
+    // A backend older than this page sends none.
+    if (next === undefined || next === current.current) return false;
+    if (current.current !== undefined) left.current.add(current.current);
+    current.current = next;
+    return true;
+  }, []);
+  const readmit = useCallback((version: string) => left.current.delete(version), []);
+  return { current, left, moveTo, readmit };
+}
+
+function useRecipeForm(cocktail: CocktailDetail | undefined, onReread: () => void) {
   // The POST can finish before history restores and replaces the creation entry.
   const recipeId = useRef(cocktail?.id);
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
-  const { started, completed: read } = useCocktailReads(cocktail);
+  const { started, settled, completed: read, sameLogin } = useCocktailReads(cocktail);
+  const readAgain = useEffectEvent(onReread);
   const deletions = useBottleDeletions();
+  const {
+    current: version,
+    left: leftVersions,
+    moveTo,
+    readmit,
+  } = useDraftVersion(cocktail?.recipeVersion);
+  const [followed, setFollowed] = useState(0);
+  const [conflict, setConflict] = useState<RecipeConflict>();
+  // Set by a refusal to the last read before it, until a later one shows what the recipe became.
+  const [staleAfter, setStaleAfter] = useState<number>();
   const [baseline, setBaseline] = useState(values ?? EMPTY_COCKTAIL_FORM);
   // Only an accepted detail can become the exit reference. Two removals
   // may arrive before React renders the first, so update the ref in sync.
@@ -299,6 +393,13 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         if (id === undefined) return;
         submission.current?.afterDispatch(id);
         const deleted = new Set([id]);
+        if (moveTo(deletions.followRecipe(version.current))) {
+          setStaleAfter(undefined);
+          setFollowed((count) => count + 1);
+        }
+        setConflict(
+          (known) => known && { ...known, base: withoutDeletedPreferences(known.base, deleted) },
+        );
         const pending = writing.current;
         const failed = failedSubmission.current;
         filterWrites(deleted, pending, failed);
@@ -334,7 +435,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
         acceptReference(filtered, saved, defaults);
         resetDefaultValues(defaults);
       }),
-    [deletions, getValues, setValue, resetDefaultValues, acceptReference],
+    [deletions, getValues, setValue, resetDefaultValues, acceptReference, version, moveTo],
   );
 
   const refreshFields = useCallback(
@@ -353,7 +454,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   );
 
   useEffect(() => {
-    if (!values) return;
+    if (!values || !cocktail) return;
     // A GET started after dispatch can already show the write. Use it for
     // exits, but keep the original for field comparisons until the outcome.
     const { original, saved } = accepted.current;
@@ -362,25 +463,101 @@ function useRecipeForm(cocktail?: CocktailDetail) {
       return;
     }
     const failed = failedSubmission.current;
-    if (!canRefresh(read, saved, failed)) {
+    const isAfterRefusal = staleAfter !== undefined && read > staleAfter;
+    if (isAfterRefusal) {
+      // The previous login may have read the recipe before a backup was restored.
+      if (!sameLogin) {
+        readAgain();
+        return;
+      }
+      setStaleAfter(undefined);
+      // The server has just refused the version of the draft: what it holds since then is the
+      // recipe, even if a backup brought back a version left here, or undid a deletion.
+      readmit(cocktail.recipeVersion);
+      deletions.forgetChangeOf(cocktail.recipeVersion);
+    }
+    const isOutdated = leftVersions.current.has(cocktail.recipeVersion);
+    const verdict = judgeRead({
+      draft: getValues(),
+      original,
+      latest: values,
+      failed,
+      number: read,
+      isOutdated,
+      isNewer: !isOutdated && cocktail.recipeVersion !== version.current,
+      isAfterRefusal,
+      isSaved: saved,
+    });
+    if (verdict === 'mixed') return;
+    if (verdict === 'compare') {
+      // Nothing enters the draft before the admin compares. Exits compare
+      // it with what is saved now.
+      acceptReference(values, false, original);
+      setAwaitingRead(false);
+      setConflict({ latest: cocktail, base: original, sent: failed?.changed ?? new Set() });
+      return;
+    }
+    setConflict(undefined);
+    if (verdict === 'known') {
       // A refused PUT saved nothing. Compare exits with the last known
       // detail before releasing the guard, but keep the edits for the
       // next read. An older GET cannot settle a lost response.
       if (failed && !failed.unconfirmed) {
-        if (!saved) acceptReference(values, false, original);
+        if (!saved && !isOutdated) acceptReference(values, false, original);
         setAwaitingRead(false);
       }
       return;
     }
     failedSubmission.current = undefined;
     setAwaitingRead(false);
+    moveTo(cocktail.recipeVersion);
     acceptReference(values, false);
     refreshFields(original, values, failed);
-  }, [values, acceptReference, isSubmitting, refreshFields, read]);
+  }, [
+    cocktail,
+    values,
+    acceptReference,
+    isSubmitting,
+    refreshFields,
+    read,
+    followed,
+    getValues,
+    version,
+    leftVersions,
+    moveTo,
+    readmit,
+    deletions,
+    staleAfter,
+    sameLogin,
+  ]);
 
-  function recordFailure(error: unknown, { id, sent, rows, deleted, after }: RecipeSubmission) {
+  /** Goes on from the recipe now saved, with its value for these fields. Nothing is sent. */
+  function settleConflict(savedFields: readonly RecipeField[]) {
+    if (!conflict) return;
+    const saved = fromCocktail(conflict.latest);
+    const current = getValues();
+    const next = withSavedFields(current, saved, savedFields);
+    failedSubmission.current = undefined;
+    setAwaitingRead(false);
+    setStaleAfter(undefined);
+    setConflict(undefined);
+    moveTo(conflict.latest.recipeVersion);
+    acceptReference(saved, false);
+    for (const field of recipeFields)
+      if (!sameField(field, current, next)) setValue(field, next[field]);
+    resetDefaultValues(saved);
+  }
+
+  function recordFailure(
+    error: unknown,
+    { id, version: sentVersion, sent, rows, deleted, after }: RecipeSubmission,
+  ) {
     writing.current = undefined;
     refusals.record(error, rows);
+    // A deletion confirmed since may already have explained the refusal. Any read still on its way
+    // was cancelled for the one the refusal asked for.
+    if (isStaleRecipe(error) && sentVersion === deletions.followRecipe(version.current))
+      setStaleAfter(settled.current);
     if (id === undefined) return;
     const refused = isConfirmedRefusal(error);
     if (refused && !failedSubmission.current && !deleted.size) return;
@@ -401,11 +578,12 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     }
   }
 
-  function acceptSaved(saved: Cocktail, { sent, deleted }: RecipeSubmission) {
+  function acceptSaved(saved: SavedCocktail, { sent, deleted }: RecipeSubmission) {
     recipeId.current = saved.id;
     writing.current = undefined;
     failedSubmission.current = undefined;
     refusals.clear();
+    moveTo(deletions.followRecipe(saved.recipeVersion));
     setAwaitingRead(false);
     const confirmed = withoutDeletedPreferences(fromCocktail(saved), deleted);
     acceptReference(confirmed, true);
@@ -423,7 +601,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
 
   async function submit(
     event: FormEvent<HTMLFormElement>,
-    save: (snapshot: RecipeSubmission) => Promise<Cocktail | undefined>,
+    save: (snapshot: RecipeSubmission) => Promise<SavedCocktail | undefined>,
   ) {
     // The disabled button cannot stop a second click before the next render.
     event.preventDefault();
@@ -435,13 +613,14 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     const pending = trackSubmission(deletions);
     const { deleted } = pending;
     submission.current = pending;
-    let saved: Cocktail | undefined;
+    let saved: SavedCocktail | undefined;
     try {
       await form.handleSubmit(async (valid) => {
         // A validated PUT can resume after departure. Protect later edits
         // while offline, but only count reads started after dispatch.
         const snapshot: RecipeSubmission = {
           id: recipeId.current,
+          version: version.current,
           sent: withoutDeletedPreferences(sent, deleted),
           rows,
           deleted,
@@ -449,6 +628,7 @@ function useRecipeForm(cocktail?: CocktailDetail) {
           data() {
             pending.stop();
             snapshot.after = started.current;
+            snapshot.version = deletions.followRecipe(snapshot.version);
             return toCocktailInput(withoutDeletedPreferences(valid, deleted));
           },
         };
@@ -474,10 +654,19 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     awaitingRead,
     baseline,
     refusals,
+    conflict,
+    isStale: staleAfter !== undefined,
+    settleConflict,
   };
 }
 
-export default function CocktailEditor({ cocktail, availability, lists }: CocktailEditorProps) {
+export default function CocktailEditor({
+  cocktail,
+  availability,
+  lists,
+  hasReadFailed = false,
+  onReread = () => undefined,
+}: CocktailEditorProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const errorText = useErrorText();
@@ -488,6 +677,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   const formKey = useCocktailFormKey();
   const offeredHelpId = useId();
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const conflictAlert = useRef<HTMLDivElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
 
   // A refetch of the cocktail resets the form, but keeps what the admin has changed.
   const {
@@ -502,7 +693,10 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     recordFailure,
     awaitingRead,
     refusals,
-  } = useRecipeForm(cocktail);
+    conflict,
+    isStale,
+    settleConflict,
+  } = useRecipeForm(cocktail, onReread);
   const {
     control,
     register,
@@ -521,7 +715,8 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
     // The lazy list may still be loading when Back or a new edit cancels
     // the departure. Only replace the creation entry if it is still active.
-    setCreatedCocktailData(saved, deleted);
+    // Only a creation reaches this point: its answer is the whole recipe, version included.
+    setCreatedCocktailData(saved as Cocktail, deleted);
     const state: CocktailFormLocationState = { formKey };
     const edit = () => void navigate(`${LIST_PATH}/${saved.id}`, { replace: true, state });
     if (guard) guard.preserveDraft(edit);
@@ -534,10 +729,15 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
   /** Saves the recipe, then the picked image. Each mutation shows its own error toast. */
   const saveRecipe = async (snapshot: RecipeSubmission) => {
     const { id, data } = snapshot;
-    let saved: Cocktail;
+    let saved: SavedCocktail;
     try {
       saved =
-        id === undefined ? await create.mutateAsync(data) : await update.mutateAsync({ id, data });
+        id === undefined
+          ? await create.mutateAsync(data)
+          : await update.mutateAsync({
+              id,
+              data: () => ({ ...data(), recipeVersion: snapshot.version }),
+            });
     } catch (error) {
       recordFailure(error, snapshot);
       return;
@@ -555,6 +755,21 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
     return saved;
   };
 
+  const isRefused = conflict !== undefined || isStale;
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    if (!isRefused) return submit(event, saveRecipe);
+    // The server would refuse this version again: the admin must choose first.
+    event.preventDefault();
+    conflictAlert.current?.focus();
+  }
+
+  function settle(savedFields: readonly RecipeField[]) {
+    settleConflict(savedFields);
+    // The buttons of the alert are gone, and saving comes next.
+    saveButton.current?.focus();
+  }
+
   return (
     <PageContainer width="form">
       <PageTitle className="mb-1">{cocktail ? t('cocktails.edit') : t('cocktails.add')}</PageTitle>
@@ -563,7 +778,7 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
 
       <FormProvider {...form}>
         {/* The schema validates, with messages placed on each field and row. */}
-        <form noValidate onSubmit={(event) => submit(event, saveRecipe)} className="space-y-6">
+        <form noValidate onSubmit={handleSubmit} className="space-y-6">
           <Card className="space-y-4">
             <Field label={t('cocktails.name')} error={errorText(errors.name)} required>
               <Input {...register('name')} />
@@ -614,12 +829,23 @@ export default function CocktailEditor({ cocktail, availability, lists }: Cockta
             <Button variant="ghost" onClick={() => navigate(LIST_PATH)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={isSubmitting || uploadImage.isPending}>
+            <Button ref={saveButton} type="submit" loading={isSubmitting || uploadImage.isPending}>
               {t('common.save')}
             </Button>
           </div>
         </form>
       </FormProvider>
+      {isRefused && (
+        <RecipeConflictAlert
+          ref={conflictAlert}
+          conflict={conflict}
+          draft={draft}
+          hasReadFailed={hasReadFailed}
+          onRetry={onReread}
+          onResume={settle}
+          onDiscard={() => settle(recipeFields)}
+        />
+      )}
     </PageContainer>
   );
 }

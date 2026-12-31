@@ -511,6 +511,12 @@ export async function compositionVersion(menuId: number): Promise<string> {
   return menu.compositionVersion;
 }
 
+/** The version a client reads with the recipe, to send back when it replaces a list. */
+export async function recipeVersion(cocktailId: number): Promise<string> {
+  const cocktail = await prisma.cocktail.findUniqueOrThrow({ where: { id: cocktailId } });
+  return cocktail.recipeVersion;
+}
+
 /** Records that the admin removed the bottle from a system menu, as `DELETE /menu-bottles/:id` does. */
 export async function excludeBottleFromMenu(menuId: number, bottleId: number) {
   return prisma.menuBottleExclusion.create({ data: { menuId, bottleId } });

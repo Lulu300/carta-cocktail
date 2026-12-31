@@ -24,7 +24,15 @@ import {
   type ApiMethod,
 } from '../test/msw/utils';
 import { act, screen, waitFor, within } from '../test/test-utils';
-import { button, change, link, openPage, recipe, warned } from '../test/unsavedChanges';
+import {
+  button,
+  change,
+  link,
+  openPage,
+  recipe,
+  resumeDraft,
+  warned,
+} from '../test/unsavedChanges';
 import type { Bottle } from '../types';
 import { bottleDeletions, refreshBottleStock } from './bottles';
 import * as cocktails from './cocktails';
@@ -48,6 +56,8 @@ const stock = '/api/bottles';
 const item = stock + '/7';
 const path = '/api/cocktails/42';
 const impact = { cocktails: [], bottles: [], menus: [] };
+// Each recipe saved elsewhere has its own version, as on the server (C-102)
+const elsewhere = { recipeVersion: 'changed-elsewhere' };
 const notice = 'The deleted bottle was removed from your draft’s preferences. You can save now.';
 const box = (bottle: Bottle) => screen.queryByRole('checkbox', { name: bottle.name });
 const nameField = () => screen.getByRole('textbox', { name: /Name/ });
@@ -1415,6 +1425,7 @@ async function saveBeforeDeletion(
     outcome === 'refused'
       ? {
           ...drink(eight),
+          ...elsewhere,
           notes: 'Updated notes',
           instructions: submittedNote
             ? [{ id: 1, stepNumber: 1, cocktailId: 42, text: 'Chill' }]
@@ -1503,12 +1514,16 @@ it.each([
 );
 
 it('applies the deletion GET after a refused PUT and allows an explicit retry', async () => {
-  const { respond, refresh, checkDraft, fresh, saveAgain } = await saveBeforeDeletion('refused');
+  const { user, respond, refresh, checkDraft, fresh, saveAgain } =
+    await saveBeforeDeletion('refused');
   await refresh();
   change(description(), 'Later');
   respond();
   await screen.findByText('Recipe refused');
-  await screen.findByDisplayValue('Updated notes');
+  await screen.findByText('Updated notes');
+  expect(notes()).toHaveValue('');
+  await resumeDraft(user);
+  expect(notes()).toHaveValue('Updated notes');
   checkDraft('Summer', [8, 9]);
   expect(description()).toHaveValue('Later');
   expect(warned()).toBe(true);
@@ -1564,6 +1579,8 @@ it.each([true, false])(
     expect.soft(notes()).toHaveValue('');
     expect.soft(draft()).toMatchObject({ notes: '' });
     expect(notes()).toHaveFocus();
+    await resumeDraft(user, 'Keep mine');
+    expect(notes()).toHaveValue('');
     expect(screen.getByRole('textbox', { name: 'Step 1' })).toHaveValue('Chill');
     checkDraft('Summer', [8, 9]);
     expect(warned()).toBe(true);
@@ -1583,9 +1600,10 @@ it('keeps a removed row and a new step while accepting an untouched note after r
   await user.type(step, 'Stir');
   await fail();
   await refresh(false);
-  await screen.findByDisplayValue('Updated notes');
+  await screen.findByText('Updated notes');
   expect(queryClient.getQueryData(detail)).toEqual(fresh);
   expect.soft(step).toHaveFocus();
+  await resumeDraft(user);
   expect.soft(draft()).toMatchObject({
     name: 'Summer',
     ingredients: [],
@@ -1722,7 +1740,13 @@ it('keeps restored fields on a lost retry after a refused PUT and two removals',
   await user.click(button('Save'));
   expect(await retry.body).toMatchObject({ ...expected([8, 9]), description: 'Later' });
   await confirmSecond();
-  const fresh = { ...drink(nine), name: 'Summer', description: 'Later', notes: 'Read after retry' };
+  const fresh = {
+    ...drink(nine),
+    ...elsewhere,
+    name: 'Summer',
+    description: 'Later',
+    notes: 'Read after retry',
+  };
   expect(reads.count()).toBe(1);
   const replacements = await replaceReadAfterSecondRemoval(
     queryClient,
@@ -1739,6 +1763,9 @@ it('keeps restored fields on a lost retry after a refused PUT and two removals',
   lose();
   await waitFor(() => expect(button('Save')).toBeEnabled());
   expect(queryClient.getQueryData(detail)).toEqual(fresh);
+  expect.soft(box(nine)).toHaveFocus();
+  expect(draft()).toMatchObject({ ...restored, notes: '' });
+  await resumeDraft(user, 'Keep mine');
   expect.soft(draft()).toMatchObject({ ...restored, notes: fresh.notes });
   expect.soft(notes()).toHaveValue(fresh.notes);
   expect.soft(nameField()).toHaveValue('Spritz');
@@ -1746,7 +1773,6 @@ it('keeps restored fields on a lost retry after a refused PUT and two removals',
   expect(box(seven)).toBeNull();
   expect(box(eight)).toBeNull();
   expect.soft(box(nine)).not.toBeChecked();
-  expect.soft(box(nine)).toHaveFocus();
   expect(screen.getByText(notice)).toBeVisible();
   expect.soft(warned()).toBe(true);
   expect([put.count(), retry.count(), replacements.count()]).toEqual([1, 1, 1]);
@@ -2043,7 +2069,8 @@ it.each([false, true])(
     const { queryClient, user, release, draft, initial } = await deleteBeforeReplacement(forced);
     const inactive = [qk.cocktails, qk.menus, qk.menu(1)];
     for (const key of inactive) queryClient.setQueryData(key, []);
-    const finishDetail = holdApiResponse('get', path, drink(eight));
+    const saved = { ...drink(eight), ...elsewhere };
+    const finishDetail = holdApiResponse('get', path, saved);
     mockApiResponse('get', stock, [eight, nine]);
     const [detail, list, units, categories, availability, shortages, ingredients] = [
       path,
@@ -2063,9 +2090,10 @@ it.each([false, true])(
     expect(box(seven)).toBeChecked();
     expectNoTransfer(queryClient);
     finishDetail();
+    await resumeDraft(user);
     await waitFor(() => expect(box(seven)).toBeNull());
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(drink(eight));
+    expect(queryClient.getQueryData(qk.cocktail(42))).toEqual(saved);
     expect(queryClient.getQueryData(qk.bottles)).toMatchObject({ bottles: [eight, nine] });
     expect(draft()).toMatchObject({ name: 'Summer', ingredients: expected([8]).ingredients });
     expect(box(eight)).toBeChecked();
@@ -2133,7 +2161,7 @@ it('leaves 7 available for manual correction when B cannot read the recipe', asy
 
 it('takes B’s detail even if its stock fails', async () => {
   const { queryClient, user, release, draft } = await deleteBeforeReplacement();
-  mockApiResponse('get', path, drink(eight));
+  mockApiResponse('get', path, { ...drink(eight), ...elsewhere });
   mockApiError('get', stock, 429, 'Busy');
   const puts = captureRequest('put', path);
   localStorage.setItem('token', 'replacement');
@@ -2141,6 +2169,8 @@ it('takes B’s detail even if its stock fails', async () => {
   await waitFor(() =>
     expect(queryClient.getQueryState(qk.bottles)?.error).toMatchObject({ status: 429 }),
   );
+  expect(box(seven)).toBeChecked();
+  await resumeDraft(user);
   await waitFor(() => expect(box(seven)).not.toBeChecked());
   expect(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
   expectNoTransfer(queryClient);

@@ -38,6 +38,7 @@ import {
   mockItemInUse,
 } from '../test/msw/utils';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '../test/test-utils';
+import { resumeDraft } from '../test/unsavedChanges';
 import type { Bottle, CocktailDetail, MenuDetail } from '../types';
 import {
   useCocktail,
@@ -657,7 +658,11 @@ describe('ordinary deletion of a preferred bottle', () => {
     await screen.findByText('Bottle deleted');
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     page.unmount();
-    const after = { ...recipeWith(kept), notes: 'Updated notes' };
+    const after = {
+      ...recipeWith(kept),
+      notes: 'Updated notes',
+      recipeVersion: 'changed-elsewhere',
+    };
     const release = holdApiResponse('get', path, after);
     const reads = captureRequest('get', path);
     const writes = captureRequest('put', path);
@@ -667,7 +672,9 @@ describe('ordinary deletion of a preferred bottle', () => {
     expect(preference).toBeChecked();
     await user.click(preference);
     release();
-    await screen.findByDisplayValue(after.notes);
+    await screen.findByText(after.notes);
+    await resumeDraft(user);
+    expect(screen.getByDisplayValue(after.notes)).toBeVisible();
     expect(reads.count()).toBe(1);
     expect(screen.getByDisplayValue('Original draft')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: kept.name })).not.toBeChecked();

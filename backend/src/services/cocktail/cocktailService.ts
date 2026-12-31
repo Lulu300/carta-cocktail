@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
@@ -5,8 +6,10 @@ import { BadRequestError, NotFoundError } from '../../errors';
 import { CocktailCreate, CocktailUpdate, IngredientLine, Tags } from '../../validation/cocktails';
 import { deleteCocktailRow } from '../deletionService';
 import { refuseNewRecipeDefects } from '../recipeDefectsService';
+import { changesRow } from '../rowVersion';
 import { removeImageFile } from './cocktailImage';
-import { cocktailInclude } from './includes';
+import { cocktailDetailInclude, cocktailInclude } from './includes';
+import { claimRecipe, missingRecipeVersion, recordRecipeChange } from './recipeVersion';
 
 type Db = Prisma.TransactionClient;
 type CocktailInput = z.output<typeof CocktailCreate>;
@@ -198,6 +201,7 @@ export async function createCocktailIn(db: Db, input: CocktailInput) {
       notes: input.notes || null,
       tags: toTagsString(input.tags),
       isAvailable: input.isAvailable ?? true,
+      recipeVersion: randomUUID(),
       ingredients: { create: ingredients.map(toIngredientCreate) },
       instructions: { create: (input.instructions ?? []).map(toInstructionCreate) },
     },
@@ -209,6 +213,24 @@ export async function createCocktail(input: CocktailInput) {
   return prisma.$transaction((tx) => createCocktailIn(tx, input));
 }
 
+/** Longer than any write: the read then waits for it, as a query outside a transaction does. */
+const READ_MAX_WAIT_MS = 60_000;
+
+/**
+ * The recipe, its menus and its version; null for an unknown cocktail.
+ *
+ * Prisma reads each list with a query of its own. The transaction makes them see the same
+ * database: a write in between would answer the new lines with the version they replaced, and the
+ * editor would take them for the recipe its draft comes from. It has to be interactive: Prisma
+ * runs an array of one query without any transaction.
+ */
+export function readCocktailDetail(id: number) {
+  return prisma.$transaction(
+    (tx) => tx.cocktail.findUnique({ where: { id }, include: cocktailDetailInclude }),
+    { maxWait: READ_MAX_WAIT_MS },
+  );
+}
+
 /**
  * Writes only the fields present in `changes`, so a partial update such as
  * { isAvailable: false } keeps the recipe. Ingredients and instructions are
@@ -216,29 +238,38 @@ export async function createCocktail(input: CocktailInput) {
  * the stored recipe is left untouched. A line may keep a defect the stored recipe
  * already has (deleted source, quantity 0, preferred bottle moved to another category),
  * but not add a new one.
+ *
+ * Replacing a list requires `recipeVersion`, the version the client read. Without a list none is
+ * asked for, and none is answered: the client may not have read the current recipe, and would
+ * send an outdated list with it. A version sent anyway is checked.
  */
 export async function updateCocktail(id: number, changes: CocktailChanges) {
-  const { name, description, notes, tags, isAvailable, ingredients, instructions } = changes;
-  // Reads with the shared client: it must run before the transaction opens
-  if (ingredients) await refuseNewRecipeDefects(id, ingredients);
+  const { tags, ingredients, instructions, recipeVersion, ...texts } = changes;
+  // Absent fields are undefined, which Prisma leaves untouched
+  const fields = { ...texts, tags: tags === undefined ? undefined : toTagsString(tags) };
+  const isVersioned = Boolean(ingredients ?? instructions ?? recipeVersion);
 
   return prisma.$transaction(async (tx) => {
     // A missing cocktail answers 404, even when the lines also name missing rows
-    const cocktail = await tx.cocktail.findUnique({ where: { id }, select: { id: true } });
-    if (!cocktail) throw new NotFoundError();
+    if (recipeVersion !== undefined) {
+      // Before any read: SQLite refuses a write made after a read another connection outdated,
+      // and the client would be told that the database is busy instead of what happened
+      await claimRecipe(tx, id, recipeVersion);
+    } else {
+      const stored = await tx.cocktail.findUnique({ where: { id } });
+      if (!stored) throw new NotFoundError();
+      if (isVersioned) throw missingRecipeVersion();
+      if (changesRow(stored, fields)) await recordRecipeChange(tx, id);
+    }
     if (ingredients) {
+      await refuseNewRecipeDefects(tx, id, ingredients);
       await assertTargetsExist(tx, ingredients);
       await refuseNewForeignPreferences(tx, ingredients, id);
     }
-    // Absent fields are undefined, which Prisma leaves untouched
     return tx.cocktail.update({
       where: { id },
       data: {
-        name,
-        description,
-        notes,
-        tags: tags === undefined ? undefined : toTagsString(tags),
-        isAvailable,
+        ...fields,
         ...(ingredients && {
           ingredients: { deleteMany: {}, create: ingredients.map(toIngredientCreate) },
         }),
@@ -247,6 +278,7 @@ export async function updateCocktail(id: number, changes: CocktailChanges) {
         }),
       },
       include: cocktailInclude,
+      omit: { recipeVersion: !isVersioned },
     });
   });
 }

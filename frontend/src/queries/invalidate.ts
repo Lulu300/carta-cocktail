@@ -11,7 +11,13 @@ import { hasPendingMenuChanges } from '../components/admin/menus/useMenuMutation
 import { ApiError, bottles, type DeleteOptions } from '../services/api';
 import { endedCurrentSession } from '../services/http';
 import { readSessionToken, sessionGeneration } from '../services/sessionToken';
-import type { Cocktail, CocktailDetail, CocktailPreferredBottle, DeletionResponse } from '../types';
+import type {
+  Cocktail,
+  CocktailDetail,
+  CocktailPreferredBottle,
+  DeletionResponse,
+  SourceDeletionResponse,
+} from '../types';
 import { bottleDeletions } from './bottles';
 import { qk } from './keys';
 
@@ -81,8 +87,8 @@ export function useCatalogUpdate<Input, Result>(
 }
 
 /** A forced deletion can remove the last line using a unit. A refusal changes nothing. */
-export function useDeleteRecipeSource(
-  remove: (id: number, options: DeleteOptions) => Promise<DeletionResponse>,
+export function useDeleteRecipeSource<Deletion extends DeletionResponse>(
+  remove: (id: number, options: DeleteOptions) => Promise<Deletion>,
 ) {
   const invalidate = useInvalidateAfterWrite();
   return async (id: number, options: DeleteOptions) => {
@@ -114,7 +120,10 @@ function forgetDeletedPreference(client: QueryClient, id: number) {
   client.setQueriesData<CocktailDetail>(
     { queryKey: qk.cocktails, predicate: ({ queryKey }) => queryKey.length === 2 },
     (recipe) => {
-      const updated = recipe && withoutDeletedBottleLinks(recipe, deleted);
+      if (!recipe) return;
+      const updated = withoutDeletedBottleLinks(recipe, deleted);
+      const recipeVersion = bottleDeletions(client).followRecipe(recipe.recipeVersion);
+      if (recipeVersion !== recipe.recipeVersion) return { ...updated, recipeVersion };
       return updated === recipe ? undefined : updated;
     },
   );
@@ -202,7 +211,7 @@ async function refreshAfterLoginChange(client: QueryClient, changedRecipes: bool
 
 export function useDeleteBottle() {
   const client = useQueryClient();
-  return useDeleteRecipeSource(async (id, options) => {
+  return useDeleteRecipeSource<SourceDeletionResponse>(async (id, options) => {
     const authenticated = readSessionToken() !== null;
     const generation = sessionGeneration;
     const stillCurrent = () =>
@@ -224,7 +233,7 @@ export function useDeleteBottle() {
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
     if (!options.force && result.deleted) {
-      bottleDeletions(client).confirm(id);
+      bottleDeletions(client).confirm(id, result.recipes);
       forgetDeletedPreference(client, id);
       void refresh(client, { queryKey: qk.cocktails });
     }

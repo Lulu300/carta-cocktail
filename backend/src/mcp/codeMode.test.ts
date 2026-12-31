@@ -12,6 +12,7 @@ import {
   seedApiToken,
   seedBottle,
   seedCategory,
+  seedFullCocktail,
   seedMenu,
   seedMenuSection,
   listenOnLoopback,
@@ -283,6 +284,29 @@ describe('execute', () => {
       isPublishedWithoutVersion: true,
       outdated: { status: 409, reason: 'compositionVersionStale' },
     });
+  });
+
+  it('should replace the steps of a recipe with the version read, and refuse an outdated one', async () => {
+    const { id } = await seedFullCocktail({ instructions: ['Shake'] });
+    const code = `async () => {
+      const path = '/api/cocktails/${id}';
+      const { recipeVersion } = (await codemode.request({ method: 'GET', path })).body;
+      const put = (body) => codemode.request({ method: 'PUT', path, body }).then(
+        (answer) => answer.body.instructions.map((step) => step.text),
+        (error) => ({ status: error.status, reason: error.body.details.reason }),
+      );
+      return [
+        await put({ instructions: ['Lost'] }),
+        await put({ instructions: ['Stir'], recipeVersion }),
+        await put({ instructions: ['Lost'], recipeVersion }),
+      ];
+    }`;
+
+    expect(await valueOf(await readWrite(), 'execute', code)).toEqual([
+      { status: 400, reason: 'recipeVersionMissing' },
+      ['Stir'],
+      { status: 409, reason: 'recipeVersionStale' },
+    ]);
   });
 
   it('should reject an error answer with the status and body of the API', async () => {

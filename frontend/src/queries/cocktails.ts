@@ -6,8 +6,17 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { cocktails as cocktailsApi } from '../services/api';
-import { readForeignPreferences } from '../services/importErrors';
-import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
+import { isStaleRecipe, readForeignPreferences } from '../services/importErrors';
+import { readSessionToken, sessionGeneration } from '../services/sessionToken';
+import type {
+  Cocktail,
+  CocktailDetail,
+  CocktailInput,
+  CocktailRow,
+  CocktailUpdateInput,
+  UpdatedCocktail,
+} from '../types';
+import { bottleDeletions } from './bottles';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { withoutDeletedBottleLinks } from './invalidate';
 import { qk } from './keys';
@@ -30,25 +39,47 @@ export function useCocktail(id: number | undefined): UseQueryResult<CocktailDeta
   });
 }
 
+export function currentLogin(): number {
+  // Reading the token first notices a login replaced by another tab.
+  readSessionToken();
+  return sessionGeneration;
+}
+
 // Like useBottleReads, count reads when they start. A GET already in flight
 // at dispatch cannot settle a lost PUT. Local cache edits are not reads.
 export function useCocktailReads(detail?: CocktailDetail) {
   const cache = useQueryClient().getQueryCache();
   const id = detail?.id;
   const started = useRef(0);
-  const [last, setLast] = useState<{ data: unknown; number: number }>();
+  const settled = useRef(0);
+  const [last, setLast] = useState<{ data: unknown; number: number; sameLogin: boolean }>();
   useLayoutEffect(() => {
     if (id === undefined) return;
     const query = cache.find({ queryKey: qk.cocktail(id) });
+    let login = currentLogin();
     return cache.subscribe((event) => {
       if (event.type !== 'updated' || event.query !== query) return;
-      if (event.action.type === 'fetch') started.current++;
-      if (event.action.type === 'success' && !event.action.manual)
-        setLast({ data: query.state.data, number: started.current });
+      if (event.action.type === 'fetch') {
+        started.current++;
+        login = currentLogin();
+      }
+      if (event.action.type === 'success' && !event.action.manual) {
+        settled.current = started.current;
+        const sameLogin = login === currentLogin();
+        setLast({ data: query.state.data, number: started.current, sameLogin });
+      }
     });
   }, [cache, id]);
   // The cache can notify before the form receives the new detail.
-  return { started, completed: last && last.data === detail ? last.number : 0 };
+  const completed = last && last.data === detail ? last : undefined;
+  return {
+    started,
+    /** The last read that ended, even before the form receives it. */
+    settled,
+    completed: completed?.number ?? 0,
+    /** Whether that read began and ended with the same login. */
+    sameLogin: completed?.sameLogin ?? true,
+  };
 }
 
 /**
@@ -60,6 +91,7 @@ export function useSetCreatedCocktailData() {
   return (cocktail: Cocktail, deleted: ReadonlySet<number>) =>
     queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), {
       ...withoutDeletedBottleLinks(cocktail, deleted),
+      recipeVersion: bottleDeletions(queryClient).followRecipe(cocktail.recipeVersion),
       menus: [],
     });
 }
@@ -67,20 +99,25 @@ export function useSetCreatedCocktailData() {
 /**
  * A preferred bottle refused for its category was moved since the bottles were read, in another
  * tab for instance. Only that list is read again: the form keeps what the admin typed.
+ * A recipe refused as outdated is read again for the admin to compare it with the draft.
  */
 function staleAfterRefusal(error: Error): QueryKey[] {
+  if (isStaleRecipe(error)) return [qk.cocktails];
   const isBottleMoved = readForeignPreferences(error).length > 0;
   return isBottleMoved ? [qk.bottles] : [];
 }
 
 // Offline mutations can wait after validation. Resolve the validated snapshot
 // at dispatch so intervening deletions are reflected in the one request.
-type RecipeWrite = CocktailInput | (() => CocktailInput);
-const atDispatch = (data: RecipeWrite) => (typeof data === 'function' ? data() : data);
+type RecipeWrite<Input> = Input | (() => Input);
 
-export function useCreateCocktail(): EntityMutation<RecipeWrite, Cocktail> {
+function atDispatch<Input extends object>(data: RecipeWrite<Input>): Input {
+  return typeof data === 'function' ? data() : data;
+}
+
+export function useCreateCocktail(): EntityMutation<RecipeWrite<CocktailInput>, Cocktail> {
   return useEntityMutation({
-    mutationFn: (data: RecipeWrite) => cocktailsApi.create(atDispatch(data)),
+    mutationFn: (data: RecipeWrite<CocktailInput>) => cocktailsApi.create(atDispatch(data)),
     invalidates: RECIPE_KEYS,
     invalidatesOnError: staleAfterRefusal,
     successMessage: 'cocktails.created',
@@ -90,10 +127,10 @@ export function useCreateCocktail(): EntityMutation<RecipeWrite, Cocktail> {
 interface CocktailUpdate {
   id: number;
   /** The full recipe: the update only writes the fields it receives. */
-  data: RecipeWrite;
+  data: RecipeWrite<CocktailUpdateInput>;
 }
 
-export function useUpdateCocktail(): EntityMutation<CocktailUpdate, Cocktail> {
+export function useUpdateCocktail(): EntityMutation<CocktailUpdate, UpdatedCocktail> {
   return useEntityMutation({
     mutationFn: ({ id, data }: CocktailUpdate) => cocktailsApi.update(id, atDispatch(data)),
     invalidates: EXISTING_RECIPE_KEYS,

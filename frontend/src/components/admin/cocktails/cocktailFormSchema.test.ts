@@ -239,6 +239,7 @@ describe('fromCocktail', () => {
     description: null,
     notes: 'Fresh',
     imagePath: null,
+    recipeVersion: 'recipe-version',
     tags: 'rum,mint',
     isAvailable: true,
     createdAt: '2024-01-01',

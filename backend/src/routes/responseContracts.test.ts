@@ -21,6 +21,7 @@ import {
   expectContract,
   seedApiToken,
   compositionVersion,
+  recipeVersion,
 } from '../test/helpers';
 import { testImage } from '../test/images';
 import { ApiToken, CreatedApiToken } from '../validation/apiTokens';
@@ -44,7 +45,8 @@ import {
   ImportPreviewResponse,
   MissingExportSources,
 } from '../validation/cocktailImport';
-import { Cocktail, CocktailDetail, CocktailRow } from '../validation/cocktails';
+import { Cocktail, CocktailDetail, CocktailRow, UpdatedCocktail } from '../validation/cocktails';
+import { SourceDeletionResponse } from '../validation/recipeVersion';
 import { DeletionImpact, DeletionResponse, MessageResponse } from '../validation/common';
 import {
   BulkAvailabilityResponse,
@@ -260,11 +262,21 @@ describe('response contracts of the cocktail routes', () => {
     const updated = await request
       .put(`/api/cocktails/${created.body.id}`)
       .set(authHeader())
-      .send({ ...body, name: 'Virgin Mojito' });
+      .send({
+        recipeVersion: await recipeVersion(created.body.id),
+        ...body,
+        name: 'Virgin Mojito',
+      });
 
     expect([created.status, updated.status]).toEqual([201, 200]);
     expectContract(Cocktail, created.body);
     expectContract(Cocktail, updated.body);
+
+    const renamed = await request
+      .put(`/api/cocktails/${created.body.id}`)
+      .set(authHeader())
+      .send({ name: 'Mojito' });
+    expect(expectContract(UpdatedCocktail, renamed.body).recipeVersion).toBeUndefined();
   });
 
   it('POST /api/cocktails/:id/image answers CocktailRow', async () => {
@@ -353,13 +365,13 @@ describe('response contracts of the bottle routes', () => {
     expect(impact.menus).toHaveLength(1);
   });
 
-  it('DELETE /api/bottles/:id answers DeletionResponse, with the impact of a forced deletion', async () => {
+  it('DELETE /api/bottles/:id answers SourceDeletionResponse, with the impact of a forced deletion', async () => {
     const { bottle } = await seedRecipe();
 
     const res = await request.delete(`/api/bottles/${bottle.id}?force=true`).set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(expectContract(DeletionResponse, res.body).impact.cocktails).toHaveLength(1);
+    expect(expectContract(SourceDeletionResponse, res.body).impact.cocktails).toHaveLength(1);
   });
 });
 
@@ -480,13 +492,13 @@ describe('response contracts of the category routes', () => {
     expectContract(Category, updated.body);
   });
 
-  it('DELETE /api/categories/:id answers DeletionResponse, with the bottles deleted', async () => {
+  it('DELETE /api/categories/:id answers SourceDeletionResponse, with the bottles deleted', async () => {
     const { category } = await seedRecipe();
 
     const res = await request.delete(`/api/categories/${category.id}?force=true`).set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(expectContract(DeletionResponse, res.body).impact.bottles).toHaveLength(1);
+    expect(expectContract(SourceDeletionResponse, res.body).impact.bottles).toHaveLength(1);
   });
 
   it('GET /api/shortages answers Shortage[]', async () => {
@@ -553,7 +565,7 @@ describe('response contracts of the ingredient routes', () => {
     expect(expectContract(IngredientAvailabilityImpact, res.body).ingredientIds).toHaveLength(1);
   });
 
-  it('DELETE /api/ingredients/:id answers DeletionResponse', async () => {
+  it('DELETE /api/ingredients/:id answers SourceDeletionResponse', async () => {
     const { ingredient } = await seedRecipe();
 
     const res = await request
@@ -561,7 +573,7 @@ describe('response contracts of the ingredient routes', () => {
       .set(authHeader());
 
     expect(res.status).toBe(200);
-    expect(expectContract(DeletionResponse, res.body).impact.cocktails).toHaveLength(1);
+    expect(expectContract(SourceDeletionResponse, res.body).impact.cocktails).toHaveLength(1);
   });
 });
 

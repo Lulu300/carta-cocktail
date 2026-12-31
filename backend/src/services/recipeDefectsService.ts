@@ -1,6 +1,5 @@
-import type { CocktailIngredient } from '../generated/prisma/client';
+import type { CocktailIngredient, Prisma } from '../generated/prisma/client';
 import type { z } from 'zod';
-import { prisma } from '../lib/prisma';
 import { BadRequestError } from '../errors';
 import {
   IngredientLine,
@@ -98,13 +97,17 @@ export function findNewRecipeDefects(
   return issues;
 }
 
-/** Throws the 400 of the `validate` middleware when the update adds a recipe defect. */
+/**
+ * Throws the 400 of the `validate` middleware when the update adds a recipe defect. Call it in the
+ * transaction that claimed the version of the recipe: the lines read are the ones it replaces.
+ */
 export async function refuseNewRecipeDefects(
+  db: Prisma.TransactionClient,
   cocktailId: number,
   lines: RequestLine[],
 ): Promise<void> {
   if (!lines.some((line) => defectsOf(line).length > 0)) return;
-  const storedLines = await prisma.cocktailIngredient.findMany({
+  const storedLines = await db.cocktailIngredient.findMany({
     where: { cocktailId },
     select: {
       sourceType: true,

@@ -26,6 +26,7 @@ import type {
   CocktailImportInput,
   CocktailInput,
   CocktailRow,
+  CocktailUpdateInput,
   CodeModeInput,
   CompositionMessageResponse,
   CreatedApiToken,
@@ -60,10 +61,12 @@ import type {
   ProfileResponse,
   Shortage,
   SiteSettingsInput,
+  SourceDeletionResponse,
   Unit,
   UnitInput,
   UnitListItem,
   UnitUpdateInput,
+  UpdatedCocktail,
   UpdatedMenu,
   UpgradeNotice,
 } from '../types';
@@ -152,7 +155,9 @@ export const categories = {
   update: (id: number, data: CategoryUpdateInput) =>
     request<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number, options: DeleteOptions = {}) =>
-    request<DeletionResponse>(deletionUrl(`/categories/${id}`, options), { method: 'DELETE' }),
+    request<SourceDeletionResponse>(deletionUrl(`/categories/${id}`, options), {
+      method: 'DELETE',
+    }),
 };
 
 // Bottles
@@ -175,7 +180,7 @@ export const bottles = {
   /** What deleting the bottle would change, without deleting it. */
   deletionImpact: (id: number) => request<DeletionImpact>(`/bottles/${id}/deletion-impact`),
   delete: (id: number, options: DeleteOptions = {}) =>
-    request<DeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
+    request<SourceDeletionResponse>(deletionUrl(`/bottles/${id}`, options), { method: 'DELETE' }),
   /**
    * Saves a file with the bottles of `ids` only, in that order. The server refuses an empty list,
    * and answers 409 when the stock is no longer the one of `stockVersion`.
@@ -214,7 +219,9 @@ export const ingredients = {
   update: (id: number, data: IngredientUpdateInput) =>
     request<Ingredient>(`/ingredients/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number, options: DeleteOptions = {}) =>
-    request<DeletionResponse>(deletionUrl(`/ingredients/${id}`, options), { method: 'DELETE' }),
+    request<SourceDeletionResponse>(deletionUrl(`/ingredients/${id}`, options), {
+      method: 'DELETE',
+    }),
   bulkAvailability: (data: BulkAvailabilityInput) =>
     request<BulkAvailabilityResponse>('/ingredients/bulk-availability', {
       method: 'POST',
@@ -245,8 +252,9 @@ export const cocktails = {
     request<CocktailDetail>(`/cocktails/${id}`, { signal }),
   create: (data: CocktailInput) =>
     request<Cocktail>('/cocktails', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: CocktailInput) =>
-    request<Cocktail>(`/cocktails/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  /** Replacing the lines or the steps requires the `recipeVersion` read with them. */
+  update: (id: number, data: CocktailUpdateInput) =>
+    request<UpdatedCocktail>(`/cocktails/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** What deleting the cocktail would change, without deleting it: the menus that list it. */
   deletionImpact: (id: number) => request<DeletionImpact>(`/cocktails/${id}/deletion-impact`),
   delete: (id: number) => request<DeletionResponse>(`/cocktails/${id}`, { method: 'DELETE' }),

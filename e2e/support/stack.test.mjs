@@ -25,6 +25,7 @@ const MENU_FILES = [
   'personal-bottle-menu.spec.ts',
   'public-layout.spec.ts',
   'publish-menu.spec.ts',
+  'recipe-conflict.spec.ts',
 ];
 
 async function fakeApp(t, requests) {

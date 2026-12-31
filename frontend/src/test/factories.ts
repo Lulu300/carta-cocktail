@@ -284,6 +284,7 @@ export function buildCocktail(overrides: Partial<Cocktail> = {}): Cocktail {
     isAvailable: true,
     createdAt: CREATED_AT,
     updatedAt: CREATED_AT,
+    recipeVersion: 'recipe-version',
     ingredients: [],
     instructions: [],
     ...overrides,

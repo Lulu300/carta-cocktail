@@ -167,7 +167,7 @@ The backend tests its write access at startup and names the folder it cannot wri
 
 #### Database files and network shares
 
-By default, the backend runs SQLite in WAL mode. While it runs, the `db-data` volume holds `carta_cocktail.db-wal` and `carta_cocktail.db-shm` next to `carta_cocktail.db`, and the latest changes may only be in the `-wal` file. Never copy `carta_cocktail.db` alone while the backend runs: use the export in Settings > Backup & Restore, which saves a consistent copy of the database with the photos, or stop the backend and copy the `.db` file together with its `-wal` and `-shm` files when they exist. To put a copy back, use the restore in Settings > Backup & Restore, or follow [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), which removes the old `-wal` and `-shm` files: a restored `.db` next to a stale `-wal` file can be corrupted. A copy put back by hand also brings back its sessions, including those revoked since it was made: set a new `JWT_SECRET` afterwards, as in [UPGRADING › "Signing in after a restore"](UPGRADING.md#signing-in-after-a-restore).
+By default, the backend runs SQLite in WAL mode. While it runs, the `db-data` volume holds `carta_cocktail.db-wal` and `carta_cocktail.db-shm` next to `carta_cocktail.db`, and the latest changes may only be in the `-wal` file. Never copy `carta_cocktail.db` alone while the backend runs: use the export in Settings > Backup & Restore, which saves a consistent copy of the database with the photos, or stop the backend and copy the `.db` file together with its `-wal` and `-shm` files when they exist. To put a copy back, use the restore in Settings > Backup & Restore, or follow [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), which removes the old `-wal` and `-shm` files: a restored `.db` next to a stale `-wal` file can be corrupted. A copy put back by hand also brings back its sessions, including those revoked since it was made: while the backend is still stopped, set a new `JWT_SECRET` in `.env`, then restart with the version you intend to run.
 
 WAL does not work on a network share (SMB or NFS, such as a NAS folder bind-mounted as `/app/data`). In that case, keep the rollback journal: add this line to the `.env` file next to the compose file, then recreate the backend (`docker compose -f docker-compose.prod.yml up -d`):
 
@@ -253,9 +253,9 @@ To upgrade again, go back to the current compose file with the new image tags.
 
 ### Restoring a pre-migration backup
 
-To roll back an upgrade, go back to the previous version (see [Running a previous version](#running-a-previous-version)), then restore the copy made before the migration.
+To roll back an upgrade that applied a migration, restore the copy made before it while the backend is stopped, then go back to the previous version. Everything entered since the upgrade is lost. Once the copy is restored, do not start the new images: they would apply the migration to it.
 
-1. Stop the backend and list the files. Compare the timestamps in the `pre-migrate-<date>.db` filenames. The modification times shown by `ls -l` come from the original files because the entrypoint uses `cp -p`. Ignore any `-wal` or `-shm` without a matching `.db`.
+1. With the new images still in the compose file, stop the backend and list the files. Compare the timestamps in the `pre-migrate-<date>.db` filenames. The modification times shown by `ls -l` come from the original files because the entrypoint uses `cp -p`. Ignore any `-wal` or `-shm` without a matching `.db`.
 
    ```bash
    docker compose -f docker-compose.prod.yml stop carta-cocktail-backend
@@ -270,10 +270,16 @@ To roll back an upgrade, go back to the previous version (see [Running a previou
      cp "$B" /app/data/carta_cocktail.db
      rm -f /app/data/carta_cocktail.db-wal /app/data/carta_cocktail.db-shm
      if [ -f "$B-wal" ]; then cp "$B-wal" /app/data/carta_cocktail.db-wal; fi'
+   ```
+
+3. Set a new `JWT_SECRET` in `.env` (`openssl rand -hex 32` generates one). The restored copy brings back its sessions, including those revoked since it was made: the new secret signs them all out. Only edit the file, and start nothing yet.
+4. Set both `image:` lines back to the previous version. For v1.11.x or older, the compose file must change too: see [Running a previous version](#running-a-previous-version). Then start:
+
+   ```bash
    docker compose -f docker-compose.prod.yml up -d
    ```
 
-The restored copy brings back its sessions, including those revoked since it was made: set a new `JWT_SECRET` afterwards, as in [UPGRADING › "Signing in after a restore"](UPGRADING.md#signing-in-after-a-restore).
+5. Sign in with the admin email and password stored in the copy. A copy of a database from v1.21.0 or newer also brings back its API tokens, including those revoked since it was made. `JWT_SECRET` does not affect them: revoke them in Settings > API tokens, or all at once with "Sign out everywhere".
 
 ### Recovering from a failed migration
 
@@ -293,7 +299,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
 **Restore a verified copy from before the migration.**
 
 1. Stop the backend, otherwise the restart policy keeps trying: `docker compose -f docker-compose.prod.yml stop carta-cocktail-backend`.
-2. Verify the chosen copy with its own `-wal` file if present, then put it back using the `run … sh -c` command of step 2 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup), not its `up -d` yet.
+2. Verify the chosen copy with its own `-wal` file if present, put it back, then set a new `JWT_SECRET` in `.env`: steps 2 and 3 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup). Start nothing yet: the new version would run the migration again on the restored copy.
 3. Start the version you upgraded from, with its own compose file (see [Running a previous version](#running-a-previous-version)): `docker compose -f docker-compose.prod.yml up -d`. Fix the cause in its admin. For duplicates, keep one item, move its bottles and recipe lines to it, then delete the others.
 4. When the cause is a duplicate, check the fixed database with the integrity check of the new image. Stop the backend, copy the database out of its volume into `carta-db-copy` (step 2 of [Checking a production database before the first upgrade](#checking-a-production-database-before-the-first-upgrade)), then run, with your new version:
 
@@ -318,7 +324,7 @@ The Prisma error just above gives the cause, for example `UNIQUE constraint fail
 3. Fix the cause with the previous version and its own compose file, as in steps 3 and 4 above.
 4. Go back to the new version as in step 5 above. The entrypoint copies the database, fixes included, to a new `pre-migrate-<date>.db` before running the migration again: if it fails again, verify that copy before using it.
 
-A restored copy brings back its sessions: afterwards, set a new `JWT_SECRET`, as in [UPGRADING › "Signing in after a restore"](UPGRADING.md#signing-in-after-a-restore).
+If you restored a copy, sign in and revoke the API tokens it brought back once the previous version runs, as in step 5 of [Restoring a pre-migration backup](#restoring-a-pre-migration-backup). The new `JWT_SECRET` only signs out the sessions.
 
 ## Project Structure
 

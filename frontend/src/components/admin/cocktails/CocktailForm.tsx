@@ -79,6 +79,8 @@ export default function CocktailForm({ id }: CocktailFormProps) {
   return (
     <CocktailEditor
       cocktail={cocktailQuery.data}
+      hasReadFailed={cocktailQuery.isError && !cocktailQuery.isFetching}
+      onReread={() => void cocktailQuery.refetch()}
       availability={isEdit ? availabilityQuery.data?.[id] : undefined}
       lists={{
         categories: categoriesQuery.data ?? [],

@@ -22,6 +22,7 @@ import {
   seedMenu,
   addCocktailToMenu,
   lineOfSource,
+  recipeVersion,
 } from '../test/helpers';
 import type { CocktailIngredient } from '../generated/prisma/client';
 import type { CocktailExportFile } from '../services/cocktail/cocktailExport';
@@ -325,6 +326,7 @@ describe('PUT /api/cocktails/:id', () => {
       .put(`/api/cocktails/${createRes.body.id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(createRes.body.id),
         ingredients: [{ quantity: 3, unitId: unit.id, sourceType: 'CATEGORY', categoryId: cat.id }],
       });
     expect(res.status).toBe(200);
@@ -421,7 +423,7 @@ describe('PUT /api/cocktails/:id', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ ingredients: [] });
+      .send({ recipeVersion: await recipeVersion(id), ingredients: [] });
 
     expect(res.status).toBe(200);
     expect(res.body.ingredients).toHaveLength(0);
@@ -437,6 +439,7 @@ describe('PUT /api/cocktails/:id', () => {
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(id),
         name: 'Should Not Be Saved',
         ingredients: [
           { quantity: 1, unitId: 99999, sourceType: 'INGREDIENT', ingredientId: lime.id },
@@ -459,6 +462,7 @@ describe('PUT /api/cocktails/:id', () => {
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(id),
         ingredients: [
           {
             quantity: 1,
@@ -502,6 +506,7 @@ describe('PUT /api/cocktails/:id', () => {
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(id),
         ingredients: [{ quantity: 1, unitId: unit.id, sourceType: 'BOTTLE', bottleId: null }],
       });
     expect(res.status).toBe(400);
@@ -520,7 +525,7 @@ describe('PUT /api/cocktails/:id', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ instructions: [{ text: '' }] });
+      .send({ recipeVersion: await recipeVersion(id), instructions: [{ text: '' }] });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.instructions.0');
 
@@ -534,7 +539,7 @@ describe('PUT /api/cocktails/:id', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ instructions: [{ text: 42 }] });
+      .send({ recipeVersion: await recipeVersion(id), instructions: [{ text: 42 }] });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.instructions.0');
 
@@ -596,7 +601,7 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
       const res = await request
         .put(`/api/cocktails/${id}`)
         .set(authHeader())
-        .send({ name: 'Renamed', ingredients });
+        .send({ recipeVersion: await recipeVersion(id), name: 'Renamed', ingredients });
       expect(res.status).toBe(200);
       expect(res.body.name).toBe('Renamed');
       expect(await storedLines(id)).toMatchObject([
@@ -617,7 +622,7 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ name: 'Renamed', ingredients });
+      .send({ recipeVersion: await recipeVersion(id), name: 'Renamed', ingredients });
     expect(res.status).toBe(200);
     expect(await storedLines(id)).toMatchObject([{ bottleId: bottle.id, quantity: 0 }]);
   });
@@ -627,7 +632,10 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
     const newLine = { sourceType: 'BOTTLE', bottleId: null, quantity: 1, unitId };
 
     const ingredients = [...(await formLines(id)), newLine];
-    const res = await request.put(`/api/cocktails/${id}`).set(authHeader()).send({ ingredients });
+    const res = await request
+      .put(`/api/cocktails/${id}`)
+      .set(authHeader())
+      .send({ recipeVersion: await recipeVersion(id), ingredients });
     expect(res.status).toBe(400);
     expect(res.body.details).toEqual([
       {
@@ -649,7 +657,10 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
     const newLine = { sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 0, unitId };
 
     const ingredients = [...(await formLines(id)), newLine];
-    const res = await request.put(`/api/cocktails/${id}`).set(authHeader()).send({ ingredients });
+    const res = await request
+      .put(`/api/cocktails/${id}`)
+      .set(authHeader())
+      .send({ recipeVersion: await recipeVersion(id), ingredients });
     expect(res.status).toBe(400);
     expect(res.body.details).toHaveLength(1);
     expect(res.body.details[0]).toMatchObject({
@@ -671,6 +682,7 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(id),
         ingredients: [{ sourceType: 'INGREDIENT', ingredientId: null, quantity: 1, unitId }],
       });
     expect(res.status).toBe(400);
@@ -692,7 +704,10 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 0, unitId }] });
+      .send({
+        recipeVersion: await recipeVersion(id),
+        ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id, quantity: 0, unitId }],
+      });
     expect(res.status).toBe(400);
     expect(res.body.details[0]).toMatchObject({
       path: 'body.ingredients.0.quantity',
@@ -712,7 +727,10 @@ describe('PUT /api/cocktails/:id - recipe defects already stored', () => {
     const res = await request
       .put(`/api/cocktails/${id}`)
       .set(authHeader())
-      .send({ ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id, quantity: -1, unitId }] });
+      .send({
+        recipeVersion: await recipeVersion(id),
+        ingredients: [{ sourceType: 'BOTTLE', bottleId: bottle.id, quantity: -1, unitId }],
+      });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('body.ingredients.0.quantity');
   });
@@ -982,11 +1000,14 @@ describe('exports of a recipe with a line whose source was deleted (C-73)', () =
       const availability = async () =>
         (await request.get(`/api/availability/cocktails/${cocktail.id}`).set(authHeader())).body;
       const before = await availability();
-      const save = (lines: object[]) =>
+      const save = async (lines: object[]) =>
         request
           .put(url)
           .set(authHeader())
-          .send({ ingredients: lines.map((line) => ({ ...line, unitId: unit.id })) });
+          .send({
+            recipeVersion: await recipeVersion(cocktail.id),
+            ingredients: lines.map((line) => ({ ...line, unitId: unit.id })),
+          });
       const limeLine = { sourceType: 'INGREDIENT', ingredientId: lime.id, quantity: 2 };
 
       expect((await save([limeLine, { sourceType: 'GARNISH', quantity: 4 }])).status).toBe(400);
@@ -1042,6 +1063,7 @@ describe('exports of a recipe with a line whose source was deleted (C-73)', () =
       .put(`/api/cocktails/${cocktail.id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(cocktail.id),
         ingredients: [
           { ...line, sourceType: 'BOTTLE', bottleId: havana.id, quantity: 1.5 },
           {
@@ -1325,6 +1347,7 @@ describe('recipe import with ingredient choices', () => {
       .put(`/api/cocktails/${imported.body.id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(imported.body.id),
         name: 'Edited',
         ingredients: lines.map(({ sourceType, ingredientId, unitId, quantity }) => ({
           sourceType,
@@ -2011,6 +2034,7 @@ describe('PUT /api/cocktails/:id - full data update', () => {
       .put(`/api/cocktails/${cocktail.id}`)
       .set(authHeader())
       .send({
+        recipeVersion: await recipeVersion(cocktail.id),
         name: 'Updated Name',
         description: 'Updated desc',
         notes: 'Updated notes',

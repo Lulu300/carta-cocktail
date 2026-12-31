@@ -1092,6 +1092,30 @@ jq '{compositionVersion, cocktails: [.cocktails[] | {cocktailId, menuSectionId, 
 - Les autres champs de `PUT /api/menus/{id}` (nom, publication…) et les requêtes qui visent une section ou des bouteilles précises n'ont pas besoin de version. Sans liste, `PUT /api/menus/{id}` n'en vérifie aucune et n'en répond aucune : la carte a pu changer depuis votre lecture. Relisez-la avant d'envoyer une liste ou un ordre.
 - Une écriture de la composition répond `composition: { previousVersion, version }`. Pour enchaîner sans relire, vérifiez que `previousVersion` est la version que vous aviez : votre version devient alors `version`. Sinon, la carte a changé ailleurs : relisez-la.
 
+### Remplacer une recette
+
+La même règle protège les recettes. `PUT /api/cocktails/{id}` avec `ingredients` ou `instructions`, même vide, remplace toute la liste et exige la `recipeVersion` lue avec le cocktail.
+
+1. Lire le cocktail : `GET /api/cocktails/{id}` donne la recette et sa `recipeVersion`.
+2. Changer la recette lue.
+3. L'envoyer avec cette `recipeVersion`, dans le corps de la requête.
+
+```sh
+# Replaces the steps of the cocktail 12, and leaves its other fields as they are
+RECIPE=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$CARTA_URL/api/cocktails/12")
+jq '{recipeVersion, instructions: ["Shake with ice", "Strain"]}' <<< "$RECIPE" |
+  curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @- "$CARTA_URL/api/cocktails/12"
+```
+
+- **`400`, `details.reason` vaut `recipeVersionMissing`** : la requête n'a pas de version. Rien n'est enregistré.
+- **`409`, `details.reason` vaut `recipeVersionStale`** : la recette a changé depuis la lecture. Rien n'est enregistré. Relisez le cocktail, puis refaites votre changement sur la recette qu'il contient maintenant. N'envoyez jamais l'ancienne liste avec la nouvelle version : elle effacerait ce qui a changé.
+- La version est un texte à renvoyer tel quel. Elle change quand change un champ que `PUT /api/cocktails/{id}` peut écrire : nom, description, notes, tags, disponibilité, ingrédients ou étapes. La photo ne la change pas.
+- Les autres champs n'ont pas besoin de version, et la réponse n'en donne alors aucune : la recette a pu changer depuis votre lecture. Relisez-la avant d'envoyer une liste. Une version envoyée sans liste est contrôlée quand même.
+- Une réponse qui contient `recipeVersion` donne la nouvelle version : vous pouvez enchaîner sans relire.
+- La suppression d'une bouteille, d'une catégorie ou d'un ingrédient change les recettes qui l'utilisent ou la préfèrent. Sa réponse les liste dans `recipes: [{ id, previousVersion, version }]`. Si `previousVersion` est la version que vous aviez, retirez l'élément supprimé de votre copie et continuez avec `version`. Sinon, relisez la recette.
+
+Dans l'éditeur, une recette modifiée ailleurs n'efface pas la saisie en cours. L'admin montre ce qui est enregistré, demande quoi garder pour chaque champ changé des deux côtés, et n'envoie rien avant un nouveau clic sur « Enregistrer ».
+
 ## Mise à jour
 
 **Si la publication est en cours ou en échec**, suspendez les téléchargements automatiques. Les alias `:X.Y`, `:X` et `:latest` du backend et du frontend changent séparément. Une panne entre les deux écritures peut prolonger le décalage, même si un tag Git plus récent existe. Gardez les conteneurs en service et épinglez les deux lignes `image:` sur la même version complète déjà annoncée et vérifiée. Après la [reprise de la publication](../README.md#recovering-a-release), vérifiez que les deux services désignent la même version et la même révision, chacun avec l’empreinte de sa propre image versionnée. Si l’un des deux alias manque, gardez les versions épinglées. Si une migration a déjà eu lieu, consultez le [retour arrière](#retour-arrière) avant de changer de version.
@@ -1152,7 +1176,7 @@ Suspendre [le cron de sauvegarde](#export-automatique-par-cron) avant de changer
      if [ -f "$B-wal" ]; then cp "$B-wal" /app/data/carta_cocktail.db-wal; fi'
    ```
 
-   La copie revient avec ses sessions : changez `JWT_SECRET` (voir [Rotation de `JWT_SECRET`](#rotation-de-jwt_secret)) avant l'étape 3.
+   La copie revient avec ses sessions : avant l'étape 3, changez `JWT_SECRET` dans `.env` en suivant **uniquement les étapes 1 et 2** de la [rotation de `JWT_SECRET`](#rotation-de-jwt_secret). Ne redémarrez pas le backend maintenant : la nouvelle image appliquerait de nouveau la migration à la copie restaurée. L'étape 3 ci-dessous démarre les deux anciennes images avec le nouveau secret. La copie ramène aussi ses jetons d'API, qui ne dépendent pas de ce secret : révoquez-les séparément après ce démarrage.
 
 3. Remettre le tag précédent sur les deux lignes `image:`, puis :
 
@@ -1278,7 +1302,7 @@ L'instance sert un serveur [MCP](https://modelcontextprotocol.io) (Model Context
 | `list_categories`, `list_ingredients`, `list_units` | lecture seule | Ce qu'il faut pour écrire une recette |
 | `list_menus`, `get_menu` | lecture seule | Cartes et leur composition, avec sa version (`get_menu`) |
 | `update_bottle` | lecture et écriture | Ajuster le niveau d'une bouteille (ou un autre champ) |
-| `create_cocktail`, `update_cocktail` | lecture et écriture | Créer ou modifier un cocktail |
+| `create_cocktail`, `update_cocktail` | lecture et écriture | Créer ou modifier un cocktail. Remplacer les ingrédients ou les étapes demande la `recipeVersion` lue avec `get_cocktail` |
 | `update_menu` | lecture et écriture | Publier une carte, y ajouter ou en retirer des cocktails (ou des bouteilles, sur une carte personnelle). Une liste demande la `compositionVersion` lue avec `get_menu` |
 | `exclude_menu_bottles`, `restore_menu_bottles` | lecture et écriture | Retirer des bouteilles des cartes Apéritifs et Digestifs, puis les remettre |
 | `preview_cocktail_import` | lecture et écriture | Aperçu de l'import d'un fichier de cocktail : n'écrit rien, mais l'API le reçoit en `POST` |
@@ -1287,6 +1311,7 @@ L'instance sert un serveur [MCP](https://modelcontextprotocol.io) (Model Context
 - Aucun outil ne supprime, ne restaure une sauvegarde ni ne « déconnecte partout » : ces actions restent dans l'admin.
 - Chaque outil appelle une route de l'API avec le même jeton : mêmes contrôles, et mêmes erreurs (statut, message, `details`), dans la langue de l'en-tête `Accept-Language` du client. Un appel d'outil compte pour deux requêtes dans `API_RATE_LIMIT` : celle du client MCP, et celle de l'outil vers l'API. Avec `TRUST_PROXY=0`, ou une liste qui n'inclut pas l'adresse du backend lui-même, la requête de l'outil vers l'API est comptée sous l'adresse du backend, dans un compteur partagé par tous les clients MCP.
 - `update_menu` avec une liste suit la [règle de l'API](#remplacer-ou-trier-la-composition-dune-carte) : l'agent lit la carte avec `get_menu`, puis envoie la liste entière avec la `compositionVersion` de cette même réponse. Sans elle (`400`) ou si la carte a changé entre-temps (`409`), l'outil répond une erreur et rien n'est enregistré. Aucun outil ne trie les bouteilles ou les sections : [Code Mode côté serveur](#code-mode-côté-serveur-search-et-execute) peut le faire.
+- `update_cocktail` avec une liste suit la [même règle](#remplacer-une-recette) : l'agent lit le cocktail avec `get_cocktail`, puis envoie la liste entière avec la `recipeVersion` de cette même réponse. Sans elle (`400`) ou si la recette a changé entre-temps (`409`), rien n'est enregistré.
 - Un outil attend la réponse de l'API 30 secondes au plus, puis répond une erreur `504`.
 - Les schémas d'entrée et de sortie des outils sont ceux de l'API (document OpenAPI), écrits en entier, sans référence : un client Code Mode en tire une API TypeScript.
 

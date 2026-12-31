@@ -12,9 +12,10 @@ import {
   setIngredientsAvailability,
 } from '../services/ingredientAvailabilityService';
 import { cocktailsUsing } from '../services/recipeUsageService';
+import { SourceDeletionResponse } from '../validation/recipeVersion';
 import { apiDocs, FORCED_DELETION } from '../openapi/routeDoc';
 import { valid, validate } from '../validation/validate';
-import { deleteRequest, DeletionResponse, IdParams, idRequest } from '../validation/common';
+import { deleteRequest, IdParams, idRequest } from '../validation/common';
 import {
   AvailabilityImpactQuery,
   BulkAvailability,
@@ -177,7 +178,7 @@ router.delete(
     operationId: 'deleteIngredient',
     summary: 'Delete an ingredient',
     description: FORCED_DELETION.description,
-    responses: { 200: DeletionResponse },
+    responses: { 200: SourceDeletionResponse },
     errors: { 404: NOT_FOUND, 409: FORCED_DELETION.conflict },
   }),
   validate(deleteRequest),
@@ -186,8 +187,8 @@ router.delete(
       params: { id },
       query,
     } = valid<typeof deleteRequest>(res);
-    const impact = await deleteIngredient(id, isForceRequested(query.force));
-    res.json({ message: req.t('ingredients.deleted'), deleted: true, impact });
+    const deletion = await deleteIngredient(id, isForceRequested(query.force));
+    res.json({ message: req.t('ingredients.deleted'), deleted: true, ...deletion });
   },
 );
 

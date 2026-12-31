@@ -33,14 +33,14 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'listCocktails',
     title: 'List cocktails',
     description:
-      'Every cocktail with its recipe (ingredient lines, instructions, tags), sorted by name. Use it to find the id of a cocktail. Example: {}',
+      'Every cocktail with its recipe (ingredient lines, instructions, tags) and its `recipeVersion`, sorted by name. Use it to find the id of a cocktail. Example: {}',
   },
   {
     name: 'get_cocktail',
     operationId: 'getCocktail',
     title: 'Get a cocktail',
     description:
-      'One cocktail with its recipe and the menus that list it (`isHidden` when hidden there). Example: {"id": 12}',
+      'One cocktail with its recipe, the `recipeVersion` of that recipe and the menus that list it (`isHidden` when hidden there). Read it before `update_cocktail` replaces a list: it requires that version. Example: {"id": 12}',
   },
   {
     name: 'list_cocktail_availability',
@@ -130,7 +130,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     operationId: 'updateCocktail',
     title: 'Update a cocktail',
     description:
-      'Changes the fields given, and only those. `ingredients` and `instructions` replace the whole stored lists: send every line, read them first with `get_cocktail`. `isAvailable` is the manual switch of the public menus. Example: {"id": 12, "isAvailable": false}',
+      'Changes the fields given, and only those. `ingredients` and `instructions` replace the whole stored lists: read the cocktail with `get_cocktail` and send every line, with the `recipeVersion` of that same answer. The call is refused, and changes nothing, without that version (400) or when the recipe changed since (409): read the cocktail again, then apply your change to the recipe it now holds. Never send the old list with a newer version. Other fields need no version, and their answer then gives none: read the cocktail before you send a list after them. `isAvailable` is the manual switch of the public menus. Example: {"id": 12, "isAvailable": false}. Example with a list: {"id": 12, "recipeVersion": "6f1c0f0e-…", "instructions": ["Shake with ice", "Strain"]}',
     hints: { destructiveHint: true },
   },
   {

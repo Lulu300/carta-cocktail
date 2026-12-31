@@ -6,7 +6,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { bottles as bottlesApi, type BottleStock } from '../services/api';
-import type { Bottle } from '../types';
+import type { Bottle, RecipeChange } from '../types';
 import { qk } from './keys';
 
 const stockQuery = queryOptions({
@@ -35,6 +35,8 @@ export async function refreshBottleStock(client: QueryClient) {
 function createDeletions(client: QueryClient) {
   const listeners = new Set<(deletedId?: number) => void>();
   const cache = client.getQueryCache();
+  /** The version each deletion gave a recipe, by the version it replaced. */
+  const versions = new Map<string, string>();
   let excluded = new Set<number>();
   let stop: (() => void) | undefined;
 
@@ -78,7 +80,22 @@ function createDeletions(client: QueryClient) {
       if (excluded.has(id)) return;
       return client.getQueryData(stockQuery.queryKey)?.bottles.find((bottle) => bottle.id === id);
     },
-    confirm(id: number) {
+    /**
+     * The version of a recipe after the deletions confirmed here, for a copy without the deleted
+     * bottles. A deletion made on a version this copy never had leaves it: the recipe also
+     * changed elsewhere, and the server must refuse what is made from it (task C-102).
+     */
+    followRecipe<Version extends string | undefined>(version: Version): Version | string {
+      let current: Version | string = version;
+      for (let next; current && (next = versions.get(current));) current = next;
+      return current;
+    },
+    /** A backup undid the deletion: this version is the stored one again. */
+    forgetChangeOf(version: string) {
+      versions.delete(version);
+    },
+    confirm(id: number, recipes: readonly RecipeChange[] = []) {
+      for (const recipe of recipes) versions.set(recipe.previousVersion, recipe.version);
       if (!stop) watchStock();
       if (stop) excluded = new Set(excluded).add(id);
       listeners.forEach((notify) => notify(id));

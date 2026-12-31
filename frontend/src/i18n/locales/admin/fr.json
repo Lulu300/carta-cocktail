@@ -595,6 +595,20 @@
       "hidden": "masqué",
       "unpublished": "non publiée"
     },
+    "conflict": {
+      "title": "Cette recette a été modifiée ailleurs",
+      "draftKept": "Votre saisie est toujours dans le formulaire, elle n’est pas enregistrée.",
+      "savedOnly": "Modifié ailleurs seulement. La reprise utilise ces valeurs :",
+      "disputed": "Modifié des deux côtés. Voici ce qui est enregistré : choisissez ce qu’il faut garder.",
+      "mine": "Garder la mienne",
+      "saved": "Prendre celle enregistrée",
+      "empty": "Vide",
+      "preferred": "préférées : {{names}}",
+      "resume": "Reprendre avec mes modifications",
+      "discard": "Abandonner mes modifications",
+      "reading": "Vos modifications n’ont pas été enregistrées. Relecture de la recette…",
+      "unread": "Vos modifications n’ont pas été enregistrées, et la recette n’a pas pu être relue."
+    },
     "writtenLanguage": "Les recettes s’affichent dans la langue où vous les écrivez.",
     "created": "Cocktail créé",
     "updated": "Cocktail mis à jour",

@@ -22,6 +22,21 @@ export const change = (field: HTMLElement, value: string) =>
   fireEvent.change(field, { target: { value } });
 export const warned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
+/**
+ * Goes on with the draft after the recipe changed elsewhere, with the same choice for every field
+ * changed on both sides (C-102). Without a choice, the test fails if there is one to make.
+ */
+export async function resumeDraft(
+  user: ReturnType<typeof openPage>,
+  choice?: 'Keep mine' | 'Take the saved one',
+) {
+  const resume = await screen.findByRole('button', { name: 'Resume with my changes' });
+  if (choice)
+    for (const radio of screen.getAllByRole('radio', { name: choice })) await user.click(radio);
+  expect(resume).toBeEnabled();
+  await user.click(resume);
+}
+
 export function escapeDialog() {
   return fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
 }

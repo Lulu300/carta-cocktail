@@ -68,6 +68,17 @@ The composition of a menu is its sections, cocktails and bottles, with their ord
 - Never read `updatedAt` for this: it moves the public list of menus, and a section does not touch it. Guests never receive the version
 - Read sections and items with `MENU_ORDER`, for the admin and guests alike: two of them can share a position
 
+## Recipe version
+
+`Cocktail.recipeVersion` covers every field and list `PUT /cocktails/:id` writes, the photo excluded (C-102). It shares `services/rowVersion.ts` with the composition of menus:
+
+- Replacing `ingredients` or `instructions`, even with an empty list, requires the version its client read. Call `claimRecipe()` first in the transaction, before any read: SQLite refuses a write made after a read another connection outdated, and the client would get a 503 instead of the 409
+- Check defects and preferred bottles in that same transaction. A refusal then also gives the version back
+- An update of the other fields calls `recordRecipeChange()` when a value really changes, and answers no version: its client may not have read the current recipe
+- A deletion that removes lines or preferred bottles finds its recipes with `findChangedRecipes()` before it deletes, calls `recordRecipeChanges()` in its transaction and answers `recipes`. Any new indirect write must do the same
+- Read a recipe for its editor through `readCocktailDetail()`. Prisma reads each list with a query of its own, so only its interactive transaction ties the lines to the version. An array of one query gets no transaction from Prisma. Its long `maxWait` lets the read queue behind an import. `GET /cocktails` has no such transaction: it can give newer lines with an older version, which a replacement then refuses
+- Only reads of a whole recipe and answers to a versioned write give the version. Menus, photo uploads and guests never receive it
+
 ## Translations
 
 Entity names support multi-language via JSON strings stored in SQLite (`'{"fr": "Rhum", "en": "Rum"}'`).
