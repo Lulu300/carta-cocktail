@@ -173,6 +173,15 @@ function draftRevision(draft: CocktailFormValues, removal?: AutomaticRemoval) {
   return removal && sameRecipe(removal.result, draft) ? removal.revision : draft;
 }
 
+interface SessionRefusals extends RefusedRows {
+  login: number;
+}
+
+/** What a login was told is never shown to the next one. */
+function refusalsOf(login: number, previous: SessionRefusals): SessionRefusals {
+  return previous.login === login ? previous : { ...previous, rows: new Map(), login };
+}
+
 /**
  * The preferred bottles the server refused, tied to the rows that sent them. Display only: kept
  * apart from the form values, they change neither the draft nor its exit question.
@@ -180,10 +189,21 @@ function draftRevision(draft: CocktailFormValues, removal?: AutomaticRemoval) {
 function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) {
   // Null once the editor is left: a late refusal then has no row to go to.
   const rowIds = useRef<readonly string[]>(null);
-  const [refusal, setRefusal] = useState<RefusedRows & { login?: number }>({
+  const [refusal, setRefusal] = useState<SessionRefusals>(() => ({
     rows: new Map(),
     attempt: 0,
-  });
+    login: currentLogin(),
+  }));
+
+  // Another tab can sign out or in while the editor stays open.
+  useEffect(() => {
+    const check = () => {
+      const login = currentLogin();
+      setRefusal((previous) => refusalsOf(login, previous));
+    };
+    window.addEventListener('storage', check);
+    return () => window.removeEventListener('storage', check);
+  }, []);
 
   return {
     rowIds,
@@ -196,14 +216,15 @@ function useRefusedPreferences(getValues: UseFormGetValues<CocktailFormValues>) 
     record(error: unknown, sent: SentRows) {
       if (!rowIds.current) return;
       const login = currentLogin();
-      const references = sent.login === login ? readUnknownReferences(error) : [];
       const draft = { ids: rowIds.current, rows: getValues('ingredients') };
-      const named = refusedPreferences(references, sent, draft);
+      const named = refusedPreferences(readUnknownReferences(error), sent, draft);
       setRefusal((previous) => {
-        const attempt = previous.attempt + 1;
+        const known = refusalsOf(login, previous);
+        // A late answer to the previous login neither marks nor dates anything.
+        if (sent.login !== login) return known;
+        const attempt = known.attempt + 1;
         // A failure that does not name a bottle refused before leaves it to an earlier attempt.
-        // Another login starts afresh.
-        const rows = new Map(previous.login === login ? previous.rows : []);
+        const rows = new Map(known.rows);
         for (const [rowId, ids] of named) {
           const bottles = new Map(rows.get(rowId));
           ids.forEach((id) => bottles.set(id, attempt));

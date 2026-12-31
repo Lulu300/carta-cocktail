@@ -120,17 +120,19 @@ function focusNeighbour(
   control: PreferenceControl,
   unitName: string,
   excluded?: ReadonlySet<number>,
+  // Given for a control that already left the page
+  row: HTMLElement | null = control.closest('li'),
 ) {
   // Two confirmations can precede the same render. Skip neighbours about to disappear too.
-  const inputs = control.closest('li')?.querySelectorAll<HTMLInputElement>(PREFERENCE_BOXES) ?? [];
+  const inputs = row?.querySelectorAll<HTMLInputElement>(PREFERENCE_BOXES) ?? [];
   const boxes = [...inputs].filter(
     (input) => input === control || !excluded?.has(Number(input.value)),
   );
   // The removal buttons come after every box: the last box is the one before them.
   const index = control instanceof HTMLInputElement ? boxes.indexOf(control) : boxes.length;
   // Not setFocus of React Hook Form: it waits for a timeout, once the box is gone.
-  const target = boxes[index + 1] ?? boxes[index - 1] ?? control.form?.elements.namedItem(unitName);
-  if (target instanceof HTMLElement) target.focus();
+  const unit = row?.querySelector<HTMLElement>(`[name="${unitName}"]`);
+  (boxes[index + 1] ?? boxes[index - 1] ?? unit)?.focus();
 }
 
 /**
@@ -211,19 +213,26 @@ export default function IngredientRowFields({
 
   // Reading the stock again swaps the box of a refused bottle for its removal button, or back.
   // React runs this cleanup before the control leaves the page, while it still has the focus.
-  const lostFocus = useRef<string>(undefined);
+  const lostFocus = useRef<PreferenceControl>(undefined);
   const watchFocus = useCallback(
     (control: PreferenceControl | null) => () => {
-      if (control && document.activeElement === control) lostFocus.current = control.value;
+      if (control && document.activeElement === control) lostFocus.current = control;
     },
     [],
   );
   useLayoutEffect(() => {
-    const id = lostFocus.current;
+    const lost = lostFocus.current;
     lostFocus.current = undefined;
-    if (id === undefined || document.activeElement !== document.body) return;
+    if (!lost || document.activeElement !== document.body) return;
     const controls = element.current?.querySelectorAll<PreferenceControl>(PREFERENCE_CONTROLS);
-    [...(controls ?? [])].find(({ value }) => value === id)?.focus({ preventScroll: true });
+    const same = [...(controls ?? [])].find(({ value }) => value === lost.value);
+    if (same) same.focus({ preventScroll: true });
+    // Not removed by hand: the refusal itself is gone, as after a change of session.
+    else if (
+      lost instanceof HTMLButtonElement &&
+      getValues(`${path}.preferredBottleIds`).includes(Number(lost.value))
+    )
+      focusNeighbour(lost, `${path}.unitId`, undefined, element.current);
   });
   const row = useWatch({ control, name: path });
   const { sourceType, categoryId, bottleId } = row;
