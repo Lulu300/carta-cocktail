@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: done
 owner: agent
 depends_on: [E-139]
 touches: [frontend/src/components/layout/PublicLayout.tsx, frontend/src/components/layout/PublicLayout.test.tsx, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
-pr:
+branch: fix/E-147-public-site-name-breakpoints
+pr: 526
 ---
 
 ## Contexte
@@ -31,10 +31,10 @@ Reproduire les deux séries sur la base intégrant E-139. Mesurer séparément l
 
 ## Critères d'acceptation
 
-- [ ] À 639, 640 et 641 px dans les conditions ci-dessus, « Carta Cocktail » sans icône, « 🍹 Chez Lulu » et « 🍸 Carta » restent entiers, sans chevauchement ni défilement horizontal.
-- [ ] À 479, 480 et 481 px avec le défaut de 12 px et la racine à 200 %, « 🍸 Carta » reste entier sur une ou deux lignes, panneau fermé puis ouvert. Vérifier séparément les fragments du nom et de l’icône et confirmer sur les captures que toutes les lettres sont lisibles.
-- [ ] À 320 et 375 px et autour des seuils, le retour à l’accueil, le nom accessible, le focus visible, les cibles à icône d’au moins 44 × 44 px et le panneau des langues restent utilisables. Le tableau de bord reste réservé à la session. La barre collante et les ancres gardent leur position relative.
-- [ ] Le premier chargement public respecte le plafond inchangé de 140 000 octets de JavaScript gzip.
+- [x] À 639, 640 et 641 px dans les conditions ci-dessus, « Carta Cocktail » sans icône, « 🍹 Chez Lulu » et « 🍸 Carta » restent entiers, sans chevauchement ni défilement horizontal.
+- [x] À 479, 480 et 481 px avec le défaut de 12 px et la racine à 200 %, « 🍸 Carta » reste entier sur une ou deux lignes, panneau fermé puis ouvert. Vérifier séparément les fragments du nom et de l’icône et confirmer sur les captures que toutes les lettres sont lisibles.
+- [x] À 320 et 375 px et autour des seuils, le retour à l’accueil, le nom accessible, le focus visible, les cibles à icône d’au moins 44 × 44 px et le panneau des langues restent utilisables. Le tableau de bord reste réservé à la session. La barre collante et les ancres gardent leur position relative.
+- [x] Le premier chargement public respecte le plafond inchangé de 140 000 octets de JavaScript gzip.
 
 ## Tests à ajouter ou adapter
 
@@ -53,3 +53,13 @@ Contrôler avec et sans session, en français et anglais, dans les deux thèmes,
 ## Journal
 
 - 2026-12-30 — Les pertes de lisibilité aux deux seuils existaient avant E-139. Sur `6888be57`, le lien avait une largeur nulle à 480 et 481 px avec le défaut de 12 px et à 640 et 641 px avec celui de 16 px. Sur `dbe74d93`, les commandes tiennent dans la fenêtre mais le nom reste tronqué. Les deux versions affichent « 🍸 Carta » en entier à 479 px.
+- 2026-12-31 — Les deux séries se reproduisent à l’identique sur `cf09c220`, qui intègre E-139 et E-98. Build réel, API simulée, Chromium sans interface, défaut du navigateur changé par `Page.setFontSizes` puis racine réglée à 200 %. En anglais avec session, « Carta Cocktail » et « 🍹 Chez Lulu » sont aussi coupés à 480 et 481 px (lien de 118 puis 119 px).
+- 2026-12-31 — Correction sur `6197ef85`, avec session et à partir de `sm` seulement. Le nom suit `min(1.5rem, 6vw)` et le libellé du tableau de bord, limité à 30 % de la fenêtre, passe sur deux lignes quand le texte est agrandi. À 640 px et 200 %, le nom mesure donc 38,4 px au lieu de 48, contre 36 px à 639 px. Il grandit moins que le reste du texte pour rester entier. Le séparer du libellé par un autre seuil déplacerait la coupe.
+- 2026-12-31 — Sur les 144 cas des deux séries (trois noms, deux langues, avec et sans session, panneau fermé et ouvert), 28 échouent avant et aucun après. Texte et icône mesurés séparément, lettres vérifiées sur les captures. Sur 1 920 cas élargis avec des noms ordinaires, de 320 à 1 281 px, défauts de 10 à 32 px et racine à 100, 150 et 200 %, 104 échouent avant et 24 après, aucun nouveau. Sans session, à taille normale et sous `sm`, la géométrie ne change pas. En-tête, barre et ancres gardent leur position, en sombre et en clair.
+- 2026-12-31 — Limite hors des critères. Les 24 cas restants sont tous à 400 et 401 px avec un défaut de 10 px et une racine à 200 %, avec session. Le lien n’y dispose que de 68 à 70 px et la coupe existait avant. Les noms longs restent limités à deux lignes, comme prévu par E-62.
+- 2026-12-31 — Le contrôle s’ajoute à la visite avec session du parcours existant, en français, sans visite ni requête. Sur une première simulation incomplète, ce parcours compte 12 appels à l’API, dont trois réponses 500 (voir l’entrée suivante). Il échoue sur le build de la base et quand on retire l’un ou l’autre des deux réglages. JavaScript initial gzip niveau 9 de 138 888 à 138 911 octets, soit 23 de plus et 1 089 de marge. CSS de 14 577 à 14 609 octets, précache de 20 fichiers.
+- 2026-12-31 — Décompte corrigé. La première simulation ne connaissait pas `/api/availability/cocktails` et répondait 500. Les 12 appels comptaient donc cette lecture et ses deux reprises, mais pas celle de `/api/units`, faite par le parcours précédent du même fichier. Une fois la disponibilité simulée d’après le contrat du code, ce parcours joué seul compte 11 requêtes, toutes en 200, sur le build de la base comme sur le build corrigé. L’ancien contrôle en compte aussi 11 sur le build de la base. Le nouveau échoue toujours à 640 px sur la base et passe après correction. Seul ce parcours a été rejoué. Les séries de 144 et 1 920 cas datent de la première simulation.
+- 2026-12-31 — Restent le parcours sur pile avec son coût réel en requêtes, le ciblé, le complet, le budget remesuré avec E-148 et E-155, la CI et la relecture. Les critères restent ouverts jusque-là. WebKit, Firefox, appareils physiques et lecteurs d’écran non vérifiés.
+- 2026-12-31 — `46de7917` (E-116 et E-148) intégrée par `d7a16128`, sans conflit ni fichier commun. Ciblé réel réussi sur ce commit, 3 784 tests frontend et 89 exécutions Playwright sur 89. Le parcours étendu de `public-layout.spec.ts` passe pour la première fois sur une vraie pile, en 4,5 s et 11 requêtes, comme avant l’ajout. Les quatre piles gardent au moins 123 places sur 600, sans 429.
+- 2027-01-01 — Critères cochés et clôture pour la PR #526. Sur pile, le parcours vérifie les deux séries avec session, en français sombre, dans Chromium. L’anglais, le thème clair, les visites sans session, les autres largeurs et la position des ancres reposent sur les relevés de `6197ef85`, sur base `cf09c220` et API simulée. Ils n’ont pas été refaits. Le plafond de 140 000 octets est contrôlé par le complet sur ce dernier commit. Son résultat, le poids mesuré, la CI et la comparaison des sauts avec E-148 sont dans la PR.
+- 2027-01-01 — Limites conservées. Le nom agrandi est plafonné, donc à 640 px et 200 % il atteint 160 % de sa taille normale. Le libellé du tableau de bord peut passer sur deux lignes même quand un nom court avait la place. À 400 et 401 px, avec un défaut de 10 px et une racine à 200 %, le nom reste coupé en session, comme avant. Au-delà de 200 %, rien n’a été mesuré. WebKit, Firefox, appareils physiques et lecteurs d’écran non vérifiés.

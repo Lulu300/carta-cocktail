@@ -201,6 +201,90 @@ async function expectPhoneHeader(page: Page, signedIn: boolean) {
   await page.keyboard.press(tab);
 }
 
+/** Gives the header another name and icon, without a request: the settings have no icon here. */
+async function writeSiteName(home: Locator, icon: string, name: string) {
+  await home.evaluate((link) => link.querySelector('[aria-hidden]')?.remove());
+  await writeText(home, name);
+  if (!icon) return;
+  await home.evaluate((link, value) => {
+    const span = document.createElement('span');
+    span.ariaHidden = 'true';
+    span.className = 'mr-1';
+    span.textContent = value;
+    link.prepend(span);
+  }, icon);
+}
+
+/** The name, its icon and the buttons of a signed-in admin are whole, side by side. */
+async function expectNameBesideButtons(page: Page, icon: string, name: string) {
+  const banner = page.getByRole('banner');
+  const [home, dashboard] = await banner.getByRole('link').all();
+  await expect(home!).toHaveAccessibleName(name);
+  await expectWholeName(home!, name);
+  if (icon) await expectWholeName(home!.locator('[aria-hidden]'), icon);
+  expect(
+    await dashboard!.evaluate((node) => node.scrollWidth - node.clientWidth),
+    'width of the dashboard label out of its button',
+  ).toBeLessThanOrEqual(0);
+  await expectFitsScreen(page);
+  let right = 0;
+  const [theme, language] = await banner.getByRole('button').all();
+  for (const control of [home!, theme!, language!, dashboard!]) {
+    const box = (await control.boundingBox())!;
+    expect(box.x, 'start of a control, after the previous one').toBeGreaterThanOrEqual(right);
+    right = box.x + box.width;
+  }
+}
+
+/**
+ * The labels of the buttons come back at 40rem, a width that follows the default size of the
+ * browser but not the size set on the page. Twice as large, they must leave ordinary names whole.
+ */
+async function expectNameAroundBreakpoint(page: Page, labels: Labels) {
+  const banner = page.getByRole('banner');
+  const home = banner.getByRole('link').first();
+  const dashboard = banner.getByRole('link').last();
+  const language = banner.getByRole('button', { name: labels.changeLanguage });
+  const viewport = page.viewportSize()!;
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  for (const [standard, breakpoint, height] of [
+    [16, 640, 553],
+    [12, 480, 812],
+  ] as const) {
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard } });
+    for (const [icon, name] of [
+      ['', 'Carta Cocktail'],
+      ['🍹', 'Chez Lulu'],
+      ['🍸', 'Carta'],
+    ] as const) {
+      await writeSiteName(home, icon, name);
+      for (const width of [breakpoint - 1, breakpoint, breakpoint + 1]) {
+        await page.setViewportSize({ width, height });
+        const label = dashboard.locator('span');
+        const isLabelShown = async () => (await label.boundingBox())!.width > 1;
+        await expect.poll(isLabelShown, `label at ${width} px`).toBe(width >= breakpoint);
+        await test.step(`${icon} ${name} at ${width} px, ${standard} px by default`, async () => {
+          await expectNameBesideButtons(page, icon, name);
+          for (const link of width === breakpoint ? [home, dashboard] : []) {
+            await link.focus();
+            await expectHeaderFocus(link);
+          }
+          await language.press('Enter');
+          await expect(banner.getByRole('menu')).toBeInViewport({ ratio: 1 });
+          await expectNameBesideButtons(page, icon, name);
+          await page.keyboard.press('Escape');
+        });
+      }
+    }
+  }
+  await writeSiteName(home, '', 'Carta Cocktail');
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 16 } });
+  await cdp.detach();
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.setViewportSize(viewport);
+}
+
 /** What the count of results covers, and whether the field leaves its place or its text no room. */
 async function searchCollisions(page: Page, labels: Labels) {
   const toolbar = page.locator('.menu-toolbar');
@@ -670,6 +754,10 @@ test.describe('with the dashboard link', () => {
       'true',
     );
     await expectPhoneHeader(page, true);
+    // French has the longest label, "Tableau de bord"
+    await page.getByRole('button', { name: /Change language/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Français' }).click();
+    await expectNameAroundBreakpoint(page, labelsFor('fr'));
   });
 });
 

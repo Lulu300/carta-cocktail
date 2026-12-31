@@ -47,9 +47,11 @@ export default function PublicLayout() {
             to="/"
             // On a phone, the dashboard link of a signed-in admin takes room: a smaller name
             // stays on one line. Two lines rather than a cut name if it is still too long.
+            // From sm, the button labels are back: once the text is enlarged, the width of the
+            // window limits the name, so that its longest word still fits beside them.
             className={cx(
-              'min-w-0 line-clamp-2 break-words font-serif leading-tight sm:text-2xl font-semibold -mx-1 px-1 -outline-offset-2',
-              user ? 'text-lg py-px' : 'text-[1.375rem]',
+              'min-w-0 line-clamp-2 break-words font-serif leading-tight font-semibold -mx-1 px-1 -outline-offset-2',
+              user ? 'text-lg py-px sm:text-[min(1.5rem,6vw)]' : 'text-[1.375rem] sm:text-2xl',
             )}
           >
             {siteSettings.siteIcon && (
@@ -66,11 +68,13 @@ export default function PublicLayout() {
               <Link
                 to="/admin"
                 target={outsideFrameTarget()}
-                // Under sm, an icon: the site name keeps the room it needs on one line
+                // Under sm, an icon: the site name keeps the room it needs on one line. From sm,
+                // an enlarged label goes on two lines rather than take that room.
                 className={buttonClasses({
                   variant: 'secondary',
                   size: 'sm',
-                  className: 'max-sm:min-w-11 max-sm:min-h-11 max-sm:px-0',
+                  className:
+                    'max-sm:min-w-11 max-sm:min-h-11 max-sm:px-0 sm:max-w-[30vw] text-center',
                 })}
               >
                 <Icon name="dashboard" className="sm:hidden" />

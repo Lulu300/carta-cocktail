@@ -60,8 +60,23 @@ describe('PublicLayout', () => {
     // A smaller name on a phone, next to the extra button
     expect(within(screen.getByRole('banner')).getByRole('link', { name: /Chez Lulu/ })).toHaveClass(
       'text-lg',
-      'sm:text-2xl',
     );
+  });
+
+  // The browser journey (e2e/tests/public-layout.spec.ts) measures the result
+  it('leaves the site name room beside the enlarged labels of a signed-in admin only', async () => {
+    const { unmount } = await renderLayout(true);
+    const banner = within(screen.getByRole('banner'));
+    // The exact name: the icon stays out of it
+    expect(banner.getByRole('link', { name: 'Chez Lulu' })).toHaveClass(
+      'sm:text-[min(1.5rem,6vw)]',
+    );
+    expect(banner.getByRole('link', { name: 'Dashboard' })).toHaveClass('sm:max-w-[30vw]');
+    unmount();
+    localStorage.removeItem('token');
+
+    await renderLayout();
+    expect(screen.getByRole('link', { name: 'Chez Lulu' })).toHaveClass('sm:text-2xl');
   });
 
   it('lets the router open the sign-in in a top-level window', async () => {
