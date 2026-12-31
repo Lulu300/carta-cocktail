@@ -32,8 +32,9 @@ function documentedBlock(file) {
 }
 
 // Offline stand-ins for the parts of npm and Playwright the guides rely on. They never delete
-// anything and only write inside the sandbox. Each broken rule is recorded and ends the stub:
-// an explicit exit, since Bash 3.2 (macOS) ignores a failed `[[ ]]` under `set -e`.
+// anything (npm moves the previous node_modules away) and only write inside the sandbox. Each
+// broken rule is recorded and ends the stub: an explicit exit, since Bash 3.2 (macOS) ignores a
+// failed `[[ ]]` under `set -e`.
 const prelude = `
 fail() { echo "$1" | tee -a "$SANDBOX/violations" >&2; exit 9; }
 local_registry="$COPY/e2e/node_modules/playwright-core/.local-browsers"
@@ -48,7 +49,8 @@ check_registry() {
 const stubs = {
   npm: `[[ "$*" == ci ]] || fail "unexpected npm $*"
 [[ "$PWD" == "$COPY/e2e" ]] || fail "npm ran outside e2e"
-mkdir -p node_modules`,
+[[ ! -d node_modules ]] || mv node_modules "$SANDBOX/replaced-$$"
+mkdir node_modules`,
   npx: `[[ $# == 3 && "$1 $2" == "playwright install" ]] || fail "unexpected npx $*"
 [[ "$3" == chromium || "$3" == webkit ]] || fail "unexpected browser $3"
 [[ "$PWD" == "$COPY/e2e" ]] || fail "npx ran outside e2e"
@@ -142,6 +144,32 @@ for (const { file, browser, installed } of guides) {
   });
 }
 
+for (const { file, browser } of guides) {
+  test(`${file} works after verify replaced the dependencies`, (t) => {
+    const { cache, copy, run } = sandbox(t);
+    const script = documentedBlock(file);
+    for (const path of ['first', 'second'].map((name) => copy(name, { installed: true }))) {
+      assert.equal(run(path, script).status, 0);
+      // What verify leaves: its own browsers, and an e2e/node_modules renewed without any
+      const own = join(path, 'e2e/.playwright-browsers');
+      mkdirSync(own);
+      writeFileSync(join(own, 'witness'), 'verify');
+      assert.equal(run(path, 'cd e2e && npm ci').status, 0);
+
+      const relaunch = script.replace(/^.*playwright install.*$/m, '');
+      assert.match(run(path, relaunch).broken, /browser missing/);
+      rmSync(join(path, '../violations'));
+      const { status, stderr, broken } = run(path, script);
+      assert.equal(broken, '');
+      assert.equal(status, 0, stderr);
+      const local = join(path, 'e2e/node_modules/playwright-core/.local-browsers');
+      assert.deepEqual(readdirSync(local), [browser]);
+      assert.deepEqual(readdirSync(own), ['witness']);
+    }
+    assert.deepEqual(readdirSync(cache), ['chromium-other']);
+  });
+}
+
 const regressions = [
   { name: 'no variables', remove: /^export .*$/m, expected: /would collect/, cache: 'collected' },
   { name: 'no GC guard', remove: 'PLAYWRIGHT_SKIP_BROWSER_GC=1', expected: /would collect/ },
@@ -169,28 +197,32 @@ for (const { name, remove, expected, cache: added } of regressions) {
   });
 }
 
-test('the launcher hands the browser settings to Playwright', (t) => {
-  const { dir, env } = fakeDocker(t, 'pass');
-  writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }]));
-  writeFileSync(
-    join(dir, 'npm'),
-    '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\necho "[]" > "$CARTA_TEST_DIR/journeys.json"\n',
-    { mode: 0o755 },
-  );
-  const result = spawnSync(process.execPath, ['scripts/test-stack/run.mjs', 'e2e'], {
-    cwd: root,
-    encoding: 'utf8',
-    timeout: 15_000,
-    env: {
-      ...env,
-      E2E_PROFILE: 'mobile',
-      PLAYWRIGHT_BROWSERS_PATH: '0',
-      PLAYWRIGHT_SKIP_BROWSER_GC: '1',
-    },
+// 0 for a manual launch, an absolute path from verify
+for (const path of ['0', '/a worktree/e2e/.playwright-browsers/key']) {
+  test(`the launcher hands the browser settings to Playwright: ${path}`, (t) => {
+    const { dir, env } = fakeDocker(t, 'pass');
+    writeFileSync(join(dir, 'quota'), quotaLog([{ hit: 1 }]));
+    writeFileSync(
+      join(dir, 'npm'),
+      '#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH $PLAYWRIGHT_SKIP_BROWSER_GC" > "$TMPDIR/browsers"\necho "[]" > "$CARTA_TEST_DIR/journeys.json"\n',
+      { mode: 0o755 },
+    );
+    const result = spawnSync(process.execPath, ['scripts/test-stack/run.mjs', 'e2e'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: {
+        ...env,
+        E2E_PROFILE: 'mobile',
+        PLAYWRIGHT_BROWSERS_PATH: path,
+        PLAYWRIGHT_SKIP_BROWSER_GC: '1',
+      },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(dir, 'browsers'), 'utf8'), `${path} 1\n`);
+    const [project] = /carta-e2e-[a-f0-9]{16}/.exec(result.stdout);
+    const results = join(root, 'e2e/test-results', project);
+    t.after(() => rmSync(results, { recursive: true, force: true }));
   });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(join(dir, 'browsers'), 'utf8'), '0 1\n');
-  const [project] = /carta-e2e-[a-f0-9]{16}/.exec(result.stdout);
-  t.after(() => rmSync(join(root, 'e2e/test-results', project), { recursive: true, force: true }));
-});
+}
