@@ -1024,21 +1024,42 @@ describe('an outdated refusal', () => {
     expect(page.writes.preferences()).toHaveLength(2);
   });
 
-  it('is dropped when the lines saved elsewhere replace its row', async () => {
-    const page = await openLines('edition', [7, 8]);
-    await page.user.click(box(0, 'Juniper')!);
-    page.writes.refuse([preference(0, 7)]);
-    await page.save();
-    expect(await row(0).findByText(missing(7))).toBeVisible();
-    await settled();
-    await page.readRecipe(elsewhere);
-    expect(row(0).getByText(missing(7))).toBeVisible();
-    expect(page.preferences()).toEqual([[7, 8, 9]]);
-    await resumeDraft(page.user, 'Take the saved one');
-    expectNoMark();
-    expect(page.preferences()).toEqual([[8]]);
-    expect(page.writes.preferences()).toHaveLength(1);
-  });
+  // The second recipe was read before bottle 7 disappeared: no server saves it afterwards
+  const readEarlier = { ...drink(line(0, [7, 8], 5)), recipeVersion: 'read-before-deletion' };
+
+  it.each([
+    { still: 'without the bottle', detail: elsewhere, saved: [8], quantity: 2 },
+    { still: 'with the bottle', detail: readEarlier, saved: [7, 8], quantity: 5 },
+  ])(
+    'is dropped when the lines saved elsewhere replace its row, $still',
+    async ({ detail, saved, quantity }) => {
+      const page = await openLines('edition', [7, 8]);
+      const shownQuantity = () => row(0).getByRole('spinbutton', { name: 'Qty' });
+      await page.user.click(box(0, 'Juniper')!);
+      page.writes.refuse([preference(0, 7)]);
+      await page.save();
+      expect(await row(0).findByText(missing(7))).toBeVisible();
+      await settled();
+      await page.readRecipe(detail);
+      expect(row(0).getByText(missing(7))).toBeVisible();
+      expect(page.preferences()).toEqual([[7, 8, 9]]);
+      expect(shownQuantity()).toHaveValue(2);
+      await resumeDraft(page.user, 'Take the saved one');
+      expectNoMark();
+      expect(page.preferences()).toEqual([saved]);
+      expect(shownQuantity()).toHaveValue(quantity);
+      expect(page.writes.preferences()).toHaveLength(1);
+
+      // Only a new refusal, after another click on Save, marks the row that was taken
+      if (!saved.includes(7)) return;
+      clearToasts();
+      await page.save();
+      expect(await row(0).findByText(missing(7))).toBeVisible();
+      await settled();
+      expect(page.preferences()).toEqual([saved]);
+      expect(page.writes.preferences()).toEqual([[[7, 8, 9]], [saved]]);
+    },
+  );
 });
 
 it('can be fixed after the network returns with a newer stock and recipe', async () => {
