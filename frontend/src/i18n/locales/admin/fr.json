@@ -550,7 +550,7 @@
       "unknown": "Le type de source de cette ligne n’est pas reconnu par l’application. Choisissez une source, puis l’élément, ou retirez la ligne."
     },
     "preferenceRemoved": "La bouteille supprimée a été retirée des préférences du brouillon. Vous pouvez enregistrer.",
-    "preferenceNotFound": "Bouteille n° {{id}} introuvable",
+    "preferenceNotFound": "Bouteille n° {{id}} introuvable lors du dernier enregistrement",
     "removePreference": "Retirer cette préférence",
     "preferredBottlesHelp": "Les bouteilles cochées sont à utiliser en priorité. Les doses comptent toujours toutes les bouteilles de la catégorie ; une alerte prévient quand aucune bouteille cochée ne reste.",
     "noBottleInCategory": "Aucune bouteille dans cette catégorie pour l'instant.",
