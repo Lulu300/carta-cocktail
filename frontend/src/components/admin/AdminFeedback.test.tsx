@@ -1,12 +1,14 @@
 import { StrictMode } from 'react';
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { http } from 'msw';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient, render } from '../../test/test-utils';
 import { clearToasts, renderWithFeedback } from '../../test/feedback';
 import {
+  buildBottle,
   buildCocktail,
   buildPublicCocktail,
   buildPublicMenu,
@@ -14,11 +16,22 @@ import {
   buildSiteSettings,
 } from '../../test/factories';
 import { ADMIN_USER } from '../../test/msw/handlers';
-import { holdApiResponse, mockApiResponse } from '../../test/msw/utils';
+import { server } from '../../test/msw/server';
+import {
+  captureRequest,
+  holdApiResponse,
+  mockApiResponse,
+  mockItemInUse,
+} from '../../test/msw/utils';
+import { bottles } from '../../services/api';
+import { storeSessionToken } from '../../services/sessionToken';
+import { bottleDeletions } from '../../queries/bottles';
+import i18n from '../../i18n';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { SiteSettingsProvider } from '../../contexts/SiteSettingsContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import Toaster from '../ui/Toaster';
+import { toastStore } from '../ui/ToastStore';
 import App from '../../App';
 import mainSource from '../../main.tsx?raw';
 import AdminFeedback from './AdminFeedback';
@@ -34,8 +47,7 @@ function FeedbackProbe() {
   );
 }
 
-function renderRealApp(initialPath: string) {
-  const queryClient = createTestQueryClient();
+function renderRealApp(initialPath: string, queryClient = createTestQueryClient()) {
   return rtlRender(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
@@ -58,6 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   clearToasts();
 });
 
@@ -96,6 +109,120 @@ describe('AdminFeedback', () => {
     expect(mainSource).toContain('<App />');
     expect(mainSource).toContain('<Toaster />');
     expect(mainSource).not.toContain('ConfirmProvider');
+  });
+});
+
+function externalLogout() {
+  localStorage.removeItem('token');
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
+}
+
+async function askToDeleteBottle(forced: boolean) {
+  const label = i18n.t('common.delete');
+  const user = userEvent.setup();
+  const client = createTestQueryClient();
+  const changed = vi.fn();
+  const stop = bottleDeletions(client).subscribe(changed);
+  const remove = vi.spyOn(bottles, 'delete');
+  localStorage.setItem('token', 'admin-token');
+  const item = '/api/bottles/7';
+  const impact = {
+    cocktails: [{ id: 42, name: 'Negroni', removedLines: 1 }],
+    bottles: [],
+    menus: [],
+  };
+  mockApiResponse('get', '/api/bottles', [buildBottle({ id: 7, name: 'Beefeater' })]);
+  mockApiResponse('get', item + '/deletion-impact', impact);
+  renderRealApp('/admin/bottles', client);
+  const row = (await screen.findByText('Beefeater')).closest('tr')!;
+  await user.click(within(row).getByRole('button', { name: label }));
+  let dialog = within(await screen.findByRole('alertdialog'));
+  if (forced) {
+    const attempts = mockItemInUse(item, impact);
+    await user.click(dialog.getByRole('button', { name: label }));
+    dialog = within(await screen.findByRole('alertdialog', { name: /anyway|quand même/ }));
+    await user.click(dialog.getByRole('checkbox'));
+    expect(attempts.map((url) => url.search)).toEqual(['']);
+  }
+  return { user, item, dialog, label, changed, stop, remove };
+}
+
+const expiredFr = 'Votre session a expiré ou n’est plus valide : reconnectez-vous';
+
+function changeSessionBeforeResponse(mode: string) {
+  if (mode === 'replacement' || mode === 'login after anonymous dispatch')
+    localStorage.setItem('token', 'replacement');
+  if (mode === 'rotation') storeSessionToken('rotation');
+  if (mode === 'logout after dispatch') externalLogout();
+}
+
+function expectBottlePage(mode: string, message: string) {
+  const signedOut = mode === 'no token' || mode === 'logout after dispatch';
+  expect(localStorage.getItem('token') === null).toBe(signedOut);
+  expect(screen.getByText('Beefeater')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: i18n.t('auth.login') })).toBeNull();
+  const count = mode === 'no token' ? 1 : 0;
+  expect.soft(screen.queryAllByText(message)).toHaveLength(count);
+  expect(toastStore.getSnapshot()).toHaveLength(count);
+}
+
+describe.each([false, true])('Bottle deletion refusal (forced: %s)', (forced) => {
+  it.each([
+    { mode: 'current', message: SESSION_EXPIRED },
+    { mode: 'current', message: expiredFr },
+    { mode: 'replacement', message: SESSION_EXPIRED },
+    { mode: 'rotation', message: SESSION_EXPIRED },
+    { mode: 'logout after dispatch', message: SESSION_EXPIRED },
+    { mode: 'no token', message: 'Unauthorized' },
+    { mode: 'no token', message: 'Non autorisé' },
+    { mode: 'login after anonymous dispatch', message: 'Unauthorized' },
+  ])('handles 401 ($mode, $message)', async ({ mode, message }) => {
+    if (message === expiredFr || message === 'Non autorisé') await i18n.changeLanguage('fr');
+    const { user, item, dialog, label, changed, stop, remove } = await askToDeleteBottle(forced);
+    const anonymous = mode === 'no token' || mode === 'login after anonymous dispatch';
+    if (anonymous) externalLogout();
+    const release = holdApiResponse('delete', item, { error: message }, 401);
+    const request = captureRequest('delete', item);
+    const stock = captureRequest('get', '/api/bottles');
+    const authenticated: boolean[] = [];
+    server.use(
+      http.delete(item, ({ request }) => {
+        authenticated.push(request.headers.has('Authorization'));
+      }),
+    );
+    await user.click(
+      dialog.getByRole('button', { name: forced ? i18n.t('deletion.forced.confirm') : label }),
+    );
+    expect((await request.url).search).toBe(forced ? '?force=true' : '');
+    expect(authenticated).toEqual([!anonymous]);
+    changeSessionBeforeResponse(mode);
+    await act(async () => {
+      release();
+      await expect(remove.mock.results.at(-1)?.value).rejects.toMatchObject({
+        status: 401,
+        message,
+      });
+    });
+    expect(request.count()).toBe(1);
+    expect(stock.count()).toBe(0);
+    expect(changed).not.toHaveBeenCalled();
+    stop();
+    expect(screen.queryByText(/Bottle deleted|Bouteille supprimée/)).toBeNull();
+    if (mode !== 'current') {
+      expectBottlePage(mode, message);
+      return;
+    }
+    await screen.findByRole('heading', { name: i18n.t('auth.login') });
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    mockApiResponse('post', '/api/auth/login', { token: 'fresh-token', user: ADMIN_USER });
+    await user.type(screen.getByLabelText('Email'), ADMIN_USER.email);
+    await user.type(screen.getByLabelText(i18n.t('auth.password')), 'password123');
+    await user.click(screen.getByRole('button', { name: i18n.t('auth.loginButton') }));
+    await screen.findByText('Beefeater');
+    expect(screen.queryByText(message)).toBeNull();
   });
 });
 
