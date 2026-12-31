@@ -47,7 +47,7 @@ function hashFile(path, expected, buffer) {
     if (ino !== expected.ino || dev !== expected.dev || nlink !== 1)
       throw new Error('a file was replaced during the check');
     const hash = createHash('sha256');
-    for (let read; (read = readSync(file, buffer)); ) hash.update(buffer.subarray(0, read));
+    for (let read; (read = readSync(file, buffer));) hash.update(buffer.subarray(0, read));
     return hash.digest('hex');
   } finally {
     closeSync(file);
