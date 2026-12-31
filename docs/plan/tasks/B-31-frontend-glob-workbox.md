@@ -1,0 +1,63 @@
+---
+id: B-31
+title: "Corriger les trois avis sur glob sous workbox-build après B-30"
+phase: B
+lane: deps
+criticite: moyenne
+effort: M
+status: todo
+owner: agent
+depends_on: [B-30]
+touches: [frontend/package.json, frontend/package-lock.json]
+sources: []
+branch:
+pr:
+---
+
+## Contexte
+
+Le 31 décembre 2026, sur `b7dc913b` et sur une copie des fichiers frontend de `9a7e10e6`, les audits avec les dépendances de développement signalent trois avis modérés sur `glob`. La chaîne part de `vite-plugin-pwa` 2.0.0, qui demande `workbox-build ^7.4.1`. Workbox 7.4.1 demande `glob ^11.0.1`. La surcharge limitée à ce parent impose `^14.0.6` et le verrou résout 14.0.6. Ces outils construisent le précache du menu public.
+
+## Problème constaté
+
+Après correction isolée de minimatch sur copie, npm signale encore trois entrées, une pour glob et deux par propagation à ses parents. Avec `--omit=dev`, le rapport est vierge. Ces résultats ne démontrent aucune exposition applicative.
+
+| Avis propre à glob | Plage individuelle du relevé | Encore signalé sur 14.0.9 |
+|---|---|---|
+| [GHSA-c2rc-mfgr-7g6v](https://github.com/advisories/GHSA-c2rc-mfgr-7g6v) | `>=14.0.0 <14.0.9` | Non |
+| [GHSA-hp5p-9wvv-f553](https://github.com/advisories/GHSA-hp5p-9wvv-f553) | `>=14.0.6 <14.0.8` | Non |
+| [GHSA-ph72-6qx5-m2gq](https://github.com/advisories/GHSA-ph72-6qx5-m2gq) | `>=10.4.0 <=15.0.4` | Oui |
+
+Le dernier avis inclut 15.0.4 dans son détail, alors que le résumé npm s’arrête à 15.0.3. Vérifier les bornes publiées à la reprise. Le nombre d’entrées reste à trois sur 14.0.9 malgré la disparition de deux avis.
+
+## Ce qu'il faut faire
+
+1. Après intégration de [B-30](B-30-minimatch-patch.md), repartir de `develop` à jour. Sérialiser les modifications du verrou frontend. Relever les PR, les versions résolues, les plages natives et la surcharge, puis comparer les deux audits par identifiant et chemin. Si les trois avis sont déjà résolus, consigner les preuves sans changement superflu.
+2. Sur copies isolées de cette même base, rechercher la plus petite correction complète. Vérifier d’abord les versions stables permises par la plage en place, puis les versions stables des parents compatibles avec Vite et le plugin. Si un retrait de surcharge devient possible, coordonner ce travail avec [B-22](B-22-deps-minimatch-overrides-removal.md). Ne pas inclure ce retrait dans B-31.
+3. Si nécessaire, évaluer séparément une adaptation de la seule surcharge de glob sous Workbox. Pour tout changement majeur, examiner les notes de version, les API réellement utilisées par Workbox, les moteurs Node, les dépendances et la génération des fichiers. Comparer les solutions qui corrigent les trois avis et conservent les contrats. Privilégier celle qui demande le moins de changements de versions, de manifeste et de portée. Justifier chaque écart du verrou.
+4. Si aucune piste compatible n’est démontrée, consigner le blocage technique et sa condition de reprise. Si une décision humaine est nécessaire, suspendre selon le cycle de vie du plan et consigner la question.
+
+## Critères d'acceptation
+
+- [ ] Le Journal précise la base, les versions, les contraintes, les deux audits avant et après et le motif du choix. Les trois avis glob et leurs remontées disparaissent sans nouvelle alerte. Tout avis indépendant est suivi séparément.
+- [ ] L’installation verrouillée et l’arbre réel sont valides. La correction B-30, la copie 5.1.9 de `filelist` et les résolutions sans rapport sont préservées. Aucune surcharge globale ni modification backend.
+- [ ] Chaque URL précachée est unique, correspond à un fichier du build et appartient au graphe public attendu ou aux ressources publiques nécessaires. Il ne manque aucune de ces ressources. Les modules de connexion, d’administration, d’import, JSZip et Scalar sont exclus. Chaque changement d’URL ou de révision est expliqué. Le JavaScript initial reste à 140 000 octets gzip au plus.
+- [ ] Sur Chromium ordinateur et Pixel 7 émulé, après une première visite, vérifier la navigation hors ligne vers le menu et la recette, la conversion des quantités et le rechargement du menu. À la reconnexion, le menu modifié remplace l’ancien avec une seule lecture côté page, sans annulation. Si le service worker retrouve le réseau plus tard, la vue s’actualise sans deuxième lecture côté page. Les contrôles du dépôt passent sur le commit final.
+
+## Tests à ajouter ou adapter
+
+- Dans `frontend` sous Node 26, comparer `npm audit --package-lock-only --ignore-scripts --json` et la variante avec `--omit=dev`. Après `npm ci`, contrôler `npm ls vite-plugin-pwa workbox-build glob minimatch path-scurry --all`, les chemins réellement résolus depuis Workbox, les pairs et les avertissements. Vérifier format, lint, `npx tsc -b` et tests.
+- Avant et après, construire avec `npm run build -- --sourcemap hidden`. Relever dans `dist/sw.js` chaque URL et sa révision. Comparer au HTML et au graphe des scripts et styles publics, y compris les modules d’enregistrement du service worker, leurs imports et leurs dépendances statiques. Pointer séparément index, manifeste, thème, quatre icônes et polices latines Inter normale et Cormorant Garamond normale et italique. Contrôler que chaque modification du contenu change le nom portant son empreinte ou sa révision. Justifier les révisions nulles. Vérifier les exclusions et les cartes des scripts. Les 20 entrées observées avant B-30 servent de repère. Exécuter `node ../.github/scripts/bundle-budget.mjs dist 140` et `node ../.github/scripts/css-media-ranges.mjs dist`.
+- Rejouer les parcours de `e2e/tests/offline.public.spec.ts` avec le lanceur isolé. Distinguer la revisite de la recette hors ligne du rafraîchissement du menu à la reconnexion. Ces parcours ne vérifient pas l’actualisation d’une recette ouverte à la reconnexion. Utiliser `node scripts/workflow/verify.mjs B-31 --targeted` puis `node scripts/workflow/verify.mjs B-31 --full --json` sur le commit final propre. Garder les preuves hors du dépôt.
+
+## Points d'attention
+
+- La [veille de B-22](../../agents/dependencies.md) recherche un parent Workbox stable demandant glob à partir de 14.0.4 au minimum, avec une version stable correspondante. Ce seuil historique ne garantit pas la correction de ces avis. La surcharge actuelle ne change pas la demande native de Workbox. Laisser le retrait et la veille dans B-22.
+- La piste glob 15.0.20 demande `minimatch ^11.0.31`. Vérifier que la résolution 11.0.31 de B-30 reste commune et refuser un doublon ou une régression. L’absence d’alerte sur une copie n’autorise pas un changement majeur.
+- B-22 relate une chute de 24 à 7 fichiers précachés après une substitution incompatible de minimatch sous glob 11. Comparer le contenu sur la base réelle. Un audit vierge, un comptage de fichiers ou un arbre lu uniquement dans le verrou ne suffisent pas.
+- Écarter la rétrogradation proposée vers `vite-plugin-pwa` 1.1.0, hors de `^2.0.0`, les corrections forcées, la déduplication globale et les modifications manuelles du verrou. Conserver les seuils de CI et le comportement du service worker. Aucun changement de `main`, de PR Dependabot ou d’alerte.
+
+## Journal
+
+- 2026-12-31 — Préparation sur copies des fichiers frontend de D-87. Après minimatch 11.0.31, glob 14.0.9 laisse un avis. Sur une autre copie repartant de l’état après minimatch, la surcharge `^15.0.20` résout glob 15.0.20 et path-scurry 4.1.8. Les deux audits et la lecture de l’arbre du verrou sortent en 0. Aucun module installé, aucune construction ni vérification du précache pour cette variante. Cette piste majeure reste à évaluer, sans choix de version arrêté.
+- 2026-12-31 — Sur `ddcabbc6` après #509 puis sur le correctif minimatch `aaea338c`, les trois avis de glob 14.0.6 et les deux remontées restent identiques. L’audit frontend avec les outils de développement passe de quatre à trois entrées modérées (code 1) et celui de production reste vierge (code 0). Les versions de glob, de Workbox et du plugin ainsi que la surcharge sont inchangées.
