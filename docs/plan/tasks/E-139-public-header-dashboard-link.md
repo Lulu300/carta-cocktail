@@ -10,7 +10,7 @@ owner: agent
 depends_on: []
 touches: [frontend/src/components/layout/PublicLayout.tsx, frontend/src/components/layout/PublicLayout.test.tsx, e2e/tests/public-layout.spec.ts, docs/plan/tasks/E-147-public-site-name-breakpoints.md, docs/plan/tasks/E-148-public-active-section.md, docs/plan/tasks/E-150-public-available-filter-focus.md, docs/plan/tasks/E-151-public-recipe-link-name-focus.md]
 sources: []
-branch: feature/E-139-public-header-dashboard-link
+branch: fix/E-139-public-header-dashboard-link
 pr:
 ---
 
