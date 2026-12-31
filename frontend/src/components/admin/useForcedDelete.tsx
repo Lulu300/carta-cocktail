@@ -7,13 +7,12 @@ import {
   type CreateUpdateMutations,
   type CrudMutationsOptions,
 } from '../../queries/crud';
-import { useInvalidateAfterWrite } from '../../queries/invalidate';
+import { FORCED_DELETION_KEYS, useInvalidateAfterWrite } from '../../queries/invalidate';
 import {
   describeCancelledDeletion,
   describeMutationError,
   readDeletionImpact,
 } from '../../queries/deletionImpact';
-import { qk } from '../../queries/keys';
 import type { DeleteOptions } from '../../services/api';
 import type { DeletionImpact, DeletionResponse } from '../../types';
 import { toast } from '../ui/ToastStore';
@@ -27,17 +26,6 @@ interface ForcedDeleteOptions {
   /** i18n key of the success toast. */
   deletedMessage: string;
 }
-
-// A forced deletion removes recipe lines, and a category its bottles: whatever
-// shows a recipe, its availability or the stock is out of date.
-const FORCED_DELETION_KEYS = [
-  qk.cocktails,
-  qk.availability,
-  qk.shortages,
-  qk.bottles,
-  qk.categories,
-  qk.menus,
-];
 
 /** "Category deleted", and after a forced deletion "Category deleted: 2 bottles deleted, 3 cocktails changed." */
 function describeDeletion(

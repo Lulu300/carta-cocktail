@@ -19,11 +19,11 @@ function refresh(client: QueryClient, filters: QueryFilters) {
   // Silent cancellation lets an active fetchQuery caller (stock review)
   // follow the replacement promise instead of receiving reverted data.
   void client.cancelQueries({ ...filters, fetchStatus: 'fetching' }, { silent: true });
-  void client.invalidateQueries(filters);
+  return client.invalidateQueries(filters);
 }
 
 function refreshMenus(client: QueryClient, scope: 'all' | 'details' | 'withExclusions') {
-  refresh(client, {
+  void refresh(client, {
     queryKey: qk.menus,
     predicate: ({ queryKey }) => {
       const id = queryKey[1];
@@ -43,15 +43,17 @@ export function useInvalidateQueries(): (keys: QueryKey[]) => void {
   };
 }
 
+function invalidateAfterWrite(client: QueryClient, keys: QueryKey[]) {
+  for (const queryKey of keys) {
+    if (queryKey === qk.menus) refreshMenus(client, 'all');
+    else void refresh(client, { queryKey });
+  }
+}
+
 /** Successful writes supersede reads already started on another page. */
 export function useInvalidateAfterWrite(): (keys: QueryKey[]) => void {
-  const queryClient = useQueryClient();
-  return (keys) => {
-    for (const queryKey of keys) {
-      if (queryKey === qk.menus) refreshMenus(queryClient, 'all');
-      else refresh(queryClient, { queryKey });
-    }
-  };
+  const client = useQueryClient();
+  return (keys) => invalidateAfterWrite(client, keys);
 }
 
 // Only an update changes the names embedded in existing recipes. The CRUD
@@ -116,6 +118,51 @@ function forgetDeletedPreference(client: QueryClient, id: number) {
   );
 }
 
+// A forced deletion removes recipe lines, and a category its bottles. Even
+// an ordinary bottle deletion can affect all these views through preferences.
+export const FORCED_DELETION_KEYS = [
+  qk.cocktails,
+  qk.availability,
+  qk.shortages,
+  qk.bottles,
+  qk.categories,
+  qk.menus,
+];
+
+function markStale(client: QueryClient, queryKey: QueryKey) {
+  void client.cancelQueries({ queryKey });
+  void client.invalidateQueries({ queryKey, refetchType: 'none' });
+}
+
+// Only the new login's reads can change its data. A stock update could hide a
+// checked preference before the mounted editor has received its own recipe.
+async function refreshAfterLoginChange(client: QueryClient, changedRecipes: boolean) {
+  const keys: QueryKey[] = [...FORCED_DELETION_KEYS];
+  if (changedRecipes) keys.push(qk.units);
+  if (readSessionToken() === null) {
+    for (const key of keys) markStale(client, key);
+    return;
+  }
+  const login = sessionGeneration;
+  const details: QueryFilters = {
+    queryKey: qk.cocktails,
+    predicate: ({ queryKey }) => queryKey.length === 2,
+  };
+  const active = client.getQueryCache().findAll({ ...details, type: 'active' });
+  if (!active.length) return invalidateAfterWrite(client, keys);
+
+  markStale(client, qk.bottles);
+  invalidateAfterWrite(
+    client,
+    keys.filter((key) => key !== qk.bottles && key !== qk.cocktails),
+  );
+  void refresh(client, { queryKey: qk.cocktails, exact: true });
+  await refresh(client, details);
+  if (readSessionToken() === null || sessionGeneration !== login) return;
+  if (active.some(({ state }) => state.isInvalidated || state.status !== 'success')) return;
+  void refresh(client, { queryKey: qk.bottles });
+}
+
 export function useDeleteBottle() {
   const client = useQueryClient();
   return useDeleteRecipeSource(async (id, options) => {
@@ -133,13 +180,16 @@ export function useDeleteBottle() {
       if (!current) throw new CancelledError();
       throw error;
     });
-    if (!stillCurrent()) throw new CancelledError();
+    if (!stillCurrent()) {
+      if (result.deleted) void refreshAfterLoginChange(client, result.impact.cocktails.length > 0);
+      throw new CancelledError();
+    }
     // Even an empty impact can hide a removed preference. Forced deletions
     // already refresh every recipe through useForcedDelete.
     if (!options.force && result.deleted) {
       bottleDeletions(client).confirm(id);
       forgetDeletedPreference(client, id);
-      refresh(client, { queryKey: qk.cocktails });
+      void refresh(client, { queryKey: qk.cocktails });
     }
     return result;
   });
