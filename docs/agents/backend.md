@@ -76,6 +76,7 @@ The composition of a menu is its sections, cocktails and bottles, with their ord
 - Check defects and preferred bottles in that same transaction. A refusal then also gives the version back
 - An update of the other fields calls `recordRecipeChange()` when a value really changes, and answers no version: its client may not have read the current recipe
 - A deletion that removes lines or preferred bottles finds its recipes with `findChangedRecipes()` before it deletes, calls `recordRecipeChanges()` in its transaction and answers `recipes`. Any new indirect write must do the same
+- Read a recipe for its editor through `readCocktailDetail()`. Prisma reads each list with a query of its own, so only its interactive transaction ties the lines to the version. An array of one query gets no transaction from Prisma. Its long `maxWait` lets the read queue behind an import. `GET /cocktails` has no such transaction: it can give newer lines with an older version, which a replacement then refuses
 - Only reads of a whole recipe and answers to a versioned write give the version. Menus, photo uploads and guests never receive it
 
 ## Translations
