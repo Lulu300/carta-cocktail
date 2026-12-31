@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-142]
-touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
+touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
-branch:
+branch: fix/E-153-refused-hidden-preference
 pr:
 ---
 
@@ -113,3 +113,4 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Sur `8621afc7`, une sonde privée sous jsdom et MSW a forcé les relectures du stock puis du détail. Seul un détail différent reçu pendant le PUT a renouvelé l’identité de la ligne après le 400. Le brouillon a conservé `[7, 8, 9]` dans les trois variantes du cas 6. Aucun GET spontané ni renvoi automatique observé.
 - 2026-12-31 — Déduction à vérifier pour un éditeur ouvert pendant deux suppressions en attente. Si le succès de la 7 partie en A précède celui de la 8 partie en B après remplacement de connexion, la relecture du stock de B peut masquer la 7 avant le retour du détail. L’écart pourrait persister si ce GET échoue aussi. Ce cas n’a pas été reproduit.
 - 2026-12-31 — Le propriétaire a répondu « On part la dessus » à la recommandation de retrait manuel (option A). Après un refus explicite, afficher sur la ligne identifiable le numéro de bouteille reçu dans `details` et proposer un retrait individuel quand la case a disparu. Conserver toutes les saisies et attendre un clic distinct pour enregistrer. Passage à `todo` et `owner: agent`. Aucune activation avant fusion d’E-142 et recalcul du lot.
+- 2026-12-31 — Activation après la fusion de la PR 511 et le recalcul du lot par la coordination, sur `73fe2718`. C-102 n’est pas lancée. Le fichier `CocktailEditor.refusal.test.tsx` rejoint `touches` pour réunir les essais du refus avec la vraie page d’administration, sa session et sa garde de sortie, sans allonger encore les deux suites existantes de 1 617 et 2 350 lignes.
