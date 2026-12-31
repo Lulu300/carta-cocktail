@@ -6,7 +6,7 @@ import {
   countIncompleteResolutions,
   hasDuplicatePreferences,
 } from './importResolutions';
-import { recipeBottleChoices } from './recipeBottleChoices';
+import { recipeBottleChoices, replacedMatches } from './recipeBottleChoices';
 
 const category = buildCategory({ id: 9, name: 'Rhum' });
 const bottles = [1, 2].map((id) => buildBottle({ id, category, name: 'Maison' }));
@@ -126,6 +126,58 @@ describe('recipeBottleChoices', () => {
       targetCategoryId: 9,
     });
     expect(result.resolutions.bottles).toEqual({});
+  });
+
+  describe('a choice required after a replaced match', () => {
+    const [first, second] = bottles;
+    const reassigned = buildAutoResolutions(preview);
+    reassigned.categories.rum = { action: 'use_existing', existingId: category.id };
+    const required = new Set(['0']);
+
+    it.each([
+      ['another bottle', [second!]],
+      ['a creation', []],
+      ['the first match, back again', [first!]],
+    ])('withholds the proposal of %s until the admin chooses', (_case, stock) => {
+      const input = { ...lists, bottles: stock };
+      const proposed = recipeBottleChoices(preview, reassigned, input);
+      expect(countIncompleteResolutions(proposed.preview, proposed.resolutions, input)).toBe(0);
+      const held = recipeBottleChoices(preview, reassigned, input, required);
+      expect(held.preview).toEqual(proposed.preview);
+      expect(held.resolutions.bottles['0']).toEqual({ action: 'use_existing' });
+      expect(countIncompleteResolutions(held.preview, held.resolutions, input)).toBe(1);
+
+      const chosen = { ...proposed.resolutions.bottles['0']!, explicit: true };
+      const settled = recipeBottleChoices(
+        preview,
+        { ...reassigned, bottles: { 0: chosen } },
+        input,
+        required,
+      );
+      expect(settled.resolutions.bottles['0']).toEqual(chosen);
+    });
+
+    it('leaves the other occurrences and an ambiguous match as they are', () => {
+      const input = { ...lists, bottles: [second!] };
+      expect(recipeBottleChoices(preview, reassigned, input, new Set(['1']))).toEqual(
+        recipeBottleChoices(preview, reassigned, input),
+      );
+      expect(recipeBottleChoices(preview, reassigned, lists, required)).toEqual(
+        recipeBottleChoices(preview, reassigned, lists),
+      );
+    });
+
+    it('names only the automatic matches replaced by another complete proposal', () => {
+      const match = (existingId: number) => ({ action: 'use_existing', existingId }) as const;
+      const before = { a: match(1), b: match(1), c: match(1), d: match(1), e: match(1) };
+      const after = {
+        a: match(2),
+        b: { action: 'create' } as const,
+        c: match(1),
+        e: { ...match(2), explicit: true },
+      };
+      expect(replacedMatches(before, after)).toEqual(['a', 'b']);
+    });
   });
 
   describe('a substitute picked in the destination category', () => {
