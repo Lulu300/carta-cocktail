@@ -202,9 +202,12 @@ async function duringPreview({
     await user.click(within(next).getByRole('button', { name: 'Delete' }));
     await secondStarted.url;
   }
-  const openEditor = async () => {
+  const visitEditor = async () => {
     await user.click(link('Cocktails'));
     await user.click(link(create ? 'Create recipe' : 'Edit recipe'));
+  };
+  const openEditor = async () => {
+    await visitEditor();
     const oldRead = await earlier?.();
     await screen.findByRole('textbox', { name: /Name/ });
     return oldRead;
@@ -244,6 +247,7 @@ async function duringPreview({
     confirm,
     acceptPreview: () => accept(preview),
     openEditor,
+    visitEditor,
     finish,
     release,
     draft,
@@ -1940,6 +1944,8 @@ it.each([200, 401, 409, 429])(
     const { user, queryClient, confirm, release } = await duringPreview({ status, deleted: false });
     await confirm();
     await user.click(box(nine)!);
+    const keys = [qk.bottles, qk.cocktail(42)];
+    for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     const reads = captureRequest('get', stock);
     const details = captureRequest('get', path);
     const save = captureRequest('put', path);
@@ -1950,6 +1956,7 @@ it.each([200, 401, 409, 429])(
     );
     expect.soft(reads.count()).toBe(0);
     expect(details.count()).toBe(0);
+    for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     expect(save.count()).toBe(0);
     expect(localStorage.getItem('token')).toBe('replacement');
     expect.soft(screen.queryByText(status === 200 ? 'Bottle deleted' : 'Old refusal')).toBeNull();
@@ -2120,6 +2127,7 @@ it('leaves 7 available for manual correction when B cannot read the recipe', asy
   await user.click(box(seven)!);
   expect(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
   expect(puts.count()).toBe(0);
+  expect(reads.count()).toBe(0);
   await saveInB(user, [8]);
 });
 
@@ -2166,50 +2174,104 @@ it('keeps edited preferences when B’s stock no longer lists 7', async () => {
   expect(put.count()).toBe(1);
 });
 
-it.each([false, true])(
-  'updates the mounted stock and reopens the recipe in B (signed out first: %s)',
-  async (logout) => {
-    const request = vi.spyOn(bottlesApi, 'delete');
-    const { user, confirm, release, queryClient, openEditor, draft } = await duringPreview({
-      stayOnBottles: true,
-    });
-    queryClient.setQueryData(qk.cocktail(42), drink(seven, eight));
-    await confirm();
-    mockApiResponse('get', stock, [eight, nine]);
-    mockApiResponse('get', path, drink(eight));
-    const reads = observeLogin('get', stock);
+async function updateMountedStock(logout: boolean, keep: boolean) {
+  const request = vi.spyOn(bottlesApi, 'delete');
+  const page = await duringPreview({ stayOnBottles: true });
+  const { confirm, release, queryClient } = page;
+  queryClient.setQueryData(qk.cocktail(42), drink(seven, eight));
+  await confirm();
+  mockApiResponse('get', stock, keep ? bottles : [eight, nine]);
+  const reads = observeLogin('get', stock);
+  const categories = observeLogin('get', '/api/categories');
+  const shortages = observeLogin('get', '/api/shortages');
+  const puts = captureRequest('put', path);
+  const details = captureRequest('get', path);
+  if (logout) localStorage.removeItem('token');
+  else localStorage.setItem('token', 'replacement');
+  release();
+  await waitFor(() => expect(request.mock.settledResults[0]?.type).toBe('fulfilled'));
+  if (logout) {
+    expect(reads).toEqual([]);
+    expect(categories).toEqual([]);
+    expect(shortages).toEqual([]);
+    expect(screen.getByText(seven.name)).toBeVisible();
+    localStorage.setItem('token', 'replacement');
+  } else {
+    await waitFor(() => expect(reads).toEqual(['B']));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText(seven.name) !== null).toBe(keep);
+    expect(screen.getByText(eight.name)).toBeVisible();
+  }
+  expect(details.count()).toBe(0);
+  expect(queryClient.getQueryState(qk.cocktail(42))?.isInvalidated).toBe(true);
+  expect(screen.queryByText(/Bottle deleted/)).toBeNull();
+  return { ...page, reads, categories, shortages, puts };
+}
+
+function expectNoStaleEditor() {
+  expect(screen.queryByRole('textbox', { name: /Name/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+}
+
+it.each(['held', 'retry', 'unchanged', 'logout'])(
+  'reopens only after reading B’s recipe following a change on the mounted stock page (%s)',
+  async (mode) => {
+    const keep = mode === 'unchanged';
+    const { user, queryClient, visitEditor, draft, reads, categories, shortages, puts } =
+      await updateMountedStock(mode === 'logout', keep);
+    const finish = holdApiResponse('get', path, keep ? drink(seven, eight) : drink(eight));
+    onTestFinished(finish);
+    if (mode === 'retry')
+      server.use(
+        http.get(path, () => HttpResponse.json({ error: 'Busy' }, { status: 429 }), { once: true }),
+      );
     const details = observeLogin('get', path);
-    const categories = observeLogin('get', '/api/categories');
-    const puts = captureRequest('put', path);
-    if (logout) localStorage.removeItem('token');
-    else localStorage.setItem('token', 'replacement');
-    release();
-    await waitFor(() => expect(request.mock.settledResults[0]?.type).toBe('fulfilled'));
-    if (logout) {
-      expect(reads).toEqual([]);
-      expect(categories).toEqual([]);
-      expect(screen.getByText(seven.name)).toBeVisible();
-      localStorage.setItem('token', 'replacement');
-    } else {
-      await waitFor(() => expect(screen.queryByText(seven.name)).toBeNull());
-      expect(screen.getByText(eight.name)).toBeVisible();
+    await visitEditor();
+    if (mode === 'retry') {
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(queryClient.getQueryState(qk.cocktail(42))?.error).toMatchObject({ status: 429 });
+      expectNoStaleEditor();
+      expect(puts.count()).toBe(0);
+      await user.click(retry);
     }
-    expect(details).toEqual([]);
-    expect(queryClient.getQueryState(qk.cocktail(42))?.isInvalidated).toBe(true);
-    expect(screen.queryByText(/Bottle deleted/)).toBeNull();
-    await openEditor();
+    await waitFor(() => expect(details).toEqual(mode === 'retry' ? ['B', 'B'] : ['B']));
+    expect(screen.getByText('Loading...')).toBeVisible();
+    expectNoStaleEditor();
+    expect(puts.count()).toBe(0);
+    finish();
+    await screen.findByRole('textbox', { name: /Name/ });
     await waitFor(() => expect(box(eight)).toBeChecked());
-    await waitFor(() => expect(box(seven)).toBeNull());
+    if (keep) expect(box(seven)).toBeChecked();
+    else expect(box(seven)).toBeNull();
     expect(reads).toEqual(['B']);
-    expect(details).toEqual(['B']);
     expect(categories).toEqual(['B']);
+    expect(shortages).not.toContain('other');
     change(nameField(), 'Summer');
-    expect(draft()).toMatchObject({ ingredients: expected([8]).ingredients });
+    const ids = keep ? [7, 8] : [8];
+    expect(draft()).toMatchObject({ ingredients: expected(ids).ingredients });
     expectNoTransfer(queryClient);
     expect(puts.count()).toBe(0);
-    await saveInB(user, [8]);
+    await saveInB(user, ids);
   },
 );
+
+it('keeps an ordinarily invalidated recipe editable during a background read', async () => {
+  const { queryClient, openEditor, draft } = await duringPreview({ stayOnBottles: true });
+  queryClient.setQueryData(qk.cocktail(42), drink(seven, eight));
+  await queryClient.invalidateQueries({ queryKey: qk.cocktail(42) });
+  const finish = holdApiResponse('get', path, { error: 'Busy' }, 429);
+  const detail = observeLogin('get', path);
+  await openEditor();
+  expect(detail).toEqual(['A']);
+  change(nameField(), 'Summer');
+  expect(button('Save')).toBeEnabled();
+  finish();
+  await waitFor(() =>
+    expect(queryClient.getQueryState(qk.cocktail(42))?.error).toMatchObject({ status: 429 }),
+  );
+  expect(draft()).toMatchObject({ name: 'Summer', ingredients: expected([7, 8]).ingredients });
+  expectNoTransfer(queryClient);
+});
 
 it('keeps a local token rotation in the same login during deletion', async () => {
   const { confirm, finish } = await duringPreview();
