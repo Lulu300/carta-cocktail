@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
@@ -53,7 +53,7 @@ Appliquer la décision du 31 décembre 2026 à la création et à la modificatio
 
 1. Partir uniquement d’un refus HTTP 400 dont une entrée de `details` nomme `preferredBottleIds`. Lire toutes les entrées avec `readUnknownReferences` de [importErrors.ts](../../../frontend/src/services/importErrors.ts), même quand un autre champ apparaît en premier. Conserver le message de C-38 pour les autres champs.
 2. À partir de `line`, retrouver la ligne envoyée et vérifier qu’elle correspond encore à une ligne du brouillon qui contient cette préférence. Si cette correspondance est incertaine, conserver l’erreur sans modifier la recette.
-3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable » pour `id: 7`. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
+3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable lors du dernier enregistrement » pour `id: 7`. Ce message parle du dernier essai, pas du stock actuel. Il revient si la préférence refusée est recochée sur cette ligne. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
 4. Attendre l’action de l’administrateur pour retirer cette seule préférence de cette seule ligne. Garder les autres choix et toutes les saisies, y compris celles effectuées pendant l’envoi. Ne jamais retirer ni renvoyer automatiquement. Seul un nouveau clic sur Enregistrer soumet le brouillon.
 5. Traduire l’information et le contrôle en français et en anglais. Permettre l’usage au clavier et appliquer la règle de focus d’E-85.
 
@@ -61,10 +61,11 @@ Aucun changement du serveur ni du contrat.
 
 ## Critères d'acceptation
 
-- [ ] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
+- [ ] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable lors du dernier enregistrement » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
+- [ ] Si la 7 est retirée puis recochée sur cette ligne, le même message et la description de sa case reviennent une seule fois, sans envoi ni effet sur les autres lignes.
 - [ ] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
 - [ ] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
-- [ ] Aucun POST ni PUT ne part sans un nouveau clic.
+- [ ] Aucun POST ni PUT ne part sans un nouveau clic. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
 - [ ] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
 - [ ] Un refus reçu après un changement de session, après la sortie de l’éditeur ou après un remplacement des lignes par une relecture ne modifie aucun brouillon.
 - [ ] Une bouteille absente du stock, vide ou déplacée, une lecture partielle ou en erreur et un refus d’un autre type ne retirent rien et ne signalent aucune préférence refusée.
@@ -124,3 +125,5 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Régression trouvée avec Entrée maintenue sur « Retirer cette préférence », sous jsdom avec les événements synthétiques de `user-event`. Le retrait reste unique. Quand le focus passe à une case, la répétition de la touche soumet pourtant le formulaire et un second PUT `[8, 9]` part sans clic sur Enregistrer. Quand il passe à l’unité, rien ne part. L’essai qui le montre échoue volontairement. Le produit n’est pas corrigé, en attendant le recoupement avec Chromium. Un nouvel appui distinct sur Entrée garde son comportement habituel.
 - 2026-12-31 — Question au propriétaire. Si l’administrateur retire la 7 puis la recoche, l’ancien message « Bouteille n° 7 introuvable » et la description de la case reviennent sans nouveau refus. C’est le cas avec un stock ancien comme avec un stock où la 7 est revenue. Rien n’est envoyé et les autres lignes ne changent pas. Trois options, aucune n’est retenue. (1) Préciser que la bouteille était introuvable lors du dernier essai d’enregistrement. (2) Effacer le signalement au retrait et attendre un nouveau refus. (3) Garder le texte actuel jusqu’au prochain résultat du serveur.
 - 2026-12-31 — Passage à `blocked` et `owner: mixed`. Reprise quand la coordination transmet le choix du propriétaire. Reprendre alors ce choix, puis le cas d’Entrée maintenue selon le résultat de Chromium, avant la vérification complète et la relecture indépendante.
+- 2026-12-31 — Décision du propriétaire sur la 7 retirée puis recochée. Réponse exacte : « Garder une indication datée du dernier essai, par exemple “Bouteille n° 7 introuvable lors du dernier enregistrement” (recommandé) ». Condition de reprise remplie, retour à `owner: agent`. Le texte ne porte ni heure ni date chiffrée. Il reste lié à la préférence refusée de la ligne et ne dit rien du stock actuel.
+- 2026-12-31 — Recoupement privé sous Chromium à 375 px, en français, sur le code produit de `9d4afaa7`, API simulée. Les douze parcours confirment la régression d’Entrée maintenue. Le `keydown` répété soumet le formulaire depuis la case voisine comme depuis l’unité, en création et en modification, et un second envoi part sans clic. jsdom ne le montrait que pour la case. Un appui simple n’envoie rien. Deux appuis distincts envoient au second, comportement ordinaire à conserver. Une seule répétition, produite par l’outil, a été mesurée.
