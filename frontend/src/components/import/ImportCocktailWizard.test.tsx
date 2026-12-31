@@ -1834,29 +1834,51 @@ describe('ImportCocktailWizard', () => {
       });
     });
 
-    it('names the preference without a choice when the server refuses it', async () => {
-      answerConfirm = () =>
-        HttpResponse.json(
-          { error: 'Refused', details: [{ line: 0, preferredIndex: 0, name: 'Havana' }] },
-          { status: 400 },
-        );
+    it('asks again without submitting a preference lost at the idle summary', async () => {
       const queryClient = createTestQueryClient();
       await settleBothRows(queryClient);
-      // The list is refreshed behind the summary: the choice of row 1 no longer holds
       moveClairin();
       await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
-      await waitFor(() => expect(screen.queryByText(/#43/)).toBeNull());
-      await confirmImport();
+      await waitFor(expectOnlyRow1Open);
+      expectStepFocus('Check the ingredients');
+      expect(confirmations).toHaveLength(0);
+    });
 
-      expect(await screen.findByRole('listitem')).toHaveTextContent(
+    it('names a refused preference even if the stock changed during confirmation', async () => {
+      const queryClient = createTestQueryClient();
+      await settleBothRows(queryClient);
+      const path = '/api/cocktails/import/confirm';
+      const release = holdApiResponse(
+        'post',
+        path,
+        {
+          error: 'Refused',
+          details: [{ line: 0, preferredIndex: 0, name: 'Havana' }],
+        },
+        400,
+      );
+      const post = captureRequest('post', path);
+      await confirmImport();
+      expect(await post.body).toMatchObject({
+        resolutions: {
+          bottleOccurrences: {
+            '0/0': { action: 'use_existing', existingId: 43, explicit: true },
+            '1/0': { action: 'skip', explicit: true },
+          },
+        },
+      });
+      moveClairin();
+      await act(() => queryClient.invalidateQueries({ queryKey: qk.bottles }));
+      expect(screen.getByText(/#43/)).toBeInTheDocument();
+      release();
+
+      expect(within(await screen.findByRole('alert')).getByRole('listitem')).toHaveTextContent(
         'Row 1, preference 1: remove the preference for “Havana” or choose an existing bottle instead',
       );
-      expect(confirmations[0]!.resolutions.bottleOccurrences).toEqual({
-        '1/0': { action: 'skip', explicit: true },
-      });
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await screen.findByRole('button', { name: /Row 1/ });
       expectOnlyRow1Open();
+      expect(post.count()).toBe(1);
     });
   });
 
