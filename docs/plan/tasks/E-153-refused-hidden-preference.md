@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
-owner: agent
+status: blocked
+owner: mixed
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
@@ -54,7 +54,7 @@ Appliquer la décision du 31 décembre 2026 à la création et à la modificatio
 1. Partir uniquement d’un refus HTTP 400 dont une entrée de `details` nomme `preferredBottleIds`. Lire toutes les entrées avec `readUnknownReferences` de [importErrors.ts](../../../frontend/src/services/importErrors.ts), même quand un autre champ apparaît en premier. Conserver le message de C-38 pour les autres champs.
 2. À partir de `line`, retrouver la ligne envoyée et vérifier qu’elle correspond encore à une ligne du brouillon qui contient cette préférence. Si cette correspondance est incertaine, conserver l’erreur sans modifier la recette.
 3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable lors du dernier enregistrement » pour `id: 7`. Ce message parle du dernier essai, pas du stock actuel. Il revient si la préférence refusée est recochée sur cette ligne. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
-4. Attendre l’action de l’administrateur pour retirer cette seule préférence de cette seule ligne. Garder les autres choix et toutes les saisies, y compris celles effectuées pendant l’envoi. Ne jamais retirer ni renvoyer automatiquement. Seul un nouveau clic sur Enregistrer soumet le brouillon.
+4. Attendre l’action de l’administrateur pour retirer cette seule préférence de cette seule ligne. Garder les autres choix et toutes les saisies, y compris celles effectuées pendant l’envoi. Ne jamais retirer ni renvoyer automatiquement. Seule une nouvelle action volontaire d’enregistrement soumet le brouillon, par un clic sur Enregistrer ou par un nouvel appui au clavier. La répétition d’Entrée maintenue depuis le bouton de retrait n’en est pas une.
 5. Traduire l’information et le contrôle en français et en anglais. Permettre l’usage au clavier et appliquer la règle de focus d’E-85.
 
 Aucun changement du serveur ni du contrat.
@@ -65,7 +65,7 @@ Aucun changement du serveur ni du contrat.
 - [ ] Si la 7 est retirée puis recochée sur cette ligne, le même message et la description de sa case reviennent une seule fois, sans envoi ni effet sur les autres lignes.
 - [ ] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
 - [ ] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
-- [ ] Aucun POST ni PUT ne part sans un nouveau clic. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
+- [ ] Aucun POST ni PUT ne part sans une nouvelle action volontaire d’enregistrement, au clic ou au clavier. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
 - [ ] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
 - [ ] Un refus reçu après un changement de session, après la sortie de l’éditeur ou après un remplacement des lignes par une relecture ne modifie aucun brouillon.
 - [ ] Une bouteille absente du stock, vide ou déplacée, une lecture partielle ou en erreur et un refus d’un autre type ne retirent rien et ne signalent aucune préférence refusée.
@@ -130,3 +130,9 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Texte corrigé dans `42d3e84a`, après les essais de `8ac84b89` qui échouaient. En anglais, « Bottle no. 7 was not found during the last save attempt ». Retrait par la case, ou par le bouton puis retour de la 7 dans le stock. Une fois recochée, la 7 retrouve un seul message et sa description, sans envoi ni effet sur l’autre ligne, en création et en modification, dans les deux langues.
 - 2026-12-31 — Entrée maintenue corrigée dans `b95219e0`, après les essais de `cd01feaf` qui échouaient pour la case et pour l’unité. Seules les répétitions de l’appui commencé sur le bouton de retrait sont annulées, jusqu’au relâchement. Une touche déjà enfoncée en arrivant sur ce bouton ne retire rien. L’appui suivant, le bouton Enregistrer, les autres champs et la composition gardent leur comportement. jsdom ne soumet pas depuis l’unité, l’essai y vérifie donc l’annulation de l’événement.
 - 2026-12-31 — Limites. Si un essai suivant se perd ou reçoit un autre refus, le message reste et désigne alors un essai antérieur. Restent à faire le contrôle de cette révision sous Chromium, un lecteur d’écran, la vérification complète et une nouvelle relecture indépendante. Les critères restent ouverts.
+- 2026-12-31 — Base `d875607b` intégrée par la fusion locale `459a3d0b`, après E-140. Aucun fichier commun. L’arbre et les deux deltas correspondent à ceux attendus. E-140 modifie des aides de test qu’E-153 utilise. Les tests n’ont pas encore été relancés sur cette combinaison.
+- 2026-12-31 — Contrôle privé de `4e1c5f03` sous Chromium à 375 px, API et répétition de touche simulées. Les douze parcours d’Entrée sont conformes, en création et en modification, vers la case voisine et vers l’unité. Après le retrait, trois répétitions sont annulées et rien ne part. Un nouvel appui après le relâchement envoie une fois. Les huit parcours de recochage sont conformes, par la case et par le bouton, en français et en anglais.
+- 2026-12-31 — Même contrôle, parcours généraux. 160 assertions sur 162 réussissent. Les deux écarts concernent le français, en création et en modification. Le bord bas du contour de focus du bouton « Retirer cette préférence » n’est pas peint quand Tab l’atteint. La cause n’est pas établie, le diagnostic est en cours.
+- 2026-12-31 — Précision de l’étape 4 et de son critère. L’enregistrement volontaire peut aussi se faire au clavier. Entrée maintenue depuis le bouton de retrait reste exclue. Aucun changement du produit.
+- 2026-12-31 — Question complémentaire au propriétaire. Si le serveur a signalé la bouteille n° 7 puis qu’un nouvel envoi échoue pour une autre raison ou reste sans réponse, que doit afficher la ligne ? (1) Garder le retrait possible avec « Bouteille n° 7 introuvable lors d’un essai précédent ». (2) Masquer l’avertissement et le bouton jusqu’à un nouveau refus concernant la 7. Dans les deux cas, aucun retrait ni renvoi automatique. La décision sur le simple recochage reste inchangée. Aucune option n’est retenue.
+- 2026-12-31 — Passage à `blocked` et `owner: mixed`. Reprise à réception du choix du propriétaire, transmis par la coordination. Le diagnostic du contour en français reste à conclure séparément.
