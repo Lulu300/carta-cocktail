@@ -7,7 +7,8 @@ const PUBLIC_SPECS = /\.public\.spec\.ts$/;
 
 /**
  * Pages of a menu and of its items. They have a desktop stack of their own (C-76): with them,
- * chromium-main went over 500 of the 600 requests. Any other file runs in chromium-main.
+ * chromium-main went over 500 of the 600 requests. The recipe conflict runs there too (C-102):
+ * chromium-main has no room left for its two editors. Any other file runs in chromium-main.
  */
 const MENU_SPECS = [
   'admin-phone-width',
@@ -16,6 +17,7 @@ const MENU_SPECS = [
   'personal-bottle-menu',
   'public-layout',
   'publish-menu',
+  'recipe-conflict',
 ].map((name) => `**/${name}.spec.ts`);
 
 /** Journeys of the browser matrix alone. */

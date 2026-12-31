@@ -57,8 +57,9 @@ test('two tabs change the same recipe: the second one compares before saving @ma
   expect(await save(second)).toBe(200);
   await expect(second).toHaveURL(/\/admin\/cocktails$/);
 
-  // Both changes are saved
-  await first.goto(`/admin/cocktails/${id}`);
-  await expect(field(first, labels.recipeDescription)).toHaveValue('Sparkling');
-  await expect(field(first, labels.recipeNotes)).toHaveValue('Small glass');
+  // Both changes are saved. One request instead of the ten or so of an open editor
+  expect(await api.readCocktail(id)).toMatchObject({
+    description: 'Sparkling',
+    notes: 'Small glass',
+  });
 });

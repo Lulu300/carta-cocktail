@@ -25,8 +25,8 @@ that follows it. The two copies can coexist.
 `e2e` runs four profiles in sequence, each on its own stack:
 
 - `chromium-main`, on desktop: every spec the other profiles do not take
-- `chromium-menus`, on desktop: the menu pages, listed by file name in
-  `MENU_SPECS` (`e2e/playwright.config.ts`)
+- `chromium-menus`, on desktop: the menu pages and the recipe conflict, listed by
+  file name in `MENU_SPECS` (`e2e/playwright.config.ts`)
 - `chromium-public`, on desktop: `*.public.spec.ts`
 - `mobile`, on a Pixel 7: `*.public.spec.ts`
 

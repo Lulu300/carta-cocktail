@@ -195,6 +195,10 @@ export class AdminApi {
     return this.send('post', '/api/cocktails', { name, isAvailable: false, ingredients: [] });
   }
 
+  readCocktail(id: number): Promise<{ description: string | null; notes: string | null }> {
+    return this.send('get', `/api/cocktails/${id}`);
+  }
+
   async listCocktailNames(): Promise<string[]> {
     const cocktails = await this.send<{ name: string }[]>('get', '/api/cocktails');
     return cocktails.map((cocktail) => cocktail.name);
