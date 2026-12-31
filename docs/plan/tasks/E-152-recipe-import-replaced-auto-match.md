@@ -5,7 +5,7 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: in-progress
+status: review
 owner: agent
 depends_on: [E-149]
 touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/importCocktailReducer.ts, frontend/src/components/import/importCocktailReducer.test.ts, frontend/src/components/import/recipeBottleChoices.ts, frontend/src/components/import/recipeBottleChoices.test.ts, frontend/src/components/import/entitySelection.ts, frontend/src/components/import/entitySelection.test.ts, frontend/src/components/import/ImportEntityRow.test.tsx, e2e/tests/recipe-import.spec.ts]
@@ -91,3 +91,9 @@ Le serveur vérifie que la proposition correspond au stock du moment. Il ne peut
 - 2026-12-31 à 11 h (Paris) — Première réponse du propriétaire. « Revenir aux correspondances et signaler la ligne modifiée dans les deux cas (recommandé) ».
 - 2026-12-31 à 11 h (Paris) — Deuxième réponse du propriétaire. « Exiger un choix explicite sur la ligne modifiée dans les deux cas (recommandé) ».
 - 2026-12-31 — Condition de reprise remplie. La fiche passe à `todo` et `owner: agent`. L’implémentation attend la fusion d’E-149. Ajout à `touches` de `importCocktailReducer.ts`, `recipeBottleChoices.ts` et `entitySelection.ts` avec leurs tests et celui de `ImportEntityRow` pour suivre la proposition affichée, maintenir le choix requis après recalcul et distinguer à l’écran une suggestion d’un choix effectué.
+- 2026-12-31 — Début sur `9010c44a`, E-149 fusionnée. Les deux réponses du propriétaire s’appliquent telles quelles.
+- 2026-12-31 — Tests d’abord, sur `7af63e29`. Les huit essais de remplacement (n° 2 seul ou aucune Maison, en français et en anglais, au clavier et à la souris) échouent parce que le résumé reste affiché. Les treize témoins du même groupe passent, dont le n° 1 toujours seul, les deux homonymes et les six réponses 400 ou 201 retenues pendant l’envoi.
+- 2026-12-31 — Correction dans `1bdb5fa7`. L’assistant retient les choix de bouteilles affichés au résumé au repos. Si une bouteille reconnue automatiquement cède la place à une autre ou à une création, il revient aux correspondances et note l’occurrence. La nouvelle proposition reste offerte, sans bouton enfoncé ni liste préremplie, et reste incomplète jusqu’au choix sur la ligne. Le décompte de Suivant et le contrôle avant l’envoi la bloquent donc sans règle supplémentaire. Le marqueur `explicit` ne vient que du geste.
+- 2026-12-31 — Périmètre inchangé. Une création affichée puis remplacée par une bouteille reconnue ne ramène pas aux correspondances. Après un refus reçu pendant que le stock changeait, Réessayer montre la nouvelle proposition avec Suivant actif, comme avant.
+- 2026-12-31 — Sur `38ca45f2`, 405 essais de dix fichiers passent avec un seul worker, ainsi que les types du frontend et d’e2e, le lint du dossier et le format.
+- 2026-12-31 — Le parcours Playwright du lot reçoit une troisième recette et un seul passage au clavier, où une autre bouteille remplace la correspondance. Il est typé et reste à exécuter, tout comme la mesure de son coût en requêtes. Restent aussi les vérifications ciblée et complète, la PR et la relecture indépendante. Les critères restent ouverts.
