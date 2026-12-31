@@ -1,8 +1,12 @@
+import { Buffer } from 'node:buffer';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { backup, categories, units } from '../../services/api';
-import { buildUnit } from '../factories';
+import { backup, bottles, categories, cocktails, units } from '../../services/api';
+import { buildCocktail, buildUnit } from '../factories';
+import { server } from './server';
 import {
   captureRequest,
+  captureUploads,
   errorResponse,
   holdApiResponse,
   mockApiError,
@@ -119,19 +123,88 @@ describe('fake backend', () => {
     expect(await units.list()).toHaveLength(2);
   });
 
-  it('gives the raw multipart text of a file upload', async () => {
-    mockApiResponse('post', '/api/backup/import', {
-      message: 'ok',
-      skippedFiles: 0,
-      restartRecommended: false,
-    });
-    const request = captureRequest('post', '/api/backup/import');
+  it('keeps the raw multipart text and passes the ZIP on to the next handler', async () => {
+    const path = '/api/backup/import';
+    const result = { message: 'ok', skippedFiles: 0, restartRecommended: false };
+    let received: string | undefined;
+    server.use(
+      http.post(path, async ({ request }) => {
+        received = await request.text();
+        return HttpResponse.json(result);
+      }),
+    );
+    const request = captureRequest('post', path);
+    const uploads = captureUploads(path);
 
-    await backup.importBackup(new File(['zip'], 'backup.zip', { type: 'application/zip' }));
+    const file = new File(['zip'], 'backup.zip', { type: 'application/zip' });
+    expect(await backup.importBackup(file)).toEqual(result);
 
     const body = await request.body;
     expect(body).toContain('name="backup"');
     expect(body).toContain('Content-Type: application/zip');
+    expect(body).toBe(received);
+    expect(uploads()).toEqual([
+      {
+        field: 'backup',
+        name: 'backup.zip',
+        type: 'application/zip',
+        bytes: Uint8Array.of(0x7a, 0x69, 0x70),
+      },
+    ]);
+  });
+
+  it('preserves the byte order mark in a bottle preview', async () => {
+    const path = '/api/bottles/import/preview';
+    const preview = {
+      payload: { version: 1, categories: [], bottles: [] },
+      categories: [],
+      bottles: [],
+      errors: [],
+      warnings: [],
+    };
+    mockApiResponse('post', path, preview);
+    const uploads = captureUploads(path);
+
+    const file = new File(['\uFEFFname\n'], 'bottles.csv', { type: 'text/csv' });
+    expect(await bottles.importPreview(file)).toEqual(preview);
+    expect(uploads()).toEqual([
+      {
+        field: 'file',
+        name: 'bottles.csv',
+        type: 'text/csv',
+        bytes: Uint8Array.of(0xef, 0xbb, 0xbf, 0x6e, 0x61, 0x6d, 0x65, 0x0a),
+      },
+    ]);
+  });
+
+  it('keeps simultaneous uploads and their replies distinct for images with the same name', async () => {
+    const path = '/api/cocktails/42/image';
+    const first = Uint8Array.of(0x89, 0x50, 0, 0xff, 0xfe, 0x80);
+    const second = Uint8Array.of(0x89, 0x50, 0, 0xff, 0, 0x81);
+    const image = { field: 'image', name: 'photo.png', type: 'image/png' };
+    server.use(
+      http.post(path, async ({ request }) => {
+        const body = Buffer.from(await request.arrayBuffer());
+        const index = [first, second].findIndex((bytes) => body.includes(bytes));
+        const imagePath = `/uploads/${index}.jpg`;
+        return HttpResponse.json(buildCocktail({ id: 42, imagePath }));
+      }),
+    );
+    const request = captureRequest('post', path);
+    const uploads = captureUploads(path);
+    const upload = (bytes: Uint8Array<ArrayBuffer>) =>
+      cocktails.uploadImage(42, new File([bytes], image.name, { type: image.type }));
+
+    const [a, b] = await Promise.all([upload(first), upload(second)]);
+
+    expect(request.count()).toBe(2);
+    expect(await request.body).toContain('name="image"');
+    const files = uploads();
+    expect(files).toHaveLength(2);
+    expect(files).toContainEqual({ ...image, bytes: first });
+    expect(files).toContainEqual({ ...image, bytes: second });
+    expect(a.imagePath).toBe('/uploads/0.jpg');
+    expect(b.imagePath).toBe('/uploads/1.jpg');
   });
 });
 
