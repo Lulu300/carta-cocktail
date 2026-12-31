@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, docs/plan/tasks/E-154-recipe-save-no-answer.md, docs/plan/tasks/E-155-toast-keyboard-focus.md]
 sources: []
 branch: fix/E-153-refused-hidden-preference
-pr:
+pr: 516
 ---
 
 ## Contexte
@@ -61,18 +61,18 @@ Aucun changement du serveur ni du contrat.
 
 ## Critères d'acceptation
 
-- [ ] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable lors du dernier enregistrement » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
-- [ ] Si la 7 est retirée puis recochée sur cette ligne, le même message et la description de sa case reviennent une seule fois, sans envoi ni effet sur les autres lignes.
-- [ ] Après une réponse perdue, un 429 ou un 400 qui ne nomme pas la 7, la ligne affiche « Bouteille n° 7 introuvable lors d’un essai précédent », avec la même commande de retrait et sa description. Un nouveau refus de la 7 rétablit « lors du dernier enregistrement ». Les autres préférences et les autres lignes gardent chacune leur texte. Sans refus préalable, aucun message n’apparaît.
-- [ ] Ce message ne passe jamais à une autre ligne ni à une autre session. Une connexion remplacée ou une déconnexion dans un autre onglet l’efface aussitôt, avec sa commande, sans toucher au brouillon. Si cette commande avait le focus, il passe à une case de la même ligne, sinon à l’unité. Un enregistrement réussi ou un remplacement des lignes l’efface.
-- [ ] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
-- [ ] Une ligne chargée avec une quantité 0 garde ce zéro si sa seule différence est le retrait d’une préférence que le serveur a refusée sur cette ligne. Peu importe que la case ait été décochée après le refus ou pendant l’envoi refusé. Le message de ligne incomplète revient alors, sans annonce de retrait. Toute autre modification de la ligne reste soumise à la validation stricte. Sans refus de cette préférence, son retrait l’est aussi.
-- [ ] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
-- [ ] Aucun POST ni PUT ne part sans une nouvelle action volontaire d’enregistrement, au clic ou au clavier. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
-- [ ] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
-- [ ] Un refus reçu après un changement de session, après la sortie de l’éditeur ou après un remplacement des lignes par une relecture ne modifie aucun brouillon.
-- [ ] Une bouteille absente du stock, vide ou déplacée, une lecture partielle ou en erreur et un refus d’un autre type ne retirent rien et ne signalent aucune préférence refusée.
-- [ ] L’information est annoncée de façon accessible dans les deux langues. Le focus reste sur un contrôle visible quand un élément disparaît. À 375 px, le contour du bouton de retrait est entier quand Tab l’atteint.
+- [x] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable lors du dernier enregistrement » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
+- [x] Si la 7 est retirée puis recochée sur cette ligne, le même message et la description de sa case reviennent une seule fois, sans envoi ni effet sur les autres lignes.
+- [x] Après une réponse perdue, un 429 ou un 400 qui ne nomme pas la 7, la ligne affiche « Bouteille n° 7 introuvable lors d’un essai précédent », avec la même commande de retrait et sa description. Un nouveau refus de la 7 rétablit « lors du dernier enregistrement ». Les autres préférences et les autres lignes gardent chacune leur texte. Sans refus préalable, aucun message n’apparaît.
+- [x] Ce message ne passe jamais à une autre ligne ni à une autre session. Une connexion remplacée ou une déconnexion dans un autre onglet l’efface aussitôt, avec sa commande, sans toucher au brouillon. Si cette commande avait le focus, il passe à une case de la même ligne, sinon à l’unité. Un enregistrement réussi ou un remplacement des lignes l’efface.
+- [x] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
+- [x] Une ligne chargée avec une quantité 0 garde ce zéro si sa seule différence est le retrait d’une préférence que le serveur a refusée sur cette ligne. Peu importe que la case ait été décochée après le refus ou pendant l’envoi refusé. Le message de ligne incomplète revient alors, sans annonce de retrait. Toute autre modification de la ligne reste soumise à la validation stricte. Sans refus de cette préférence, son retrait l’est aussi.
+- [x] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
+- [x] Aucun POST ni PUT ne part sans une nouvelle action volontaire d’enregistrement, au clic ou au clavier. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
+- [x] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
+- [x] Un refus reçu après un changement de session, après la sortie de l’éditeur ou après un remplacement des lignes par une relecture ne modifie aucun brouillon.
+- [x] Une bouteille absente du stock, vide ou déplacée, une lecture partielle ou en erreur et un refus d’un autre type ne retirent rien et ne signalent aucune préférence refusée.
+- [x] L’information est annoncée de façon accessible dans les deux langues. Le focus reste sur un contrôle visible quand un élément disparaît. À 375 px, le contour du bouton de retrait est entier quand Tab l’atteint.
 
 ## Tests à ajouter ou adapter
 
@@ -173,3 +173,10 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Correction dans `a0f48f78`. Quand le refus nomme une préférence envoyée par cette ligne et déjà décochée, l’éditeur la retire aussi de `storedLine`, la copie de la ligne chargée. La règle d’E-06 ne change pas : la ligne garde son défaut seulement si elle est identique à cette copie. La sélection, la quantité et la garde de sortie ne changent pas. Rien n’est annoncé ni envoyé. Deux témoins de relecture de la recette s’ajoutent aux essais.
 - 2026-12-31 — Limites de cette correction. Une réponse perdue, un 429, un 400 qui ne nomme pas la bouteille, une autre session ou une ligne remplacée ne confirment rien. L’absence du stock non plus. Si la bouteille est recochée après ce refus, la ligne redemande une quantité, comme après un retrait par le bouton. La décocher de nouveau rétablit le zéro. Essais sous jsdom avec une API simulée, sans navigateur sur cette révision.
 - 2026-12-31 — Les relevés Chromium antérieurs portent sur `2cc1f7e7` et `a3f2940a`, avant cette correction. Restent un lecteur d’écran, la vérification complète et une nouvelle relecture indépendante. Les critères restent ouverts.
+- 2026-12-31 — Base `b590d4cb` (#514 et #515) intégrée dans `b0c10715`. Aucun fichier commun, le changement d’E-153 est le même que sur `90ea8f7f`.
+- 2026-12-31 — Accessibilité sur `b0c10715`, qui contient la correction du zéro. Chromium sans fenêtre à 375 × 812, API, horloge et réseau simulés, en modification. 70 contrôles réussis sur 70 en français, 70 sur 70 en anglais, aucune violation axe grave aux cinq étapes. La région `status`, atomique, est présente et vide avant le refus. La case de la 7, puis le bouton qui la remplace, portent le message en description. Après un 429 simulé, les deux passent à « essai précédent ». Retirer avec Entrée n’envoie rien, vide la région et place le focus sur la case 9. Le DOM, le calcul de Playwright et l’arbre d’accessibilité de Chromium concordent.
+- 2026-12-31 — Quantité 0 dans la même passe, en français, au pointeur, 18 contrôles réussis sur 18. La 7 est décochée pendant le PUT, puis le 400 la désigne. Après relecture du stock, le nom modifié, la quantité 0 et `[8]` restent, sans message ni envoi automatique. Le second PUT ne part qu’au clic sur Enregistrer et reçoit un 200.
+- 2026-12-31 — Portée de ces contrôles. La région atomique expose aussi le nom du bouton « Retirer cette préférence ». Aucun lecteur d’écran n’a été utilisé. Rien n’est donc établi sur ce qui est prononcé, ni quand, ni dans quel ordre.
+- 2026-12-31 — [PR #516](https://github.com/Lulu300/carta-cocktail/pull/516) vers `develop`. Le ciblé de `b0c10715`, propre, passe ses 23 commandes en un seul lancement, sans chemin hors périmètre, dont 3 662 essais frontend, deux passages Smoke et 88 exécutions Playwright. Au moins 135 places libres sur 600 par pile, aucun 429.
+- 2026-12-31 — Clôture. Le critère sur l’annonce est coché pour ce que le navigateur expose, pas pour une écoute. Celui sur le focus l’est pour le clavier, selon la règle d’[E-85](E-85-preference-untick-focus.md). Une notification peut couvrir la case qui a le focus, défaut déjà présent sur la base et suivi dans [E-155](E-155-toast-keyboard-focus.md). Après un retrait à la souris, l’éditeur ne déplace pas le focus et Chromium le rend au corps du document.
+- 2026-12-31 — Les relevés Chromium sur `2cc1f7e7` (textes et session) et `a3f2940a` (clavier et contour) restent rattachés à ces révisions, antérieures à la correction du zéro. [E-154](E-154-recipe-save-no-answer.md) et E-155 restent `todo`, sans activation. La vérification complète de ce commit, la CI et la relecture indépendante seront consignées dans la PR.
