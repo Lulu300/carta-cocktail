@@ -1176,7 +1176,7 @@ Suspendre [le cron de sauvegarde](#export-automatique-par-cron) avant de changer
      if [ -f "$B-wal" ]; then cp "$B-wal" /app/data/carta_cocktail.db-wal; fi'
    ```
 
-   La copie revient avec ses sessions : changez `JWT_SECRET` (voir [Rotation de `JWT_SECRET`](#rotation-de-jwt_secret)) avant l'étape 3.
+   La copie revient avec ses sessions : avant l'étape 3, changez `JWT_SECRET` dans `.env` en suivant **uniquement les étapes 1 et 2** de la [rotation de `JWT_SECRET`](#rotation-de-jwt_secret). Ne redémarrez pas le backend maintenant : la nouvelle image appliquerait de nouveau la migration à la copie restaurée. L'étape 3 ci-dessous démarre les deux anciennes images avec le nouveau secret. La copie ramène aussi ses jetons d'API, qui ne dépendent pas de ce secret : révoquez-les séparément après ce démarrage.
 
 3. Remettre le tag précédent sur les deux lignes `image:`, puis :
 
