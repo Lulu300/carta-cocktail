@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { afterAll, afterEach, beforeAll, vi } from 'vitest';
+import { File as NodeFile } from 'node:buffer';
+import { afterEach, beforeAll, vi } from 'vitest';
 import i18n from '../i18n';
 import '../i18n/admin';
 import { clearSessionToken } from '../services/sessionToken';
@@ -30,20 +31,6 @@ Object.defineProperty(globalThis, 'localStorage', {
   get: () => localStorageMock,
   configurable: true,
 });
-
-// jsdom's Blob has no stream(). Node's fetch sizes a multipart body from the file but reads its
-// bytes through stream(): msw 3 then fails on the length mismatch when a handler reads an upload.
-if (!Blob.prototype.stream) {
-  Blob.prototype.stream = function stream(this: Blob) {
-    const bytes = this.arrayBuffer();
-    return new ReadableStream<Uint8Array<ArrayBuffer>>({
-      async start(controller) {
-        controller.enqueue(new Uint8Array(await bytes));
-        controller.close();
-      },
-    });
-  };
-}
 
 // jsdom does not implement HTMLDialogElement.showModal/close: minimal polyfill
 // that toggles `open` and emits `close`, enough for the Modal component.
@@ -87,7 +74,46 @@ server.events.on('request:unhandled', ({ request }) => {
 // loaded: tests read the English messages. A key found in no bundle fails the test that displayed it.
 collectMissingKeys();
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+// Node and DOM types disagree on the stream reader of a Blob.
+type NodeFormData = FormData & { append(field: string, file: NodeFile): void };
+
+// Vitest loses the name and bytes when constructing a Request from a jsdom File.
+// Snapshot the form before waiting, then let Node serialize real files and set the boundary.
+async function nodeFormData(form: FormData, signal?: AbortSignal | null) {
+  signal?.throwIfAborted();
+  const entries = Array.from(form);
+  // The global FormData belongs to jsdom. An empty URL-encoded response gives us Node's.
+  const body = (await new Response(new URLSearchParams()).formData()) as NodeFormData;
+  for (const [field, value] of entries) {
+    if (typeof value === 'string') {
+      body.append(field, value);
+    } else {
+      signal?.throwIfAborted();
+      const bytes = await value.arrayBuffer();
+      const { name, type, lastModified } = value;
+      body.append(field, new NodeFile([bytes], name, { type, lastModified }));
+    }
+  }
+  signal?.throwIfAborted();
+  return body;
+}
+
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: 'error' });
+  const intercepted = globalThis.fetch;
+  globalThis.fetch = (...args) => {
+    const [input, init] = args;
+    if (!(init?.body instanceof FormData)) return intercepted(...args);
+    const options = { ...init };
+    if (init.headers) options.headers = new Headers(init.headers);
+    const signal = init.signal ?? (input instanceof Request ? input.signal : undefined);
+    return nodeFormData(init.body, signal).then((body) => intercepted(input, { ...options, body }));
+  };
+  return () => {
+    globalThis.fetch = intercepted;
+    server.close();
+  };
+});
 
 afterEach(async () => {
   // Back to English for the next test, only when this one changed it: each change also rewrites <html lang>.
@@ -113,4 +139,3 @@ afterEach(async () => {
     throw new Error(`Requests without a handler: ${unexpected.join(', ')}`);
   }
 });
-afterAll(() => server.close());
