@@ -5,12 +5,12 @@ phase: D
 lane: ci
 criticite: moyenne
 effort: M
-status: todo
+status: in-progress
 owner: agent
 depends_on: [D-71]
-touches: [scripts/workflow/verify.mjs, scripts/workflow/playwright.mjs, scripts/workflow/workflow.test.mjs, scripts/workflow/README.md, e2e/.gitignore, e2e/.prettierignore, scripts/test-stack/README.md, docs/agents/frontend.md, scripts/test-stack/test/browsers.test.mjs]
+touches: [scripts/workflow/verify.mjs, scripts/workflow/playwright.mjs, scripts/workflow/playwright.test.mjs, scripts/workflow/playwright.fixture.mjs, scripts/workflow/workflow.test.mjs, scripts/workflow/README.md, e2e/.gitignore, e2e/.prettierignore, scripts/test-stack/README.md, docs/agents/frontend.md, scripts/test-stack/test/browsers.test.mjs]
 sources: []
-branch:
+branch: chore/D-89-playwright-worktree-reuse
 pr:
 ---
 
@@ -56,3 +56,9 @@ Garder Node 26, les manifestes, les verrous, les workflows, les délais et tous 
 - 2026-12-30 — Périmètre proposé à partir des installations du 29 décembre et du comportement de `verify`. La réutilisation et son coût restent à démontrer.
 - 2026-12-31 — Sur B-30 (macOS arm64, Playwright 1.65.1, verrou E2E inchangé), les métadonnées de l’installation après le ciblé `33cd858c` concordaient encore 5 s avant le lancement du complet `fae0076d`. Chaque passe rapporte 294,1 Mio téléchargés pour les trois composants. Après le complet, les exécutables principaux ont changé d’inode et de date de modification à tailles égales. La présence juste avant le `npm ci` de `e2e/` reste inconnue. La suppression par cette commande est déduite. Les octets n’ont pas été comparés. La durée d’installation, le coût du contrôle et le gain restent à mesurer.
 - 2026-12-31 — Sur E-142 `b31fb4cf` (macOS arm64, Playwright 1.65.1), un relevé pendant le Smoke du complet montre l’installation présente avant l’annonce du `npm ci` de `e2e/`. Le journal rapporte 294,1 Mio retéléchargés. Après le complet, les 3 dossiers et les 11 exécutables relevés ont changé d’inode et de date de modification à tailles égales. La suppression par `npm ci` est déduite. Les octets n’ont pas été comparés. La durée, le coût du contrôle et le gain restent inconnus. Ces deux observations concernent Chromium 1255 uniquement.
+- 2026-12-31 — Phase locale hors ligne sur la base `750c70fd`, Node 26.15.0, sans navigateur réel, installation, serveur ni Docker. Aucun critère coché : la mesure réelle conditionne encore le choix du mécanisme.
+  - `verify` installe dans un sous-dossier neuf de `e2e/.playwright-browsers/`, propre à la version de Playwright, à ses révisions et à l’hôte. Après une installation réussie, il consigne à côté le chemin, l’inode et une empreinte SHA-256 des noms, modes, liens et contenus. Seule une copie encore conforme à ce reçu est rendue à l’installateur. Sinon, elle reste en place sans être utilisée et l’installation repart dans un autre sous-dossier. Une passe contrôle la copie deux fois : avant l’installateur, ou après lui si elle est neuve, puis juste avant le lanceur.
+  - `e2e`, `e2e/node_modules` et `e2e/.playwright-browsers` redirigés sont refusés dès le départ et de nouveau avant `npm ci`. Les miroirs de téléchargement et la plateforme imposée par l’environnement hérité sont neutralisés avec l’emplacement.
+  - Limites : le reçu détecte un accident, pas un programme du même utilisateur qui réécrirait la copie et le reçu ou agirait entre un contrôle et l’usage. Il n’authentifie pas le premier téléchargement. `.links`, `__dirlock` et `DEPENDENCIES_VALIDATED`, réécrits par Playwright, ne sont contrôlés que pour leur type et leurs liens. Une mise à jour du système provoque une nouvelle installation.
+  - Extension de `touches` à `playwright.test.mjs` et `playwright.fixture.mjs`. Les cas du module restent séparés de `workflow.test.mjs`, qui les importe et reste la seule suite sélectionnée en CI et en local.
+  - À mesurer sur le couple ciblé puis complet de ce worktree : transferts par composant, durée de l’installation et des contrôles, espace occupé, stabilité de la copie après les parcours réels. Aucun gain de durée n’est établi.
