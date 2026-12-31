@@ -5,8 +5,8 @@ phase: B
 lane: deps
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: in-progress
+owner: agent
 depends_on: [B-30]
 touches: [frontend/package.json, frontend/package-lock.json]
 sources: []
@@ -74,3 +74,9 @@ Le nombre d’avis diffère du nombre d’entrées npm. npm compte une entrée p
   - **Reste à faire.** Build Linux, parcours hors ligne, vérifications ciblée et complète.
 - 2026-12-31 — **Question au propriétaire.** Autoriser la surcharge majeure `"workbox-build": { "glob": "^15.0.14" }`, limitée à l’outillage de développement du frontend, ou attendre une version stable de Workbox compatible avec glob 15.0.14 ou plus ? Recommandation de l’auteur, autoriser. Reprise dès la réponse, sur `develop` à jour, après un nouveau relevé des avis. Le seuil 14.0.4 suivi par B-22 ne suffit plus à corriger ces avis. Son ajustement reste à traiter dans B-22.
 - 2026-12-31 — Titre, tableau, consignes et critères étendus au quatrième avis. Aucune réponse du propriétaire à ce stade. La question et la condition de reprise ci-dessus restent inchangées.
+- 2026-12-31 — **Décision du propriétaire.** « Pour B31, on part sur ta recommandation. » La surcharge majeure `^15.0.14` de glob est autorisée sous `workbox-build` uniquement, pour l’outillage de construction du frontend, sous réserve de toutes les validations de la fiche. L’accord ne couvre aucune autre version majeure, aucune autre surcharge ni le retrait suivi par B-22. La fiche repasse en cours, confiée à l’agent.
+- 2026-12-31 — Fusion locale de `develop` à `4ff6a3af`, qui ne modifie aucun fichier de dépendances du frontend. Nouveau relevé vers 18 h, heure de Paris. Versions stables, plages de Workbox et bornes des quatre avis inchangées. Aucun avis publié ne touche glob 15.0.20 ni minimatch 11.0.31.
+  - **Changement appliqué.** Une ligne de `overrides`, puis verrou recalculé par npm 11.21.3 sans installer de modules. Manifeste et verrou identiques à ceux de la variante construite sur `f1edcd6a`. Quatre entrées de développement changent, glob 14.0.6 → 15.0.20, path-scurry 3.0.0 → 4.1.8, minipass et la copie de lru-cache sous path-scurry retirés.
+  - **Contrôles du verrou.** L’audit avec développement passe de trois entrées modérées (code 1) à zéro (code 0). Celui de production reste à zéro. `npm ls --all --package-lock-only` et `npm ci --dry-run` sortent en 0. minimatch 11.0.31 reste commun et `filelist` garde 5.1.9.
+  - **PR voisines.** #506 et #507 visent `main` et montent minimatch à 11.0.31, version déjà résolue ici. Elles restent intactes, comme B-22.
+  - **Encore requis sur cette base.** Installation réelle, builds avant et après avec contrôle du précache, build Linux, parcours hors ligne, vérifications ciblée et complète. Aucun critère n’est coché.
