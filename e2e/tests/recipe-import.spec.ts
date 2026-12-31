@@ -278,6 +278,8 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   const brand = uniqueName('Maison');
   const reserve = uniqueName('Reserve');
   const original = await api.createBottle(brand, rum.id);
+  const single = uniqueName('Single');
+  const soldOut = await api.createBottle(single, rum.id);
 
   // No category of the stock has this name: the admin picks the destination
   const cane = uniqueName('Cane');
@@ -294,6 +296,7 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   });
   const punch = uniqueName('Punch');
   const water = uniqueName('Water');
+  const sour = uniqueName('Sour');
   await page.goto('/admin/cocktails');
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -304,21 +307,22 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
     buffer: zipOf({
       '1.json': recipe(water, []),
       '2.json': recipe(punch, [line(brand), line(reserve)]),
+      '3.json': recipe(sour, [line(single)]),
     }),
   });
   const next = dialog.getByRole('button', { name: 'Next' });
   const confirm = dialog.getByRole('button', { name: 'Confirm import' });
   await next.click();
   await expect(dialog.getByText('No dependencies to resolve')).toBeVisible();
-  await expectStepFocus(page, `Check the ingredients · Importing 1 of 2: ${water}`, next);
-  const firstSummary = `Confirm · Importing 1 of 2: ${water}`;
+  await expectStepFocus(page, `Check the ingredients · Importing 1 of 3: ${water}`, next);
+  const firstSummary = `Confirm · Importing 1 of 3: ${water}`;
   await checkDoubleClickNext(page, firstSummary, posts, 0);
   await next.click();
   await expectStepFocus(page, firstSummary, confirm);
   expect(posts).toHaveLength(0);
   await confirm.click();
 
-  const second = `Importing 2 of 2: ${punch}`;
+  const second = `Importing 2 of 3: ${punch}`;
   const maison = dialog.getByRole('button', { name: new RegExp(`^${brand} .*Row 1`) });
   await expect(maison).toContainText('To create');
   await expectStepFocus(page, `Check the ingredients · ${second}`, maison);
@@ -359,33 +363,43 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   expect(posts[1]).toMatchObject(expectedPunch(original.id));
   const mappedBottle = dialog.getByRole('listitem').filter({ hasText: brand });
   const sameDialog = await dialog.elementHandle();
-  // Hold just this read. The new preview can still use the cached, unique match.
-  let releaseStock!: () => void;
-  const held = new Promise<void>((resolve) => {
-    releaseStock = resolve;
-  });
-  await page.route(
-    '**/api/bottles',
-    async (route) => {
-      await held;
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  try {
-    await tabInDialogTo(page, refresh);
-    await Promise.all([page.waitForRequest('/api/bottles'), page.keyboard.press('Enter')]);
-    await expect(maison).toContainText('Match found');
-    await expectStepFocus(page, `Check the ingredients · ${second}`, next);
-    await tabInDialogTo(page, next);
-    await page.keyboard.press('Enter');
-    await expectStepFocus(page, `Confirm · ${second}`, confirm);
-    await expect(mappedBottle).toContainText(new RegExp(`#${original.id}$`));
-    await tabInDialogTo(page, confirm);
-    expect(posts).toHaveLength(2);
-  } finally {
-    releaseStock();
-  }
+  /** Refresh after a refusal, and reach the summary with the old match before the stock arrives. */
+  const refreshUpToSummary = async (
+    progress: string,
+    row: Locator,
+    summaryLine: Locator,
+    matchId: number,
+  ) => {
+    const sent = posts.length;
+    // Hold just this read. The new preview can still use the cached, unique match.
+    let releaseStock!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseStock = resolve;
+    });
+    await page.route(
+      '**/api/bottles',
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await tabInDialogTo(page, refresh);
+      await Promise.all([page.waitForRequest('/api/bottles'), page.keyboard.press('Enter')]);
+      await expect(row).toContainText('Match found');
+      await expectStepFocus(page, `Check the ingredients · ${progress}`, next);
+      await tabInDialogTo(page, next);
+      await page.keyboard.press('Enter');
+      await expectStepFocus(page, `Confirm · ${progress}`, confirm);
+      await expect(summaryLine).toContainText(new RegExp(`#${matchId}$`));
+      await tabInDialogTo(page, confirm);
+      expect(posts).toHaveLength(sent);
+    } finally {
+      releaseStock();
+    }
+  };
+  await refreshUpToSummary(second, maison, mappedBottle, original.id);
 
   await expect(maison).toContainText('Choice required');
   expect(await dialog.evaluate((current, previous) => current === previous, sameDialog)).toBe(true);
@@ -430,11 +444,65 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   expect(posts).toHaveLength(2);
   await page.keyboard.press('Enter');
 
-  await expect(dialog.getByText('Batch import complete')).toBeVisible();
+  const third = `Importing 3 of 3: ${sour}`;
+  const replacedRow = dialog.getByRole('button', { name: new RegExp(`^${single} .*Row 1`) });
+  await expect(replacedRow).toContainText('To create');
   expect(posts).toHaveLength(3);
   expect(posts[2]).toMatchObject(expectedPunch(namesake.id));
   expect(posts[2]).toMatchObject({
     resolutions: { bottleOccurrences: { 0: { action: 'use_existing', explicit: true } } },
+  });
+
+  // Another bottle takes the place of the match: complete, but not what the summary showed
+  await dialog.getByRole('button', { name: 'Use existing' }).first().click();
+  await dialog.getByLabel('Existing entry').first().selectOption(String(rum.id));
+  await expect(replacedRow).toContainText('Match found');
+  await next.click();
+  await expectStepFocus(page, `Confirm · ${third}`, confirm);
+  const successor = await api.createBottle(single, rum.id);
+  const deleted = await request.delete(`/api/bottles/${soldOut.id}`, {
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  });
+  expect(deleted.ok()).toBe(true);
+  await tabInDialogTo(page, confirm);
+  await page.keyboard.press('Enter');
+  await expect(refresh).toBeVisible();
+  await expectStepFocus(page, `Import error · ${third}`);
+  expect(posts).toHaveLength(4);
+  const mappedSingle = dialog.getByRole('listitem').filter({ hasText: single });
+  await refreshUpToSummary(third, replacedRow, mappedSingle, soldOut.id);
+
+  await expect(replacedRow).toContainText('Choice required');
+  expect(await dialog.evaluate((current, previous) => current === previous, sameDialog)).toBe(true);
+  await expectStepFocus(page, `Check the ingredients · ${third}`, replacedRow);
+  await expect(next).toBeDisabled();
+  await tabInDialogTo(page, replacedRow);
+  if ((await replacedRow.getAttribute('aria-expanded')) === 'false')
+    await page.keyboard.press('Enter');
+  const accept = replacedRow.locator('..').getByRole('button', { name: 'Use existing' });
+  await expect(accept).toHaveAttribute('aria-pressed', 'false');
+  await expect(next).toBeDisabled();
+  await tabInDialogTo(page, accept);
+  await page.keyboard.press('Enter');
+  await expect(accept).toHaveAttribute('aria-pressed', 'true');
+  await expect(replacedRow).not.toContainText('Choice required');
+  await tabInDialogTo(page, next);
+  await page.keyboard.press('Enter');
+  await expectStepFocus(page, `Confirm · ${third}`, confirm);
+  await expect(mappedSingle).toContainText(new RegExp(`#${successor.id}$`));
+  await tabInDialogTo(page, confirm);
+  expect(posts).toHaveLength(4);
+  await page.keyboard.press('Enter');
+
+  await expect(dialog.getByText('Batch import complete')).toBeVisible();
+  expect(posts).toHaveLength(5);
+  expect(posts[4]).toMatchObject({
+    recipe: recipe(sour, [line(single)]),
+    resolutions: {
+      bottleOccurrences: {
+        0: { action: 'use_existing', existingId: successor.id, explicit: true },
+      },
+    },
   });
   await expect(
     dialog.getByRole('listitem').filter({ hasText: water }).getByRole('link', { name: 'Edit' }),

@@ -31,6 +31,7 @@ import {
   importCocktailReducer,
   initialCocktailImportState,
   isBatch,
+  sameContent,
   type CocktailImportAction,
   type CocktailImportState,
   type CocktailImportStep,
@@ -171,7 +172,9 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   });
   const recipe = currentRecipe(state);
   const screen = useRecipeScreen(state, confirmMutation.isPending);
-  const active = state.preview && recipeBottleChoices(state.preview, state.resolutions, lists);
+  const active =
+    state.preview &&
+    recipeBottleChoices(state.preview, state.resolutions, lists, state.requiredChoices);
   const fallbackError = t('common.error');
   const goBack = () => dispatch({ type: 'BACK' });
 
@@ -189,7 +192,13 @@ export default function ImportCocktailWizard({ onClose }: ImportCocktailWizardPr
   // Only interrupt an idle summary. A pending one shows the submitted choices.
   const hasIncompleteChoices = () =>
     active && countIncompleteResolutions(active.preview, active.resolutions, lists) > 0;
-  if (state.step === 'confirm' && !confirmMutation.isPending && hasIncompleteChoices()) goBack();
+  if (active && state.step === 'confirm' && !confirmMutation.isPending) {
+    const { bottles } = active.resolutions;
+    // Compare with what this summary showed before looking for incomplete choices:
+    // a replaced match must be recorded even if another one became ambiguous.
+    if (!sameContent(state.shownBottles, bottles)) dispatch({ type: 'SUMMARY_SHOWN', bottles });
+    else if (hasIncompleteChoices()) goBack();
+  }
   const summary = confirmMutation.isPending
     ? confirmMutation.variables.summary
     : active && { preview: active.preview, resolutions: active.resolutions, lists };
