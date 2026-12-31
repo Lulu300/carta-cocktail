@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: []
-touches: [frontend/src/components/import/ImportStepUpload.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/i18n/locales/admin/]
+touches: [frontend/src/components/import/ImportStepUpload.tsx, frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, frontend/src/components/import/ImportCocktailWizard.skipped.test.tsx, frontend/src/i18n/locales/admin/]
 sources: ["14-audit.md §V8"]
-branch:
+branch: fix/E-116-recipe-import-skipped-files
 pr:
 ---
 
@@ -42,3 +42,5 @@ Ne pas afficher les contenus fautifs ni modifier la validation serveur. Garder J
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (V8).
+- 2026-12-31 — Départ de `cf09c220`. Le propriétaire a autorisé ce jour l’essai 3/3, le dernier, pour ce changement à faible risque limité à un bilan affiché. Des contrôles précis y remplacent seulement le passage réel de `verify --targeted`. Les deux simulations, le complet sur la tête finale, la CI, les seuils et la relecture indépendante restent obligatoires. Arrêt pour requalification si la correction touche au choix des fichiers lus, à `parseRecipe`, aux blocages, au remplacement de la sélection, au réducteur, à un composant partagé ou à un contrat.
+- 2026-12-31 — Contrôles précis retenus avant de modifier le code : tests de l’assistant de recettes, de l’étape de dépôt, de l’abandon, du réducteur et des traductions, avec un seul worker, puis types, lint, format, plan, liens, diff, les deux simulations et un passage Chromium à 375 px sur API simulée. Les nouveaux cas vont dans `ImportCocktailWizard.skipped.test.tsx`, ajouté à `touches`, car les fichiers de test existants remplacent JSZip et ces cas demandent de vraies archives.
