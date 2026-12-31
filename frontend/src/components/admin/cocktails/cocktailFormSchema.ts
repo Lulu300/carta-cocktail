@@ -226,10 +226,14 @@ function sameOrder<T>(a: T[], b: T[], matches: (left: T, right: T) => boolean): 
   );
 }
 
-const recipeFields = cocktailFormSchema.keyof().options;
+export const recipeFields = cocktailFormSchema.keyof().options;
 
 /** Only preferred bottles are unordered. Ingredient rows and instructions keep their positions. */
-function sameField(key: keyof CocktailFormValues, a: CocktailFormValues, b: CocktailFormValues) {
+export function sameField(
+  key: keyof CocktailFormValues,
+  a: CocktailFormValues,
+  b: CocktailFormValues,
+) {
   if (key === 'ingredients') return sameOrder(a.ingredients, b.ingredients, sameLine);
   if (key === 'instructions')
     return sameOrder(a.instructions, b.instructions, (left, right) => left.text === right.text);
@@ -335,7 +339,8 @@ function fromCocktailIngredient(line: CocktailIngredient): IngredientRowValues {
   return { ...values, sourceType: line.sourceType, storedLine };
 }
 
-export function fromCocktail(cocktail: Cocktail): CocktailFormValues {
+/** The version of a recipe is not a field: the editor keeps it apart. */
+export function fromCocktail(cocktail: Omit<Cocktail, 'recipeVersion'>): CocktailFormValues {
   const instructions = cocktail.instructions ?? [];
   return {
     name: cocktail.name,

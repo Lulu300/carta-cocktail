@@ -595,6 +595,20 @@
       "hidden": "hidden there",
       "unpublished": "not published"
     },
+    "conflict": {
+      "title": "This recipe was changed elsewhere",
+      "draftKept": "What you typed is still in the form, and is not saved.",
+      "savedOnly": "Changed elsewhere only. Resuming takes these values:",
+      "disputed": "Changed on both sides. Here is what is saved: choose what to keep.",
+      "mine": "Keep mine",
+      "saved": "Take the saved one",
+      "empty": "Empty",
+      "preferred": "preferred: {{names}}",
+      "resume": "Resume with my changes",
+      "discard": "Drop my changes",
+      "reading": "Your changes were not saved. Reading the recipe again…",
+      "unread": "Your changes were not saved, and the recipe could not be read again."
+    },
     "writtenLanguage": "Recipes show in the language you write them in.",
     "created": "Cocktail created",
     "updated": "Cocktail updated",

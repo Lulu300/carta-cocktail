@@ -1,4 +1,4 @@
-import type { MissingExportSources } from '../types';
+import { RECIPE_REFUSALS, type MissingExportSources } from '../types';
 import { ApiError } from './http';
 
 /** A rule an input broke, from the `details` of a validation 400: `path` is `body.ingredients.1.quantity`. */
@@ -113,6 +113,13 @@ function badRequestDetails(error: unknown): unknown[] {
   if (!(error instanceof ApiError) || error.status !== 400) return [];
   const details = (error.body as { details?: unknown } | undefined)?.details;
   return Array.isArray(details) ? details : [];
+}
+
+/** Whether the server refused a recipe because it changed since it was read (task C-102). */
+export function isStaleRecipe(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const body = error.body as { details?: { reason?: unknown } } | undefined;
+  return body?.details?.reason === RECIPE_REFUSALS.stale;
 }
 
 /**

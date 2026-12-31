@@ -6,8 +6,16 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { cocktails as cocktailsApi } from '../services/api';
-import { readForeignPreferences } from '../services/importErrors';
-import type { Cocktail, CocktailDetail, CocktailInput, CocktailRow } from '../types';
+import { isStaleRecipe, readForeignPreferences } from '../services/importErrors';
+import type {
+  Cocktail,
+  CocktailDetail,
+  CocktailInput,
+  CocktailRow,
+  CocktailUpdateInput,
+  UpdatedCocktail,
+} from '../types';
+import { bottleDeletions } from './bottles';
 import { useEntityMutation, type EntityMutation } from './crud';
 import { withoutDeletedBottleLinks } from './invalidate';
 import { qk } from './keys';
@@ -60,6 +68,7 @@ export function useSetCreatedCocktailData() {
   return (cocktail: Cocktail, deleted: ReadonlySet<number>) =>
     queryClient.setQueryData<CocktailDetail>(qk.cocktail(cocktail.id), {
       ...withoutDeletedBottleLinks(cocktail, deleted),
+      recipeVersion: bottleDeletions(queryClient).followRecipe(cocktail.recipeVersion),
       menus: [],
     });
 }
@@ -67,20 +76,25 @@ export function useSetCreatedCocktailData() {
 /**
  * A preferred bottle refused for its category was moved since the bottles were read, in another
  * tab for instance. Only that list is read again: the form keeps what the admin typed.
+ * A recipe refused as outdated is read again for the admin to compare it with the draft.
  */
 function staleAfterRefusal(error: Error): QueryKey[] {
+  if (isStaleRecipe(error)) return [qk.cocktails];
   const isBottleMoved = readForeignPreferences(error).length > 0;
   return isBottleMoved ? [qk.bottles] : [];
 }
 
 // Offline mutations can wait after validation. Resolve the validated snapshot
 // at dispatch so intervening deletions are reflected in the one request.
-type RecipeWrite = CocktailInput | (() => CocktailInput);
-const atDispatch = (data: RecipeWrite) => (typeof data === 'function' ? data() : data);
+type RecipeWrite<Input> = Input | (() => Input);
 
-export function useCreateCocktail(): EntityMutation<RecipeWrite, Cocktail> {
+function atDispatch<Input extends object>(data: RecipeWrite<Input>): Input {
+  return typeof data === 'function' ? data() : data;
+}
+
+export function useCreateCocktail(): EntityMutation<RecipeWrite<CocktailInput>, Cocktail> {
   return useEntityMutation({
-    mutationFn: (data: RecipeWrite) => cocktailsApi.create(atDispatch(data)),
+    mutationFn: (data: RecipeWrite<CocktailInput>) => cocktailsApi.create(atDispatch(data)),
     invalidates: RECIPE_KEYS,
     invalidatesOnError: staleAfterRefusal,
     successMessage: 'cocktails.created',
@@ -90,10 +104,10 @@ export function useCreateCocktail(): EntityMutation<RecipeWrite, Cocktail> {
 interface CocktailUpdate {
   id: number;
   /** The full recipe: the update only writes the fields it receives. */
-  data: RecipeWrite;
+  data: RecipeWrite<CocktailUpdateInput>;
 }
 
-export function useUpdateCocktail(): EntityMutation<CocktailUpdate, Cocktail> {
+export function useUpdateCocktail(): EntityMutation<CocktailUpdate, UpdatedCocktail> {
   return useEntityMutation({
     mutationFn: ({ id, data }: CocktailUpdate) => cocktailsApi.update(id, atDispatch(data)),
     invalidates: EXISTING_RECIPE_KEYS,

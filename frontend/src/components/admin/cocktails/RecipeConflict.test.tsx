@@ -138,6 +138,11 @@ afterEach(async () => {
 const field = (name: string) => screen.getByRole('textbox', { name });
 const nameField = () => screen.getByRole('textbox', { name: /^(Name|Nom)/ });
 const alertBox = () => screen.findByRole('group', { name: TITLE });
+/** The alert once the saved recipe is read and compared. */
+async function comparison() {
+  await screen.findByRole('button', { name: RESUME });
+  return alertBox();
+}
 const box = (id: number) => screen.queryByRole('checkbox', { name: `Bottle ${id}` });
 
 /** Opens the editor on the recipe of the server above. */
@@ -185,7 +190,7 @@ describe('a recipe changed elsewhere since it was read', () => {
 
     await save(user);
 
-    const alert = await alertBox();
+    const alert = await comparison();
     expect(statuses()).toEqual([409]);
     expect(within(alert).getByText('Sparkling')).toBeInTheDocument();
     // Nothing of the newer recipe enters the draft on its own
@@ -222,7 +227,7 @@ describe('a recipe changed elsewhere since it was read', () => {
     change(nameField(), 'Summer');
     change(field('Notes'), 'Small glass');
     await save(user);
-    const alert = await alertBox();
+    const alert = await comparison();
     const group = within(alert).getByRole('group', { name: 'Name' });
 
     expect(within(group).getByText('Winter')).toBeInTheDocument();
@@ -246,7 +251,7 @@ describe('a recipe changed elsewhere since it was read', () => {
     });
     change(screen.getByRole('spinbutton', { name: 'Qty' }), '3');
     await save(user);
-    const alert = await alertBox();
+    const alert = await comparison();
 
     const lines = within(alert).getByRole('group', { name: 'Ingredients' });
     expect(lines).toHaveTextContent('5 cl Gin (preferred: Bottle 8)');
@@ -265,7 +270,7 @@ describe('a recipe changed elsewhere since it was read', () => {
     change(nameField(), 'Summer');
     change(field('Notes'), 'Small glass');
     await save(user);
-    await alertBox();
+    await comparison();
 
     await user.click(button('Drop my changes'));
 
@@ -283,11 +288,11 @@ describe('a recipe changed elsewhere since it was read', () => {
 
     await reread();
 
-    await alertBox();
+    await comparison();
     expect(field('Description')).toHaveValue('Bitter');
     // The refusal is certain: Save points at the choice instead of sending the recipe
     await save(user);
-    expect(await alertBox()).toHaveFocus();
+    expect(await comparison()).toHaveFocus();
     expect(statuses()).toEqual([]);
   });
 
@@ -325,12 +330,12 @@ describe('a recipe changed elsewhere since it was read', () => {
     store({ name: 'Winter' });
     change(nameField(), 'Summer');
     await save(user);
-    await user.click(within(await alertBox()).getByRole('radio', { name: 'Keep mine' }));
+    await user.click(within(await comparison()).getByRole('radio', { name: 'Keep mine' }));
 
     store({ name: 'Autumn' });
     await reread();
 
-    const alert = await alertBox();
+    const alert = await comparison();
     expect(await within(alert).findByText('Autumn')).toBeInTheDocument();
     expect(within(alert).queryByText('Winter')).not.toBeInTheDocument();
     expect(button(RESUME)).toBeDisabled();
@@ -341,13 +346,13 @@ describe('a recipe changed elsewhere since it was read', () => {
     store({ description: 'Sparkling' });
     change(nameField(), 'Summer');
     await save(user);
-    await alertBox();
+    await comparison();
     await user.click(button(RESUME));
     store({ notes: 'Tall glass' });
 
     await save(user);
 
-    expect(within(await alertBox()).getByText('Tall glass')).toBeInTheDocument();
+    expect(within(await comparison()).getByText('Tall glass')).toBeInTheDocument();
     expect(statuses()).toEqual([409, 409]);
     expect(api.stored).toMatchObject({ name: 'Spritz', notes: 'Tall glass' });
   });
@@ -380,7 +385,7 @@ describe('a recipe changed elsewhere since it was read', () => {
     const alert = await screen.findByRole('group', {
       name: 'Cette recette a été modifiée ailleurs',
     });
-    expect(within(alert).getByText('Vide')).toBeInTheDocument();
+    expect(await within(alert).findByText('Vide')).toBeInTheDocument();
     expect(within(alert).getByRole('radio', { name: 'Garder la mienne' })).toBeInTheDocument();
     expect(await axe(alert)).toHaveNoViolations();
   });
@@ -414,7 +419,7 @@ describe('a save whose answer is lost', () => {
 
     await reread();
 
-    expect(within(await alertBox()).getByText('Sparkling')).toBeInTheDocument();
+    expect(within(await comparison()).getByText('Sparkling')).toBeInTheDocument();
     expect(nameField()).toHaveValue('Summer');
   });
 });
@@ -498,7 +503,7 @@ describe('a bottle deleted by this client (E-142)', () => {
     change(nameField(), 'Summer');
     remove();
     await reread();
-    await alertBox();
+    await comparison();
 
     await answer();
 
@@ -518,7 +523,7 @@ describe('a bottle deleted by this client (E-142)', () => {
     await answer();
     await screen.findByText(NOTICE);
 
-    const alert = await alertBox();
+    const alert = await comparison();
 
     expect(await within(alert).findByText('Sparkling')).toBeInTheDocument();
     // Without bottle 7 on either side, the lines were only changed here
@@ -554,7 +559,7 @@ it('should name a bottle deleted elsewhere on its line once the draft is resumed
   deleted.add(7);
   store({ ingredients: [line([8])] });
   await save(user);
-  await user.click(within(await alertBox()).getByRole('radio', { name: 'Keep mine' }));
+  await user.click(within(await comparison()).getByRole('radio', { name: 'Keep mine' }));
   await user.click(button(RESUME));
 
   await save(user);
