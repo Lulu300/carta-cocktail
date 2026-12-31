@@ -43,7 +43,7 @@ const allBottles = [seven, eight, nine];
 const RECIPE_URL = '/api/cocktails/42';
 const REFUSAL = 'Row 1, Preferred bottles: this item no longer exists, choose another one';
 const REMOVE = 'Remove this preference';
-const missing = (id: number) => `Bottle no. ${id} not found`;
+const missing = (id: number) => `Bottle no. ${id} was not found during the last save attempt`;
 const preference = (line: number, id: number) => ({ line, field: 'preferredBottleIds', id });
 
 /** A category line. The ids of its links never match those of its bottles. */
@@ -226,7 +226,7 @@ async function settled() {
 }
 
 function expectNoMark() {
-  expect(screen.queryByText(/Bottle no\. \d+ not found/)).toBeNull();
+  expect(screen.queryByText(/Bottle no\. \d+ was not found/)).toBeNull();
   expect(screen.queryByRole('button', { name: REMOVE })).toBeNull();
 }
 
@@ -324,6 +324,63 @@ describe.each(['creation', 'edition'] as const)('a refused preference (%s)', (mo
     expect(row(0).getByText(missing(9))).toBeVisible();
     expect(row(1).getByText(missing(7))).toBeVisible();
     expect(writes.preferences()).toHaveLength(1);
+  });
+});
+
+// The message speaks of the last attempt: it comes back with the preference, whatever the stock.
+describe.each([
+  { language: 'en', text: missing(7), remove: REMOVE },
+  {
+    language: 'fr',
+    text: 'Bouteille n° 7 introuvable lors du dernier enregistrement',
+    remove: 'Retirer cette préférence',
+  },
+])('a refused preference ticked again ($language)', ({ language, text, remove }) => {
+  it.each([
+    { mode: 'creation', control: 'box' },
+    { mode: 'creation', control: 'button' },
+    { mode: 'edition', control: 'box' },
+    { mode: 'edition', control: 'button' },
+  ] as const)('shows the last attempt again ($mode, removed by $control)', async (example) => {
+    const page = await openLines(example.mode, [7, 8], [9, 7]);
+    page.writes.refuse([preference(0, 7)]);
+    await page.save();
+    await settled();
+    clearToasts();
+    await act(async () => void (await i18n.changeLanguage(language)));
+    const before = page.draft();
+    expect(row(0).getByText(text)).toBeVisible();
+
+    if (example.control === 'button') {
+      await page.readStock(eight, nine);
+      await page.user.click(row(0).getByRole('button', { name: remove }));
+      await page.readStock(...allBottles);
+    } else await page.user.click(box(0, 'Beefeater')!);
+    expect(page.preferences()).toEqual([[8], [9, 7]]);
+    expect(screen.queryByText(text)).toBeNull();
+    expect(box(0, 'Beefeater')).not.toBeChecked();
+    expect(box(0, 'Beefeater')).not.toHaveAccessibleDescription();
+
+    await page.user.click(box(0, 'Beefeater')!);
+    expect(box(0, 'Beefeater')).toBeChecked();
+    expect(box(0, 'Beefeater')).toHaveAccessibleDescription(text);
+    expect(screen.getAllByText(text)).toEqual([row(0).getByText(text)]);
+    expect(screen.queryByRole('button', { name: remove })).toBeNull();
+    expect(box(1, 'Beefeater')).not.toHaveAccessibleDescription();
+    expect(page.draft()).toEqual({
+      ...before,
+      ingredients: [
+        { ...before.ingredients[0], preferredBottleIds: [8, 7] },
+        before.ingredients[1],
+      ],
+    });
+    expect(screen.queryByRole('alert')).toBeEmptyDOMElement();
+    expect(page.writes.preferences()).toEqual([
+      [
+        [7, 8],
+        [9, 7],
+      ],
+    ]);
   });
 });
 
@@ -651,8 +708,13 @@ it('keeps the exit question after the refusal and until the draft is back to the
 
 describe('accessibility', () => {
   it.each([
-    ['en', 'Save', 'Bottle no. 7 not found', 'Remove this preference'],
-    ['fr', 'Enregistrer', 'Bouteille n° 7 introuvable', 'Retirer cette préférence'],
+    ['en', 'Save', missing(7), 'Remove this preference'],
+    [
+      'fr',
+      'Enregistrer',
+      'Bouteille n° 7 introuvable lors du dernier enregistrement',
+      'Retirer cette préférence',
+    ],
   ])('announces the bottle and names the control in %s', async (language, save, text, remove) => {
     await i18n.changeLanguage(language);
     const page = await openLines('edition', [7, 8]);

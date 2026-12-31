@@ -2182,7 +2182,9 @@ it.each(['before', 'after'])(
     await user.click(button('Save'));
     expect(await put.body).toMatchObject(expected([7, 8, 9]));
     await screen.findByText(/no longer exists/);
-    expect(screen.getByText('Bottle no. 7 not found')).toBeVisible();
+    expect(
+      screen.getByText('Bottle no. 7 was not found during the last save attempt'),
+    ).toBeVisible();
     await user.click(button('Remove this preference'));
     expect(draft()).toMatchObject({ ingredients: expected([8, 9]).ingredients });
     expect(put.count()).toBe(1);

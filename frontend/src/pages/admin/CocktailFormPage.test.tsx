@@ -1612,7 +1612,9 @@ describe('CocktailFormPage, preferred bottle moved to another category (E-83)', 
         ['Diplomatico', true],
       ]);
       // The box is still there: the refused bottle needs no second control
-      expect(screen.getByText('Bottle no. 2 not found')).toBeInTheDocument();
+      expect(
+        screen.getByText('Bottle no. 2 was not found during the last save attempt'),
+      ).toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Remove this preference' }),
       ).not.toBeInTheDocument();
