@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   CancelledError,
   useQueryClient,
+  type Query,
   type QueryClient,
   type QueryFilters,
   type QueryKey,
@@ -134,9 +136,32 @@ function markStale(client: QueryClient, queryKey: QueryKey) {
   void client.invalidateQueries({ queryKey, refetchType: 'none' });
 }
 
+// A reopened form must not start from a previous login's cached recipe while
+// the stock may already be fresh. A read can return structurally equal data.
+const previousDetails = new WeakMap<Query, number>();
+
+export function usePreviousLoginDetail(id: number | undefined) {
+  const client = useQueryClient();
+  // Capture this once per form. A later invalidation must never unmount a draft.
+  const [opening] = useState(() => {
+    if (id === undefined) return;
+    const query = client.getQueryCache().find({ queryKey: qk.cocktail(id) });
+    if (!query) return;
+    const count = previousDetails.get(query);
+    if (count === query.state.dataUpdateCount) return { query, count };
+  });
+  return opening !== undefined && opening.query.state.dataUpdateCount === opening.count;
+}
+
 // Only the new login's reads can change its data. A stock update could hide a
 // checked preference before the mounted editor has received its own recipe.
 async function refreshAfterLoginChange(client: QueryClient, changedRecipes: boolean) {
+  const details: QueryFilters = {
+    queryKey: qk.cocktails,
+    predicate: ({ queryKey }) => queryKey.length === 2,
+  };
+  const recipes = client.getQueryCache().findAll(details);
+  for (const recipe of recipes) previousDetails.set(recipe, recipe.state.dataUpdateCount);
   const keys: QueryKey[] = [...FORCED_DELETION_KEYS];
   if (changedRecipes) keys.push(qk.units);
   if (readSessionToken() === null) {
@@ -144,11 +169,7 @@ async function refreshAfterLoginChange(client: QueryClient, changedRecipes: bool
     return;
   }
   const login = sessionGeneration;
-  const details: QueryFilters = {
-    queryKey: qk.cocktails,
-    predicate: ({ queryKey }) => queryKey.length === 2,
-  };
-  const active = client.getQueryCache().findAll({ ...details, type: 'active' });
+  const active = recipes.filter((recipe) => recipe.isActive());
   if (!active.length) return invalidateAfterWrite(client, keys);
 
   markStale(client, qk.bottles);
