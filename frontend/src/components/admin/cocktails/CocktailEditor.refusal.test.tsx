@@ -17,7 +17,7 @@ import {
   buildUnit,
 } from '../../../test/factories';
 import { clearToasts } from '../../../test/feedback';
-import { mockApiError, mockApiResponse } from '../../../test/msw/utils';
+import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
 import { server } from '../../../test/msw/server';
 import { act, screen, waitFor, within } from '../../../test/test-utils';
 import { button, change, link, openPage, recipe, warned } from '../../../test/unsavedChanges';
@@ -143,6 +143,7 @@ async function open(initial?: CocktailDetail) {
       <>
         <p>Recipe list</p>
         <Link to="/admin/cocktails/42">Edit recipe</Link>
+        <Link to="/admin/cocktails/43">Edit another recipe</Link>
       </>
     ),
   });
@@ -438,6 +439,35 @@ describe('an outdated refusal', () => {
     expectNoMark();
     expect(page.preferences()).toEqual([[7, 8]]);
     expect(warned()).toBe(false);
+  });
+
+  it('leaves another recipe that prefers the same bottle untouched', async () => {
+    const page = await openLines('edition', [7, 8]);
+    mockApiResponse('get', '/api/cocktails/43', {
+      ...drink(line(0, [7, 9])),
+      id: 43,
+      name: 'Negroni',
+    });
+    const otherWrite = captureRequest('put', '/api/cocktails/43');
+    const release = page.writes.holdRefusal([preference(0, 7)]);
+    change(screen.getByRole('textbox', { name: 'Notes' }), 'Later');
+    await page.save();
+    await waitFor(() => expect(page.writes.preferences()).toHaveLength(1));
+    await page.user.click(link('Cocktails'));
+    await page.user.click(button('Leave'));
+    await page.user.click(await screen.findByRole('link', { name: 'Edit another recipe' }));
+    expect(await screen.findByRole('textbox', { name: /Name/ })).toHaveValue('Negroni');
+    await page.readStock(eight, nine);
+    const before = page.draft();
+    release();
+    await screen.findByText(REFUSAL);
+
+    expectNoMark();
+    expect(page.draft()).toEqual(before);
+    expect(page.preferences()).toEqual([[7, 9]]);
+    expect(warned()).toBe(false);
+    expect(page.writes.preferences()).toEqual([[[7, 8]]]);
+    expect(otherWrite.count()).toBe(0);
   });
 
   it.each([
