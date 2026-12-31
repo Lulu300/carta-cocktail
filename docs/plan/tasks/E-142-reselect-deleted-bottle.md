@@ -5,13 +5,13 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: review
+status: done
 owner: agent
 depends_on: [E-137]
 touches: [frontend/src/queries/invalidate.test.tsx, frontend/src/queries/invalidate.ts, frontend/src/queries/bottles.ts, frontend/src/queries/bottles.test.tsx, frontend/src/queries/cocktails.ts, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/services/http.ts, frontend/src/components/admin/AdminFeedback.test.tsx, frontend/src/components/admin/useForcedDelete.tsx, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts]
 sources: []
 branch: feature/E-142-reselect-deleted-bottle
-pr:
+pr: 511
 ---
 
 ## Contexte
@@ -57,10 +57,10 @@ Après confirmation du succès du DELETE ordinaire dans ce client, retirer uniqu
 
 ## Critères d'acceptation
 
-- [ ] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
-- [ ] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
-- [ ] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
-- [ ] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
+- [x] Dans les trois situations de stock périmé, après succès du DELETE, le renommage seul conserve `[8]` et la 7 ne peut plus réintégrer le brouillon ni le PUT, même si sa case disparaît avant la sauvegarde.
+- [x] Si la 9 a été cochée avant la réponse 200 du DELETE, le brouillon et le PUT contiennent exactement `[8, 9]`. Le nom, la catégorie, la quantité, l’unité, les autres préférences valides et les autres saisies sont conservés.
+- [x] Le retrait dans le brouillon est annoncé de façon accessible dans les deux langues. Enregistrer reste possible sans confirmation supplémentaire. Aucun PUT ne part sans action de l’administrateur.
+- [x] En cas de refus ou d’annulation, toutes les préférences et saisies sont conservées, sans faux avis de retrait. Une lecture incomplète ou en erreur, une bouteille vide ou déplacée ne déclenchent aucun retrait.
 
 ## Tests à ajouter ou adapter
 
@@ -118,3 +118,15 @@ Seul le succès du DELETE ordinaire dans ce client établit ici la suppression. 
 - 2026-12-30 — Sur les tests seuls `7c912ff1`, la question, Nom, Spritz `[8]` et la garde restent en place sur la recette créée avant les réponses du stock, du détail et du PUT, puis après la seule réponse du stock. Les 321 tests ciblés de neuf fichiers passent, dont 71 cas routés. La garde commune, les délais et le contrat C-102 restent inchangés. Mesures finales séparées. Vérification réelle, parcours sur piles, publication et nouvelle relecture à venir.
 - 2026-12-30 — Sur les tests seuls `105d54e8`, vider la quantité avant Retour laisse le champ vide et la valeur `NaN` dans Spritz `[8, 7]`, puis dans Spritz `[8]` après le retrait. Deux copies du brouillon sont alors jugées différentes. Le départ accepté est annulé, sans perte observée. Le PUT validé avant la saisie reprend bien une seule fois avec Summer `[8, 9]` et la quantité 2. Ajout du [test associé du schéma](../../../frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts) à `touches` après contrôle des tâches actives.
 - 2026-12-30 — Sur `21e4b2a4`, deux quantités effacées sont égales pour la comparaison des lignes du formulaire et restent distinctes de `null` et des nombres. La validation refuse toujours une quantité vide. Après Quitter et retrait seul, le Retour rejoint la liste une fois. Le refus 409 permet aussi le départ. Saisir X après accord l’annule toujours. Les sept contrôles de comparaison, de validation et de navigation passent parmi 323 tests ciblés de neuf fichiers, dont 72 cas routés. La garde commune et le contrat d’écriture restent inchangés. Mesures finales séparées. Vérification réelle, parcours sur piles, publication et nouvelle relecture à venir.
+
+### 2026-12-31 — Clôture dans la PR #511
+
+Après les intégrations locales de #508, #509 et #510, les 23 commandes du ciblé passent sur `45fa1bb524245b22e879fca8daceab5c2fb16d21` propre contre `f1edcd6ab6be6e1afaeacbcfa484c07ab27d94b8`, sans chemin hors périmètre. Avec deux workers frontend et MSW 3.0.13, les 3 479 tests de 196 fichiers comprennent 323 témoins proches de la fiche, dont 72 cas routés et 52 d’invalidation.
+
+Les trois paires de stock périmé conservent `[8]`. Avec la 9 ajoutée avant la réponse, le seul enregistrement volontaire envoie `[8, 9]` après succès et `[7, 8, 9]` après refus. Le statut français ou anglais signale le retrait effectif sans nouvelle confirmation. Après annulation, le test vérifie en cache les deux bouteilles sans erreur, puis la seule 8 ou l’erreur 429 selon la variante. Une bouteille déplacée et une bouteille vide restent cochées. Toutes les variantes gardent la saisie et les deux préférences sans faux avis.
+
+Le retrait et son avis supposent le succès du DELETE ordinaire dans la même session, rotation locale du jeton comprise. La base appliquait le succès au détail et le relisait même après remplacement de session. Dans le témoin MSW, la réponse 200 ou 409 d’une suppression partie en A et reçue en B ne modifie pas B. Aucune relecture du stock ni notification, détail avec 7 et 8, cases 7 et 9 toujours cochées dans l’éditeur monté. Si le serveur a supprimé la 7, une sauvegarde ultérieure pourrait encore l’envoyer et être refusée pour référence inconnue. Ce risque est déduit du code. Ni ce PUT ni son éventuel refus ne sont observés dans ce témoin.
+
+Les 401 sur suppression ordinaire et forcée vérifient que seule l’expiration de la connexion courante explique une fois la redirection, en français et en anglais. Le message disparaît à la reconnexion. Un ancien 401 après remplacement, déconnexion ou rotation ne perturbe pas la nouvelle session. Un envoi sans jeton affiche son propre refus une fois si la déconnexion persiste, aucun si une connexion intervient entre-temps. Aucun succès ni relecture du stock après 401.
+
+Les deux passages Smoke et les 88 exécutions Playwright réussissent. Les quatre piles de parcours comptent 467, 206, 343 et 345 départs, dont neuf connexions et deux requêtes sans réponse au total. Aucun 429 réel ni départ hors fenêtre. Les ordres de réponse du formulaire sont simulés avec MSW. La PR porte les résultats du complet, des couvertures et de la CI sur le dernier commit.
