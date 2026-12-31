@@ -5,8 +5,8 @@ phase: E
 lane: frontend
 criticite: moyenne
 effort: M
-status: blocked
-owner: mixed
+status: review
+owner: agent
 depends_on: [E-142]
 touches: [frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/components/admin/cocktails/CocktailEditor.refusal.test.tsx, frontend/src/components/admin/cocktails/IngredientsFields.tsx, frontend/src/components/admin/cocktails/IngredientRowFields.tsx, frontend/src/components/admin/cocktails/cocktailFormSchema.ts, frontend/src/components/admin/cocktails/cocktailFormSchema.test.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/queries/cocktails.deletion.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
@@ -53,7 +53,7 @@ Appliquer la décision du 31 décembre 2026 à la création et à la modificatio
 
 1. Partir uniquement d’un refus HTTP 400 dont une entrée de `details` nomme `preferredBottleIds`. Lire toutes les entrées avec `readUnknownReferences` de [importErrors.ts](../../../frontend/src/services/importErrors.ts), même quand un autre champ apparaît en premier. Conserver le message de C-38 pour les autres champs.
 2. À partir de `line`, retrouver la ligne envoyée et vérifier qu’elle correspond encore à une ligne du brouillon qui contient cette préférence. Si cette correspondance est incertaine, conserver l’erreur sans modifier la recette.
-3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable lors du dernier enregistrement » pour `id: 7`. Ce message parle du dernier essai, pas du stock actuel. Il revient si la préférence refusée est recochée sur cette ligne. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
+3. Sur chaque ligne identifiée, afficher « Bouteille n° 7 introuvable lors du dernier enregistrement » pour `id: 7`. Ce message parle du dernier essai, pas du stock actuel. Il revient si la préférence refusée est recochée sur cette ligne. Si un envoi suivant échoue sans signaler la 7, ou reste sans réponse, afficher « Bouteille n° 7 introuvable lors d’un essai précédent » et garder le retrait possible. Un nouveau refus de la 7 rétablit le premier texte. Chaque préférence de chaque ligne suit sa propre histoire. Employer le numéro de la bouteille indiqué par le serveur. Quand sa case a disparu, proposer « Retirer cette préférence ». Si la case est visible, elle reste le seul contrôle de retrait.
 4. Attendre l’action de l’administrateur pour retirer cette seule préférence de cette seule ligne. Garder les autres choix et toutes les saisies, y compris celles effectuées pendant l’envoi. Ne jamais retirer ni renvoyer automatiquement. Seule une nouvelle action volontaire d’enregistrement soumet le brouillon, par un clic sur Enregistrer ou par un nouvel appui au clavier. La répétition d’Entrée maintenue depuis le bouton de retrait n’en est pas une.
 5. Traduire l’information et le contrôle en français et en anglais. Permettre l’usage au clavier et appliquer la règle de focus d’E-85.
 
@@ -63,13 +63,15 @@ Aucun changement du serveur ni du contrat.
 
 - [ ] Après refus de la 7 sur une ligne identifiable, « Bouteille n° 7 introuvable lors du dernier enregistrement » s’affiche sur cette ligne. Si la case a disparu, « Retirer cette préférence » permet de retirer la 7. Sinon, seule la case permet de la décocher.
 - [ ] Si la 7 est retirée puis recochée sur cette ligne, le même message et la description de sa case reviennent une seule fois, sans envoi ni effet sur les autres lignes.
+- [ ] Après une réponse perdue, un 429 ou un 400 qui ne nomme pas la 7, la ligne affiche « Bouteille n° 7 introuvable lors d’un essai précédent », avec la même commande de retrait et sa description. Un nouveau refus de la 7 rétablit « lors du dernier enregistrement ». Les autres préférences et les autres lignes gardent chacune leur texte. Sans refus préalable, aucun message n’apparaît.
+- [ ] Ce message ne passe jamais à une autre ligne ni à une autre session. Un enregistrement réussi ou un remplacement des lignes l’efface.
 - [ ] La 7 reste dans le brouillon jusqu’au geste de retrait. Après ce geste, l’administrateur peut enregistrer `[8, 9]` sans changer la catégorie ni supprimer la ligne.
 - [ ] Le nom, les quantités, les unités, les autres préférences et les autres lignes restent tels que saisis, y compris ce qui est tapé pendant l’envoi.
 - [ ] Aucun POST ni PUT ne part sans une nouvelle action volontaire d’enregistrement, au clic ou au clavier. Entrée maintenue sur le bouton de retrait ne retire qu’une préférence et n’envoie rien. Un nouvel appui après relâchement garde l’effet habituel du formulaire.
 - [ ] Une ligne ajoutée, supprimée, déplacée ou modifiée pendant l’envoi ne fait jamais changer une autre ligne. Une préférence déjà retirée ne provoque ni modification ni avis de retrait.
 - [ ] Un refus reçu après un changement de session, après la sortie de l’éditeur ou après un remplacement des lignes par une relecture ne modifie aucun brouillon.
 - [ ] Une bouteille absente du stock, vide ou déplacée, une lecture partielle ou en erreur et un refus d’un autre type ne retirent rien et ne signalent aucune préférence refusée.
-- [ ] L’information est annoncée de façon accessible dans les deux langues. Le focus reste sur un contrôle visible quand un élément disparaît.
+- [ ] L’information est annoncée de façon accessible dans les deux langues. Le focus reste sur un contrôle visible quand un élément disparaît. À 375 px, le contour du bouton de retrait est entier quand Tab l’atteint.
 
 ## Tests à ajouter ou adapter
 
@@ -136,3 +138,11 @@ Le test existant « reads the bottles again only for that refusal » de [Cocktai
 - 2026-12-31 — Précision de l’étape 4 et de son critère. L’enregistrement volontaire peut aussi se faire au clavier. Entrée maintenue depuis le bouton de retrait reste exclue. Aucun changement du produit.
 - 2026-12-31 — Question complémentaire au propriétaire. Si le serveur a signalé la bouteille n° 7 puis qu’un nouvel envoi échoue pour une autre raison ou reste sans réponse, que doit afficher la ligne ? (1) Garder le retrait possible avec « Bouteille n° 7 introuvable lors d’un essai précédent ». (2) Masquer l’avertissement et le bouton jusqu’à un nouveau refus concernant la 7. Dans les deux cas, aucun retrait ni renvoi automatique. La décision sur le simple recochage reste inchangée. Aucune option n’est retenue.
 - 2026-12-31 — Passage à `blocked` et `owner: mixed`. Reprise à réception du choix du propriétaire, transmis par la coordination. Le diagnostic du contour en français reste à conclure séparément.
+- 2026-12-31 — Décision complémentaire du propriétaire. Réponse exacte : « Garder le retrait possible et écrire “Bouteille n° 7 introuvable lors d’un essai précédent” (recommandé) ». Condition de reprise remplie, retour à `owner: agent`. L’étape 3 et les critères sont précisés.
+- 2026-12-31 — Essais dans `ece4c931`, avant la correction. 25 des 200 essais échouent. L’ancien essai qui attendait l’effacement après un 400 sur `unitId` est remplacé, car il contredit cette décision. Celui de `CocktailFormPage.test.tsx` attend désormais le texte historique après une réponse perdue.
+- 2026-12-31 — Correction dans `d60261ac`. Chaque préférence refusée retient le numéro du dernier échec qui l’a nommée. Le texte compare ce numéro à celui du dernier échec. En anglais, « Bottle no. 7 was not found during an earlier save attempt ». Un formulaire invalide ou un envoi en attente ne change rien. Si la session a changé, le premier échec reçu ensuite efface les messages de l’ancienne.
+- 2026-12-31 — Préférence décochée pendant un envoi qui la refuse. Elle ne provoque toujours ni modification ni avis. Si elle est recochée ensuite, la ligne affiche « lors du dernier enregistrement », car cette réponse l’a bien signalée.
+- 2026-12-31 — Contour du bouton de retrait. Un contrôle privé de `4e1c5f03` sous Chromium retrouve le bord bas absent en anglais aussi, sur un trajet réel au clavier en modification. Le défaut est intermittent et ne dépend pas de la langue. Le défilement fait entrer le bouton dans la fenêtre, pas son contour de 4 px.
+- 2026-12-31 — Témoin privé sur `4e1c5f03`, même outil, avec `scroll-margin-block: 5px` injecté dans la page. Le contour est entier dans huit arrivées sur huit, contre aucune sans la règle. Le bouton déjà bien visible et l’arrivée par le haut n’ont pas été mesurés. Un seul moteur sans fenêtre, positions préparées par la sonde. Ce témoin ne porte pas sur la classe compilée.
+- 2026-12-31 — Marge ajoutée au seul bouton de retrait dans `046f4cb1`, par la classe `scroll-my-[5px]`, après l’essai de `e7070083` qui échouait. Le CSS produit contient `scroll-margin-block:5px`. jsdom vérifie seulement que ce bouton est le seul à la porter.
+- 2026-12-31 — Restent à faire le contrôle de cette révision sous Chromium, dont le nouveau texte et la marge compilée, un lecteur d’écran, la vérification complète et une nouvelle relecture indépendante. Les critères restent ouverts.
