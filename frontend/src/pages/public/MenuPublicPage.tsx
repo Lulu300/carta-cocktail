@@ -220,15 +220,13 @@ function MenuContent({ menu, slug }: { menu: PublicMenu; slug: string }) {
         onClose={() => setLocationsGroup(null)}
         title={locationsGroup?.name}
         size="sm"
+        className="location-dialog"
       >
         <ul className="space-y-2">
           {locationsGroup?.locations.map((location) => (
-            <li
-              key={location.name}
-              className="flex items-center justify-between px-3 py-2 bg-surface-2 rounded-control"
-            >
-              <span className="text-fg-soft">{location.name}</span>
-              <span className="font-semibold tabular-nums">{location.count}</span>
+            <li key={location.name}>
+              <span>{location.name}</span>
+              <span>{location.count}</span>
             </li>
           ))}
         </ul>
