@@ -642,6 +642,206 @@ describe('which attempt a refused preference refers to', () => {
   });
 });
 
+describe('the session changes in another tab', () => {
+  const SESSION_CHANGES = ['another login', 'a sign-out'] as const;
+  const ATTEMPTS = ['last', 'earlier'] as const;
+
+  /** The other tab writes to the storage they share, then the browser tells this one. */
+  function changeSession(change: (typeof SESSION_CHANGES)[number] = 'another login') {
+    if (change === 'a sign-out') localStorage.removeItem('token');
+    else localStorage.setItem('token', 'replacement');
+    fireEvent(window, new StorageEvent('storage', { key: 'token' }));
+  }
+
+  /** Has these bottles of the first line refused, then loses another save if asked to. */
+  async function refusedIn(page: Page, attempt: (typeof ATTEMPTS)[number], ...ids: number[]) {
+    page.writes.refuse(ids.map((id) => preference(0, id)));
+    await saveInVain(page);
+    if (attempt === 'earlier') {
+      page.writes.lose();
+      await saveInVain(page);
+    }
+    const text = attempt === 'last' ? missing : missingEarlier;
+    ids.forEach((id) => expect(row(0).getByText(text(id))).toBeVisible());
+  }
+
+  describe.each(['creation', 'edition'] as const)('%s', (mode) => {
+    it.each(SESSION_CHANGES.flatMap((change) => ATTEMPTS.map((attempt) => ({ change, attempt }))))(
+      'drops the marks of the $attempt attempt at once, and nothing else, after $change',
+      async ({ change: sessionChange, attempt }) => {
+        const page = await openLines(mode, [7, 8, 9], [9, 7]);
+        const notes = screen.getByRole('textbox', { name: 'Notes' });
+        change(notes, 'Serve cold');
+        await page.readStock(eight, nine);
+        // One without a box, one with it
+        await refusedIn(page, attempt, 7, 8);
+        expect(removeButtons(0)).toHaveLength(1);
+        const before = page.draft();
+        const requests = vi.spyOn(globalThis, 'fetch');
+
+        changeSession(sessionChange);
+        expectNoMark();
+        expect(box(0, 'Tanqueray')).toBeChecked();
+        expect(box(0, 'Tanqueray')).not.toHaveAccessibleDescription();
+        await act(rendered);
+        expect(page.draft()).toEqual(before);
+        expect(page.preferences()).toEqual([
+          [7, 8, 9],
+          [9, 7],
+        ]);
+        expect(notes).toHaveValue('Serve cold');
+        expect(warned()).toBe(true);
+        expect(requests).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it.each(ATTEMPTS)('drops the %s mark hidden by an unticked box', async (attempt) => {
+    const page = await openLines('edition', [7, 8]);
+    await refusedIn(page, attempt, 7);
+    await page.user.click(box(0, 'Beefeater')!);
+    changeSession();
+    await page.user.click(box(0, 'Beefeater')!);
+    expect(box(0, 'Beefeater')).toBeChecked();
+    expect(box(0, 'Beefeater')).not.toHaveAccessibleDescription();
+    expectNoMark();
+  });
+
+  it('shows a refusal of the new session only, dated from its own saves', async () => {
+    const page = await openLines('edition', [7, 8, 9]);
+    await page.readStock(eight, nine);
+    await refusedIn(page, 'last', 7, 9);
+    changeSession();
+    page.writes.fail(429);
+    await saveInVain(page);
+    expectNoMark();
+
+    page.writes.refuse([preference(0, 7)]);
+    await saveInVain(page);
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    expect(screen.getAllByText(/Bottle no\. \d+ was not found/)).toHaveLength(1);
+    // Told again of a session already known
+    fireEvent(window, new StorageEvent('storage', { key: 'token' }));
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    page.writes.lose();
+    await saveInVain(page);
+    expect(row(0).getByText(missingEarlier(7))).toBeVisible();
+    expect(page.preferences()).toEqual([[7, 8, 9]]);
+  });
+
+  it.each(['refused', 'lost'])('ignores a save of the old session %s after it', async (outcome) => {
+    const page = await openLines('edition', [7, 8]);
+    await refusedIn(page, 'last', 7);
+    if (outcome === 'refused')
+      await duringRefusal(page, [preference(0, 7)], async () => changeSession());
+    else {
+      let lose!: () => void;
+      const lost = new Promise<void>((resolve) => {
+        lose = resolve;
+      });
+      server.use(
+        http.put(RECIPE_URL, async () => {
+          await lost;
+          return HttpResponse.error();
+        }),
+      );
+      await page.save();
+      changeSession();
+      expectNoMark();
+      lose();
+      await waitFor(() => expect(button('Save')).toBeEnabled());
+    }
+    expectNoMark();
+    expect(page.preferences()).toEqual([[7, 8]]);
+
+    server.use(
+      http.put(RECIPE_URL, () =>
+        HttpResponse.json(
+          { error: 'Unknown reference', details: [preference(0, 7)] },
+          { status: 400 },
+        ),
+      ),
+    );
+    await page.save();
+    expect(await row(0).findByText(missing(7))).toBeVisible();
+  });
+
+  it('keeps the mark when the session is the same', async () => {
+    const page = await openLines('edition', [7, 8]);
+    await refusedIn(page, 'last', 7);
+    localStorage.setItem('language', 'en');
+    fireEvent(window, new StorageEvent('storage', { key: 'language' }));
+    expect(row(0).getByText(missing(7))).toBeVisible();
+    storeSessionToken('rotated');
+    fireEvent(window, new StorageEvent('storage', { key: 'token' }));
+    expect(row(0).getByText(missing(7))).toBeVisible();
+  });
+
+  it('stops listening once the editor is left', async () => {
+    const listeners = new Set<unknown>();
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation(
+      (...args: Parameters<typeof window.addEventListener>) => {
+        if (args[0] === 'storage') listeners.add(args[1]);
+        add(...args);
+      },
+    );
+    vi.spyOn(window, 'removeEventListener').mockImplementation(
+      (...args: Parameters<typeof window.removeEventListener>) => {
+        if (args[0] === 'storage') listeners.delete(args[1]);
+        remove(...args);
+      },
+    );
+    const page = await openLines('edition', [7, 8]);
+    await refusedIn(page, 'last', 7);
+    // One for the whole editor, however many renders
+    expect(listeners.size).toBe(1);
+    await page.user.click(link('Cocktails'));
+    expect(await screen.findByText('Recipe list')).toBeVisible();
+    expect(listeners.size).toBe(0);
+  });
+
+  describe('with the focus on the removal button', () => {
+    it.each([
+      { target: 'Juniper', stock: [eight, nine], ids: [7, 8, 9] },
+      { target: 'Unit', stock: [], ids: [7, 9] },
+    ])('moves it to $target, on the same line', async ({ target, stock, ids }) => {
+      const page = await openLines('edition', ids, [8, 9]);
+      await page.readStock(...stock);
+      await refusedIn(page, 'last', 7);
+      act(() => removeButtons(0)[0]!.focus());
+      changeSession();
+      expectNoMark();
+      expect(
+        target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target),
+      ).toHaveFocus();
+      expect(page.preferences()).toEqual([ids, [8, 9]]);
+    });
+  });
+
+  it('leaves the focus on any other control', async () => {
+    const page = await openLines('edition', [7, 8], [8, 9]);
+    await page.readStock(eight, nine);
+    await refusedIn(page, 'last', 7, 8);
+    const controls = [
+      screen.getByRole('textbox', { name: 'Notes' }),
+      box(0, 'Tanqueray')!,
+      row(1).getByRole('spinbutton', { name: 'Qty' }),
+    ];
+    for (const [index, control] of controls.entries()) {
+      act(() => control.focus());
+      localStorage.setItem('token', `replacement-${index}`);
+      fireEvent(window, new StorageEvent('storage', { key: 'token' }));
+      expectNoMark();
+      expect(control).toHaveFocus();
+      page.writes.refuse([preference(0, 7), preference(0, 8)]);
+      await saveInVain(page);
+      expect(removeButtons(0)).toHaveLength(1);
+    }
+  });
+});
+
 describe('the lines change while the recipe is being saved', () => {
   it('follows the line when an identical one before it is removed', async () => {
     const page = await openLines('edition', [7, 8], [7, 8]);
