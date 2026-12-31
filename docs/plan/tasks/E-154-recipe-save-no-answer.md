@@ -4,11 +4,11 @@ title: "Enregistrement d’une recette sans réponse : dire que l’issue est in
 phase: E
 lane: frontend
 criticite: basse
-effort: S
-status: blocked
-owner: mixed
+effort: M
+status: todo
+owner: agent
 depends_on: [E-153]
-touches: [frontend/src/queries/cocktails.ts, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
+touches: [frontend/src/queries/cocktails.ts, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/pages/admin/CocktailFormPage.test.tsx, frontend/src/i18n/locales/admin/fr.json, frontend/src/i18n/locales/admin/en.json]
 sources: []
 branch:
 pr:
@@ -20,7 +20,7 @@ Relevé le 31 décembre 2026 pendant un contrôle privé d’[E-153](E-153-refus
 
 [E-25](E-25-login-error-messages.md), [E-50](E-50-restore-network-error-message.md) et [E-55](E-55-backup-export-cut-message.md) ont remplacé ce texte à la connexion, à la restauration et à l’export de sauvegarde. [E-45](E-45-unreachable-server-message.md) traduit les réponses HTTP sans message du backend et laisse volontairement passer une absence de réponse. Aucune ne couvre l’éditeur de recettes.
 
-**Décision en attente.** Le propriétaire doit choisir ce qui se passe au second clic sur « Enregistrer » après une création sans réponse. La question et la condition de reprise sont au Journal.
+**Décision du 31 décembre 2026.** Après une création sans réponse, un nouvel enregistrement du même brouillon avertit du risque de doublon et attend une confirmation avant tout nouvel envoi. La question et la réponse exacte sont au Journal.
 
 ## Problème constaté
 
@@ -54,9 +54,9 @@ Répéter le même PUT n’a pas créé de recette sur le serveur réel. Les lig
 
 ## Ce qu'il faut faire
 
-Ne rien commencer avant la réponse du propriétaire et la fusion d’E-153.
+Ne rien commencer avant la fusion d’E-153 et le recalcul du lot.
 
-### Dans les deux options
+### Message et relecture
 
 1. Remplacer le texte du navigateur par un message traduit, un pour la création et un pour la modification. Il commence par « Aucune réponse reçue », sans conclure sur l’état du serveur, et dit que la recette est peut-être déjà enregistrée. Il n’annonce ni échec ni succès.
 2. Périmer les lectures antérieures à l’envoi, pour que la liste ou la recette ouverte ensuite soit relue. `invalidatesOnError` existe déjà dans `useEntityMutation`.
@@ -69,21 +69,35 @@ Textes proposés, à relire dans la PR :
 | Création | Aucune réponse reçue. La recette est peut-être déjà créée. Vérifiez la liste des cocktails avant d’enregistrer de nouveau. | No response received. The recipe may already have been created. Check the cocktail list before saving again. |
 | Modification | Aucune réponse reçue. Les modifications de la recette sont peut-être déjà enregistrées. | No response received. The changes to the recipe may already have been saved. |
 
-### Selon la décision, en création
+### Confirmation avant un second envoi, en création
 
-- **Option A, demander confirmation.** Au second clic, avertir du risque de doublon et attendre une confirmation avant d’envoyer. Annuler n’envoie rien et garde le brouillon. Ajouter alors `CocktailEditor.tsx` à `touches` et réévaluer l’effort.
-- **Option B, laisser libre.** Le message invite à vérifier la liste. Le second clic envoie directement.
+1. Retenir dans l’éditeur qu’une création est restée sans réponse. Ce risque suit le brouillon, même si la saisie change ensuite. Il cesse quand une création aboutit ou quand l’éditeur est quitté. Un refus reçu au second envoi ne l’efface pas, car il ne dit rien du premier.
+2. Tant que ce risque existe, tout nouvel enregistrement valide ouvre une confirmation qui avertit du doublon possible, qu’il vienne d’un clic ou du clavier. Aucun POST ne part avant une réponse positive et distincte. Demander de nouveau à chaque enregistrement à risque.
+3. Une touche maintenue, un double clic ou une double soumission ne valent pas confirmation et n’ouvrent pas deux questions.
+4. Annuler, par le bouton ou par Échap, n’envoie rien et garde toute la saisie, la photo choisie et la question de sortie. Le focus revient à un contrôle visible de l’éditeur.
+5. Ne rien demander avant une modification. Répéter un PUT n’ajoute pas de recette.
+
+Réutiliser `useConfirm`. Textes proposés, à relire dans la PR :
+
+| | Français | Anglais |
+| --- | --- | --- |
+| Titre | Enregistrer de nouveau cette recette ? | Save this recipe again? |
+| Message | Le premier envoi est resté sans réponse. La recette est peut-être déjà créée. Un nouvel envoi peut créer un doublon. | The first attempt got no response. The recipe may already have been created. Saving again may create a duplicate. |
+| Action | Enregistrer quand même | Save anyway |
 
 ## Critères d'acceptation
 
 - [ ] Sans réponse HTTP, la création et la modification affichent leur message en français et en anglais, jamais le texte du navigateur.
 - [ ] Le message présente l’issue comme inconnue et ne conclut pas sur l’état du serveur.
 - [ ] Aucun renvoi automatique. Une requête ne part qu’après une action volontaire.
+- [ ] Après une création sans réponse, un nouvel enregistrement du même brouillon, au clic ou au clavier, affiche l’avertissement de doublon en français et en anglais. Aucun POST ne part avant une confirmation distincte, puis un seul part.
+- [ ] Entrée maintenue, un double clic ou une double soumission ne confirment jamais et n’envoient rien.
+- [ ] Annuler n’envoie rien et conserve la saisie, la photo et la question de sortie. L’enregistrement suivant demande de nouveau.
+- [ ] La confirmation reste demandée si la saisie change, si le second envoi est refusé ou s’il reste sans réponse. Elle ne l’est ni pour une première création, ni après une création réussie, ni pour une modification.
 - [ ] Toute la saisie est conservée, y compris la photo choisie. « Enregistrer » redevient actif et la question de sortie reste posée.
 - [ ] Après l’échec, ouvrir la liste ou la recette déclenche une nouvelle lecture, même moins de 30 secondes après la précédente. En modification, elle n’efface aucune saisie.
 - [ ] Les réponses HTTP gardent leur message, dont 400 avec ligne et champ, 429, 500 avec message du serveur et 504 sans message.
 - [ ] Une erreur survenue hors de la requête n’est pas présentée comme une absence de réponse.
-- [ ] Le second enregistrement d’une création suit l’option choisie par le propriétaire. Remplacer cette ligne par des critères précis après sa réponse.
 
 ## Tests à ajouter ou adapter
 
@@ -91,7 +105,11 @@ Dans `CocktailFormPage.test.tsx`, avec une API simulée :
 
 - Création et modification sans réponse, dans les deux langues. Vérifier le message, l’absence du texte brut et de tout succès, la saisie et une seule requête.
 - Création ajoutée au magasin simulé, puis réponse perdue. La liste ouverte aussitôt est relue. Prévoir aussi une relecture qui ne contient pas encore la recette, sans annonce d’échec.
-- Second enregistrement en création selon l’option choisie. Pour l’option A, couvrir la confirmation, l’annulation et la touche Entrée.
+- Second enregistrement en création, au clic puis avec Entrée. Compter les POST avant la question, après l’annulation et après la confirmation, et vérifier le corps envoyé. Couvrir l’annulation par Échap, la photo choisie et la question de sortie.
+- Entrée maintenue depuis un champ puis sur la question ouverte, double clic et double soumission. Aucun POST sans confirmation distincte.
+- Second envoi refusé en 400, puis sans réponse. L’enregistrement suivant demande encore. Après une création réussie dont l’éditeur reste ouvert, l’enregistrement suivant est un PUT sans question.
+- Formulaire invalide après une perte. Les erreurs s’affichent sans ouvrir la question.
+- Témoins sans question : première création, création refusée en 400 ou 429, modification sans réponse.
 - Modification écrite dans le magasin simulé, puis réponse perdue. La relecture garde les champs modifiés, comme dans les essais d’E-142.
 - Témoins 400, 429, 500 et 504 inchangés.
 - Le test « reads the bottles again only for that refusal » simule déjà une coupure sans vérifier la notification. Le compléter et garder son contrôle de zéro relecture des bouteilles.
@@ -103,6 +121,9 @@ Dans `CocktailFormPage.test.tsx`, avec une API simulée :
 - **Issue non confirmée.** `isConfirmedRefusal` ne reconnaît qu’une `ApiError` de moins de 500. L’erreur affichée ne doit pas en devenir une, sinon l’éditeur croirait à un refus certain.
 - **E-153.** Un refus 400 est une réponse certaine, qui désigne une bouteille sur sa ligne. L’absence de réponse ne désigne rien et laisse l’issue ouverte. Garder les deux messages séparés et ne pas changer « introuvable lors d’un essai précédent ».
 - **Refus après une perte.** Un 400 au second envoi prouve que ce second envoi est refusé. Il ne dit rien du premier.
+- **Focus de la question.** `ConfirmDialog` donne le focus à l’action de confirmation, sauf avec le ton `danger` qui le donne à « Annuler ». Une touche Entrée encore enfoncée à l’ouverture pourrait donc confirmer. À essayer aussi dans un navigateur, car jsdom ne reproduit pas toute la répétition des touches.
+- **Envoi pendant la question.** L’éditeur bloque déjà un second envoi en cours. Garder ce blocage pendant l’attente de la réponse et capturer la saisie au bon moment, sans perdre une suppression confirmée de bouteille (E-142).
+- **Réponse 502 ou 504.** Son issue peut aussi être inconnue, mais la décision ne porte que sur l’absence de réponse. Garder le comportement actuel et signaler tout besoin d’extension au propriétaire.
 - **Vérifier la liste fait quitter l’éditeur.** Dans l’essai simulé, le lien « Cocktails » ouvre « Quitter cette page ? ». Le texte ne doit pas laisser croire que le brouillon survivra à ce départ.
 - **Départ de la page.** La notification peut s’afficher après avoir quitté l’éditeur. Elle doit se comprendre seule.
 - **Relecture en modification.** Elle peut remplacer la référence de l’éditeur (E-142). Si elle présente un risque, périmer le cache sans relire la recette ouverte.
@@ -118,3 +139,5 @@ Dans `CocktailFormPage.test.tsx`, avec une API simulée :
 - 2026-12-31 — Contrôle privé du serveur sur `d875607b`, Express et SQLite réels. Deux POST identiques créent deux recettes, deux PUT identiques n’en ajoutent aucune. Toutes les réponses ont été reçues, donc ce n’est pas un essai de coupure.
 - 2026-12-31 — Question posée au propriétaire : « Pour E-154, si aucune réponse n’arrive après la création d’une recette, elle peut déjà être enregistrée. Le serveur accepte deux créations identiques. Que faire si tu cliques à nouveau sur “Enregistrer” dans ce brouillon ? » Option A, avertir du risque de doublon et demander confirmation avant un second envoi. Option B, afficher un message invitant à vérifier la liste et laisser le second envoi libre. Aucune réponse à ce jour.
 - 2026-12-31 — Condition de reprise : réponse explicite du propriétaire. Consigner alors son choix, préciser le dernier critère, les tests et `touches`, puis passer à `todo` et `owner: agent`. L’activation attend aussi la fusion d’E-153 et le recalcul du lot.
+- 2026-12-31 — Décision du propriétaire. Réponse exacte : « Avertir du risque de doublon et demander confirmation avant un second envoi (recommandé) ». Condition de reprise remplie, passage à `todo` et `owner: agent`. Les alternatives restent dans la question ci-dessus.
+- 2026-12-31 — Étapes, critères et tests précisés. `CocktailEditor.tsx` rejoint `touches`, car il lance la création et connaît le brouillon. L’effort passe de S à M à cause de la confirmation et de ses cas au clavier. Aucun code écrit. L’activation attend la fusion d’E-153 et le recalcul du lot.
