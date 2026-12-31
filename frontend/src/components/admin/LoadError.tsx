@@ -38,11 +38,11 @@ export default function LoadError({ onRetry, hasData, busy, label }: LoadErrorPr
 interface QueryErrorProps {
   query: UseQueryResult;
   label?: string;
-  retryFocusRef?: React.RefObject<HTMLElement | null>;
+  onKeyboardRetry?: (retry: () => Promise<unknown>) => void;
 }
 
 /** Render alongside cached results, including an empty list, without replacing them. */
-export function QueryError({ query, label, retryFocusRef }: QueryErrorProps) {
+export function QueryError({ query, label, onKeyboardRetry }: QueryErrorProps) {
   if (!query.isError) return null;
   return (
     <div role="alert" aria-label={label}>
@@ -51,11 +51,14 @@ export function QueryError({ query, label, retryFocusRef }: QueryErrorProps) {
         hasData={query.isRefetchError}
         busy={query.isFetching}
         onRetry={(event) => {
-          // A retry removes or disables its button. Move keyboard focus before
-          // fetching so a late response never takes it back from another control.
-          if (event.detail === 0 && document.activeElement === event.currentTarget)
-            retryFocusRef?.current?.focus();
-          void query.refetch({ cancelRefetch: false });
+          const retry = () => query.refetch({ cancelRefetch: false });
+          if (
+            onKeyboardRetry &&
+            event.detail === 0 &&
+            document.activeElement === event.currentTarget
+          )
+            onKeyboardRetry(retry);
+          else void retry();
         }}
       />
     </div>
