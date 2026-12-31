@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { MIMEType } from 'node:util';
 import { onTestFinished, vi } from 'vitest';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import type { DeletionImpact } from '../../types';
@@ -135,7 +137,7 @@ export function rejectNextFetch(reason: unknown): void {
 
 async function readBody(request: Request): Promise<unknown> {
   const text = await request.text();
-  // request.formData() fails on the jsdom File of an upload: a test reads the raw multipart text
+  // Keep the text contract for existing callers. Use captureUploads for binary comparisons.
   if (request.headers.get('Content-Type')?.startsWith('multipart/form-data')) return text;
   return text ? JSON.parse(text) : null;
 }
@@ -181,4 +183,48 @@ export function captureRequest(method: ApiMethod, path: string): CapturedRequest
   );
 
   return { body, count: () => received, url };
+}
+
+interface RawUpload {
+  body: Buffer;
+  contentType: string;
+}
+
+/** Call after captureRequest so the clone is read before any text decoding. */
+export function captureUploads(path: string) {
+  const uploads: RawUpload[] = [];
+  server.use(
+    http.post(path, async ({ request }) => {
+      const body = Buffer.from(await request.clone().arrayBuffer());
+      uploads.push({ body, contentType: request.headers.get('content-type') ?? '' });
+      return undefined;
+    }),
+  );
+  return () => uploads.map(readSingleUpload);
+}
+
+// Node's formData() rejects files under jsdom. Our three endpoints send exactly one
+// file, so strip the outer framing and decode only the headers, even for a CSV.
+function readSingleUpload({ body, contentType }: RawUpload) {
+  const mime = new MIMEType(contentType);
+  const boundary = mime.params.get('boundary');
+  const split = body.indexOf('\r\n\r\n');
+  if (mime.essence !== 'multipart/form-data' || !boundary || split < 0) {
+    throw new Error('Expected multipart form data');
+  }
+  const end = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const headers = body.subarray(0, split).toString();
+  const disposition =
+    /Content-Disposition: form-data; name="([^"]+)"; filename="([^"]+)"\r\nContent-Type: (.+)$/i.exec(
+      headers,
+    );
+  if (
+    !disposition ||
+    !headers.startsWith(`--${boundary}\r\n`) ||
+    !body.subarray(-end.length).equals(end)
+  ) {
+    throw new Error('Expected a single multipart file');
+  }
+  const [, field, name, type] = disposition;
+  return { field, name, type, bytes: new Uint8Array(body.subarray(split + 4, -end.length)) };
 }
