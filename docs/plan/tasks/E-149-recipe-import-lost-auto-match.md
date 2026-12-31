@@ -8,7 +8,7 @@ effort: S
 status: review
 owner: agent
 depends_on: []
-touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts]
+touches: [frontend/src/components/import/ImportCocktailWizard.tsx, frontend/src/components/import/ImportCocktailWizard.test.tsx, e2e/tests/recipe-import.spec.ts, docs/plan/tasks/E-152-recipe-import-replaced-auto-match.md]
 sources: []
 branch: fix/E-149-recipe-import-lost-auto-match
 pr:
@@ -64,3 +64,4 @@ Le 30 décembre 2026 sur `f5e1d301`, avec l’assistant en anglais sous jsdom, u
 - 2026-12-31 — Sur `faac70d0`, les neuf essais passent. Le résumé au repos et la commande de confirmation vérifient les choix effectifs avec le même décompte que Suivant. Aucun changement de contrat, de sélection automatique ni d’attente du stock. Les deux choix volontaires de Maison sont comparés au corps complet de Punch refusé. Pour le n° 1 seul le marqueur explicite change, pour le n° 2 l’identifiant change aussi.
 - 2026-12-31 — Le premier passage élargi a révélé un ancien test qui attendait l’envoi d’une préférence devenue incomplète. Sur `9632d0d3`, deux cas distinguent le retour sans envoi et le détail du refus simulé d’un envoi déjà parti. Les 373 tests ciblés de dix fichiers passent avec un seul worker, ainsi que les types et le format des deux paquets concernés et le lint frontend.
 - 2026-12-31 — Le parcours Playwright anglais du lot retient la lecture du stock jusqu’au résumé et contrôle le focus avant tout geste, puis la navigation, le choix et la confirmation. Il est typé et reste à exécuter. Les contrôles en navigateur en français et anglais au clavier et à la souris, la vérification complète et la relecture indépendante restent à faire. Les cases restent ouvertes.
+- 2026-12-31 — Ajout de la fiche [E-152](E-152-recipe-import-replaced-auto-match.md) à `touches` pour suivre séparément le remplacement d’une proposition complète par une autre au résumé. Déjà observé sur `ddcabbc6`, ce cas ne laisse aucun choix manquant. E-152 reste bloquée dans l’attente de la décision du propriétaire.
