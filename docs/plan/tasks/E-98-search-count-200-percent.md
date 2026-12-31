@@ -5,12 +5,12 @@ phase: E
 lane: frontend
 criticite: basse
 effort: S
-status: todo
+status: in-progress
 owner: agent
 depends_on: [E-108]
 touches: [frontend/src/pages/public/MenuSearchBar.tsx, frontend/src/pages/public/MenuPublicPage.test.tsx, e2e/tests/public-layout.spec.ts]
 sources: ["14-audit.md §S1", "14-audit.md §Accords"]
-branch:
+branch: feature/E-98-search-count-200-percent
 pr:
 ---
 
@@ -61,3 +61,5 @@ Mesuré sur `ee8df55c`, avec la recherche « zzzz » sans résultat, à 375 px e
 
 - 2026-12-23 — Créée pendant E-91, identifiant réservé par le coordinateur.
 - 2026-12-25 — La marge de 14 octets est une mesure historique. Attendre E-108 avant tout ajout au JavaScript public et remesurer le premier chargement sous le plafond de 140 000 octets.
+- 2026-12-31 — Reprise sur `491408ab` après #518, E-108 terminée. Le propriétaire a autorisé ce jour l’essai 1/3 pour cette modification d’affichage à faible risque. Des tests précis y remplacent seulement le passage réel de `verify --targeted`. Le complet sur la tête finale, la CI, les seuils et la relecture indépendante restent obligatoires. Retour aux deux passages si la correction sort de la présentation.
+- 2026-12-31 — Phase préparatoire, sans correction produit ni exécution des essais. Le parcours `public-layout` contrôle désormais à 375 px, à 100 et 200 %, en anglais et en français, ce que couvre le compte, la place de la saisie, l’effacement et la présentation normale. Aucune navigation ni requête ajoutée dans le code, coût réel à relever sur pile. Restent à mesurer avant de corriger les cas des points d’attention et le premier chargement. Dernière valeur connue, relevée pendant E-145, 139 961 octets sur 140 000.

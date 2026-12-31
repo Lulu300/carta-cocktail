@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test, type APIRequestContext } from '../support/test';
 import { ADMIN_STATE_FILE, AdminApi, uniqueName } from '../support/api';
 import { tabKey } from '../support/keyboard';
+import { labelsFor, type Labels } from '../support/labels';
 import { countLines, expectFitsScreen, expectTextFontLoaded, writeText } from '../support/layout';
 
 /** The usual phone size, with a second pass at 320 px for tight layouts. */
@@ -198,6 +199,83 @@ async function expectPhoneHeader(page: Page, signedIn: boolean) {
   }, storedTheme);
   await page.setViewportSize(viewport);
   await page.keyboard.press(tab);
+}
+
+/** What the count of results covers, and whether the field leaves its place or its text no room. */
+async function searchCollisions(page: Page, labels: Labels) {
+  const toolbar = page.locator('.menu-toolbar');
+  const field = toolbar.getByRole('searchbox', { name: labels.search });
+  const box = (await field.boundingBox())!;
+  const count = (await toolbar.locator('[aria-live]').boundingBox())!;
+  const icon = (await toolbar.locator('svg').first().boundingBox())!;
+  const clear = (await toolbar.getByRole('button', { name: labels.clearSearch }).boundingBox())!;
+  const views = (await toolbar.getByRole('group', { name: labels.viewMode }).boundingBox())!;
+  // Where the typed text shows: the field without its borders and padding
+  const { start, end, rem } = await field.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      start: parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+      end: parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight),
+      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  const text = { ...box, x: box.x + start, width: box.width - start - end };
+  const overlap = (a: typeof box, b: typeof box) =>
+    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 &&
+    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5;
+  const checks = {
+    'count over the icon': overlap(count, icon),
+    'count over the typed text': overlap(count, text),
+    'count over the clear button': overlap(count, clear),
+    'count over the view button': overlap(count, views),
+    'field over the view button': overlap(box, views),
+    // An empty area overlaps nothing. Half a rem holds about one letter.
+    'no room for the typed text': text.width < rem / 2,
+  };
+  return Object.entries(checks).flatMap(([name, found]) => (found ? [name] : []));
+}
+
+/** At the normal size, the count stays on one line in the field, before the clear button. */
+async function expectCountInField(field: Locator, count: Locator) {
+  const box = (await field.boundingBox())!;
+  const text = (await count.boundingBox())!;
+  expect(await countLines(count), 'lines of the count').toBe(1);
+  expect(box.height, 'height of the field').toBe(48);
+  expect(box.x + box.width - text.x - text.width, 'space after the count').toBeCloseTo(44, 0);
+  expect(text.y + text.height / 2, 'middle of the count').toBeCloseTo(box.y + box.height / 2, 0);
+}
+
+/**
+ * The count leaves the search usable, without and with a result, at the normal size and with the
+ * text twice as large. The search filters in the page, without a request.
+ */
+async function expectSearchCountFits(page: Page, labels: Labels, cocktailName: string) {
+  const toolbar = page.locator('.menu-toolbar');
+  const field = toolbar.getByRole('searchbox', { name: labels.search });
+  const count = toolbar.locator('[aria-live="polite"]');
+  const before = await page.evaluate(() => document.documentElement.style.fontSize);
+  for (const size of ['', '200%']) {
+    await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+    for (const [query, results] of [
+      ['zzzz', 0],
+      [cocktailName, 1],
+    ] as const) {
+      await field.fill(query);
+      await expect(count).toHaveText(labels.results(results), { useInnerText: true });
+      await expect(count).toBeVisible();
+      const found = await searchCollisions(page, labels);
+      expect(found, `${labels.results(results)}, text at ${size || '100%'}`).toEqual([]);
+      await expectUnclippedText(count);
+      await expectFitsScreen(page);
+      if (size === '') await expectCountInField(field, count);
+    }
+    await toolbar.getByRole('button', { name: labels.clearSearch }).click();
+    await expect(field).toHaveValue('');
+    await expect(field).toBeFocused();
+    await expect(count).toBeEmpty();
+    await expectFitsScreen(page);
+  }
+  await page.evaluate((value) => (document.documentElement.style.fontSize = value), before);
 }
 
 /** The list can extend down the page. Tab must reach every choice without scrolling sideways. */
@@ -477,6 +555,7 @@ test.describe('on a 375 px phone', () => {
     await expectWholeName(cocktailTitle, cocktailName);
     await expect(page.getByTestId('public-cocktails-list-view')).toBeVisible();
     await expectPhoneHeader(page, false);
+    await expectSearchCountFits(page, labelsFor('en'), cocktailName);
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     await expectWholeName(cocktailTitle, cocktailName);
     await expectFitsScreen(page);
@@ -565,6 +644,7 @@ test.describe('on a 375 px phone', () => {
     await expectWholeName(menuTitle, menuName);
     await expectWholeName(page.getByRole('heading', { name: UNBROKEN_SECTION }), UNBROKEN_SECTION);
     await expectFitsScreen(page);
+    await expectSearchCountFits(page, labelsFor('fr'), cocktailName);
 
     await page.getByRole('banner').getByRole('link').click();
     await expectWholeName(menuCard, menuName);
