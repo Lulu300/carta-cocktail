@@ -11,6 +11,7 @@ import {
   type ImportResolutions,
 } from './importResolutions';
 import type { QuantityCorrections } from './quantityCorrections';
+import { replacedMatches } from './recipeBottleChoices';
 
 /** `previewing`: the preview of the current recipe is requested; the wizard sends it. */
 export type CocktailImportStep =
@@ -31,6 +32,10 @@ export interface CocktailImportState {
   resolutions: ImportResolutions;
   /** Occurrences for which a missing bottle was replaced, even if it now has matches. */
   substitutes: ReadonlyMap<string, Bottle | undefined>;
+  /** Bottle choices the idle summary shows, null until this visit has shown any. */
+  shownBottles: ImportResolutions['bottles'] | null;
+  /** Occurrences whose match was replaced in the summary, until the admin chooses. */
+  requiredChoices: ReadonlySet<string>;
   quantityCorrections: QuantityCorrections;
   /** By recipe index: retrying a recipe replaces its result instead of adding one. */
   results: Record<number, ImportResult>;
@@ -55,6 +60,7 @@ export type CocktailImportAction =
   | { type: 'RESOLUTIONS_CHANGED'; resolutions: ImportResolutions; preview: ImportPreviewResponse }
   | { type: 'QUANTITY_CORRECTED'; line: number; value: string }
   | { type: 'NEXT' }
+  | { type: 'SUMMARY_SHOWN'; bottles: ImportResolutions['bottles'] }
   | { type: 'CONFIRM_OK'; cocktail: { id: number; name: string } }
   | ({ type: 'CONFIRM_FAILED' } & ImportRefusal)
   | { type: 'RETRY' }
@@ -75,6 +81,8 @@ export const initialCocktailImportState: CocktailImportState = {
   readsBeforePreview: 0,
   resolutions: emptyResolutions(),
   substitutes: new Map(),
+  shownBottles: null,
+  requiredChoices: new Set(),
   quantityCorrections: {},
   results: {},
   ...NO_ERROR,
@@ -141,6 +149,8 @@ function advance(
     readsBeforePreview: 0,
     resolutions: emptyResolutions(),
     substitutes: new Map(),
+    shownBottles: null,
+    requiredChoices: new Set(),
     quantityCorrections: {},
     ...NO_ERROR,
   };
@@ -172,7 +182,24 @@ function withChoices(
     ];
     substitutes.set(ref.key, options.find((row) => row?.id === choice.existingId) ?? undefined);
   }
-  return { ...state, resolutions, substitutes };
+  // Opening the list of bottles is explicit too, but settles nothing until one is picked
+  const isChosen = (key: string) => {
+    const choice = resolutions.bottles[key];
+    return (
+      choice?.explicit && (choice.action !== 'use_existing' || choice.existingId !== undefined)
+    );
+  };
+  const requiredChoices = new Set([...state.requiredChoices].filter((key) => !isChosen(key)));
+  return { ...state, resolutions, substitutes, requiredChoices };
+}
+
+/** Whether an occurrence key still names the same bottle of the file in a new preview. */
+function sameReferences(previous: ImportPreviewResponse | null, preview: ImportPreviewResponse) {
+  const byKey = (bottles: ImportPreviewResponse['bottles']) =>
+    new Map(bottles.map(({ ref }) => [ref.key, ref]));
+  const before = byKey(previous?.bottles ?? []);
+  const after = byKey(preview.bottles);
+  return (key: string) => after.has(key) && sameContent(before.get(key), after.get(key));
 }
 
 /** A new stock match says nothing about a substitute or a shared creation.
@@ -188,8 +215,7 @@ function bottleChoiceFilter(
     new Map(bottles.map((entry) => [entry.ref.key, entry]));
   const before = byKey(previous);
   const after = byKey(preview);
-  const sameReference = (key: string) =>
-    after.has(key) && sameContent(before.get(key)?.ref, after.get(key)?.ref);
+  const sameReference = sameReferences(previous, preview);
   const shared = new Set<string>();
   for (const [key, choice] of Object.entries(choices)) {
     if (
@@ -247,7 +273,16 @@ export function importCocktailReducer(
       return { ...state, step: 'previewing', ...NO_ERROR };
     case 'PREVIEW_OK':
       return {
-        ...withChoices(state, resolutionsForPreview(state, action.preview), action.preview),
+        ...withChoices(
+          {
+            ...state,
+            requiredChoices: new Set(
+              [...state.requiredChoices].filter(sameReferences(state.preview, action.preview)),
+            ),
+          },
+          resolutionsForPreview(state, action.preview),
+          action.preview,
+        ),
         step: 'resolve',
         preview: action.preview,
         readsBeforePreview: action.readsBeforePreview,
@@ -267,7 +302,17 @@ export function importCocktailReducer(
         quantityCorrections: { ...state.quantityCorrections, [action.line]: action.value },
       };
     case 'NEXT':
-      return state.step === 'resolve' ? { ...state, step: 'confirm' } : state;
+      return state.step === 'resolve' ? { ...state, step: 'confirm', shownBottles: null } : state;
+    case 'SUMMARY_SHOWN': {
+      if (state.step !== 'confirm') return state;
+      const replaced = replacedMatches(state.shownBottles ?? {}, action.bottles);
+      if (replaced.length === 0) return { ...state, shownBottles: action.bottles };
+      return {
+        ...state,
+        step: 'resolve',
+        requiredChoices: new Set([...state.requiredChoices, ...replaced]),
+      };
+    }
     case 'CONFIRM_OK': {
       const results = withResult(state, {
         name: action.cocktail.name,

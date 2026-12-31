@@ -67,12 +67,28 @@ function invalidatedChoice(
     return { action: 'use_existing', explicit: true };
 }
 
+/** Occurrences whose automatic match gave way to another bottle or to a creation.
+ * A match that became ambiguous has no proposal left and is already incomplete. */
+export function replacedMatches(
+  before: ImportResolutions['bottles'],
+  after: ImportResolutions['bottles'],
+): string[] {
+  return Object.keys(before).filter((key) => {
+    const shown = before[key];
+    const proposal = after[key];
+    if (shown?.action !== 'use_existing' || shown.explicit) return false;
+    if (!proposal || proposal.explicit) return false;
+    return proposal.action === 'create' || proposal.existingId !== shown.existingId;
+  });
+}
+
 /** Derive both the displayed matches and the payload from the same category choices.
  * The server independently checks them in its transaction. */
 export function recipeBottleChoices(
   preview: ImportPreviewResponse,
   resolutions: ImportResolutions,
   lists: ImportReferenceLists,
+  requiredChoices: ReadonlySet<string> = new Set(),
 ) {
   const targets = bottleDestinations(preview, resolutions, lists);
   const destination = ({ ref }: BottleMatch) => targets.get(ref.categoryName.toLowerCase());
@@ -145,6 +161,10 @@ export function recipeBottleChoices(
         choices[ref.key] = lost;
         invalidated[ref.key] = lost;
       } else choices[ref.key] = manual;
+    } else if (requiredChoices.has(ref.key) && choices[ref.key]) {
+      // Offer the proposal without selecting it. Like a lost choice, an incomplete
+      // action blocks the import, but only the admin's click makes it explicit.
+      choices[ref.key] = { action: 'use_existing' };
     }
     if (choices[ref.key]?.action === 'create') creations.push(entry);
   }

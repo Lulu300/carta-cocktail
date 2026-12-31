@@ -1476,6 +1476,48 @@ describe('ImportEntityRow - status presentation (E-104)', () => {
     expect(unitNotice).toHaveClass('text-danger');
   });
 
+  it.each([
+    {
+      proposal: 'another bottle',
+      stock: [{ id: 2, name: 'Havana 3', category: { name: 'Rhum' } }],
+      button: 'Use existing',
+      chosen: { action: 'use_existing', existingId: 2 },
+    },
+    {
+      proposal: 'a creation',
+      stock: [],
+      button: 'Create',
+      chosen: createResolution('bottles', missingBottle),
+    },
+  ])('waits for a click on $proposal while the choice is required', async (test) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const [match] = test.stock;
+    render(
+      <Harness
+        entity={
+          match ? { ...missingBottle, status: 'matched', existingMatch: match } : missingBottle
+        }
+        type="bottles"
+        existingOptions={test.stock}
+        initial={{ action: 'use_existing' }}
+        onChange={onChange}
+      />,
+    );
+    const header = screen.getByRole('button', { name: /^Havana 3/ });
+    expectRowStatus(header, 'danger', 'Choice required');
+    if (header.getAttribute('aria-expanded') === 'false') await user.click(header);
+    const button = screen.getByRole('button', { name: test.button });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText('Existing entry')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(button);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(test.chosen);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(header).not.toHaveAccessibleName(/Choice required/);
+  });
+
   it('shows French labels without relying on colour alone', async () => {
     await i18n.changeLanguage('fr');
     const user = userEvent.setup();
