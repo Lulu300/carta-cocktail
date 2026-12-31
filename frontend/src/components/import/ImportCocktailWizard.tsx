@@ -119,6 +119,8 @@ function useRecipeDraft() {
   const unfinished =
     state.recipes.length > 0 && state.step !== 'success' && state.step !== 'batchSummary';
   const [reading, setReading] = useState(false);
+  // Kept with the selection: the upload step unmounts while the next ones are shown.
+  const [ignoredFiles, setIgnoredFiles] = useState<string[]>([]);
   // Only a new choice can cancel an approved navigation. A preview or a
   // response for another recipe in the batch can also arrive while leaving.
   const [revision, edited] = useReducer((version: number) => version + 1, 0);
@@ -130,14 +132,16 @@ function useRecipeDraft() {
   };
   const upload = {
     recipes: state.recipes,
+    ignoredFiles,
     onReading: (pending: boolean) => {
       if (pending) edited();
       if (!unfinished) setReading(pending);
     },
     replaceSelection: (apply: () => void) => discard(apply, true),
-    onLoaded: (recipes: CocktailExportFormat[]) => {
+    onLoaded: (recipes: CocktailExportFormat[], ignored: string[]) => {
       // Finishing the first read does not supersede a question about that file.
       dispatch({ type: 'LOADED', recipes });
+      setIgnoredFiles(ignored);
     },
     onNext: () => dispatch({ type: 'PREVIEW_REQUESTED' }),
   };
