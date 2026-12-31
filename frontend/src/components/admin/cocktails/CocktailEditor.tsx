@@ -16,7 +16,6 @@ import { useTranslation } from 'react-i18next';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { useBottleDeletions } from '../../../queries/bottles';
 import { isStaleRecipe, readUnknownReferences } from '../../../services/importErrors';
-import { readSessionToken, sessionGeneration } from '../../../services/sessionToken';
 import type {
   Cocktail,
   CocktailAvailability,
@@ -25,6 +24,7 @@ import type {
   UpdatedCocktail,
 } from '../../../types';
 import {
+  currentLogin,
   useCocktailReads,
   useCreateCocktail,
   useSetCreatedCocktailData,
@@ -85,12 +85,6 @@ interface CocktailEditorProps {
   /** The last read of the cocktail failed: what the form shows may be outdated. */
   hasReadFailed?: boolean;
   onReread?: () => void;
-}
-
-function currentLogin(): number {
-  // Reading the token first notices a login replaced by another tab.
-  readSessionToken();
-  return sessionGeneration;
 }
 
 /** The rows as they were when Save was clicked, and the login that sent them. */
@@ -307,19 +301,26 @@ function useDraftVersion(initial: string | undefined) {
     current.current = next;
     return true;
   }, []);
-  return { current, left, moveTo };
+  const readmit = useCallback((version: string) => left.current.delete(version), []);
+  return { current, left, moveTo, readmit };
 }
 
-function useRecipeForm(cocktail?: CocktailDetail) {
+function useRecipeForm(cocktail: CocktailDetail | undefined, onReread: () => void) {
   // The POST can finish before history restores and replaces the creation entry.
   const recipeId = useRef(cocktail?.id);
   const values = useMemo(() => (cocktail ? fromCocktail(cocktail) : undefined), [cocktail]);
-  const { started, completed: read } = useCocktailReads(cocktail);
+  const { started, settled, completed: read, sameLogin } = useCocktailReads(cocktail);
+  const readAgain = useEffectEvent(onReread);
   const deletions = useBottleDeletions();
-  const { current: version, left: leftVersions, moveTo } = useDraftVersion(cocktail?.recipeVersion);
+  const {
+    current: version,
+    left: leftVersions,
+    moveTo,
+    readmit,
+  } = useDraftVersion(cocktail?.recipeVersion);
   const [followed, setFollowed] = useState(0);
   const [conflict, setConflict] = useState<RecipeConflict>();
-  // Set by a refusal until a read started after it shows what the recipe became.
+  // Set by a refusal to the last read before it, until a later one shows what the recipe became.
   const [staleAfter, setStaleAfter] = useState<number>();
   const [baseline, setBaseline] = useState(values ?? EMPTY_COCKTAIL_FORM);
   // Only an accepted detail can become the exit reference. Two removals
@@ -432,10 +433,25 @@ function useRecipeForm(cocktail?: CocktailDetail) {
       return;
     }
     const failed = failedSubmission.current;
-    setStaleAfter((after) => (after !== undefined && read > after ? undefined : after));
+    const isAfterRefusal = staleAfter !== undefined && read > staleAfter;
+    if (isAfterRefusal) {
+      // The previous login may have read the recipe before a backup was restored.
+      if (!sameLogin) {
+        readAgain();
+        return;
+      }
+      setStaleAfter(undefined);
+      // The server has just refused the version of the draft: what it holds since then is the
+      // recipe, even if a backup brought back a version left here, or undid a deletion.
+      readmit(cocktail.recipeVersion);
+      deletions.forgetChangeOf(cocktail.recipeVersion);
+    }
     const isOutdated = leftVersions.current.has(cocktail.recipeVersion);
     const isNewer = !isOutdated && cocktail.recipeVersion !== version.current;
-    if (isNewer && !canTakeOver(getValues(), original, values, failed)) {
+    if (!isOutdated && !canTakeOver(getValues(), original, values, failed)) {
+      // One version holds one recipe: this read mixed the version with newer lines. As a
+      // reference, they would hide the change from the admin. The next save tells about it.
+      if (!isNewer && !isAfterRefusal) return;
       // Nothing enters the draft before the admin compares. Exits compare
       // it with what is saved now.
       acceptReference(values, false, original);
@@ -471,6 +487,10 @@ function useRecipeForm(cocktail?: CocktailDetail) {
     version,
     leftVersions,
     moveTo,
+    readmit,
+    deletions,
+    staleAfter,
+    sameLogin,
   ]);
 
   /** Goes on from the recipe now saved, with its value for these fields. Nothing is sent. */
@@ -496,8 +516,10 @@ function useRecipeForm(cocktail?: CocktailDetail) {
   ) {
     writing.current = undefined;
     refusals.record(error, rows);
-    // A deletion confirmed since may already have explained the refusal.
-    if (isStaleRecipe(error) && sentVersion === version.current) setStaleAfter(after);
+    // A deletion confirmed since may already have explained the refusal. Any read still on its way
+    // was cancelled for the one the refusal asked for.
+    if (isStaleRecipe(error) && sentVersion === deletions.followRecipe(version.current))
+      setStaleAfter(settled.current);
     if (id === undefined) return;
     const refused = isConfirmedRefusal(error);
     if (refused && !failedSubmission.current && !deleted.size) return;
@@ -636,7 +658,7 @@ export default function CocktailEditor({
     conflict,
     isStale,
     settleConflict,
-  } = useRecipeForm(cocktail);
+  } = useRecipeForm(cocktail, onReread);
   const {
     control,
     register,

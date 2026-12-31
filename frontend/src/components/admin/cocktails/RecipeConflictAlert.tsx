@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocalizedName } from '../../../hooks/useLocalizedName';
 import type { CocktailDetail, CocktailIngredient } from '../../../types';
+import { stopHeldEnter } from '../../../utils/heldEnter';
 import { formatUnitQuantity } from '../../../utils/unitConverter';
 import Alert from '../../ui/Alert';
 import Button from '../../ui/Button';
@@ -130,6 +131,7 @@ function Choices({ conflict, draft, onResume, onDiscard }: ChoicesProps) {
         <Button
           size="sm"
           disabled={!isDecided}
+          onKeyDown={stopHeldEnter}
           onClick={() =>
             onResume(
               differences
@@ -140,7 +142,7 @@ function Choices({ conflict, draft, onResume, onDiscard }: ChoicesProps) {
         >
           {t('cocktails.conflict.resume')}
         </Button>
-        <Button variant="secondary" size="sm" onClick={onDiscard}>
+        <Button variant="secondary" size="sm" onKeyDown={stopHeldEnter} onClick={onDiscard}>
           {t('cocktails.conflict.discard')}
         </Button>
       </div>

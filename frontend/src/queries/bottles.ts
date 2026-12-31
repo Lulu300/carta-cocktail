@@ -90,6 +90,10 @@ function createDeletions(client: QueryClient) {
       for (let next; current && (next = versions.get(current));) current = next;
       return current;
     },
+    /** A backup undid the deletion: this version is the stored one again. */
+    forgetChangeOf(version: string) {
+      versions.delete(version);
+    },
     confirm(id: number, recipes: readonly RecipeChange[] = []) {
       for (const recipe of recipes) versions.set(recipe.previousVersion, recipe.version);
       if (!stop) watchStock();

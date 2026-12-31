@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { cocktails as cocktailsApi } from '../services/api';
 import { isStaleRecipe, readForeignPreferences } from '../services/importErrors';
+import { readSessionToken, sessionGeneration } from '../services/sessionToken';
 import type {
   Cocktail,
   CocktailDetail,
@@ -38,25 +39,47 @@ export function useCocktail(id: number | undefined): UseQueryResult<CocktailDeta
   });
 }
 
+export function currentLogin(): number {
+  // Reading the token first notices a login replaced by another tab.
+  readSessionToken();
+  return sessionGeneration;
+}
+
 // Like useBottleReads, count reads when they start. A GET already in flight
 // at dispatch cannot settle a lost PUT. Local cache edits are not reads.
 export function useCocktailReads(detail?: CocktailDetail) {
   const cache = useQueryClient().getQueryCache();
   const id = detail?.id;
   const started = useRef(0);
-  const [last, setLast] = useState<{ data: unknown; number: number }>();
+  const settled = useRef(0);
+  const [last, setLast] = useState<{ data: unknown; number: number; sameLogin: boolean }>();
   useLayoutEffect(() => {
     if (id === undefined) return;
     const query = cache.find({ queryKey: qk.cocktail(id) });
+    let login = currentLogin();
     return cache.subscribe((event) => {
       if (event.type !== 'updated' || event.query !== query) return;
-      if (event.action.type === 'fetch') started.current++;
-      if (event.action.type === 'success' && !event.action.manual)
-        setLast({ data: query.state.data, number: started.current });
+      if (event.action.type === 'fetch') {
+        started.current++;
+        login = currentLogin();
+      }
+      if (event.action.type === 'success' && !event.action.manual) {
+        settled.current = started.current;
+        const sameLogin = login === currentLogin();
+        setLast({ data: query.state.data, number: started.current, sameLogin });
+      }
     });
   }, [cache, id]);
   // The cache can notify before the form receives the new detail.
-  return { started, completed: last && last.data === detail ? last.number : 0 };
+  const completed = last && last.data === detail ? last : undefined;
+  return {
+    started,
+    /** The last read that ended, even before the form receives it. */
+    settled,
+    completed: completed?.number ?? 0,
+    /** Whether that read began and ended with the same login. */
+    sameLogin: completed?.sameLogin ?? true,
+  };
 }
 
 /**

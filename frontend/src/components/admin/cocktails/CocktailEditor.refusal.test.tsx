@@ -20,7 +20,15 @@ import { clearToasts } from '../../../test/feedback';
 import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
 import { server } from '../../../test/msw/server';
 import { act, fireEvent, screen, waitFor, within } from '../../../test/test-utils';
-import { button, change, link, openPage, recipe, warned } from '../../../test/unsavedChanges';
+import {
+  button,
+  change,
+  link,
+  openPage,
+  recipe,
+  resumeDraft,
+  warned,
+} from '../../../test/unsavedChanges';
 import type { CocktailDetail, CocktailInput } from '../../../types';
 import type { CocktailFormValues } from './cocktailFormSchema';
 
@@ -987,22 +995,26 @@ describe('an outdated refusal', () => {
     expect(otherWrite.count()).toBe(0);
   });
 
+  // A recipe saved elsewhere has another version, and leaves the rows as they are (C-102)
+  const elsewhere = { ...drink(line(0, [8])), recipeVersion: 'changed-elsewhere' };
+
   it.each([
-    { read: 'the same recipe', detail: drink(line(0, [7, 8])), marked: true },
-    { read: 'another recipe', detail: drink(line(0, [8])), marked: false },
-  ])('after $read was read before it, is tied: $marked', async ({ detail, marked }) => {
+    { read: 'the same recipe', detail: drink(line(0, [7, 8])), asks: false },
+    { read: 'another recipe', detail: elsewhere, asks: true },
+  ])('is tied to its row after $read was read before it', async ({ detail, asks }) => {
     const page = await openLines('edition', [7, 8]);
     await page.user.click(box(0, 'Juniper')!);
     await page.readStock(eight, nine);
     await duringRefusal(page, [preference(0, 7)], () => page.readRecipe(detail));
 
-    // Rows read again are new rows: the notification stays, nothing else is touched
+    // The notification stays, nothing else is touched
     expect(screen.getByText(REFUSAL)).toBeVisible();
-    expect(removeButtons(0)).toHaveLength(marked ? 1 : 0);
+    expect(removeButtons(0)).toHaveLength(1);
     expect(page.preferences()).toEqual([[7, 8, 9]]);
     expect(page.writes.preferences()).toEqual([[[7, 8, 9]]]);
 
-    // Another click on Save ties the new refusal to the rows now on screen
+    // Another click on Save ties the new refusal to the rows still on screen
+    if (asks) await resumeDraft(page.user, 'Keep mine');
     clearToasts();
     page.writes.refuse([preference(0, 7)]);
     await page.save();
@@ -1012,16 +1024,19 @@ describe('an outdated refusal', () => {
     expect(page.writes.preferences()).toHaveLength(2);
   });
 
-  it('is dropped when the lines are read again after it', async () => {
+  it('is dropped when the lines saved elsewhere replace its row', async () => {
     const page = await openLines('edition', [7, 8]);
     await page.user.click(box(0, 'Juniper')!);
     page.writes.refuse([preference(0, 7)]);
     await page.save();
     expect(await row(0).findByText(missing(7))).toBeVisible();
     await settled();
-    await page.readRecipe(drink(line(0, [8])));
-    expectNoMark();
+    await page.readRecipe(elsewhere);
+    expect(row(0).getByText(missing(7))).toBeVisible();
     expect(page.preferences()).toEqual([[7, 8, 9]]);
+    await resumeDraft(page.user, 'Take the saved one');
+    expectNoMark();
+    expect(page.preferences()).toEqual([[8]]);
     expect(page.writes.preferences()).toHaveLength(1);
   });
 });
