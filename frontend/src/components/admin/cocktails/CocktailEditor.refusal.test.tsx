@@ -19,7 +19,7 @@ import {
 import { clearToasts } from '../../../test/feedback';
 import { captureRequest, mockApiError, mockApiResponse } from '../../../test/msw/utils';
 import { server } from '../../../test/msw/server';
-import { act, screen, waitFor, within } from '../../../test/test-utils';
+import { act, fireEvent, screen, waitFor, within } from '../../../test/test-utils';
 import { button, change, link, openPage, recipe, warned } from '../../../test/unsavedChanges';
 import type { CocktailDetail, CocktailInput } from '../../../types';
 import type { CocktailFormValues } from './cocktailFormSchema';
@@ -764,37 +764,102 @@ describe('accessibility', () => {
     },
   );
 
-  // user-event repeats keydown and keypress on the newly focused control, as a held key does.
-  // Whether a browser then submits the form is checked separately.
-  it.each([
+  /** What each press of Enter did: its target, whether it repeats, and if the row stopped it. */
+  function recordEnter() {
+    const presses: { target: EventTarget | null; repeat: boolean; stopped: boolean }[] = [];
+    const record = ({ key, target, repeat, defaultPrevented }: KeyboardEvent) => {
+      if (key === 'Enter') presses.push({ target, repeat, stopped: defaultPrevented });
+    };
+    window.addEventListener('keydown', record);
+    onTestFinished(() => window.removeEventListener('keydown', record));
+    return presses;
+  }
+
+  // Chromium submits the form from the box and from the unit alike. user-event only does it from
+  // the box, so the cancelled event is what proves the fix for the unit.
+  describe.each([
     { target: 'Juniper', stock: [eight, nine], ids: [7, 8, 9], kept: [8, 9] },
     { target: 'Unit', stock: [], ids: [7, 9], kept: [9] },
-  ])(
-    'removes one preference and sends nothing while Enter is held down, focus on $target',
-    async ({ target, stock, ids, kept }) => {
+  ])('Enter on the removal button, focus on $target', ({ target, stock, ids, kept }) => {
+    async function focusRemoval() {
       const page = await refused(ids, stock);
       const control = removeButtons(0)[0]!;
-      const submitted = vi.fn();
-      control.closest('form')!.addEventListener('submit', submitted);
-      const pressed: unknown[] = [];
-      const record = (event: KeyboardEvent) => pressed.push([event.target, event.repeat]);
-      document.addEventListener('keydown', record, true);
-      onTestFinished(() => document.removeEventListener('keydown', record, true));
+      const presses = recordEnter();
       act(() => control.focus());
-      await page.user.keyboard('{Enter>2/}');
+      const neighbour = () =>
+        target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target)!;
+      return { page, control, presses, neighbour };
+    }
 
-      const neighbour =
-        target === 'Unit' ? row(0).getByRole('combobox', { name: target }) : box(0, target);
-      expect(pressed).toEqual([
-        [control, false],
-        [neighbour, true],
-      ]);
+    it('removes one preference and sends nothing while the key is held down', async () => {
+      const { page, control, presses, neighbour } = await focusRemoval();
+      await page.user.keyboard('{Enter>4/}');
+
+      const repeated = { target: neighbour(), repeat: true, stopped: true };
+      expect
+        .soft(presses)
+        .toEqual([
+          { target: control, repeat: false, stopped: false },
+          repeated,
+          repeated,
+          repeated,
+        ]);
       expect(page.preferences()).toEqual([kept]);
-      expect.soft(submitted).not.toHaveBeenCalled();
       expect.soft(page.writes.preferences()).toEqual([[ids]]);
-      expect(neighbour).toHaveFocus();
-    },
-  );
+      expect(neighbour()).toHaveFocus();
+    });
+
+    it('leaves the next press to the form once the key is released', async () => {
+      const { page, presses, neighbour } = await focusRemoval();
+      await page.user.keyboard('{Enter>2/}');
+      expect.soft(page.writes.preferences()).toEqual([[ids]]);
+      const sent = page.writes.preferences().length;
+      presses.length = 0;
+      await page.user.keyboard('{Enter}');
+      expect(presses.map(({ stopped }) => stopped)).toEqual([false]);
+      if (target === 'Unit') return;
+      await waitFor(() => expect(page.writes.preferences()).toHaveLength(sent + 1));
+      expect(page.writes.preferences().at(-1)).toEqual([kept]);
+      expect(neighbour()).toBeInTheDocument();
+    });
+
+    it('still saves with Enter on the Save button', async () => {
+      const { page } = await focusRemoval();
+      await page.user.keyboard('{Enter}');
+      page.writes.accept(drink(line(0, kept)));
+      act(() => button('Save').focus());
+      await page.user.keyboard('{Enter}');
+      expect(await screen.findByText('Recipe list')).toBeVisible();
+      expect(page.writes.preferences()).toEqual([[ids], [kept]]);
+    });
+  });
+
+  it('removes nothing with a key held down since another control', async () => {
+    const page = await refused([7, 8], allBottles);
+    const presses = recordEnter();
+    act(() => box(0, 'Beefeater')!.focus());
+    // The stock swaps the box for the button under a key already down
+    await page.readStock(eight, nine);
+    const control = removeButtons(0)[0]!;
+    expect(control).toHaveFocus();
+    fireEvent.keyDown(control, { key: 'Enter', repeat: true });
+    expect(presses).toEqual([{ target: control, repeat: true, stopped: true }]);
+    expect(page.preferences()).toEqual([[7, 8]]);
+  });
+
+  it('leaves Enter alone elsewhere, held down or composing', async () => {
+    const page = await refused([7, 8], [eight, nine]);
+    const presses = recordEnter();
+    const quantity = row(0).getByRole('spinbutton', { name: 'Qty' });
+    const notes = screen.getByRole('textbox', { name: 'Notes' });
+    fireEvent.keyDown(quantity, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(notes, { key: 'Enter', isComposing: true });
+    act(() => removeButtons(0)[0]!.focus());
+    await page.user.keyboard('{Enter}');
+    fireEvent.keyDown(notes, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(notes, { key: 'Enter', repeat: true });
+    expect(presses.map(({ stopped }) => stopped)).toEqual([false, false, false, false, false]);
+  });
 
   it('does not move the focus, which could scroll the page, after a click', async () => {
     const page = await refused([7, 8], [eight, nine]);
