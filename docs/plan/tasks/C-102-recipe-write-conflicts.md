@@ -5,12 +5,12 @@ phase: C
 lane: backend
 criticite: moyenne
 effort: L
-status: todo
+status: in-progress
 owner: agent
 depends_on: [C-76, E-108]
 touches: [backend/src/routes/cocktails.ts, backend/src/validation/cocktails.ts, backend/src/services/cocktail/cocktailService.ts, backend/src/services/cocktail/includes.ts, backend/src/services/recipeDefectsService.ts, backend/src/services/deletionService.ts, backend/prisma/schema.prisma, backend/prisma/migrations/, backend/src/contracts/frontendTypes.ts, backend/src/mcp/catalog.ts, backend/src/mcp/__snapshots__/tools.json, backend/src/i18n/, frontend/src/types/generated.ts, frontend/src/types/index.ts, frontend/src/services/api.ts, frontend/src/queries/cocktails.ts, frontend/src/components/admin/cocktails/CocktailForm.tsx, frontend/src/components/admin/cocktails/CocktailEditor.tsx, frontend/src/i18n/locales/admin/, e2e/tests/recipe-conflict.spec.ts, docs/operations.md]
 sources: ["14-audit.md §S3", "14-audit.md §BE-11", "14-audit.md §Accords"]
-branch:
+branch: feature/C-102-recipe-write-conflicts
 pr:
 ---
 
@@ -43,3 +43,4 @@ Ne pas étendre le contrat à toute écriture ciblée. Appliquer les règles `br
 ## Journal
 
 - 2026-12-25 — Fiche issue de l’audit du 24 décembre (S3, BE-11, Accords).
+- 2026-12-31 — Activation sur `491408ab` (#518), après contrôle par la coordination des prérequis, des points d’attention et des PR ouvertes. C-102 a seule le schéma Prisma. Travail local uniquement, sans pile, navigateur ni publication.
