@@ -331,6 +331,8 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await dialog.getByRole('button', { name: 'Use existing' }).first().click();
   await dialog.getByLabel('Existing entry').first().selectOption(String(rum.id));
   await expect(maison).toContainText('Match found');
+  await maison.click();
+  await expect(maison).toHaveAttribute('aria-expanded', 'false');
   await dialog.getByLabel(/Capacity/).fill('800');
   await checkDoubleClickNext(page, `Confirm · ${second}`, posts, 1);
   await next.click();
@@ -355,18 +357,46 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
     },
   });
   expect(posts[1]).toMatchObject(expectedPunch(original.id));
-  await tabInDialogTo(page, refresh);
-  await page.keyboard.press('Enter');
+  const mappedBottle = dialog.getByRole('listitem').filter({ hasText: brand });
+  const sameDialog = await dialog.elementHandle();
+  // Hold just this read. The new preview can still use the cached, unique match.
+  let releaseStock!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseStock = resolve;
+  });
+  await page.route(
+    '**/api/bottles',
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await tabInDialogTo(page, refresh);
+    await Promise.all([page.waitForRequest('/api/bottles'), page.keyboard.press('Enter')]);
+    await expect(maison).toContainText('Match found');
+    await expectStepFocus(page, `Check the ingredients · ${second}`, next);
+    await tabInDialogTo(page, next);
+    await page.keyboard.press('Enter');
+    await expectStepFocus(page, `Confirm · ${second}`, confirm);
+    await expect(mappedBottle).toContainText(new RegExp(`#${original.id}$`));
+    await tabInDialogTo(page, confirm);
+    expect(posts).toHaveLength(2);
+  } finally {
+    releaseStock();
+  }
 
   await expect(maison).toContainText('Choice required');
-  await expectStepFocus(page, `Check the ingredients · ${second}`);
+  expect(await dialog.evaluate((current, previous) => current === previous, sameDialog)).toBe(true);
+  await expectStepFocus(page, `Check the ingredients · ${second}`, maison);
+  expect(posts).toHaveLength(2);
   await expect(next).toBeDisabled();
   await expect(dialog.getByLabel('Existing entry').first()).toHaveValue(String(rum.id));
   await expect(dialog.getByLabel(/Capacity/)).toHaveValue('800');
 
   // Enter and Space fold and unfold the row, which keeps the focus
   await tabInDialogTo(page, maison);
-  // Folded if the preview came before the refreshed stock: the bottle was still a match (E-86)
   const wasOpen = (await maison.getAttribute('aria-expanded')) === 'true';
   for (const [key, isOpen] of [
     ['Enter', !wasOpen],
@@ -380,17 +410,22 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
 
   // Tab reaches the list. Its option is set by Playwright: the keys of a native list depend on
   // the system, so this journey does not cover them
-  const choice = dialog.getByLabel('Existing entry').last();
+  const choice = maison.locator('..').getByLabel('Existing entry');
   await expect(choice).toHaveValue('');
+  for (const id of [original.id, namesake.id]) {
+    await expect(choice.getByRole('option', { name: new RegExp(`#${id}$`) })).toHaveCount(1);
+  }
   await tabInDialogTo(page, choice);
   await choice.selectOption(String(namesake.id));
   await expect(choice).toBeFocused();
+  await expect(choice.locator('option:checked')).toHaveText(new RegExp(`#${namesake.id}$`));
   await expect(maison).toContainText('Choice made');
   await tabInDialogTo(page, next);
   await page.keyboard.down('Enter');
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
   await expectStepFocus(page, `Confirm · ${second}`, confirm);
+  await expect(mappedBottle).toContainText(new RegExp(`#${namesake.id}$`));
   await tabInDialogTo(page, confirm);
   expect(posts).toHaveLength(2);
   await page.keyboard.press('Enter');
@@ -398,6 +433,12 @@ test('refreshing a recipe of a batch asks again for the bottle in doubt and keep
   await expect(dialog.getByText('Batch import complete')).toBeVisible();
   expect(posts).toHaveLength(3);
   expect(posts[2]).toMatchObject(expectedPunch(namesake.id));
+  expect(posts[2]).toMatchObject({
+    resolutions: { bottleOccurrences: { 0: { action: 'use_existing', explicit: true } } },
+  });
+  await expect(
+    dialog.getByRole('listitem').filter({ hasText: water }).getByRole('link', { name: 'Edit' }),
+  ).toBeVisible();
   const imported = dialog.getByRole('listitem').filter({ hasText: punch });
   await expectStepFocus(
     page,
