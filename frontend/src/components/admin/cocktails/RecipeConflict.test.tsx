@@ -6,6 +6,7 @@ import i18n from '../../../i18n';
 import { useDeleteBottle } from '../../../queries/invalidate';
 import { qk } from '../../../queries/keys';
 import { createQueryClient } from '../../../queries/queryClient';
+import { storeSessionToken } from '../../../services/sessionToken';
 import { axe } from '../../../test/axe';
 import {
   buildBottle,
@@ -19,7 +20,7 @@ import { clearToasts } from '../../../test/feedback';
 import { getFileInput } from '../../../test/fileInput';
 import { server } from '../../../test/msw/server';
 import { mockApiResponse } from '../../../test/msw/utils';
-import { act, screen, waitFor, within } from '../../../test/test-utils';
+import { act, fireEvent, screen, waitFor, within } from '../../../test/test-utils';
 import { button, change, link, openPage, recipe, warned } from '../../../test/unsavedChanges';
 import type { CocktailDetail, CocktailUpdateInput } from '../../../types';
 
@@ -65,6 +66,10 @@ interface FakeApi {
   /** Saves the next recipe, but loses its answer. */
   loseNext: boolean;
   failReads: boolean;
+  /** Answers the next read instead of the stored recipe. */
+  nextRead?: () => CocktailDetail | Promise<CocktailDetail>;
+  /** Holds a recipe back before the server handles it. */
+  beforeWrite?: () => Promise<void>;
 }
 
 let api: FakeApi;
@@ -156,14 +161,18 @@ async function openEditor(path = 'cocktails/42', page?: React.ReactNode) {
     http.get('/api/bottles', () =>
       HttpResponse.json(bottles.filter((bottle) => !deleted.has(bottle.id))),
     ),
-    http.get(URL, () => {
+    http.get(URL, async () => {
       api.reads++;
+      const { nextRead } = api;
+      api.nextRead = undefined;
+      if (nextRead) return HttpResponse.json(await nextRead());
       return api.failReads
         ? HttpResponse.json({ error: 'Busy' }, { status: 503 })
         : HttpResponse.json(api.stored);
     }),
     http.put(URL, async ({ request }) => {
       const body = (await request.json()) as CocktailUpdateInput;
+      await api.beforeWrite?.();
       const answer = write(body);
       api.writes.push({ status: answer.status, body });
       if (!api.loseNext) return answer;
@@ -181,6 +190,14 @@ async function openEditor(path = 'cocktails/42', page?: React.ReactNode) {
 
 const save = (user: Awaited<ReturnType<typeof openEditor>>['user']) => user.click(button('Save'));
 const statuses = () => api.writes.map(({ status }) => status);
+
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => act(async () => open()) };
+}
 
 describe('a recipe changed elsewhere since it was read', () => {
   it('should refuse the save, keep the draft and save both changes after a choice', async () => {
@@ -391,6 +408,173 @@ describe('a recipe changed elsewhere since it was read', () => {
   });
 });
 
+describe('Enter on a button that settles the conflict', () => {
+  it.each([RESUME, 'Drop my changes'])(
+    'should send nothing while the key is held down: %s',
+    async (name) => {
+      const { user } = await openEditor();
+      store({ description: 'Sparkling' });
+      change(nameField(), 'Summer');
+      await save(user);
+      await comparison();
+      act(() => button(name).focus());
+
+      await user.keyboard('{Enter>4/}');
+
+      expect(screen.queryByRole('group', { name: TITLE })).not.toBeInTheDocument();
+      expect(button('Save')).toHaveFocus();
+      expect(button('Save')).toBeEnabled();
+      expect(statuses()).toEqual([409]);
+
+      // Released, then pressed again: this one is meant for Save
+      await user.keyboard('{Enter}');
+      await screen.findByText('Recipe list');
+      expect(statuses()).toEqual([409, 200]);
+    },
+  );
+
+  it('should settle nothing with a key held down since another control', async () => {
+    const { user } = await openEditor();
+    store({ description: 'Sparkling' });
+    change(nameField(), 'Summer');
+    await save(user);
+    await comparison();
+
+    expect(fireEvent.keyDown(button(RESUME), { key: 'Enter', repeat: true })).toBe(false);
+  });
+});
+
+describe('a read that mixes two versions', () => {
+  /** The version already read, with the lines another tab saves meanwhile. */
+  function mixNextRead() {
+    const { stored } = api;
+    const ingredients = [line([8], 5)];
+    api.nextRead = () => ({ ...stored, ingredients });
+    return () => store({ ingredients });
+  }
+
+  const quantity = () => screen.getByRole('spinbutton', { name: 'Qty' });
+
+  it.each([
+    { typed: 'the lines', edit: () => change(quantity(), '3'), kept: 3, isDisputed: true },
+    { typed: 'the name', edit: () => change(nameField(), 'Summer'), kept: 2, isDisputed: false },
+  ])('should still ask when $typed changed here', async ({ edit, kept, isDisputed }) => {
+    const { user, reread } = await openEditor();
+    edit();
+    const storeLines = mixNextRead();
+    await reread();
+    expect(quantity()).toHaveValue(kept);
+    storeLines();
+
+    await save(user);
+
+    const alert = await comparison();
+    expect(alert).toHaveTextContent('5 cl Gin (preferred: Bottle 8)');
+    expect(within(alert).queryAllByRole('radio')).toHaveLength(isDisputed ? 2 : 0);
+    expect(quantity()).toHaveValue(kept);
+    expect(statuses()).toEqual([409]);
+    expect(api.stored.ingredients[0]?.quantity).toBe(5);
+  });
+
+  it('should show the lines at once while nothing is typed, and ask nothing about them', async () => {
+    const { user, reread } = await openEditor();
+    const storeLines = mixNextRead();
+    await reread();
+    await waitFor(() => expect(quantity()).toHaveValue(5));
+    storeLines();
+    change(nameField(), 'Summer');
+
+    await save(user);
+    await waitFor(() => expect(api.reads).toBe(3));
+    await waitFor(() => expect(screen.queryByRole('group', { name: TITLE })).toBeNull());
+    await save(user);
+
+    await screen.findByText('Recipe list');
+    expect(statuses()).toEqual([409, 200]);
+    expect(api.stored).toMatchObject({ name: 'Summer', ingredients: [{ quantity: 5 }] });
+  });
+});
+
+describe('a recipe back to a version this page had left', () => {
+  /** Opens a first version, follows a second one, then types. */
+  async function leaveFirstVersion() {
+    const page = await openEditor();
+    const first = api.stored;
+    store({ description: 'Sparkling' });
+    await page.reread();
+    await waitFor(() => expect(field('Description')).toHaveValue('Sparkling'));
+    change(nameField(), 'Summer');
+    return { ...page, first };
+  }
+
+  it('should compare it after a refusal, and save from it', async () => {
+    const { user, first } = await leaveFirstVersion();
+    // A backup restored elsewhere
+    api.stored = first;
+
+    await save(user);
+
+    expect(within(await comparison()).getByText('Bitter')).toBeInTheDocument();
+    expect(nameField()).toHaveValue('Summer');
+    await user.click(button(RESUME));
+    await save(user);
+    await screen.findByText('Recipe list');
+    expect(statuses()).toEqual([409, 200]);
+    expect(api.stored).toMatchObject({ name: 'Summer', description: 'Bitter' });
+  });
+
+  it('should not take it from an answer without a refusal', async () => {
+    const { user, first, reread } = await leaveFirstVersion();
+    api.nextRead = () => first;
+    await reread();
+
+    expect(screen.queryByRole('group', { name: TITLE })).not.toBeInTheDocument();
+    expect(field('Description')).toHaveValue('Sparkling');
+    await save(user);
+    await screen.findByText('Recipe list');
+    expect(statuses()).toEqual([200]);
+  });
+
+  it('should not take it from an answer older than the refusal', async () => {
+    const { user, first, reread } = await leaveFirstVersion();
+    const write = gate();
+    const read = gate();
+    api.beforeWrite = () => write.opened;
+    await save(user);
+    // Read during the save, before the change that refuses it
+    api.nextRead = () => first;
+    await reread();
+    store({ description: 'Dry' });
+    api.nextRead = () => read.opened.then(() => api.stored);
+
+    await write.open();
+
+    expect(await alertBox()).toHaveTextContent('Reading the recipe again');
+    expect(screen.queryByText('Bitter')).not.toBeInTheDocument();
+    await save(user);
+    expect(statuses()).toEqual([409]);
+    await read.open();
+    expect(within(await comparison()).getByText('Dry')).toBeInTheDocument();
+  });
+
+  it('should read again rather than take the answer to the previous session', async () => {
+    const { user, first } = await leaveFirstVersion();
+    const read = gate();
+    store({ description: 'Dry' });
+    api.nextRead = () => read.opened.then(() => first);
+    await save(user);
+    await alertBox();
+    const { reads } = api;
+
+    act(() => storeSessionToken('replacement', undefined, true));
+    await read.open();
+
+    expect(within(await comparison()).getByText('Dry')).toBeInTheDocument();
+    expect(screen.queryByText('Bitter')).not.toBeInTheDocument();
+    expect(api.reads).toBe(reads + 1);
+  });
+});
+
 describe('a save whose answer is lost', () => {
   it('should recognise its own recipe and go on without asking', async () => {
     const { user, reread } = await openEditor();
@@ -437,8 +621,8 @@ describe('a bottle deleted by this client (E-142)', () => {
     );
   }
 
-  /** Opens the recipe while the DELETE of bottle 7 is on its way. */
-  async function openDuringDeletion() {
+  /** Sends the DELETE of bottle 7, whose answer waits. */
+  async function startDeletion() {
     const opened = await openEditor('bottles', <DeleteBottle />);
     const answered = new Promise<void>((resolve) => {
       release = resolve;
@@ -462,10 +646,12 @@ describe('a bottle deleted by this client (E-142)', () => {
     );
     await opened.user.click(await screen.findByRole('button', { name: 'Delete 7' }));
     await sent;
-    await opened.user.click(link('Open recipe'));
-    await screen.findByDisplayValue('Spritz');
     return {
       ...opened,
+      async open() {
+        await opened.user.click(link('Open recipe'));
+        await screen.findByDisplayValue('Spritz');
+      },
       /** The server deletes the bottle; its answer still has to reach the client. */
       remove() {
         deleted.add(7);
@@ -479,6 +665,13 @@ describe('a bottle deleted by this client (E-142)', () => {
       },
       answer: () => act(async () => release()),
     };
+  }
+
+  /** Opens the recipe while that DELETE is on its way. */
+  async function openDuringDeletion() {
+    const started = await startDeletion();
+    await started.open();
+    return started;
   }
 
   const NOTICE = 'The deleted bottle was removed from your draft’s preferences. You can save now.';
@@ -533,6 +726,57 @@ describe('a bottle deleted by this client (E-142)', () => {
     await screen.findByText('Recipe list');
     expect(api.writes.at(-1)?.body.ingredients?.[0]?.preferredBottleIds).toEqual([8, 9]);
     expect(api.stored.description).toBe('Sparkling');
+  });
+
+  describe('then undone by a backup restored elsewhere', () => {
+    function restore(recipe: CocktailDetail) {
+      deleted.clear();
+      api.stored = recipe;
+    }
+
+    it('should compare the restored recipe after a refusal, and save from its version', async () => {
+      const first = api.stored;
+      const { user, remove, answer } = await openDuringDeletion();
+      remove();
+      await answer();
+      await screen.findByText(NOTICE);
+      change(nameField(), 'Summer');
+      restore(first);
+
+      await save(user);
+
+      expect(await comparison()).toHaveTextContent('2 cl Gin (preferred: Bottle 7, Bottle 8)');
+      await user.click(button(RESUME));
+      await save(user);
+      await screen.findByText('Recipe list');
+      expect(statuses()).toEqual([409, 200]);
+      expect(api.writes[1]?.body).toMatchObject({
+        name: 'Summer',
+        recipeVersion: first.recipeVersion,
+        ingredients: [{ preferredBottleIds: [7, 8] }],
+      });
+    });
+
+    it('should save from a recipe opened after the restoration', async () => {
+      const first = api.stored;
+      const { user, remove, answer, open } = await startDeletion();
+      remove();
+      await answer();
+      restore(first);
+      await open();
+      change(nameField(), 'Summer');
+
+      await save(user);
+      // The first save still follows the deletion: its refusal tells that it was undone
+      await waitFor(() => expect(api.reads).toBe(2));
+      await waitFor(() => expect(screen.queryByRole('group', { name: TITLE })).toBeNull());
+      await save(user);
+
+      await screen.findByText('Recipe list');
+      expect(statuses()).toEqual([409, 200]);
+      expect(api.stored).toMatchObject({ name: 'Summer' });
+      expect(api.writes[1]?.body.recipeVersion).toBe(first.recipeVersion);
+    });
   });
 
   it('should send the version of the deletion with a save that waited for the network', async () => {
