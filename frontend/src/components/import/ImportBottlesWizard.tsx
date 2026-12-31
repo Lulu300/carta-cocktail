@@ -36,6 +36,7 @@ import {
   matchingStock,
   destinationsOutsidePreview,
   missingDestination,
+  countBottlesToCreate,
   countCategoriesToResolve,
   countCategoriesWithoutType,
   countRowsLeftOut,
@@ -184,7 +185,11 @@ function Rows({
               count: preview.categories.length,
             })}
           </span>
-          <span>{t('bottles.importWizard.summaryBottles', { count: preview.bottles.length })}</span>
+          <span>
+            {t('bottles.importWizard.summaryBottles', {
+              count: countBottlesToCreate(preview, resolutions),
+            })}
+          </span>
         </div>
         {/* The translations left out can push the errors out of sight. Plain text: the
             alert below already announces them */}
