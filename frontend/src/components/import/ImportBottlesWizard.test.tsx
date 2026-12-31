@@ -269,7 +269,12 @@ describe('ImportBottlesWizard', () => {
     expect(append.mock.calls[0]?.[1]).toBe(file);
     expect(await preview.body).toContain('name="file"');
     expect(uploads()).toEqual([
-      { field: 'file', name: file.name, type: file.type, bytes: new TextEncoder().encode(csv) },
+      {
+        field: 'file',
+        name: file.name,
+        type: file.type,
+        bytes: Uint8Array.from(new TextEncoder().encode(csv)),
+      },
     ]);
   });
 
