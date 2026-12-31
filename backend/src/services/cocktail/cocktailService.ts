@@ -8,7 +8,7 @@ import { deleteCocktailRow } from '../deletionService';
 import { refuseNewRecipeDefects } from '../recipeDefectsService';
 import { changesRow } from '../rowVersion';
 import { removeImageFile } from './cocktailImage';
-import { cocktailInclude } from './includes';
+import { cocktailDetailInclude, cocktailInclude } from './includes';
 import { claimRecipe, missingRecipeVersion, recordRecipeChange } from './recipeVersion';
 
 type Db = Prisma.TransactionClient;
@@ -211,6 +211,24 @@ export async function createCocktailIn(db: Db, input: CocktailInput) {
 
 export async function createCocktail(input: CocktailInput) {
   return prisma.$transaction((tx) => createCocktailIn(tx, input));
+}
+
+/** Longer than any write: the read then waits for it, as a query outside a transaction does. */
+const READ_MAX_WAIT_MS = 60_000;
+
+/**
+ * The recipe, its menus and its version; null for an unknown cocktail.
+ *
+ * Prisma reads each list with a query of its own. The transaction makes them see the same
+ * database: a write in between would answer the new lines with the version they replaced, and the
+ * editor would take them for the recipe its draft comes from. It has to be interactive: Prisma
+ * runs an array of one query without any transaction.
+ */
+export function readCocktailDetail(id: number) {
+  return prisma.$transaction(
+    (tx) => tx.cocktail.findUnique({ where: { id }, include: cocktailDetailInclude }),
+    { maxWait: READ_MAX_WAIT_MS },
+  );
 }
 
 /**

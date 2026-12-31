@@ -25,7 +25,7 @@ import {
 } from '../validation/cocktailImport';
 import { RECIPE_REFUSALS } from '../validation/recipeVersion';
 import { apiDocs } from '../openapi/routeDoc';
-import { cocktailDetailInclude, cocktailInclude } from '../services/cocktail/includes';
+import { cocktailInclude } from '../services/cocktail/includes';
 import { exportCocktail, exportCocktails } from '../services/cocktail/cocktailExport';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -36,6 +36,7 @@ import {
 import { confirmImport, previewImport } from '../services/cocktail/cocktailImport';
 import {
   createCocktail,
+  readCocktailDetail,
   removeCocktail,
   updateCocktail,
 } from '../services/cocktail/cocktailService';
@@ -173,10 +174,7 @@ router.get(
   }),
   validate(idRequest),
   async (_req: AuthRequest, res: Response) => {
-    const cocktail = await prisma.cocktail.findUnique({
-      where: { id: valid<typeof idRequest>(res).params.id },
-      include: cocktailDetailInclude,
-    });
+    const cocktail = await readCocktailDetail(valid<typeof idRequest>(res).params.id);
     if (!cocktail) throw new NotFoundError();
     const { menuCocktails, ...recipe } = cocktail;
     const menus = menuCocktails.map(({ isHidden, menu }) => ({ ...menu, isHidden }));
